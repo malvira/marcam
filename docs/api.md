@@ -64,7 +64,8 @@ below; JSON reads too). It holds:
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
   `G81` when it does not peck: `peck = 0`, one pass to the depth; a negative peck, or one that takes
   over 10 000 pecks, is refused; then `G80`) on a machine whose post has
-  `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;
+  `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it,
+  written at the operation's first motion (after its own tool change, when it has one);
   elsewhere as its moves, with a comment saying so. The toolpath keeps the moves, so the
   simulation and the checks are the same; the verifier and the G-code time estimate read
   the cycles as the moves they make.
@@ -108,6 +109,13 @@ marcam writes projects as TOML and reads TOML or JSON (JSON forever: `.marcam.js
   with File > Include toolpaths, `toolpaths: true` and the operations paused; then
   `toolpaths.json` too: `{"engine": <SHA-256 of marcam.wasm>, "ops": [[key, op], ...]}`, the
   plan cache's entries as `seedPlanCache` takes them). Any zip tool opens it.
+
+Machining features (survey item 44, STEP-NC-style; optional): a top-level `[[features]]`
+table, each `id`, `name`, `kind` (the pickables' kind, or "mixed"), `setup`, `index_a` (when
+not 0), `signatures` (as an operation's `picks`) and `error` (when the model no longer has
+it); an operation names the one it cuts with `feature = "<id>"`. Its picks are then the
+feature's, found again once for all its operations when the model is replaced. A project
+without features is read and written exactly as before (neither key is written).
 
 A short one:
 
@@ -177,8 +185,11 @@ posted = "9f0c3a1b2d4e5f60"          # written by the app; optional
 posted_at = "2026-11-28T05:10:00Z"
 ```
 
-`plan_and_post` (WebAssembly) returns `exports: [{name, operations, missing, lines,
-fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint}`.
+`plan_and_post` (WebAssembly) returns `exports: [{name, operations, missing, refused, lines,
+fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint,
+left_out}`. `refused` (else null): why the export is not written, no G-code: it holds an operation
+planned on the stock earlier ones left (`Move::Operation`'s `on_stock_from`) without one of them,
+and no export before it (exports run in their order) holds it (`left_out`).
 An export's header carries the program's notes and the warnings of the operations in it only
 (`Toolpath::note_ops` says which operation each warning came from).
 
@@ -215,6 +226,7 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 | `sim::Playback` | Material-removal playback (rotary). |
 | `sim3::Heightmap3` | Material removal for 3-axis programs (a Z heightmap of the block). |
 | `project::simulate_project` | Simulate all setups in order. |
+| `features::adopt` / `features::repick` / `features::listing` | Machining features (survey item 44, STEP-NC-style): operations with the same picks given one shared feature; a feature picked again; each feature with the operations that cut it (JSON, not ISO 14649 Part 21). `replace::resolve` finds each feature once and derives its operations from it (`OpReport::feature` names it). |
 
 ## WebAssembly (`web/pkg/marcam.js`)
 
@@ -233,7 +245,9 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     polyline's, `meta` `{program, done, ops: [{id, start}]}`); in Rust, `set_moves_hook` is told
     each program's moves (`MovesSoFar`) as they are planned, and `render::Polyline` turns moves
     fed in pieces into the same points. With `cache_out: true` each operation the plan cache keeps
-    is told to `load(..., { onCached(key, op) })` as it is kept (`key` hex, `op` JSON text), and the
+    is told to `load(..., { onCached(key, op) })` as it is kept (`key` hex, `op` JSON text), and with
+    `cache_known: [key, ...]` (the keys the host already holds) each one it reuses that is not among them
+    is told as well; the
     result's `plan_cache_keys` lists the keys the plan used; `seedPlanCache(json)` (the text
     `[[key, op], ...]`) gives them to another engine, whose plan then reuses them (in Rust:
     `PlanCache::export`, `set_cache_hook`, `PlanCache::seed`, `PlanCache::take_used`).
@@ -247,6 +261,10 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
   - `pickables(doc, {setup, model, index_a}, mesh)` returns the features of a setup's part
     an operation can be pointed at (`hole`, `boss` (a round boss or pin: its centre, diameter, top, bottom,
     height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `edge_chain` (an edge between two faces at any heights, open or closed: `path3`, `closed`, `length`, `z`), `surface` (with the setup's
+
+    height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `wall` (a closed vertical wall, outer or inner:
+    its loop `path`, `side`, `top`, `bottom`, and `overhang` with the `reach` loop that far off it when the part
+    hangs over it), `surface` (with the setup's
     `features = "more"`, survey item 44: also `slot`, `step`, `counterbore`, and in indexed
     setups holes into the part's sides with their `index_a`)
     on a vise or an indexed setup turned to `index_a`; `cylindrical_band`,
@@ -259,6 +277,8 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", "through", or "flat" when it is open at the side: `open`, for each edge of
     its outline); contour: path, side, top, depth; trace: paths (X Y Z) and follow, for a
     sloped edge; face: depth; finishing:
+
+    its outline); contour: path, side, top, depth (a wall: spiral on too); face: depth; finishing:
     faces; rotary roughing: x_range), and notes such as "use Bore instead" for a hole the
     tool cannot drill. Python: `marcam.pickables(project, mesh, setup=...)` and
     `marcam.apply_picks(project, type, ids, mesh, ...)`; C: `marcam_pickables`,
@@ -355,6 +375,8 @@ The CLI covers the same features:
 - `work-zero <project>` (where a setup's work zero is and the points it can be put at; `--set`,
   `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);
+- `features <project> adopt|list|repick <feature> <pickable>...` (machining features,
+  STEP-NC-style: `list --json` is the process listing);
 - `wizard knurl`;
 - `wizard tool-sequence <project> --setup <id> --op <id> --tools <n,n,..> [--out file]` (survey
   item 26: which of the tools to rough a 3D roughing with, biggest first and the rest as rest

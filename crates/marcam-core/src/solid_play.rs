@@ -415,6 +415,7 @@ mod tests {
             cycle: None,
             verbatim: None,
             verbatim_at: None,
+            on_stock_from: None,
         });
         b.tool_change(1, 12000);
         b.rapid_r(15.0);
@@ -432,6 +433,7 @@ mod tests {
             note_ops: Vec::new(),
             reset_a: true,
             safe_r: 15.0,
+            reliefs: Vec::new(),
             moves: b.moves,
             origin_comment: None,
             plunge_limit: None,

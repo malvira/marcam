@@ -108,6 +108,9 @@ export const RECIPES = {
     await op(app, "3D waterline finishing", T.flat25, [], { min_slope: 0, step_down: 2 });
     // K1 after: Outline, nothing picked
     await op(app, "Outline (3-axis)", T.flat25, [], { step_down: 2 });
+    // K3 before: 3D roughing as it was; after: with its cut-out pass, the holes left
+    await op(app, "3D roughing", T.flat25, [], { step_down: 2 });
+    await op(app, "3D roughing", T.flat25, [], { step_down: 2, cut_out: true, omit_through: true });
     // K2 (before: no operation could pick the sloped chamfer edge, nor follow it down)
     // after: Trace along the chamfer's sloped edge, 0.3 under it along its heights; and inside a
     // through-hole's rim from the pocket floor, 1 mm a pass

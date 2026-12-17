@@ -6,10 +6,24 @@
 // a bar lying in a vise (or standing in it): its far end, and its section's free sides.
 // As one is dragged its field in the pane follows and the stock is drawn from it at once (the
 // field's "scrubstep", as when the field is dragged); let go, the field applies as typed: one edit,
-// one plan. Sizes snap to 0.1 mm (Shift: 0.01), never below 0.1.
+// one plan. (Mar: "changing stock size with handles should have snaps, maybe 0.1mm and shift goes
+// to fine adjust") Sizes snap to 0.1 mm; Shift held: fine, 0.01 mm and the pointer's travel a
+// tenth as far. Never below 0.1.
+
+import { dragSnap } from "./dragsnap.js";
 
 const COLOR = { x: 0xff5a3c, y: 0x35c46a, z: 0x3c8cff };
-const r2 = (x) => Math.round(x * 100) / 100;
+
+/** The size a handle's drag gives: `dr` is the drag ({ from, t0, k }, `from` the size where the
+ *  pointer was at `t0` along the handle's line, `k` how much the size grows per mm the face moves),
+ *  `t` where the pointer is now along the line, `fine` whether Shift is held (0.01 mm steps, a
+ *  tenth of the travel; else 0.1 mm). When `fine` changes the drag starts again from where it is
+ *  (`dr.at`, the last pointer place, and `dr.value`, the size shown), so the size never jumps:
+ *  `dr` is updated (at, fine, and on a change from and t0). Snapped to the step, never below 0.1. */
+export function stockDragSize(dr, t, fine) {
+  // (the one rule, dragsnap.js: the operations' limit handles snap as these do)
+  return dragSnap(dr, t, fine, 0.1);
+}
 
 export function stockHandles({ state, $ }) {
   const g = { root: null, drag: null, handles: [], now: null };
@@ -205,7 +219,7 @@ export function stockHandles({ state, $ }) {
     ev.preventDefault();
     v.renderer.domElement.setPointerCapture?.(ev.pointerId);
     v.controls.enabled = false;
-    g.drag = { id, el, from, was: el.value, p, d, t0, k, value: null };
+    g.drag = { id, el, from, from0: from, was: el.value, p, d, t0, k, value: null, fine: ev.shiftKey, at: t0 };
     g.dragged = false;
   }
 
@@ -215,8 +229,7 @@ export function stockHandles({ state, $ }) {
     const t = along(ev, dr.p, dr.d);
     if (t == null) return;
     g.dragged = true;
-    const q = ev.shiftKey ? 0.01 : 0.1;
-    const value = r2(Math.max(0.1, Math.round((dr.from + dr.k * (t - dr.t0)) / q) * q));
+    const value = stockDragSize(dr, t, ev.shiftKey);
     if (value !== dr.value) {
       dr.value = value;
       // (the field follows, live: the stock drawn from it at once, nothing applied yet)
@@ -227,7 +240,8 @@ export function stockHandles({ state, $ }) {
       el.dispatchEvent(new CustomEvent("scrubstep", { bubbles: true }));
     }
     const v = state.three;
-    const at = dr.p.clone().addScaledVector(dr.d, t - dr.t0).project(v.camera);
+    // (the readout beside the face where the snapped size puts it)
+    const at = dr.p.clone().addScaledVector(dr.d, (value - dr.from0) / dr.k).project(v.camera);
     const r = v.renderer.domElement.getBoundingClientRect();
     g.readout.style.left = `${((at.x + 1) / 2) * r.width + 16}px`;
     g.readout.style.top = `${((1 - at.y) / 2) * r.height - 26}px`;

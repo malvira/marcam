@@ -332,7 +332,7 @@ try {
     const name = i ? "knob_2_knurl" : "knob_1_profile";
     const text = await js("window.__marcam.state.result.programs[window.__marcam.state.tab].gcode");
     check(`${name}: G-code view matches the golden file byte for byte`, text === golden(name), `${text.length} chars`);
-    const issues = await js("document.querySelector('#summary .issues').textContent");
+    const issues = await js("document.querySelector('#issuesList .issues').textContent");
     check(`${name}: verifier reports 0 issues`, issues.includes("0 issues"), issues.slice(0, 60));
     const holder = await js("document.getElementById('holderCheck')?.textContent || ''");
     check(`${name}: holder/shank check clear`, holder.includes("clear"), holder);
@@ -475,7 +475,7 @@ try {
   await waitDone("generation with the library tool", 60000);
   await js("document.querySelectorAll('#tabs button')[0].click()");
   const head = await js("window.__marcam.state.result.programs[window.__marcam.state.tab].gcode.split('\\n').slice(0, 3).join(' | ')");
-  const issues0 = await js("document.querySelector('#summary .issues').textContent");
+  const issues0 = await js("document.querySelector('#issuesList .issues').textContent");
   check("generates with the edited tool", head.includes("(T1 Edited Flat 3.0)") && issues0.includes("0 issues"), head);
   // a tapered ball: edited in the form, then added to the job as a new tool number
   await js("document.querySelector('#toolTable button[data-edit=\"1\"]').click(); document.getElementById('tfKind').value = 'tapered_ball'; document.getElementById('tfDiameter').value = '3.175'; document.getElementById('tfTip').value = '1'; document.getElementById('tfTaper').value = '5'; document.getElementById('tfSave').click(); true");
@@ -794,7 +794,8 @@ try {
   await js("(() => { const d = document.getElementById('opAdvanced'); if (d?.open) d.querySelector('summary').click(); return true; })()");
   await sleep(200);
   const folded = await js("(() => { const e = document.getElementById('opForm').elements.points; return { hidden: !e.checkVisibility(), inAdvanced: !!e.closest('#opAdvanced'), open: !!document.getElementById('opAdvanced')?.open, none: document.getElementById('pickNone')?.textContent || '' }; })()");
-  check("Advanced: the drill's typed points folded away under Advanced, the form saying what to pick", folded.hidden && folded.inAdvanced && !folded.open && /Pick a hole on the part/.test(folded.none), JSON.stringify(folded));
+  // (a drill takes a counterbore too since survey item 44: "Pick a hole or counterbore on the part")
+  check("Advanced: the drill's typed points folded away under Advanced, the form saying what to pick", folded.hidden && folded.inAdvanced && !folded.open && /Pick a hole (or counterbore )?on the part/.test(folded.none), JSON.stringify(folded));
   await js("document.querySelector('#opAdvanced > summary').click(); true");
   await js("const f = document.getElementById('opForm'); f.elements.points.value = '30 20; 33 20'; f.elements.points.dispatchEvent(new Event('input', { bubbles: true })); f.requestSubmit(); true");
   await waitFor(() => js(`document.querySelectorAll('#tree .tree-op').length === ${plateOps + 1}`), "the drill to be added", 60000);
@@ -2630,6 +2631,10 @@ try {
     // (the background simulation after the plan stopped first: on a slow machine it takes minutes)
     await stopBackground();
     await js("document.getElementById('simOpen').click(); true");
+    // (full-31: Stock switched off while the playback was still being opened, with the stock
+    // simulated along, as the simulation's toggles have it: that playback came up with its
+    // stock all the same. Opened first, then Stock off: made again without it.)
+    await waitFor(() => js("window.__marcam.state.machining.open && !!window.__marcam.state.machining.session"), "the playback open", 240000);
     // (the simulation's own toggles: Stock off there, the playback made again without it)
     await js("const s = document.getElementById('simStock'); s.checked = false; s.dispatchEvent(new Event('change')); true");
     await waitFor(() => js("window.__marcam.state.machining.open && window.__marcam.state.machining.session?.path_only === true"), "the playback without stock", 60000);

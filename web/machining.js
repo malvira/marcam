@@ -172,7 +172,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     { k: "stock", key: "s", title: "Simulated stock (the background simulation's result; while playing, simulated along)", svg: '<path d="M3 8h14v8H3z M3 8l2-3h10l2 3 M7 8v3h6V8"/>' },
     // (Mar: "the material left view is useful. But there doesn't seem to be a way to trigger it")
     { k: "left", key: "m", title: "Material left on the part (the stock coloured by how much is left over the part, 0 to 0.5 mm)", svg: '<path d="M3 15h14 M3 15c2-6 4-9 7-9s5 3 7 9" /><path d="M6 15v-3 M10 15v-6 M14 15v-3" stroke-dasharray="1 1.5"/>' },
-    // (Mar) the stock the setup starts with (see-through, its edges; a carried piece solid): on or off
+    // (Mar) the stock the setup starts with (see-through, its edges; a carried piece too): on or off
     { k: "outline", key: "b", title: "The stock as the setup starts with it (its outline)", svg: '<path d="M3 6h14v9H3z" stroke-dasharray="2 1.5"/>' },
     { k: "paths", key: "t", title: "Toolpaths: all, up to the playhead, or off", svg: '<path d="M3 15l3-9 3 9 3-9 3 9 2-6"/>' },
     { k: "rapids", key: "r", title: "Rapid moves", svg: '<path d="M3 10h9 M3 10h1 M6 10h2 M10 10h2 M12 6l5 4-5 4" stroke-dasharray="2 2"/>' },
@@ -880,6 +880,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const { lo, hi } = ex.data.stock;
     const p = v.groups.work.worldToLocal(v.camera.position.clone());
     const d = Math.hypot(...["x", "y", "z"].map((k, i) => Math.max(lo[i] - p[k], 0, p[k] - hi[i])));
+    if (v.camera.isOrthographicCamera) return (size.y * v.camera.zoom) / (v.camera.top - v.camera.bottom);
     return (size.y * v.camera.zoom) / (2 * Math.tan((v.camera.fov * Math.PI) / 360) * Math.max(d, v.camera.near));
   }
 
@@ -902,7 +903,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** Build the stock solid and the tool from the current arrays. */
   async function buildScene() {
     const v = await getThree();
-    if (!v || v.failed) return;
+    // (2026-12-15, a full run's retry on a fresh page: the playback made after the first plan, the
+    // project made new while the view was still being set up; its toolpath read from the session
+    // gone with it, "Cannot read properties of null (reading 'path')" in red) nothing to build
+    if (!v || v.failed || !m.session) return;
     const { THREE } = v;
     if (!v.groups.machining) {
       v.groups.machining = new THREE.Group();
@@ -1618,6 +1622,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // no stock: only the tool and the path move
     if (!m.stock) {
       m.pos = Math.max(0, Math.min(n, m.session.segments));
+      // (2026-12-14, full-31: the playback opened with its stock, then Stock off, put back at its
+      // start: Play went at once to the end, the clock taken from the place the stock had been
+      // headed for, the end) the place asked for is where Play starts from
+      m.target = m.pos;
       $("simScrub").value = String(m.pos);
       placeTool();
       return;
@@ -1775,6 +1783,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       // nothing to play was never placed again; the knob in a vise drawn turned)
       if (m.xyz) m.angle = 0;
       m.pos = 0;
+      // (2026-12-15, full-31's rerun: and the place it is headed for, the stock's start too, not the
+      // old playback's: Play pressed before the new one was run to its place took its clock from
+      // there, the end of the job, and stopped at once)
+      m.target = 0;
       m.clock = null;
       m.gpu?.destroy();
       m.gpu = null;
@@ -1785,6 +1797,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         m.backend = "";
         renderLegend();
         m.pos = at;
+        m.target = at;
         await buildScene();
         m.swapping = false;
         // (the new one's toolpath drawn to its place, its tool there)
@@ -2044,6 +2057,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     document.body.dataset.playing = m.playing ? "yes" : "";
     if (m.playing) {
       if (m.pos >= m.session.segments) seek(0);
+      // (2026-12-15, full-31's rerun: its clock from the place it starts at; left at the end by a
+      // play run out there, Play again went back to the end, the playhead never moving)
+      m.clock = null;
       m.last = 0;
       m.head = null;
       restride().then(() => m.playing && startLoop());

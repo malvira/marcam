@@ -606,6 +606,8 @@ pub fn post_lines(
     let mut xz_tol: Option<f64> = None;
     let mut plane_xz = false;
     let mut skip = 0usize;
+    // a drilling cycle, written at its operation's first motion
+    let mut pending_cycle: Option<&crate::toolpath::DrillCycle> = None;
     // a custom toolpath posted verbatim: its lines, written at its first motion
     let mut verbatim_lines: Option<&Vec<String>> = None;
     // (and each move's line among them, counted from its operation's marker)
@@ -683,6 +685,62 @@ pub fn post_lines(
                 continue;
             }
         }
+        if !matches!(
+            mv,
+            Move::Operation { .. } | Move::ToolChange { .. } | Move::Comment { .. }
+        ) {
+            if let Some(c) = pending_cycle.take() {
+                // the holes as one drilling cycle, from the safe height and back to
+                // it (G98); the planned moves are what it does
+                if !s.known[2] || s.z.is_none_or(|z| (z - c.safe).abs() > 1e-9) {
+                    out.push(format!("G0 {}", word(2, c.safe)));
+                    s.z = Some(c.safe);
+                    s.known[2] = true;
+                }
+                settle(
+                    &mut out,
+                    &mut s,
+                    &word_fn,
+                    rotary,
+                    tp.safe_r,
+                    [true, true, true, false],
+                );
+                let inverse = machine.feed_mode == FeedMode::InverseTime;
+                if inverse {
+                    // (canned cycles take units per minute)
+                    out.push("G94".into());
+                }
+                let g = if c.peck.is_some() { "G83" } else { "G81" };
+                let q = c.peck.map(|q| format!(" Q{}", num(q))).unwrap_or_default();
+                for p in &c.points {
+                    out.push(format!(
+                        "G98 {g} {} {} {} R{}{q} F{:.0}",
+                        word(0, p[0]),
+                        word(1, p[1]),
+                        word(2, c.bottom),
+                        num(c.r),
+                        c.feed
+                    ));
+                }
+                out.push("G80".into());
+                if inverse {
+                    out.push("G93".into());
+                }
+                if let Some(p) = c.points.last() {
+                    s.x = Some(p[0]);
+                    s.y = Some(p[1]);
+                    s.known[0] = true;
+                    s.known[1] = true;
+                }
+                s.z = Some(c.safe);
+                // its moves: written by the cycle
+                skip = tp.moves[mi + 1..]
+                    .iter()
+                    .take_while(|m| !matches!(m, Move::Operation { .. } | Move::ToolChange { .. }))
+                    .count();
+                continue;
+            }
+        }
         match mv {
             // (written as the moves it turned into, see [`offset_poses`])
             Move::YOffset { .. } => {}
@@ -700,6 +758,7 @@ pub fn post_lines(
                 cycle,
                 verbatim,
                 verbatim_at: at,
+                ..
             } => {
                 marks.push((*id, kind.clone(), out.len()));
                 verbatim_lines = verbatim.as_deref();
@@ -713,56 +772,8 @@ pub fn post_lines(
                 }
                 if let Some(c) = cycle {
                     if machine.canned_cycles && machine.axes.is_identity() {
-                        // the holes as one drilling cycle, from the safe height and back to
-                        // it (G98); the planned moves are what it does
-                        if !s.known[2] || s.z.is_none_or(|z| (z - c.safe).abs() > 1e-9) {
-                            out.push(format!("G0 {}", word(2, c.safe)));
-                            s.z = Some(c.safe);
-                            s.known[2] = true;
-                        }
-                        settle(
-                            &mut out,
-                            &mut s,
-                            &word_fn,
-                            rotary,
-                            tp.safe_r,
-                            [true, true, true, false],
-                        );
-                        let inverse = machine.feed_mode == FeedMode::InverseTime;
-                        if inverse {
-                            // (canned cycles take units per minute)
-                            out.push("G94".into());
-                        }
-                        let g = if c.peck.is_some() { "G83" } else { "G81" };
-                        let q = c.peck.map(|q| format!(" Q{}", num(q))).unwrap_or_default();
-                        for p in &c.points {
-                            out.push(format!(
-                                "G98 {g} {} {} {} R{}{q} F{:.0}",
-                                word(0, p[0]),
-                                word(1, p[1]),
-                                word(2, c.bottom),
-                                num(c.r),
-                                c.feed
-                            ));
-                        }
-                        out.push("G80".into());
-                        if inverse {
-                            out.push("G93".into());
-                        }
-                        if let Some(p) = c.points.last() {
-                            s.x = Some(p[0]);
-                            s.y = Some(p[1]);
-                            s.known[0] = true;
-                            s.known[1] = true;
-                        }
-                        s.z = Some(c.safe);
-                        // its moves: written by the cycle
-                        skip = tp.moves[mi + 1..]
-                            .iter()
-                            .take_while(|m| {
-                                !matches!(m, Move::Operation { .. } | Move::ToolChange { .. })
-                            })
-                            .count();
+                        // (written at its first motion: after the tool change it may begin with)
+                        pending_cycle = Some(c);
                     } else {
                         out.push(
                             "(drilling: written as moves; this machine's post has no canned cycles)"

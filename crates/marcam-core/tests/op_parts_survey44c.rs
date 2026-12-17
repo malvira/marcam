@@ -57,10 +57,16 @@ fn op_block_seven_tools_in_six_slots() {
                 .flat_map(|g| g.lines())
                 .filter_map(|l| l.strip_prefix('T')?.split(' ').next()?.parse().ok())
                 .collect();
+        // (the Carvera's pause, M600 since v7.5.2: its firmware ignores M0)
+        let pause = marcam::profiles::builtin_machine("makera-carvera-4axis")
+            .unwrap()
+            .post
+            .pause
+            .unwrap_or_else(|| "M0".into());
         let stops =
             r.nc.iter()
                 .flat_map(|g| g.lines())
-                .filter(|l| l.trim() == "M0")
+                .filter(|l| l.trim() == pause)
                 .count();
         let seq: Vec<u32> = r
             .tps

@@ -1,0 +1,52 @@
+# The warnings and errors bar (web/tests/usereye.mjs "the warnings and errors bar"): the near-miss
+# pocket 6 deep (the holder check's near miss: a warning), its spindle at 40000 rpm (over the
+# Carvera's 15000: an error) and its feed F30000 (over the 4000 cap: a warning). 1 error, 2 warnings.
+schema_version = "0.2"
+name = "warnings and errors bar"
+models = []
+
+[[tools]]
+number = 1
+description = "3.175 mm flat, 5 mm flutes"
+kind = "flat"
+diameter = 3.175
+flute_length = 5.0
+shank_diameter = 3.175
+stickout = 20.0
+holder_diameter = 20.0
+
+[[setups]]
+id = "vise1"
+name = "Vise"
+machine = "makera-carvera-4axis"
+clearance = 3.0
+spindle_rpm = 40000
+part = []
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "op1"
+name = "Pocket"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [15.0, 10.0, 45.0, 30.0]
+depth = 6.0
+step_down = 1.0
+stepover = 0.5
+feed = 30000.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "nm"
+title = "nm"
+reset_a = false
+operations = ["op1"]
