@@ -1261,6 +1261,11 @@ pub struct Deviation {
     /// Cells more than `tol` below the part that were last cut by an operation meant to
     /// cut into it (engraving, knurls, chamfers, indexed features): not counted above.
     pub feature_cells: usize,
+    /// (survey item 49) Cells more than `tol` below the part where a corner relief asked for
+    /// cut (within its tool's reach of it): not counted above.
+    pub relief_cells: usize,
+    /// The deepest of those below the part (mm).
+    pub max_relief: f64,
 }
 
 /// Compare `stock` with `part` over cells whose x lies in `[x_lo, x_hi]` and where the part
@@ -1362,6 +1367,8 @@ pub fn deviation_with(
         gouge_at: None,
         gouge_cells: 0,
         feature_cells: 0,
+        relief_cells: 0,
+        max_relief: 0.0,
     };
     let mut sum = 0.0;
     let mut confirm: Option<Confirm> = None;
@@ -1709,6 +1716,7 @@ mod tests {
             note_ops: Vec::new(),
             reset_a: false,
             safe_r: 12.0,
+            reliefs: Vec::new(),
             moves: b.moves,
             origin_comment: None,
             plunge_limit: None,
@@ -1765,6 +1773,7 @@ mod tests {
             note_ops: Vec::new(),
             reset_a: false,
             safe_r: 12.0,
+            reliefs: Vec::new(),
             moves: vec![
                 Move::ToolChange { tool: 1, rpm: 1 },
                 Move::Rapid {
@@ -1811,6 +1820,7 @@ mod tests {
                 note_ops: Vec::new(),
                 reset_a: false,
                 safe_r: 12.0,
+                reliefs: Vec::new(),
                 moves: vec![
                     Move::ToolChange { tool: 1, rpm: 1 },
                     Move::Rapid {

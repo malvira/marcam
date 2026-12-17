@@ -73,7 +73,21 @@ fn cut(job: &Job, near: f64) -> Cut {
         beside: [f64::NEG_INFINITY; 2],
         rapids,
         gouge: 0.0,
-        jaws: jaw_check(job, &tps).into_iter().map(|w| w.1).collect(),
+        // (cuts into the jaws only: the workholding check's warnings (survey item 31) are left
+        // out. With the block 2 mm past the part, roughing its sides to the floor leaves the
+        // gripped faces 0.2 to 0.41 mm thick below the jaws' top, and it rightly says so; the
+        // plan is the same with or without them)
+        jaws: {
+            let held: Vec<String> = marcam::holding::holding_check(job, &tps)
+                .into_iter()
+                .map(|w| w.1)
+                .collect();
+            jaw_check(job, &tps)
+                .into_iter()
+                .map(|w| w.1)
+                .filter(|w| !held.contains(w))
+                .collect()
+        },
     };
     for j in 0..hm.ny {
         for i in 0..hm.nx {

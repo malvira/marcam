@@ -417,6 +417,7 @@ fn types() -> Vec<OperationType> {
                 p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0),
                 p("clean_walls", "boolean", "", "'around': a full turn at the foot of each wall.").opt(json!(true)),
                 p("lead_in", "number", "mm", "Lead-in: each pass comes onto the surface turning, from this high above it (at 15 degrees), instead of a radial plunge (0: plunge).").opt(json!(0.0)).min(0.0),
+                p("on_faces_by", "choice", "", "With picked faces: how the tool counts as on them: by height (as before), or by the triangle it rests on (cleaner beside a tangent fillet).").choices(&["height", "contact"]).opt(json!("height")).adv(),
                 p("arc_fit", "boolean", "", "Write runs of moves at one A that lie on a circle (along X, in and out) as G2/G3 arcs in G18, within the tolerance: shorter programs, smoother motion.").opt(json!(false)).adv(),
                 feed(),
                 plunge(),
@@ -448,6 +449,7 @@ fn types() -> Vec<OperationType> {
                 p("y_offset", "number", "mm", "The tool this far off the axis in Y (a ball, at most its radius): the ball cuts off its tip, where its edge turns at speed, not at its centre, where it does not move. 0: over the axis.").opt(json!(0.0)).label("Y offset"),
                 p("clean_walls", "boolean", "", "'spiral': a full turn at the foot of each wall.").opt(json!(true)),
                 p("lead_in", "number", "mm", "Lead-in: each pass comes onto the surface turning, from this high above it (at 15 degrees), instead of a radial plunge (0: plunge).").opt(json!(0.0)).min(0.0),
+                p("on_faces_by", "choice", "", "With picked faces: how the tool counts as on them: by height (as before), or by the triangle it rests on (cleaner beside a tangent fillet).").choices(&["height", "contact"]).opt(json!("height")).adv(),
                 p("arc_fit", "boolean", "", "Write runs of moves at one A that lie on a circle (along X, in and out) as G2/G3 arcs in G18, within the tolerance: shorter programs, smoother motion.").opt(json!(false)).adv(),
                 feed(),
                 plunge(),
@@ -473,8 +475,13 @@ fn types() -> Vec<OperationType> {
                 p("span", "choice", "", "Floor: each channel's floor, between its walls. Sector: from one wall's top to the next, the passes climbing the walls along their twist.").choices(&["floor", "sector"]).opt(json!("floor")),
                 p("sides", "choice", "", "Over the axis: the tool over the axis, across each channel (a blade leaning over the channel hides its side from it). Plus, minus: the wall at each channel's A+ or A- end, the tool off the axis in Y so that it reaches it, from the wall's top to the middle of the floor, the passes a stepover apart along the wall itself. Both: the one, then the other.").choices(&["over_axis", "plus", "minus", "both"]).opt(json!("over_axis")).label("Blade sides"),
                 p("y_offset", "number", "mm", "For blade sides: the tool this far off the axis in Y. 0: the least that reaches all of the side that can be reached.").opt(json!(0.0)).min(0.0).label("Y offset"),
-                p("follow_walls", "boolean", "", "For blade sides, the Y offset worked out (0): Y varies along the passes, the tool turned to face each point of the wall (but for 15 degrees, off its tip) as far as the part lets it. Off: one Y for each side.").opt(json!(true)).label("Face the walls"),
+                p("follow_walls", "boolean", "", "For blade sides: Y varies along the passes, from each side's Y offset (typed, or worked out with it 0), the tool turned to face each point of the wall (but for 15 degrees, off its tip) as far as the part lets it. Off: one Y for each side.").opt(json!(true)).label("Face the walls"),
+                p("lean", "choice", "", "With Face the walls: per_point, each point turned as far toward the wall as the part lets it, on its own (as before); smooth, the lean chosen along the whole pass at once, near the wall's, changing as little as it can from point to point, A's turn capped (fewer A swings, fewer moves).").choices(&["per_point", "smooth"]).opt(json!("per_point")).label("Lean"),
+                p("pose_check", "choice", "", "What the gouge check takes of the turned poses: ends, each pose where it ends (as before); between, also the moves between, cut into 1 degree steps where the tool turns more (the tip and A going as the machine takes them).").choices(&["ends", "between"]).opt(json!("ends")).label("Pose check"),
+                p("side_y", "choice", "", "For blade sides, the Y offset worked out (0): one, the least Y that reaches what can be of the whole X range, for each side (as before); per_x, one for each 2 mm of X, that stretch's own, changing gently along X, for blades that twist or lean more at one end.").choices(&["one", "per_x"]).opt(json!("one")).label("Side Y"),
+                p("passes", "choice", "", "With picked faces, where the passes run: angle, along the channels stepped across them by a share of their angle, kept to where the tool rests on the picks (as before); morph, on the picked faces themselves, from one of their sides to the other (level curves of a field between the two, as many as the widest place needs): they cannot leave the picks or cross; geodesic, rings at the stepover in from the picks' edge.").choices(&["angle", "morph", "geodesic"]).opt(json!("angle")).label("Passes"),
                 p("fillet_pencil", "boolean", "", "For blade sides: once the passes are done, a pencil pass along each wall's foot, its fillet to the floor, the tool turned to face the fillet (A and Y together, with Face the walls), for what the passes leave in the corner.").opt(json!(true)).label("Fillet pencil pass"),
+                p("fillet_find", "choice", "", "How the fillet pencil pass finds the wall's foot at each X: foot, the first point past the wall no steeper than 45 degrees (as before); rolling_ball, where the ball touches the wall and the floor at once, followed along X (a jump lifts the tool), also on picked faces.").choices(&["foot", "rolling_ball"]).opt(json!("foot")).label("Fillet pencil finds").adv(),
                 p("edge_wrap", "boolean", "", "For blade sides: passes that roll round each blade's ends (its leading and trailing edges, where it ends before the part and the X range do), from one side to the other, a stepover apart down the blade, for edges that come out round, not stepped.").opt(json!(true)).label("Wrap the blade edges"),
                 p("sample_mm", "number", "mm", "Point spacing along X.").opt(json!(0.25)).min(0.001),
                 p("leave_radial", "number", "mm", "Stock to leave on the bar, radially (for a finish after it).").opt(json!(0.0)).typical(0.1).label("Radial"),
@@ -483,6 +490,7 @@ fn types() -> Vec<OperationType> {
                 p("rest_tool", "integer", "", "Rest finishing: the number of an earlier finish's bigger ball (a flowline before this one); the passes cut only where this tool reaches deeper than it could (fillets, narrow channel floors), over the axis; 0: everywhere.").opt(json!(0)).min(0.0).label("Rest after tool"),
                 feed(),
                 plunge(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tool's bottom goes into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 smoothing(),
             ],
@@ -503,12 +511,16 @@ fn types() -> Vec<OperationType> {
                 p("step_down", "number", "mm", "Radial distance between waterlines (a 3.175 ball at 0.3: a scallop of 0.007 mm on the wall).").min(0.01),
                 p("y_offset", "number", "mm", "The tool upright this far off the axis in Y, to one side for each wall's one face and to the other for its other face: its shank leans off the radius, clear of a wall leaning over the face it cuts (an impeller's blades near the hub). 0: over the axis.").opt(json!(0.0)).min(0.0).label("Y offset"),
                 p("follow_walls", "boolean", "", "With a ball: Y varies along the passes, from the Y offset, the tool turned to face each point of the wall (but for 15 degrees, off its tip) as far as the part lets it. Off: Y stays at the offset.").opt(json!(true)).label("Face the walls"),
+                p("flank", "boolean", "", "With a flat end mill: each wall cut by the side of the tool in one pass along X, its axis along the wall's straight line from foot to top (walls ruled across the axis: straight from hub to tip at every X), coming in from beyond the part's free end (+X). Leaves a little more where the walls twist, in a fraction of the time. Off: the waterlines.").opt(json!(false)).label("Flank cut").adv(),
+                p("lean", "choice", "", "With Face the walls: per_point, each point turned as far toward the wall as the part lets it, on its own (as before); smooth, the lean chosen along the whole pass at once, near the wall's, changing as little as it can from point to point, A's turn capped (fewer A swings, fewer moves).").choices(&["per_point", "smooth"]).opt(json!("per_point")).label("Lean"),
+                p("pose_check", "choice", "", "What the gouge check takes of the turned poses: ends, each pose where it ends (as before); between, also the moves between, cut into 1 degree steps where the tool turns more (the tip and A going as the machine takes them).").choices(&["ends", "between"]).opt(json!("ends")).label("Pose check"),
                 p("sample_mm", "number", "mm", "Point spacing along X.").opt(json!(0.25)).min(0.001),
                 p("leave_radial", "number", "mm", "Stock to leave on the bar, radially (for a finish after it).").opt(json!(0.0)).typical(0.1).label("Radial"),
                 p("tolerance", "number", "mm", "Largest dip of a straight move below the surface.").opt(json!(0.005)).min(0.0001),
                 p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0),
                 feed(),
                 plunge(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tool's bottom goes into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 smoothing(),
             ],
@@ -534,9 +546,12 @@ fn types() -> Vec<OperationType> {
                     .slider(finish_slider()),
                 feed(),
                 plunge(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tool's bottom goes into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 p("y_offset", "number", "mm", "Most the tool stands off the axis in Y (at most the ball's radius) where the ball would cut with its tip. Empty: the ball's radius; 0: never.").auto().label("Y offset").adv(),
                 p("follow_walls", "boolean", "", "The levels on steep walls: Y varies along them (past the ball's radius), the tool turned to face each point of the wall (but for 15 degrees, off its tip) as far as the part lets it. Off: over the axis.").opt(json!(true)).label("Face the walls"),
+                p("lean", "choice", "", "With Face the walls: per_point, each point turned as far toward the wall as the part lets it, on its own (as before); smooth, the lean chosen along the whole pass at once, near the wall's, changing as little as it can from point to point, A's turn capped (fewer A swings, fewer moves).").choices(&["per_point", "smooth"]).opt(json!("per_point")).label("Lean"),
+                p("pose_check", "choice", "", "What the gouge check takes of the turned poses: ends, each pose where it ends (as before); between, also the moves between, cut into 1 degree steps where the tool turns more (the tip and A going as the machine takes them).").choices(&["ends", "between"]).opt(json!("ends")).label("Pose check"),
                 p("slope_shallow", "number", "deg", "Surfaces shallower than this (from square to the radius) are cut in rows.").opt(json!(35.0)).min(0.0).max(90.0).adv(),
                 p("slope_steep", "number", "deg", "Surfaces steeper than this are cut in levels at constant radius; between the two, whichever is shorter.").opt(json!(55.0)).min(0.0).max(90.0).adv(),
                 p("overlap", "number", "x tool radius", "How far the regions reach over each other.").opt(json!(0.3)).min(0.0).max(2.0).adv(),
@@ -546,6 +561,7 @@ fn types() -> Vec<OperationType> {
                 p("leave_axial", "number", "mm", "Stock to leave on the faces across the bar, along X (a ball tool).").opt(json!(0.0)).typical(0.1).label("Axial (X)").adv(),
                 p("no_profile", "boolean", "", "Without the tool's finish profile in this material.").opt(json!(false)).label("Without finish profile").adv(),
                 p("smoothing", "number", "mm", "Smoothing tolerance: fewer, smoother moves within it. Empty: a small part of the scallop; 0: off.").auto().min(0.0).adv(),
+                p("order", "choice", "", "The order the chains of levels on steep walls are cut in: nearest, the nearest next one at a time (as before); tour, a tour short as a whole (nearest next, then runs of chains moved to where they add least), less travel between them.").choices(&["nearest", "tour"]).opt(json!("nearest")).label("Order").adv(),
             ],
             tool_shapes: &["ball", "tapered_ball"],
             geometry: &["mesh", "profile", "axial_range"],
@@ -589,6 +605,7 @@ fn types() -> Vec<OperationType> {
                 p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
                 p("depth", "number", "mm", "How far below the edge the tip goes: the chamfer down the wall (across the top, times the tan of the V's half angle).").opt(json!(0.3)).min(0.01),
                 p("min_angle", "number", "deg", "An edge: where the faces turn by this much or more.").opt(json!(45.0)).min(5.0).max(175.0).label("Edge angle"),
+                p("order", "choice", "", "The order the edges are deburred in: nearest, as they were found (as before); tour, a tour short as a whole, each edge from whichever end is nearer, less travel between them.").choices(&["nearest", "tour"]).opt(json!("nearest")).label("Order").adv(),
                 p("sample_mm", "number", "mm", "Point spacing along the edges.").opt(json!(0.2)).min(0.02),
                 feed(),
                 plunge(),
@@ -728,6 +745,9 @@ fn types() -> Vec<OperationType> {
                 p("boundary_offset", "number", "mm", "Grow the faced area this far past its boundary (the picked faces' outlines, or the stock's); negative: shrink it.").opt(json!(0.0)),
                 p("outward_only", "boolean", "", "The boundary offset grows the picked outline outward only, not into its openings (where the part stands inside them).").opt(json!(false)),
                 p("clear_to_stock", "boolean", "", "Face everything of the stock at this depth, out to its edges (its corners too), round what of the part stands above it.").opt(json!(false)),
+                p("link", "choice", "", "How it gets from one cut to the next: retract, up to the safe height every time (as before); stay_down, along the floor where the way is already cleared, or a hop just over the cleared stock, up to the safe height only where neither is sure.").choices(&["retract", "stay_down"]).opt(json!("retract")).label("Links").adv(),
+                p("x_range", "vec2", "mm", "The faced area's X extent [from, to], in place of the stock's (not with a picked face); empty: the stock's.").auto(),
+                p("y_range", "vec2", "mm", "The faced area's Y extent [from, to], in place of the stock's (not with a picked face); empty: the stock's.").auto(),
                 feed(),
                 plunge(),
             ],
@@ -752,8 +772,13 @@ fn types() -> Vec<OperationType> {
                 p("step_down", "number", "mm", "Depth per level.").min(0.01),
                 p("stepover", "number", "", "Stepover as a fraction of the tool diameter (shaped pockets: at most 0.7, so the loops' corners leave nothing).").min(0.05).max(1.0),
                 p("ramp", "number", "deg", "A rectangle: down to each level back and forth along the first pass at this angle below the horizontal, instead of plunging (0: plunge).").opt(json!(0.0)).min(0.0).max(45.0),
+                p("slot_feed", "number", "", "A shaped pocket: the feed's share on a loop cut full width (each level's first, nothing beside it cut yet): 1 is the feed.").opt(json!(1.0)).min(0.1).max(1.0).adv(),
+                p("corner_relief", "choice", "", "Sharp inside corners the tool leaves round: none, a dogbone (into the corner along its bisector) or a T-bone (along one wall), so a part with square corners fits.").choices(&["none", "dogbone", "tbone"]).opt(json!("none")).adv(),
                 p("follow_floor", "picked", "", "The floor is the part's own, of any shape: each level cleared inside the outline only where the part is below it, down to the depth (set by picking a pocket whose floor is not flat).").opt(json!(false)),
                 p("adaptive", "boolean", "", "Adaptive clearing: down a helix (at the ramp's angle) and out to the walls at a steady load, the stepover's width (e.g. 0.1 to 0.2 of the tool, with a deeper step-down), then a lap of the walls.").opt(json!(false)),
+                p("rest_tool", "integer", "", "Rest machining: the number of the bigger tool an earlier pocket cleared this one with; only the corners and slots it could not reach are cut. 0: the whole pocket.").opt(json!(0)).min(0.0).adv(),
+                p("link", "choice", "", "How it gets from one cut to the next: retract, up to the safe height every time (as before); stay_down, along the floor where the way is already cleared, or a hop just over the cleared stock, up to the safe height only where neither is sure.").choices(&["retract", "stay_down"]).opt(json!("retract")).label("Links").adv(),
+                p("slots", "choice", "", "Adaptive: where it must slot (no way round), a straight full-width slot at a reduced feed, or trochoidal loops a stepover apart where there is room.").choices(&["straight", "trochoidal"]).opt(json!("straight")).adv(),
                 feed(),
                 plunge(),
                 smoothing(),
@@ -775,6 +800,8 @@ fn types() -> Vec<OperationType> {
                 p("depth", "number", "mm", "Hole depth below the top.").min(0.01),
                 p("top", "number", "mm", "Top (default: stock top).").opt(Value::Null),
                 p("peck", "number", "mm", "Depth per peck.").min(0.01),
+                p("chip_break", "number", "mm", "Chip breaking: after each peck back up only this much, out of the hole only at its bottom (0: out after every peck).").opt(json!(0.0)).min(0.0).adv(),
+                p("order", "choice", "", "The order the holes are drilled in: as given, or the shortest found (nearest first, then 2-opt).").choices(&["as_given", "shortest"]).opt(json!("as_given")).adv(),
                 p("retract", "number", "mm", "Clearance above the top between pecks.").min(0.0),
                 p("canned", "boolean", "", "Write the holes as a drilling canned cycle (G81, or G83 with pecks; R at the retract height) on a machine whose post has them, in a vise setup; else as the moves.").opt(json!(false)),
                 feed(),
@@ -795,6 +822,8 @@ fn types() -> Vec<OperationType> {
                 p("paths", "paths", "mm", "Closed outlines whose top edge is chamfered.").opt(json!([])),
                 p("side", "choice", "", "Outside: the part's outline or a boss (the material inside the outline); inside: a pocket's edge.").choices(&["outside", "inside"]).opt(json!("outside")),
                 p("holes", "points3", "mm", "Round holes to chamfer: [[x, y, diameter], ...].").opt(json!([])),
+                p("edges", "choice", "", "Outline: the paths and holes at one height; part: the part's own sharp edges with a face looking up, at any height (a vise).").choices(&["outline", "part"]).opt(json!("outline")).adv(),
+                p("min_angle", "number", "deg", "The part's edges: where the faces turn by this much or more.").opt(json!(45.0)).min(5.0).max(175.0).adv(),
                 p("width", "number", "mm", "The chamfer's width on the top face (0.2 to 0.5: a deburr).").min(0.01),
                 p("top", "number", "mm", "Top of the edges (default: stock top).").opt(Value::Null),
                 p("tip_clearance", "number", "mm", "How much deeper the V-bit's point goes than the chamfer needs (the cone cuts, not the point).").opt(json!(0.2)).min(0.0),
@@ -877,14 +906,29 @@ fn types() -> Vec<OperationType> {
                 p("depth", "number", "mm", "Depth below the top.").min(0.01),
                 p("top", "number", "mm", "Top (default: stock top).").opt(Value::Null),
                 p("step_down", "number", "mm", "Depth per pass.").min(0.01),
+                p("spiral", "boolean", "", "One continuous ramp down round the outline (at most the step down a lap), then a lap at the bottom, instead of a lap at each level; with tabs down to their top so. Picking a wall turns it on.").opt(json!(false)),
                 p("direction", "choice", "", "Climb (the usual on a rigid machine) or conventional milling, spindle clockwise; new operations take the machine's preference.").choices(&["climb", "conventional"]).opt(json!("climb")),
                 p("tabs", "integer", "", "Tabs left to hold the part (0: none), evenly round the outline.").opt(json!(0)).min(0.0).max(64.0),
                 p("tab_at", "numbers", "", "Tabs placed by hand (a click on the outline in the 3D view): each a fraction of the way round the outline as written, so it stays put when replanned or the model is replaced.").opt(json!([])),
+                p("tab_place", "choice", "", "Where the tabs go: evenly round the outline from its start, or auto: as near those places as can be, clear of the corners and of where the cut comes down.").choices(&["even", "auto"]).opt(json!("even")).adv(),
                 p("tab_width", "number", "mm", "Length of each tab along the outline.").opt(json!(4.0)).min(0.1),
                 p("tab_height", "number", "mm", "Height of each tab above the bottom of the cut.").opt(json!(1.0)).min(0.05),
                 p("lead_in", "number", "mm", "Lead-in: a quarter arc of this radius from the waste side onto the contour, tangent to it, instead of plunging on it (0: none; new operations: the tool's radius).").opt(json!(0.0)).min(0.0),
                 p("lead_out", "number", "mm", "Lead-out: a quarter arc of this radius off the contour to the waste side (0: none).").opt(json!(0.0)).min(0.0),
                 p("boundary_offset", "number", "mm", "Move the contour this far out from the outline (negative: in), beyond the tool's radius: a hole cut bigger, an outline left bigger. The tabs move with it.").opt(json!(0.0)),
+                p("corners", "choice", "", "The corners the tool goes round (an outline's, a hole's inside ones): Sharp, out to where the offsets meet and back; Round, an arc about the corner (the same cut, shorter, no sharp turn, written as G2/G3).").choices(&["sharp", "round"]).opt(json!("sharp")).label("Corners").adv(),
+                p("link", "choice", "", "How it gets from one cut to the next: retract, up to the safe height every time (as before); stay_down, along the floor where the way is already cleared, or a hop just over the cleared stock, up to the safe height only where neither is sure.").choices(&["retract", "stay_down"]).opt(json!("retract")).label("Links").adv(),
+                p("ramp", "number", "deg", "Down to each level along the contour itself at this angle below the horizontal, instead of plunging (0: plunge; not with a lead-in). With Spiral on too, the ramp wins: each level down at this angle, then a lap at depth.").opt(json!(0.0)).min(0.0).max(45.0).label("Ramp").adv(),
+                p("xy_passes", "integer", "", "Passes side by side at each level, from the waste side in (1: one). Outside or inside.").opt(json!(1)).min(1.0).max(20.0).label("XY passes").adv(),
+                p("xy_stepover", "number", "mm", "Distance between those passes. Empty: 0.4 of the tool's diameter.").auto().min(0.01).label("XY stepover").adv(),
+                p("finish_pass", "number", "mm", "Stock the levels leave on the wall, taken off afterwards in one pass at the full depth (0: none). Outside or inside.").opt(json!(0.0)).min(0.0).label("Finishing pass").adv(),
+                p("spring_pass", "boolean", "", "The last pass round again at the full depth (what the tool's spring left).").opt(json!(false)).label("Spring pass").adv(),
+                p("lead_overlap", "number", "mm", "On past the start by this much before leaving, so the start leaves no mark (0: none).").opt(json!(0.0)).min(0.0).label("Overlap").adv(),
+                p("tab_ramp", "number", "deg", "Up onto each tab and down from it at this angle (0: straight up and down): tabs wider at the foot.").opt(json!(0.0)).min(0.0).max(80.0).label("Tab ramp").adv(),
+                p("open", "boolean", "", "The path is open: traced on it (side on), each level back the way the last came.").opt(json!(false)).label("Open path").adv(),
+                p("order", "choice", "", "Several regions: Region, each to its full depth in turn; Level, every region's level before any goes deeper, so a thin wall between two (a tube's outside and its bore) is cut on both sides a level at a time. With tabs: by region.").choices(&["region", "level"]).opt(json!("region")).label("Order").adv(),
+                p("slot_feed", "number", "", "The feed's share round the contour (cut full width): 1 is the feed.").opt(json!(1.0)).min(0.1).max(1.0).adv(),
+                p("corner_relief", "choice", "", "Sharp inside corners the tool leaves round: none, a dogbone (into the corner along its bisector) or a T-bone (along one wall), so a part with square corners fits.").choices(&["none", "dogbone", "tbone"]).opt(json!("none")).adv(),
                 feed(),
                 plunge(),
                 smoothing(),
@@ -934,11 +978,16 @@ fn types() -> Vec<OperationType> {
                 let mut ps = raster_params();
                 // (Kiri:Moto set, K5) rings in from the area's edge
                 if let Some(pp) = ps.iter_mut().find(|p| p.name == "pattern") {
-                    *pp = p("pattern", "choice", "", "Back and forth linked at depth, every pass the same way, or rings: offsets stepping in from the area's edge (the X and Y ranges, or the faces picked), each dropped onto the surface.").choices(&["zigzag", "one_way", "rings"]);
+                    *pp = p("pattern", "choice", "", "Back and forth linked at depth, or every pass the same way; a finish also: spiral (out from the range's middle), radial (spokes from it), morph (a spiral keeping the range's shape) or rings (offsets stepping in from the area's edge: the X and Y ranges, or the faces picked, each dropped onto the surface).").choices(&["zigzag", "one_way", "spiral", "radial", "morph", "rings"]);
                 }
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
+                ps.insert(at, p("links", "choice", "", "Picked faces: from where a pass leaves them to where the next comes back, up to the safe height and down (lift) or along their edge at depth where that is quicker (coast).").choices(&["lift", "coast"]).opt(json!("lift")).adv());
+                ps.insert(at, p("skip_flats", "boolean", "", "Leave out the flats (where the tool rests on a level face): a flat finish does them (waterline Flat finish, a face).").opt(json!(false)).adv());
                 ps.insert(at, p("lead_in", "number", "mm", "Lead-in: each pass comes onto the surface from this high above it, down along the pass at the ramp angle, instead of plunging onto it (0: plunge).").opt(json!(0.0)).min(0.0));
                 ps.insert(at, p("rest_tool", "integer", "", "Rest finishing: the number of the earlier finish's (larger) tool; the passes cut only where it could not reach (corners, fillets); 0: everywhere.").opt(json!(0)).min(0.0));
+                ps.insert(at + 1, p("rest_mode", "choice", "", "Rest finishing's passes: parallel rows, or along the corners (loops round where the larger tool could not reach, the last a pencil pass down their middle).").choices(&["parallel", "corner"]).opt(json!("parallel")).adv());
+                // (survey item 21) the shallow side of a steep/shallow split
+                ps.push(p("max_slope", "number", "deg", "Only where the surface is at most this steep (from the horizontal): the shallow side of a split with a waterline whose min_slope is a few degrees less; 0: everywhere.").opt(json!(0.0)).min(0.0).max(90.0).adv());
                 let after = ps.iter().position(|p| p.name == "scallop").map_or(ps.len(), |k| k + 1);
                 ps.insert(after, p("ra", "number", "um", "Target roughness Ra (microns): sets the scallop from it, less the feed marks at this feed and spindle speed (an estimate; ball or V-bit). 0: the scallop or stepover as set.").opt(json!(0.0)).min(0.0).adv());
                 ps
@@ -960,6 +1009,10 @@ fn types() -> Vec<OperationType> {
                     .collect();
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("min_slope", "number", "deg", "Only where the surface is at least this steep (from the horizontal); 0: everywhere.").opt(json!(30.0)).min(0.0).max(90.0));
+                ps.insert(at + 1, p("scallop", "number", "mm", "Levels from a scallop height: each as far below the last as the shallowest wall between them allows for this scallop, the step-down at most; 0: the step-down apart.").opt(json!(0.0)).min(0.0).adv());
+                ps.insert(at + 2, p("flat_levels", "boolean", "", "A level at the height of each flat area too, so the wall is finished down to it.").opt(json!(false)).adv());
+                ps.insert(at + 3, p("flat_finish", "boolean", "", "Finish the flat areas as well, at their height, in passes across them.").opt(json!(false)).adv());
+                ps.insert(at + 4, p("flat_stepover", "number", "mm", "The flat finish's stepover; 0: 0.4 of the tool.").opt(json!(0.0)).min(0.0).adv());
                 ps
             },
             tool_shapes: &["ball", "flat", "tapered_ball"],
@@ -985,6 +1038,7 @@ fn types() -> Vec<OperationType> {
                     .slider(finish_slider()),
                 feed(),
                 plunge(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tool's bottom goes into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 p("slope_shallow", "number", "deg", "Surfaces shallower than this (from the horizontal) are cut in rows.").opt(json!(35.0)).min(0.0).max(90.0).adv(),
                 p("slope_steep", "number", "deg", "Surfaces steeper than this are cut in levels; between the two, whichever is shorter.").opt(json!(55.0)).min(0.0).max(90.0).adv(),
@@ -995,6 +1049,7 @@ fn types() -> Vec<OperationType> {
                 p("leave_z", "number", "mm", "Stock to leave on the surface, up.").opt(json!(0.0)).typical(0.1).label("Floors (Z)").adv(),
                 p("no_profile", "boolean", "", "Without the tool's finish profile in this material (the finish test's own operations).").opt(json!(false)).label("Without finish profile").adv(),
                 p("smoothing", "number", "mm", "Smoothing tolerance: fewer, smoother moves within it. Empty: a small part of the scallop; 0: off.").auto().min(0.0).adv(),
+                p("order", "choice", "", "The order the chains of levels on steep walls are cut in: nearest, the nearest next one at a time (as before); tour, a tour short as a whole (nearest next, then runs of chains moved to where they add least), less travel between them.").choices(&["nearest", "tour"]).opt(json!("nearest")).label("Order").adv(),
             ],
             tool_shapes: &["ball", "tapered_ball", "flat"],
             geometry: &["mesh"],
@@ -1008,6 +1063,7 @@ fn types() -> Vec<OperationType> {
             group: "roughing",
             params: {
                 let mut ps = raster_params();
+                ps.retain(|p| p.name != "descents");
                 // adaptive: a steady load, from the outside in or a helix out
                 if let Some(pp) = ps.iter_mut().find(|p| p.name == "pattern") {
                     *pp = p("pattern", "choice", "", "Back and forth linked at depth, every pass the same way, or adaptive: a steady load (the stepover's width, e.g. 0.1 to 0.2 of the tool with a deep step-down) following the material's edge.").choices(&["zigzag", "one_way", "adaptive"]);
@@ -1023,10 +1079,23 @@ fn types() -> Vec<OperationType> {
                 // before the feeds
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("rest", "boolean", "", "Rest roughing (vise): cut only where the operations before it in the setup left material, e.g. a smaller tool after a larger one.").opt(json!(false)));
+                // (Kiri:Moto set, K3) a clean side wall from the roughing itself, inside only,
+                // through-holes left
+                let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
+                ps.insert(at, p("cut_out", "boolean", "", "Vise: end with a pass round the outside of the part at every level (its stock to leave this roughing's), so the side walls come out clean.").opt(json!(false)).label("Cut-out pass"));
+                ps.insert(at + 1, p("inside_only", "boolean", "", "Vise: clear only inside the part's outline seen from above (its pockets and what stands inside its outside edge), not the stock round it.").opt(json!(false)).label("Inside the part only"));
+                ps.insert(at + 2, p("omit_through", "boolean", "", "Vise: leave the part's through-holes uncut (for a drill or a later operation).").opt(json!(false)).label("Skip through-holes"));
+                // (survey item 26) the terraces a deep step-down leaves on shallow slopes
+                let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
+                ps.insert(at, p("rest_step", "number", "mm", "Adaptive: after the levels, rest levels this far apart between them, cutting only the terraces the levels left on shallow slopes (up to a step-down thick); 0: none.").opt(json!(0.0)).min(0.0).label("Rest levels").adv());
                 // (Mar's impeller) on the 4th axis: several angles in turn, indexed 3+1
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("indexes", "numbers", "deg", "4th axis: rough at each of these A angles in turn (indexed 3+1: the tool upright, Y used), adaptive, from the stock the angles before left; empty: one angle (index_a).").opt(json!([])));
                 ps.insert(at + 1, p("index_count", "integer", "", "4th axis, no indexes given: that many angles equally apart, the first where the part is lowest (between its blades); 0: none.").opt(json!(0)).min(0.0));
+                // (survey item 15) feed from engagement
+                ps.push(p("mrr_cap", "number", "mm3/s", "Vise: set each cut's feed for this removal rate from the stock it really takes (a third of the feed to twice it, faster in air); 0: the feed as given.").opt(json!(0.0)).min(0.0).adv());
+                // (survey item 16) short links
+                ps.push(p("short_links", "boolean", "", "Vise: a link between cuts less than three tool diameters apart rises only 1 mm over the stock left between them, not to the safe height.").opt(json!(false)).adv());
                 ps
             },
             tool_shapes: &["flat", "ball", "tapered_ball"],
@@ -1048,7 +1117,9 @@ fn types() -> Vec<OperationType> {
                 p("paths", "paths", "mm", "Polylines to follow, e.g. imported from an SVG.").opt(json!([])),
                 p("depth", "number", "mm", "Depth below the surface.").min(0.001),
                 p("top", "number", "mm", "Surface: Z on a vise (default: stock top), radius on a rotary setup (default: stock radius).").opt(Value::Null),
+                p("project", "boolean", "", "On a vise: onto the part, each point its depth below where the tool rests on the part there (curved and sloped faces), not below a flat top.").opt(json!(false)).label("Project onto the part").adv(),
                 p("step_down", "number", "mm", "Depth per pass.").min(0.001),
+                p("link", "choice", "", "How it gets from one cut to the next: retract, up to the safe height every time (as before); stay_down, along the floor where the way is already cleared, or a hop just over the cleared stock, up to the safe height only where neither is sure.").choices(&["retract", "stay_down"]).opt(json!("retract")).label("Links").adv(),
                 feed(),
                 plunge(),
                 ramp(),
@@ -1074,9 +1145,15 @@ fn types() -> Vec<OperationType> {
                 p("text_weight", "number", "", "Letter weight: pen width as a fraction of the cap height.").opt(json!(crate::engrave::OUTLINE_WEIGHT)).min(0.01).max(0.45),
                 p("max_depth", "number", "mm", "Deepest cut (wide areas get a flat floor).").min(0.01),
                 p("top", "number", "mm", "Surface: Z on a vise (default: stock top), radius on a rotary setup (default: stock radius).").opt(Value::Null),
+                p("project", "boolean", "", "On a vise: onto the part, each point its depth below where the tool rests on the part there (curved and sloped faces), not below a flat top.").opt(json!(false)).label("Project onto the part").adv(),
                 p("stepover", "number", "mm", "Distance between rows.").min(0.005),
                 p("sample", "number", "mm", "Point spacing along a row.").min(0.005),
                 p("tolerance", "number", "mm", "Largest dip of a straight move below the carved surface.").opt(json!(0.005)).min(0.0001),
+                p("link", "choice", "", "How it gets from one cut to the next: retract, up to the safe height every time (as before); stay_down, along the floor where the way is already cleared, or a hop just over the cleared stock, up to the safe height only where neither is sure.").choices(&["retract", "stay_down"]).opt(json!("retract")).label("Links").adv(),
+                p("vcarve_pattern", "choice", "", "Rows across the shape, or offset: loops round its outline, the walls and corners cut along.").choices(&["raster", "offset"]).opt(json!("raster")).adv(),
+                p("inlay", "choice", "", "Inlays: none (the pocket, female), or male: the plug, cut outside the outline to fit the pocket upside down.").choices(&["none", "male"]).opt(json!("none")).adv(),
+                p("start_depth", "number", "mm", "Male plug: its depth at the outline (the plug above that is left proud, sawn off after glueing).").opt(json!(0.0)).min(0.0).adv(),
+                p("glue_gap", "number", "mm", "Male plug: its walls this far in from the outline, room for the glue.").opt(json!(0.0)).min(0.0).adv(),
                 feed(),
                 plunge(),
                 ramp(),
@@ -1145,6 +1222,41 @@ fn tool_kind(s: &ToolShape) -> &'static str {
     }
 }
 
+/// An operation's JSON as the engine reads it (its [`crate::job::Operation`]) and writes it back.
+fn engine_round_trip(op: &Value) -> Option<Value> {
+    serde_json::from_value::<crate::job::Operation>(op.clone())
+        .ok()
+        .and_then(|o| serde_json::to_value(o).ok())
+}
+
+/// Whether the engine reads `key` of an operation the registry has no field for (its job
+/// struct's own field: picked `faces` on the 3D and rotary finishes, `flat_levels` on 3D
+/// roughing; the operations' own source, so the check cannot drift from it): set to a value
+/// unlike its default, it is still there once read and written back.
+fn engine_reads(op: &Value, key: &str) -> bool {
+    let Some(v) = op.get(key) else { return false };
+    let probe = match v {
+        Value::Bool(_) => Value::Bool(true),
+        Value::Number(n) => json!(n.as_f64().unwrap_or(0.0) + 0.5),
+        Value::Array(a) if a.is_empty() => return false,
+        _ => v.clone(),
+    };
+    let mut q = op.clone();
+    q[key] = probe;
+    engine_round_trip(&q).is_some_and(|r| r.get(key).is_some())
+}
+
+/// Whether the engine takes this value of a choice the registry does not list (an alias of one
+/// it does: rotary finishing's "line", rotary parallel's name for "along"): the operation is
+/// read with it, and is not with a value nobody takes.
+fn engine_accepts(op: &Value, key: &str) -> bool {
+    let mut q = op.clone();
+    q[key] = json!("\u{1}not a choice");
+    op.get(key).is_some_and(Value::is_string)
+        && engine_round_trip(op).is_some()
+        && engine_round_trip(&q).is_none()
+}
+
 /// The operation types whose picks become a `faces` list on the operation itself (see
 /// [`crate::pickables::apply`]), not a faces selection in its geometry.
 const PICKED_FACES: [&str; 3] = ["rotary_wall", "rotary_deburr", "rotary_pocket"];
@@ -1165,7 +1277,11 @@ pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
         // (their picks write the faces into the operation itself, not a faces selection: no
         // field in the form, but theirs; the page showed "unknown parameter" under every pick)
         let picked_faces = k == "faces" && PICKED_FACES.contains(&kind);
-        if !COMMON.contains(&k.as_str()) && !picked_faces && !t.params.iter().any(|p| p.name == k) {
+        if !COMMON.contains(&k.as_str())
+            && !picked_faces
+            && !t.params.iter().any(|p| p.name == k)
+            && !engine_reads(op, k)
+        {
             out.push(format!("{kind}: unknown parameter {k:?}"));
         }
     }
@@ -1240,7 +1356,7 @@ pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
                     .all(|r| r.get("depth").is_some_and(Value::is_number))
             }),
             _ => true,
-        };
+        } || p.kind == "choice" && engine_accepts(op, p.name);
         if !ok {
             out.push(format!(
                 "{kind}: {} should be {}",
@@ -2014,8 +2130,10 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                         v.insert("sample".into(), json!(nice((0.05 * d).max(0.05), 0.01)));
                         v.insert("leave_z".into(), json!(0.0));
                         v.insert("min_slope".into(), json!(30.0));
+                        // (survey item 30) the levels from a scallop: off
+                        v.insert("scallop".into(), json!(0.0));
                         // levels, not passes: no pass direction, pattern or spacing
-                        for k in ["angle", "pattern", "stepover", "scallop"] {
+                        for k in ["angle", "pattern", "stepover"] {
                             v.remove(k);
                         }
                     } else if kind == "rough3d" {
@@ -2141,9 +2259,9 @@ fn raster_params() -> Vec<ParamSpec> {
             "pattern",
             "choice",
             "",
-            "Back and forth linked at depth, or every pass the same way.",
+            "Back and forth linked at depth, or every pass the same way; a finish also: spiral (out from the range's middle), radial (spokes from it) or morph (a spiral keeping the range's shape).",
         )
-        .choices(&["zigzag", "one_way"]),
+        .choices(&["zigzag", "one_way", "spiral", "radial", "morph"]),
         p(
             "direction",
             "choice",
@@ -2207,6 +2325,7 @@ fn raster_params() -> Vec<ParamSpec> {
         .min(0.0001),
         feed(),
         plunge(),
+        p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tip goes down into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
         ramp(),
         smoothing(),
     ]
@@ -2404,6 +2523,30 @@ G0 Z16
             assert_eq!(defaults(kind, &cx).unwrap()["tool"], json!(3), "{kind}");
         }
         assert_eq!(defaults("rotary_rough", &cx).unwrap()["tool"], json!(1));
+        // (ops check flagged what the engine reads: picked faces on the rotary finishes,
+        // rotary finishing's pattern "line"; read from the operations' own structs now) taken,
+        // and a key nothing reads, a choice nobody takes, still flagged
+        for kind in ["rotary_finish", "rotary_flowline"] {
+            let mut v = defaults(kind, &cx).unwrap();
+            v["faces"] = json!(["f1"]);
+            if kind == "rotary_finish" {
+                v["pattern"] = json!("line");
+            }
+            assert!(check(&v, None).is_empty(), "{kind}: {:?}", check(&v, None));
+            v["no_such_field"] = json!(true);
+            if kind == "rotary_finish" {
+                v["pattern"] = json!("nope");
+            }
+            let errs = check(&v, None).join("; ");
+            assert!(
+                errs.contains("unknown parameter \"no_such_field\""),
+                "{errs}"
+            );
+            assert!(
+                kind != "rotary_finish" || errs.contains("pattern should be one of"),
+                "{errs}"
+            );
+        }
         let turn = defaults("rotary_turning", &cx).unwrap();
         assert_eq!(
             (
@@ -2529,9 +2672,5 @@ G0 Z16
                 "{kind}: {errs:?}"
             );
         }
-        let v = json!({"type": "rotary_flowline", "faces": ["f1"]});
-        assert!(check(&v, None)
-            .iter()
-            .any(|e| e.contains("unknown parameter \"faces\"")));
     }
 }

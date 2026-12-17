@@ -1187,3 +1187,24 @@ operations = ["top"]
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// (`ops check` flagged what the engine reads: picked "faces" on 3D raster finishing, rotary
+/// finishing and rotary flowline, "flat_levels" on 3D roughing, rotary finishing's pattern
+/// "line"; the page showed them in red) projects that use them check clean.
+#[test]
+fn ops_check_takes_what_the_engine_reads() {
+    for f in [
+        "tests/fixtures/coast/coast_before_after.marcam",
+        "tests/fixtures/flats/flats_before_after.marcam",
+        "tests/fixtures/leaning_fins/coverage_before_after.marcam",
+        "tests/fixtures/picked_contact/contact_before_after.marcam",
+        "tests/fixtures/twisted_blades/field_passes_before_after.marcam",
+    ] {
+        let o = bin().args(["ops", "check", f]).output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(
+            o.status.success() && out.contains(" 0 problem(s)"),
+            "{f}: {out}"
+        );
+    }
+}

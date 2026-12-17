@@ -108,6 +108,9 @@ export const RECIPES = {
     await op(app, "3D waterline finishing", T.flat25, [], { min_slope: 0, step_down: 2 });
     // K1 after: Outline, nothing picked
     await op(app, "Outline (3-axis)", T.flat25, [], { step_down: 2 });
+    // K3 before: 3D roughing as it was; after: with its cut-out pass, the holes left
+    await op(app, "3D roughing", T.flat25, [], { step_down: 2 });
+    await op(app, "3D roughing", T.flat25, [], { step_down: 2, cut_out: true, omit_through: true });
     // K5 before: the pocket's surface finished in rows; after: in rings from its edge in
     await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)"], { pattern: "zigzag" });
     await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)"], { pattern: "rings" });
