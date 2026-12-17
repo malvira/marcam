@@ -61,9 +61,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | G-code operation: verbatim lines alone between operations (survey item 50, from Kiri:Moto) | on branch feature/survey-50-gcode-op, for Mar to review (2026-12-10) |
 | Outline op: the part's walls at every step-down, nothing picked (Kiri:Moto set, K1) | done (2026-12-17, v9.2.0) |
 | 3D roughing's cut-out pass, inside the outline only, through-holes skipped (Kiri:Moto set, K3) | done (2026-12-17, v9.3.0) |
-| Setup tabs left by every cut-out: outline, outside contour (Kiri:Moto set, K8; engine, project file and the setup's Tabs line in the app, Mar 2026-12-14; 3D roughing's cut-out not yet: its raster must keep out of the tabs to the block's edge) | done (2026-12-17, v9.8.0) |
-
 | Trace op: picked edges, open or closed, at any heights (Kiri:Moto set, K2) | done (2026-12-17, v9.4.0) |
+| Setup tabs left by every cut-out: outline, outside contour (Kiri:Moto set, K8; engine, project file and the setup's Tabs line in the app, Mar 2026-12-14; 3D roughing's cut-out not yet: its raster must keep out of the tabs to the block's edge) | done (2026-12-17, v9.8.0) |
 
 | Material left by point vectors, `left3d --vectors` (survey item 22) | on branch feature/survey-22-pvec, for Mar to review (2026-12-10) |
 | Holder check by tool profile (survey item 24) | measured, parked (2026-12-10): the holder/shank contacts are 0.57 s of a 25 s impeller run |
