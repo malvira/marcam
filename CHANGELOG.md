@@ -16,6 +16,10 @@
   (drafted wall, foot fillet, filleted pocket, dome, two through-holes, an open slot, a sloped
   corner chamfer) for the Kiri:Moto set's operations, with its project beside it.
 
+### No "Generate to plan" card while an opened project plans (2026-12-17)
+
+Opening a project showed a dashed card over the 3D view, "Opened <name>. Generate to plan its toolpaths." with a Generate button, until the background plan finished (25 s on Mar's impeller-17), though the plan had already started by itself. With Update automatically on the card no longer shows; with it off the card stays, as the way to plan (usereye's "saved with its toolpaths": no such card at any time while the plate opens).
+
 ### Warnings and errors in one bar under the views (2026-12-16)
 
 Mar asked for all the warning boxes to go somewhere else: at the bottom, under an accordion, its badges the number of warnings and errors, the list when it is opened. The coloured boxes of the results (the verifier's line, the machine limits, cuts into the part, the planner's warnings, the holder check's near miss or collision, overloaded bites, rapids that graze or go through the stock) are now in one bar under the 3D view. Folded it is one line: a red badge with the number of errors, an amber one with the number of warnings, or a green "0 issues". A click opens it to every box as before (their entries, their folds and their links into the playback); another folds it again. The plain lines (the program, its lines and tool, the estimated time, the gouge check's and the simulated stock's numbers, "Machine limits: OK", "Holder/shank check: clear") stay above the view. usereye's "the warnings and errors bar", in light and in dark, in the fast suite.

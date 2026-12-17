@@ -14647,7 +14647,7 @@ try {
       await S("Page.navigate", { url });
       await appUp();
       await sleep(1000);
-      await read("(() => { window.confirm = () => true; window.__marcam.__statuses = []; const st = document.getElementById('status'); new MutationObserver(() => window.__marcam.__statuses.push(st.textContent)).observe(st, { childList: true, characterData: true, subtree: true }); return true; })()");
+      await read("(() => { window.confirm = () => true; window.__marcam.__statuses = []; const st = document.getElementById('status'); new MutationObserver(() => window.__marcam.__statuses.push(st.textContent)).observe(st, { childList: true, characterData: true, subtree: true }); window.__marcam.__banner = null; new MutationObserver(() => { const e = document.getElementById('emptyState'); if (e && /Generate/.test(e.textContent)) window.__marcam.__banner ||= e.textContent.trim(); }).observe(document.body, { childList: true, subtree: true }); return true; })()");
       const t0 = Date.now();
       {
         const doc = await S("DOM.getDocument");
@@ -14659,12 +14659,16 @@ try {
       await waitFor(atRest, "opened and at rest", 240000 * SLACK);
       await settled();
       const ms = Date.now() - t0;
-      return { ms, states: await states(), box: await read("document.getElementById('saveToolpaths').checked"),
+      return { ms, states: await states(), box: await read("document.getElementById('saveToolpaths').checked"), banner: await read("window.__marcam.__banner"),
         said: (await read("JSON.stringify(window.__marcam.__statuses)").then(JSON.parse)).filter((s) => /planned/i.test(s)).slice(-3) };
     };
     const a = await reopen(withPaths);
     await shot("paths_reopened");
     const reused = a.said.some((s) => /planned 0 operations, \d+ unchanged/.test(s));
+    // (Mar, 2026-12-17: "this banner needs to go") no "Opened ... Generate to plan its toolpaths."
+    // card with a Generate button while it opens: it plans by itself
+    check("a project opened (Update automatically on): no \"Generate to plan\" card nor Generate button over the view at any time while it opens",
+      a.banner === null && (await read("!document.getElementById('emptyGenerate')")), JSON.stringify({ banner: a.banner }));
     check(`saved with "Include toolpaths", opened again: every operation shows as it was (planned, op4 paused, op5 held) without being planned again ("planned 0 operations"), in ${(a.ms / 1000).toFixed(1)} s, the box still ticked`,
       JSON.stringify(a.states) === JSON.stringify(before) && reused && a.box === true, JSON.stringify({ before, a }));
     // an edit after it: that operation planned again (the paths kept are no longer its own)
