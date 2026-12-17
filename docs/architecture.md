@@ -646,7 +646,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 | File | What |
 | --- | --- |
-| `app.js` | state, workers, live planning, results, the 3D scene |
+| `app.js` | state, workers, live planning, results, the 3D scene; the results' plain lines above the view (`#summary`), their warnings and errors in the bar under it (`#issues`, `showIssues`: folded, counts in badges; errors are the verifier's issues, machine limits of severity error, each cut into the part, a holder collision or a check that could not run, rapids through the stock; warnings the other limits, each planner warning, a holder near miss, each overloaded operation, rapids that graze) |
 | `tree.js` | the project tree, operation forms (from the registry), picking |
 | `project.js`, `setupdialog.js`, `stockpane.js`, `fixturepresets.js` | open, save, import, setups, stock (a file's too: kept with the part files and saved in the bundle, its box asked of the engine as the project is written, `fileStockBoxes` in `app.js`), part and fixture (its presets kept in the browser, `marcam.fixtures`: copied into a project when picked, never linked; the engine never sees them) |
 | `stl.js`, `stl-worker.js` | STL files: binary ones written (`encodeStl`), ASCII ones read a piece at a time (`parseAsciiStl`); a part's ASCII STL read in a worker of its own and kept as a binary one (`asciiToBinary` in `project.js`), on import, replace, a stock's file and a project's part files |

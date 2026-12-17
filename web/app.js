@@ -1046,6 +1046,7 @@ function clearResults(msg, actions = ["add"]) {
   $("tabs").innerHTML = "";
   // (Mar: "No setups yet" and its button, nothing else; a setup's part is loaded on its Part line)
   const btn = { add: '<button type="button" data-empty="add" class="primary">+ Add setup</button>', import: '<button type="button" data-empty="import" class="primary">Import STL...</button>', open: '<button type="button" data-empty="open">Open project...</button>', generate: '<button type="button" data-empty="generate" class="primary" id="emptyGenerate">Generate</button>' };
+  showIssues("", "");
   $("summary").innerHTML = msg ? `<div class="empty-state" id="emptyState">${msg}<br>${actions.map((k) => btn[k]).join("")}</div>` : "";
   $("gcode").value = "";
   $("codeInfo").textContent = "";
@@ -2020,6 +2021,13 @@ function moveOfLine(p, line) {
   return lo < a.length ? lo : null;
 }
 
+/** The holder check: its plain "clear" line (`ok`, in the summary) or its box (`box`, in the
+ * warnings and errors bar). */
+function collisionSplit(c, prog) {
+  const html = collisionHtml(c, prog);
+  return c && !c.error && !c.count && !c.near ? { ok: html, box: "" } : { ok: "", box: html };
+}
+
 function collisionHtml(c, prog) {
   const esc = (x) => String(x ?? "").replace(/[&<>]/g, (k) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[k]);
   if (!c) return "";
@@ -2035,6 +2043,23 @@ function collisionHtml(c, prog) {
   // (by operation, what clears it: the flute length, the stickout)
   for (const n of (c.needs || []).filter((x) => x.said).reverse()) rows.unshift(`<li class="holder-need">${esc(n.op)} ${esc(n.kind)}: ${n.count} move(s). ${esc(n.said)} to clear</li>`);
   return foldHtml(`${state.result?.programs?.[prog]?.name}|holder`, "issues bad", "holderCheck", `Holder/shank collision: ${c.count}${c.more ? "+" : ""} move(s), deepest ${c.max_depth.toFixed(3)} mm`, rows);
+}
+
+/** The warnings and errors bar under the views (#issues): its badges and, unfolded, its boxes;
+ * folded or unfolded as the person left it, and not redrawn when nothing changed. Empty: hidden. */
+function showIssues(html, badges) {
+  const bar = $("issues");
+  bar.classList.toggle("hidden", !html);
+  const list = $("issuesList"), b = $("issuesBadges");
+  if (b.__html !== badges) {
+    b.innerHTML = badges;
+    b.__html = badges;
+  }
+  if (list.__html !== html || list.innerHTML !== list.__set) {
+    list.innerHTML = html;
+    list.__html = html;
+    list.__set = list.innerHTML;
+  }
 }
 
 function renderTabs() {
@@ -2083,6 +2108,7 @@ function selectTab(i) {
   for (const b of $("tabs").children) b.setAttribute("aria-selected", String(+b.dataset.index === i));
   // (a setup with no operation yet: nothing planned for it)
   if (!p) {
+    showIssues("", "");
     $("summary").innerHTML = '<div class="muted">This setup has no operations yet: add one in the project tree.</div>';
     // (Mar's carry-through: the setup before's toolpaths and simulated stock stayed drawn
     // over this one's, hiding its carried piece) nothing of another setup's left on screen
@@ -2105,31 +2131,45 @@ function selectTab(i) {
   // click on one)
   // (the stock's numbers' line held for them, dashed, until they land: the view under it not
   // pushed down a line beneath the pointer, a press on its toolbar landing where it was aimed)
-  const summaryHtml = `
-    ${state.stale && document.body.classList.contains("stale") ? '<div class="stale-banner" id="staleBanner">Out of date: the project changed since these results were made. <button type="button" id="staleRegen">Generate again</button></div>' : ""}
-    <div><strong>${esc(p.title)}</strong> &middot; <span id="lineCount">${p.lines.toLocaleString("en")}</span> lines
-      &middot; ${state.result.machine}${p.tool ? ` &middot; T${p.tool[0]} ${esc(p.tool[1])}` : ""}</div>
+  // (Mar, 2026-12-16: "all the warning boxes ... at the bottom under an accordion", the count of
+  // each in a badge on its bar) the verifier's, the machine limits', the gouge, warning, holder,
+  // overload and rapid boxes go to #issues under the views; the plain lines stay up here
+  const lim0 = limitsSplit(p.name, esc);
+  const col0 = collisionSplit(p.collisions, i);
+  const gougeWs = (p.warnings || []).filter((w) => /^GOUGE: /.test(w));
+  const toolWs = (p.warnings || []).filter((w) => !/^GOUGE: /.test(w));
+  const hold = p.collisions;
+  const nErr = p.issues.length + lim0.errors + gougeWs.length + (hold?.error || hold?.count ? 1 : 0) + (sim && sim.rapid_hits && sim.rapid_moves?.length ? 1 : 0);
+  const nWarn = lim0.warnings + toolWs.length + (hold && !hold.error && !hold.count && hold.near ? 1 : 0) + (sim && sim.heavy?.length ? sim.heavy.length : 0) + (sim && sim.rapid_grazes ? 1 : 0);
+  const issuesHtml = `
     ${
       p.issues.length
         ? foldHtml(`${p.name}|verifier`, "issues bad", "verifierIssues", `${p.issues.length} verifier issue(s)`, p.issues.slice(0, 200).map((s) => jumpLi(i, moveOfLine(p, +(/line (\d+)/.exec(s)?.[1] || 0)), esc(s))))
         : '<div class="issues ok">Verifier: 0 issues (no fast plunges, no low rapids)</div>'
     }
-    ${limitsHtml(p.name, esc)}
-    ${p.warnings?.some((w) => /^GOUGE: /.test(w)) ? `<div class="error" id="gougeErrors">${p.warnings.filter((w) => /^GOUGE: /.test(w)).map((w) => `<div>${esc(w.replace(/^GOUGE: /, "Cuts into the part: "))}</div>`).join("")}</div>` : ""}
+    ${lim0.box}
+    ${gougeWs.length ? `<div class="error" id="gougeErrors">${gougeWs.map((w) => `<div>${esc(w.replace(/^GOUGE: /, "Cuts into the part: "))}</div>`).join("")}</div>` : ""}
     ${(() => {
-      const ws = (p.warnings || []).filter((w) => !/^GOUGE: /.test(w));
+      const ws = toolWs;
       if (!ws.length) return "";
       if (ws.length === 1) return `<div class="limits" id="toolWarnings"><div>Warning: ${esc(ws[0])}</div></div>`;
       return foldHtml(`${p.name}|warnings`, "limits", "toolWarnings", `${ws.length} warnings: ${esc(ws[0].slice(0, 90))}${ws[0].length > 90 ? "..." : ""}`, ws.map((w) => `<li>Warning: ${esc(w)}</li>`));
     })()}
+    ${col0.box}
+    ${sim && sim.heavy?.length ? foldHtml(`${p.name}|heavy`, "limits", "heavyBites", `Overloaded: ${sim.heavy.map((h) => `${esc(opNameOf(p, h.op))} takes more than 2&times; T${h.tool}'s normal bite on ${h.moves.toLocaleString("en")} move(s) (worst ${h.worst.toFixed(1)}&times;)`).join("; ")}: add rest roughing before it, or rough deeper`, sim.heavy.map((h) => jumpLi(i, h.worst_move, `${esc(opNameOf(p, h.op))}: its worst, ${h.worst.toFixed(1)}&times; the normal bite`)).concat(sim.heavy.map((h) => jumpLi(i, h.first_move, `${esc(opNameOf(p, h.op))}: the first over 2&times;`)))) : ""}
+    ${sim && sim.rapid_grazes ? foldHtml(`${p.name}|grazes`, "limits small", "rapidGrazes", `Warning: ${sim.rapid_grazes} rapid(s) graze the stock (under 0.05 mm of it): look at where the rapids pass close to the stock`, (sim.graze_moves || []).map((mv) => jumpLi(i, mv, `rapid, move ${mv + 1}`))) : ""}
+    ${sim && sim.rapid_hits && sim.rapid_moves?.length ? foldHtml(`${p.name}|rapids`, "issues bad small", "rapidHits", `${sim.rapid_hits} rapid(s) through the stock`, sim.rapid_moves.map((mv) => jumpLi(i, mv, `rapid, move ${mv + 1}`))) : ""}`;
+  const badgesHtml = `${nErr ? `<span class="badge bad" id="issuesErrors">${nErr} error${nErr > 1 ? "s" : ""}</span>` : ""}${nWarn ? `<span class="badge warn" id="issuesWarnings">${nWarn} warning${nWarn > 1 ? "s" : ""}</span>` : ""}${nErr || nWarn ? "" : '<span class="badge ok" id="issuesNone">0 issues</span>'}`;
+  const summaryHtml = `
+    ${state.stale && document.body.classList.contains("stale") ? '<div class="stale-banner" id="staleBanner">Out of date: the project changed since these results were made. <button type="button" id="staleRegen">Generate again</button></div>' : ""}
+    <div><strong>${esc(p.title)}</strong> &middot; <span id="lineCount">${p.lines.toLocaleString("en")}</span> lines
+      &middot; ${state.result.machine}${p.tool ? ` &middot; T${p.tool[0]} ${esc(p.tool[1])}` : ""}</div>
+    ${lim0.ok}
     ${p.time ? `<div class="small" id="timeEst">Estimated time: <strong>${fmtTime(p.time.total_s)}</strong> (cutting ${fmtTime(p.time.feed_s)}, rapids ${fmtTime(p.time.rapid_s)}, tool changes/dwells ${fmtTime(p.time.other_s)})${state.result.programs.length > 1 ? ` &middot; all files ${fmtTime(state.result.time_total_s)}` : ""}</div>` : ""}
-    ${collisionHtml(p.collisions, i)}
+    ${col0.ok}
     ${g && g.moves_checked ? `<div class="small">Gouge check: ${g.moves_checked.toLocaleString("en")} cut moves, deepest ${g.max_depth.toFixed(4)} mm into the part</div>` : ""}
     ${sim && !sim.samples ? `<div class="small muted">Not simulated: its tool has no full shape (a V-bit needs a diameter). The stock shown is from the programs before it.</div>` : ""}
     ${sim && sim.hidden ? `<div class="small muted" id="simHidden">${sim.hidden} operation${sim.hidden === 1 ? "" : "s"} hidden: not simulated (their material is left)</div>` : ""}
-    ${sim && sim.heavy?.length ? foldHtml(`${p.name}|heavy`, "limits", "heavyBites", `Overloaded: ${sim.heavy.map((h) => `${esc(opNameOf(p, h.op))} takes more than 2&times; T${h.tool}'s normal bite on ${h.moves.toLocaleString("en")} move(s) (worst ${h.worst.toFixed(1)}&times;)`).join("; ")}: add rest roughing before it, or rough deeper`, sim.heavy.map((h) => jumpLi(i, h.worst_move, `${esc(opNameOf(p, h.op))}: its worst, ${h.worst.toFixed(1)}&times; the normal bite`)).concat(sim.heavy.map((h) => jumpLi(i, h.first_move, `${esc(opNameOf(p, h.op))}: the first over 2&times;`)))) : ""}
-    ${sim && sim.rapid_grazes ? foldHtml(`${p.name}|grazes`, "limits small", "rapidGrazes", `Warning: ${sim.rapid_grazes} rapid(s) graze the stock (under 0.05 mm of it): look at where the rapids pass close to the stock`, (sim.graze_moves || []).map((mv) => jumpLi(i, mv, `rapid, move ${mv + 1}`))) : ""}
-    ${sim && sim.rapid_hits && sim.rapid_moves?.length ? foldHtml(`${p.name}|rapids`, "issues bad small", "rapidHits", `${sim.rapid_hits} rapid(s) through the stock`, sim.rapid_moves.map((mv) => jumpLi(i, mv, `rapid, move ${mv + 1}`))) : ""}
     ${!sim && p.lines ? `<div class="small muted" id="simPendingLine">Simulated stock (not simulated yet): material left max &ndash; mm, mean &ndash; mm; deepest gouge &ndash; mm; rapids through stock &ndash;</div>` : ""}
     ${sim && noPart() ? `<div class="small">Simulated stock: no model in this setup to compare it with; ${sim.rapid_hits} rapid(s) through stock</div>` : ""}
     ${sim && !noPart() ? `<div class="small">Simulated stock: material left max ${sim.max_left.toFixed(3)} mm, mean ${sim.mean_left.toFixed(3)} mm; deepest gouge ${sim.max_gouge.toFixed(3)} mm; ${sim.rapid_hits} rapid(s) through stock${sim.feature_cells ? `; ${sim.feature_cells.toLocaleString("en")} cells cut below the part on purpose (engraving, knurl, indexed features) not counted` : ""}</div>` : ""}`;
@@ -2139,6 +2179,7 @@ function selectTab(i) {
     sumEl.__html = summaryHtml;
     sumEl.__set = sumEl.innerHTML;
   }
+  showIssues(issuesHtml, badgesHtml);
   $("gcode").value = p.gcode;
   $("codeInfo").textContent = `${p.name}.nc, ${(p.gcode.length / 1024).toFixed(0)} KiB`;
   $("download").disabled = false;
@@ -3341,7 +3382,7 @@ $("loadExample").addEventListener("click", () => {
 });
 $("job").addEventListener("input", () => window.__marcam.project.changed({ typing: true }));
 // (a block folded or unfolded: kept so, through every update of the results)
-$("summary").addEventListener("toggle", (ev) => {
+for (const id of ["summary", "issues"]) $(id).addEventListener("toggle", (ev) => {
   const d = ev.target;
   if (d?.dataset?.fold) folds.set(d.dataset.fold, d.open);
 }, true);
@@ -3359,6 +3400,14 @@ document.addEventListener("keydown", (ev) => {
   if (document.querySelector("dialog[open]:not(.embedded)")) return;
   ev.preventDefault();
   window.__marcam.project[which]();
+});
+$("issuesList").addEventListener("click", (ev) => {
+  // (the same as in the summary) an entry with a place: the playback there
+  const j = ev.target.closest?.("a.jump");
+  if (!j) return;
+  ev.preventDefault();
+  if (j.dataset.move === "" || j.dataset.move == null) return;
+  window.__marcam.machining?.jumpTo?.(+j.dataset.prog, +j.dataset.move);
 });
 $("summary").addEventListener("click", (ev) => {
   // an entry with a place: the playback there (its line in the G-code)
@@ -3549,8 +3598,16 @@ function renderMachineInfo() {
   $("machineInfo").textContent = parts.join(" · ");
 }
 
-function limitsHtml(program, esc) {
+/** The machine limits of `program`: the plain OK line (`ok`, in the summary) or the box (`box`,
+ * in the warnings and errors bar), and how many of each it says. */
+function limitsSplit(program, esc) {
   const lim = (state.result.limits || []).filter((i) => !i.program || i.program === program);
+  const errors = lim.filter((i) => i.severity === "error").length;
+  const html = limitsHtml(lim, program, esc);
+  return lim.length ? { ok: "", box: html, errors, warnings: lim.length - errors } : { ok: html, box: "", errors: 0, warnings: 0 };
+}
+
+function limitsHtml(lim, program, esc) {
   if (!lim.length) return `<div class="small" id="limits">Machine limits: OK for ${esc(state.result.machine)}</div>`;
   const bad = lim.some((i) => i.severity === "error");
   const items = lim.map((i) => `<li>${i.severity}: ${esc(i.message)}</li>`);
