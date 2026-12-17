@@ -123,6 +123,15 @@ USAGE:
       --vectors: by point vectors instead (rotary and vise jobs): the surface sampled
       --spacing mm apart (default 0.2), each point's segment along its normal (2 mm
       out, 2 mm in) clipped by every tool pose 0.05 mm apart. Exits 1 on a gouge.
+  marcam surface-finish <project> [--picks <id,...>] [--spacing <mm>] [--window <mm>]
+                         [--step <mm>] [--json]
+      The finish the toolpaths leave, measured on the exact simulated stock: at a site
+      every --spacing mm (default 1) of the part (or of the faces --picks names), the
+      peak to valley of the stock left over the part within --window mm (default 1)
+      along four lines 45 degrees apart, rays --step mm apart (default 0.02): the
+      scallop between passes, whatever the tool, the surface's slope or the 4th axis.
+      Prints its spread over <=0.005/0.010/0.020/0.050/0.100 mm bins, percentiles, an
+      Ra estimate, and the uncut (over 0.1 mm left) and overcut sites.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
   marcam suggest <file.stl|file.3mf> [--margin 2] [--reach 12] [--json]
@@ -1026,6 +1035,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 "h", "reach", "json?", "faces?", "picks", "vectors?", "spacing",
             ],
         )?),
+        "surface-finish" => cmd_surface_finish(&parse(
+            rest,
+            &["picks", "spacing", "window", "step", "json?"],
+        )?),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)
@@ -1636,6 +1649,80 @@ fn overhang_line(n: usize, most: f64, at: Option<[f64; 3]>) -> String {
         at.map(|a| format!(" at X {:.2}, radius {:.2}, part angle {:.1}", a[0], a[1], a[2]))
             .unwrap_or_default()
     )
+}
+
+/// `surface-finish`: see [`marcam::surface_finish`].
+fn cmd_surface_finish(o: &Opts) -> Result<ExitCode, String> {
+    let job_path = o.one_input()?;
+    let job = load_job(job_path)?;
+    let (tps, mesh) = plan_job_with_mesh(&job, job_path)?;
+    // (a revolved profile's part: revolved, as the exact view's material left does)
+    let mesh = mesh
+        .or_else(|| {
+            job.part
+                .profile
+                .as_ref()
+                .map(|p| marcam::Mesh::revolve(p, 360))
+        })
+        .ok_or("surface-finish needs the part's mesh")?;
+    let mut opts = marcam::surface_finish::Opts::default();
+    for (k, v) in [
+        ("spacing", &mut opts.spacing),
+        ("window", &mut opts.window),
+        ("step", &mut opts.step),
+    ] {
+        if let Some(s) = o.flag(k) {
+            *v = s
+                .parse()
+                .ok()
+                .filter(|x: &f64| *x > 0.0)
+                .ok_or(format!("--{k}: {s}"))?;
+        }
+    }
+    let ids: Vec<String> = o
+        .flag("picks")
+        .filter(|v| !v.is_empty())
+        .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+        .unwrap_or_default();
+    let t = std::time::Instant::now();
+    let f = marcam::surface_finish::measure(&job, &tps, &mesh, &ids, &opts)?;
+    let secs = t.elapsed().as_secs_f64();
+    if o.has("json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&f).map_err(|e| e.to_string())?
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "surface finish: {} sites {} mm apart{} ({} measured, {} uncut, {} overcut, {} unseen), window {} mm, {secs:.1} s",
+        f.sites,
+        opts.spacing,
+        if ids.is_empty() { "" } else { " on the picks" },
+        f.measured,
+        f.uncut,
+        f.overcut,
+        f.unseen,
+        opts.window
+    );
+    let pc = |n: usize| 100.0 * n as f64 / f.measured.max(1) as f64;
+    let names = [
+        "<=0.005", "<=0.010", "<=0.020", "<=0.050", "<=0.100", ">0.100",
+    ];
+    for (n, c) in names.iter().zip(f.bins) {
+        println!("  {n:>8} mm  {c:>7}  {:5.1}%", pc(c));
+    }
+    println!(
+        "scallop: p50 {:.4} mm, p90 {:.4} mm, p99 {:.4} mm, max {:.4} mm, mean {:.4} mm; Ra about {:.2} um (p50)",
+        f.p50, f.p90, f.p99, f.max, f.mean, f.ra_p50_um
+    );
+    for w in f.worst.iter().take(5) {
+        println!(
+            "  {:.4} mm at X {:.2}, Y {:.2}, Z {:.2}",
+            w[0], w[1], w[2], w[3]
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {

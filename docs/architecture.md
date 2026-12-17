@@ -674,6 +674,12 @@ mesh at hand there) are still along Z.
   (`Dexel::carve`, even-odd along each ray) and measured in the part's frame (the solid's own uncut
   surface outside the part's box, the fixture, left out). The app's Material left view
   (`stock_surface`) starts from the same stock.
+- **Surface finish** (`surface_finish.rs`, Mar 2026-12-17): the scallop the toolpaths leave,
+  measured on the exact scene (`exact::Scene::of_job`, the reference cast) at sites on the part (or
+  its picked faces): the peak to valley of the stock left over the part along four short lines
+  across each site, rays cast along the part's normal from 0.5 mm above it. The web view's Surface
+  finish measures the same on the exact picture's pixels ([gpu.md](gpu.md)). `roughness.rs` is the
+  other way round: a finish's scallop worked out from its settings.
   On the 4th axis the most left (`sim::deviation_with`) is, for a mesh part, the stock point's
   distance to the part's surface, not its height over the part along the ray (beside a wall
   that runs out nearly along the ray that reads many times what is on it); cells are measured

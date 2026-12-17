@@ -355,6 +355,7 @@ const SECTION_S = {
   "the impeller's material left": [0, 0],
   "an overcut in fuchsia": [0, 0],
   "material left in the vise": [0, 0],
+  "the surface finish view": [0, 0],
 };
 let shardPlan = null;
 const shardOf = (heading) => {
@@ -5623,6 +5624,96 @@ try {
       check("the colour bar: an Overcut swatch in fuchsia under its ramp", sw?.text === "Overcut" && /255,\s*0,\s*255/.test(sw?.bg || ""), JSON.stringify(sw));
     }
     await clean("an overcut in fuchsia");
+  }
+  // ---------------------------------------------------------------- the surface finish view
+  // (Mar, 2026-12-17: "a surface roughness estimate similar to material left. so you can visualize the
+  // expected surface finish based on the actual tool paths") its button in the view's toolbar: the
+  // stock in the legend's colours (the scallop's bins), the legend beside it, Material left off; the
+  // knob, then Mar's impeller (when it is beside the checkout). With the GPU (MARCAM_E2E_GPU=1).
+  if (want("the surface finish view")) {
+    const soft = await softDrawn();
+    const FIN = ["#2b6cb0", "#14a3c7", "#4caf50", "#e5c22e", "#f08a24", "#d0312d", "#5a5f68"].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+    const press = async (title, want = "true") => {
+      const b = await read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${title}/.test(b.title)); if (!b) return null; const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === '${want}' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      if (b) await drag(b, b, 1);
+      return b;
+    };
+    const pathsOff = async () => {
+      for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+        const pb = await where(".view-toggles button[data-v=paths]");
+        if (pb) await drag(pb, pb, 1);
+        await sleep(300);
+      }
+    };
+    const whole = () => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && m.exact.quadMat.uniforms.uFinish.value === 1 && !!m.exact.complete && m.exact.quad.visible; })()"), "the surface finish whole", 120000 * SLACK).catch(() => false);
+    // (each pixel of the view, the legend left out, put to the legend's colour it is a shade of)
+    const binsSeen = async (img) => {
+      const vr = await viewRect();
+      const bar = await read("(() => { const e = document.getElementById('finishBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
+      const n = new Array(FIN.length).fill(0);
+      for (let y = vr[1]; y < vr[1] + vr[3]; y += 2)
+        for (let x = vr[0]; x < vr[0] + vr[2]; x += 2) {
+          if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
+          const c = img.at(x, y);
+          const l = Math.hypot(c[0], c[1], c[2]);
+          if (l < 40) continue;
+          let best = -1, bc = 0.995;
+          FIN.forEach((f, i) => { const cos = (c[0] * f[0] + c[1] * f[1] + c[2] * f[2]) / (l * Math.hypot(...f)); if (cos > bc) { bc = cos; best = i; } });
+          if (best >= 0) n[best]++;
+        }
+      return n;
+    };
+    const legend = () => read("(() => { const e = document.getElementById('finishBar'); return e && !e.classList.contains('hidden') && e.getBoundingClientRect().width > 2 ? e.textContent : ''; })()");
+    const one = async (name) => {
+      await press("Simulated stock");
+      await pathsOff();
+      // (Material left first: turned off by the surface finish's button)
+      await press("Material left");
+      await sleep(500);
+      const pressed = await press("Surface finish");
+      check(`${name}: a "Surface finish" button in the view's toolbar`, !!pressed || (await read("window.__marcam.machining.state.view.finish")) === true);
+      await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      const w = await whole();
+      await sleep(800);
+      const img = await shot(`surface_finish_${name.replace(/\W+/g, "_")}`);
+      const text = await legend();
+      const leftOff = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /^Material left/.test(b.title))?.getAttribute('aria-pressed') === 'false' && !!document.getElementById('leftBar')?.classList.contains('hidden')");
+      check(`${name}, Surface finish on: its legend shows the scallop's bins (0.005 to 0.100 mm), uncut and overcut, and Material left is off`, /Scallop/.test(text) && /0\.005/.test(text) && /0\.100/.test(text) && /Uncut/.test(text) && /Overcut/.test(text) && leftOff, JSON.stringify({ text, leftOff }));
+      const n = await binsSeen(img);
+      const coloured = n.slice(0, 6).reduce((a, b) => a + b, 0);
+      check(`${name}, Surface finish on: the stock drawn sharp in the legend's colours (at least two of its bins)`, !!w && coloured > 500 && n.slice(0, 6).filter((k) => k > 50).length >= 2, JSON.stringify({ whole: w, bins: n }));
+      // (off again: back to the operations' colours, the legend gone)
+      await press("Surface finish", "false");
+      await sleep(500);
+      check(`${name}, Surface finish off: its legend gone`, (await legend()) === "");
+    };
+    if (soft) console.log(`      (the surface finish checked without the exact stock: ${soft})`);
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      await one("the knob");
+      const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+      const file = join(local, "impeller-adaptive-finish.marcam");
+      if (!existsSync(file)) console.log("      (the impeller skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+      else {
+        await S("Page.navigate", { url });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; return true; })()");
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        await waitFor(() => read("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await settled();
+        await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+        await settled();
+        await one("Mar's impeller");
+      }
+    }
   }
   // ---------------------------------------------------------------- the stock at rest, untouched
   // (Mar: "what is this view when tool paths are first generated? also I have to click the

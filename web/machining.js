@@ -7,7 +7,7 @@
 
 import { blockSolid, heightmapSolid, stockObject, STOCK_LEFT, WALL_BAND } from "./meshes.js";
 import { GpuStock } from "./gpu/gpusim.js";
-import { ExactStock } from "./gpu/exact.js";
+import { ExactStock, FINISH_BINS, FINISH_COLORS, FINISH_UNCUT, FINISH_UNCUT_COLOR } from "./gpu/exact.js";
 import { ExactMesh } from "./gpu/exactmesh.js";
 import { colorNum, colorRgb, overcut } from "./colors.js";
 
@@ -95,12 +95,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   // for them, except the stock, which shows the background simulation's result (and runs
   // it if there is none yet).
   // (leftLo, leftHi: the material-left colour bar's extents, mm)
-  const VIEW_DEFAULT = { part: true, stock: false, left: false, leftLo: 0, leftHi: 0.5, paths: "all", rapids: false, tool: true, only: false, chuck: false, tailstock: false, outline: true };
+  const VIEW_DEFAULT = { part: true, stock: false, left: false, finish: false, leftLo: 0, leftHi: 0.5, paths: "all", rapids: false, tool: true, only: false, chuck: false, tailstock: false, outline: true };
   /** The stock shown: its toggle; (Mar's carry-through) or, in a setup with no model (a cut
    *  piece carried in), the part's toggle: the piece is the part there. */
   const stockOn = () => {
     // (Mar: the material left on the part, its own toggle: the stock shown, coloured by it)
-    if (view.stock || view.left) return true;
+    if (view.stock || view.left || view.finish) return true;
     if (!view.part) return false;
     const t = state.tree;
     const s = t?.doc?.setups?.find((x) => x.id === t.setup);
@@ -154,7 +154,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     Object.assign(view, viewSets[mode], { only: false });
     m.viewMode = mode;
     syncInputs();
-    if (stockOn() !== stockWas || view.left) m.finalKey = null;
+    if (stockOn() !== stockWas || view.left || view.finish) m.finalKey = null;
     if (stockOn() && !state.sim && mode === "plan") window.__marcam.statsInBackground?.();
   }
   m.viewMode = viewMode;
@@ -172,6 +172,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     { k: "stock", key: "s", title: "Simulated stock (the background simulation's result; while playing, simulated along)", svg: '<path d="M3 8h14v8H3z M3 8l2-3h10l2 3 M7 8v3h6V8"/>' },
     // (Mar: "the material left view is useful. But there doesn't seem to be a way to trigger it")
     { k: "left", key: "m", title: "Material left on the part (the stock coloured by how much is left over the part, 0 to 0.5 mm)", svg: '<path d="M3 15h14 M3 15c2-6 4-9 7-9s5 3 7 9" /><path d="M6 15v-3 M10 15v-6 M14 15v-3" stroke-dasharray="1 1.5"/>' },
+    // (Mar, 2026-12-17: "a surface roughness estimate similar to material left ... the expected surface
+    // finish based on the actual tool paths")
+    { k: "finish", key: "f", title: "Surface finish (the stock coloured by the scallop the toolpaths leave between passes)", svg: '<path d="M2 14c1-3 2-3 3 0s2 3 3 0 2-3 3 0 2 3 3 0 2-3 3 0" /><path d="M2 17h16"/>' },
     // (Mar) the stock the setup starts with (see-through, its edges; a carried piece too): on or off
     { k: "outline", key: "b", title: "The stock as the setup starts with it (its outline)", svg: '<path d="M3 6h14v9H3z" stroke-dasharray="2 1.5"/>' },
     { k: "paths", key: "t", title: "Toolpaths: all, up to the playhead, or off", svg: '<path d="M3 15l3-9 3 9 3-9 3 9 2-6"/>' },
@@ -264,6 +267,35 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     syncFrame();
   }
 
+  /** (Mar, 2026-12-17) The surface finish's legend while it is on: the scallop's bins (the finish
+   *  test's grades 5, 4 and 3 are the first three), uncut and overcut. At rest only: playing, the
+   *  stock is in the operations' colours. */
+  function renderFinishBar() {
+    const host = $("view3d");
+    if (!host) return;
+    let bar = $("finishBar");
+    if (!view.finish) {
+      bar?.classList.add("hidden");
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "finishBar";
+      bar.className = "left-bar finish-bar";
+      bar.setAttribute("role", "group");
+      bar.setAttribute("aria-label", "Surface finish: what the colours mean");
+      const f = (x) => x.toFixed(3);
+      const rows = FINISH_COLORS.map((c, i) => [c, i < FINISH_BINS.length ? `≤ ${f(FINISH_BINS[i])}` : `> ${f(FINISH_BINS[FINISH_BINS.length - 1])}`]).reverse();
+      bar.title = `Surface finish: the scallop (peak to valley) the toolpaths leave between passes, from the simulated stock; Ra is about a quarter of it. Uncut: more than ${FINISH_UNCUT} mm left all round. Fuchsia: overcut, inside the part.`;
+      bar.innerHTML = `<span class="lb-unit">Scallop, mm</span>` +
+        rows.map(([c, t]) => `<span class="fb-row"><i style="background:${c}"></i>${t}</span>`).join("") +
+        `<span class="fb-row"><i style="background:${FINISH_UNCUT_COLOR}"></i>Uncut</span>` +
+        `<span class="lb-over" title="Overcut: the stock is inside the part (more than ${overcut.mm} mm)"><i></i>Overcut</span>`;
+      host.appendChild(bar);
+    }
+    bar.classList.remove("hidden");
+  }
+
   function renderToggles() {
     let bar = $("viewToggles");
     const host = $("view3d");
@@ -308,16 +340,20 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     play.classList.toggle("hidden", !!m.expanded && !$("simControls").classList.contains("hidden"));
     // (and the material-left colour bar, shown with its toggle)
     if (!$("leftBar") || !!view.left === $("leftBar").classList.contains("hidden") || !view.left) renderLeftBar();
+    renderFinishBar();
   }
   /** One toggle (paths cycles all, up to the playhead, off). */
   function toggle(k) {
     if (!(k in view)) return;
     if (k === "paths") view.paths = { all: "playhead", playhead: "off", off: "all" }[view.paths];
     else view[k] = !view[k];
+    // (material left or the surface finish: one colouring at a time)
+    if (k === "left" && view.left) view.finish = false;
+    if (k === "finish" && view.finish) view.left = false;
     saveView();
     syncInputs();
     renderToggles();
-    if (k === "stock" || k === "left") {
+    if (k === "stock" || k === "left" || k === "finish") {
       // (the background simulation's stock coloured again: by material left, or plain)
       m.finalKey = null;
       applyLayers();
@@ -770,8 +806,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     }
     // (at rest the whole job, coloured by material left when that is on; playing, the playhead)
     ex.setCut(m.expanded ? Math.max(0, Math.min(Math.floor(head()), m.session.segments)) : m.session.segments);
-    ex.setLeft(!m.expanded && view.left);
+    // (the surface finish: cast as for material left, its colours worked out as it is shown)
+    ex.setLeft(!m.expanded && (view.left || view.finish));
     ex.setLeftRange(view.leftLo, view.leftHi);
+    ex.setFinish(!m.expanded && view.finish);
     // (Mar: "Always display the clear view") exact frame by frame however it moves: orbit, zoom
     // or the playback playing
     const meshed = meshInstead(v, ex);
@@ -1123,7 +1161,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const exact = exactWanted() && (!!m.exact.showing || meshed);
     // (at rest with material left on: never the playback's tiles in the operations' colours,
     // the stock coloured by material left shown instead while the view moves)
-    if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && view.left);
+    if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && (view.left || view.finish));
     if (m.exact) m.exact.quad.visible = exact && !meshed;
     if (m.exactMesh) for (const g of [m.exactMesh.group, m.exactMesh.patch]) g.visible = meshed && m.meshShown === g;
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;
@@ -2248,7 +2286,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // camera as it is, hid the 0 to 0.3 mm colours, and while the view turned stood over a sharp
     // picture still of the view a few frames back, the stock looking see-through. Mar, 2026-12-05:
     // with Material left on the picks are never painted over the stock; they are back with it off)
-    const left = !editing && !m.expanded && view.left;
+    const left = !editing && !m.expanded && (view.left || view.finish);
     t?.showPicks?.({ over: !editing, hide: (!editing && !!m.playing) || left, angle: !editing && m.expanded ? m.angle || 0 : 0 });
     // (the part stands in for the simulated stock while that steps aside: as the toggles say)
     if (was !== editing) applyLayers();
