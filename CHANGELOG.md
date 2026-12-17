@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The tests read the warnings and errors bar (2026-12-17)
+
+The nightly full run full-35 went red in usereye (six "... clean" checks: the pockets, the slot, the thread mill's boss, the finish test, a flowline on picked faces) and in e2e (the Carvera's rotary feed cap): since the warnings and errors moved to the bar under the views, the verifier's line, gouges, holder collisions and the machine limits are no longer in the summary those checks read. They now read the summary and the bar together, as a person sees them with the bar unfolded. The app is unchanged; the Carvera's warning reads as before ("A turns at up to 5209 deg/min; the axis tops out at 1800 deg/min"). Tests only.
+
 ### Drilling: mark only and a dwell (Kiri:Moto set K7, 2026-12-17)
 
 - Drilling has two new fields. Mark only spots each hole to a set depth in one pass, for a spot

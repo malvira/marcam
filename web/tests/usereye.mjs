@@ -449,6 +449,9 @@ const VISIBLE = `(e) => { if (!e) return false; const r = e.getBoundingClientRec
 // (the warnings and errors went to the bar under the views, Mar 2026-12-16) the summary's visible
 // lines and the bar's, read as a person reads them with the bar unfolded, then left as it was
 const SUMMARY_LINES = `(() => { const v = ${VISIBLE}; const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const box = (e) => { const r = e.getBoundingClientRect(); return r.width >= 2 && r.height >= 2; }; const t = [...document.querySelectorAll('#summary *')].filter((e) => v(e)).concat([...document.querySelectorAll('#issuesList *')].filter(box)).map((e) => e.textContent.trim()); if (d) d.open = was; return t; })()`;
+// (the same, as one text: the summary's and, unfolded, the bar's, one line per line a person reads; its
+// folded boxes their headline alone, as they were in the summary)
+const RESULT_TEXT = `(() => { const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const t = document.getElementById('summary').innerText + (d && !d.classList.contains('hidden') ? String.fromCharCode(10) + document.getElementById('issuesList').innerText : ''); if (d) d.open = was; return t; })()`;
 /** The centre of the visible element (`css` selector, its text matching `text`). */
 const where = (css, text) => read(`(() => { const vis = ${VISIBLE}; const re = ${text ? `new RegExp(${JSON.stringify(text)}, 'i')` : "null"}; for (const e of document.querySelectorAll(${JSON.stringify(css)})) { if (re && !re.test(e.textContent.trim() || e.value || e.title || '')) continue; if (e.getBoundingClientRect().width < 2) continue; e.scrollIntoView({ block: 'nearest' }); if (!vis(e)) continue; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; } return null; })()`);
 const click = async (css, text) => {
@@ -3123,7 +3126,7 @@ try {
     // (the tool's number and its options' note aside: the moves)
     const movesOf = (g) => g.split("\n").map((l) => l.split("(")[0].trim()).filter((l) => /^(G0|G1)\b/.test(l));
     const whole = movesOf(await gcode());
-    const said = () => read(`(() => { const vis = ${VISIBLE}; const i = document.getElementById('surfInfo'); const text = i && vis(i) ? i.textContent : ''; const num = (re) => { const m = re.exec(text); return m ? +m[1].replace(/,/g, '') : 0; }; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_flowline'); const ids = (op.geometry || []).flatMap((g) => g.ids || []); const e = document.getElementById('error'); const t = [...document.querySelectorAll('#summary *')].filter((x) => vis(x)).map((x) => x.textContent.trim()); return { picked: num(/^([0-9,]+) of/), of: num(/of ([0-9,]+) tri/), patches: num(/([0-9,]+) patches/), painted: ids.filter((x) => x.startsWith('tri:')).length, id: ids.find((x) => x.startsWith('tri:')) || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(e) ? e.textContent : '' }; })()`);
+    const said = () => read(`(() => { const vis = ${VISIBLE}; const i = document.getElementById('surfInfo'); const text = i && vis(i) ? i.textContent : ''; const num = (re) => { const m = re.exec(text); return m ? +m[1].replace(/,/g, '') : 0; }; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_flowline'); const ids = (op.geometry || []).flatMap((g) => g.ids || []); const e = document.getElementById('error'); const t = ${SUMMARY_LINES}; return { picked: num(/^([0-9,]+) of/), of: num(/of ([0-9,]+) tri/), patches: num(/([0-9,]+) patches/), painted: ids.filter((x) => x.startsWith('tri:')).length, id: ids.find((x) => x.startsWith('tri:')) || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(e) ? e.textContent : '' }; })()`);
     await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
     const toolsSeen = await waitFor(() => where("#surfTools [data-surf=patches]"), "the surface tools", 15000).catch(() => null);
     await click("#surfTools [data-surf=patches]");
@@ -6240,20 +6243,20 @@ try {
     const typed = [await setTo("step_down", "1"), await setTo("sample", "1")];
     check("3D roughing: its step down and sample typed in its form", typed.join() === "1,1", JSON.stringify(typed));
     await click(".view-toggles button[title^='Simulated stock']");
-    const stats = () => read("(() => { const m = document.getElementById('summary').innerText.match(/Simulated stock: material left[^\\n]*through stock/); return m && m[0]; })()");
+    const stats = () => read(`(() => { const m = ${RESULT_TEXT}.match(/Simulated stock: material left[^\\n]*through stock/); return m && m[0]; })()`);
     const line = await waitFor(stats, "simulated", 240000 * SLACK).catch(() => null);
     const n = /(\d+) rapid\(s\) through stock/.exec(line || "");
     check("3D roughing the dome grid, its points 1 mm apart: the simulation finds no rapid through stock", !!n && Number(n[1]) === 0, JSON.stringify({ line }));
     // (Mar's impeller: a thin shell left standing round the block) the tool's centre goes to the
     // block's edges in X and in Y, and stays above the vise's jaws past the part's outline
-    const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = document.getElementById('summary').innerText; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
+    const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = ${RESULT_TEXT}; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
     check("3D roughing: the tool goes to the block's edges, past the part's outline; nothing cuts into the vise jaws", edge.stock[0] > edge.range[0][1] - edge.range[0][0] + 1 && [0, 1].every((k) => Math.abs(edge.moved[k] - edge.stock[k]) < 0.02) && !edge.jaws, JSON.stringify(edge));
     await shot("rough3d_rapids");
     // (the adaptive pattern went 0.4 mm into the jaws) chosen in its form: planned, no warning of it
     await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.scrollIntoView({ block: 'center' }); s.value = 'adaptive'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await sleep(800);
     await planned();
-    const adaptive = await read("({ pattern: document.querySelector('#opForm [name=pattern]')?.value, g: /roughing.{0,4}adaptive/i.test((window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' ')), jaws: /vise jaws/.test(document.getElementById('summary').innerText) })");
+    const adaptive = await read(`({ pattern: document.querySelector('#opForm [name=pattern]')?.value, g: /roughing.{0,4}adaptive/i.test((window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' ')), jaws: /vise jaws/.test(${RESULT_TEXT}) })`);
     check("3D roughing, the adaptive pattern chosen: nothing cuts into the vise jaws", adaptive.pattern === "adaptive" && adaptive.g && !adaptive.jaws, JSON.stringify(adaptive));
     await shot("rough3d_adaptive");
     await clean("3D roughing rapids");
@@ -7130,7 +7133,7 @@ try {
     await waitFor(() => read("!!document.querySelector('#opForm [name=omit_through]')"), "the outline's form", 60000);
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'outline') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const fields = [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { op, fields: fields.filter((f) => /^(side|skip through-holes|skip pockets|ramp|wide|tabs)/i.test(f)), moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'outline') || null; const t = ${SUMMARY_LINES}; const fields = [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { op, fields: fields.filter((f) => /^(side|skip through-holes|skip pockets|ramp|wide|tabs)/i.test(f)), moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     const a = await look();
     await read("window.__marcam.setView('iso', {})");
     await sleep(1500);
@@ -7189,7 +7192,7 @@ try {
     const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await idle();
     await settled();
-    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'rough3d') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const fields = [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { op, fields: fields.filter((f) => /^(cut-out pass|inside the part only|skip through-holes)/i.test(f)), moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'rough3d') || null; const t = ${SUMMARY_LINES}; const fields = [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { op, fields: fields.filter((f) => /^(cut-out pass|inside the part only|skip through-holes)/i.test(f)), moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     const ok = (x) => x.moves > 100 && !x.red.length && !x.error && x.tabs.length >= 1 && x.tabs.every((t) => /OK/.test(t));
     const a = await look();
     await read("window.__marcam.setView('iso', {})");
@@ -7283,7 +7286,7 @@ try {
     const picked = await pickedNow();
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'trace') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); const zs = (op?.paths?.[0] || []).map((q) => q[2]); return { side: op?.side, follow: op?.follow, edges: op?.paths?.length || 0, rise: zs.length ? +(Math.max(...zs) - Math.min(...zs)).toFixed(2) : 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'trace') || null; const t = ${SUMMARY_LINES}; const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); const zs = (op?.paths?.[0] || []).map((q) => q[2]); return { side: op?.side, follow: op?.follow, edges: op?.paths?.length || 0, rise: zs.length ? +(Math.max(...zs) - Math.min(...zs)).toFixed(2) : 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     const a = await look();
     await shot("trace_chamfer_edge");
     check("trace: a click on the chamfer's sloped edge picks it, followed along its heights, planned clean",
@@ -8696,7 +8699,7 @@ try {
       for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
         await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
         await sleep(800);
-        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|^Holder.shank|rapid/i.test(l))")));
+        lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|^Holder.shank|rapid/i.test(l))`)));
       }
       return lines;
     };
@@ -9348,7 +9351,7 @@ try {
     // (the thread still selected, picking on, while the view's buttons are pressed: a click on them picks
     // nothing under them, and the operation keeps its one pick)
     const noShank = async (what) => {
-      const t = await read("document.getElementById('summary').innerText");
+      const t = await read(`${RESULT_TEXT}`);
       check(`${what}: no holder or shank collision`, !/Holder\/shank collision/.test(t), (t.match(/Holder\/shank.*/) || [""])[0]);
     };
     const picks = () => read("document.querySelectorAll('#pickChips .pick-chip').length");
@@ -9558,7 +9561,7 @@ try {
     for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`)));
     }
     check("adaptive finishing: planned clean (the verifier's issues, the gouge check)", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length >= 1 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) && lines.filter((l) => /^Gouge check/i.test(l)).every((l) => /clean|no gouge|OK|0\.00/i.test(l)), lines.join(" | "));
     const g0 = await gcode();
@@ -9686,7 +9689,7 @@ try {
     for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`)));
     }
     check("rotary adaptive finishing: planned clean (the verifier's issues, the gouge check)", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length >= 1 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     const g0 = await gcode();
@@ -9785,7 +9788,7 @@ try {
       for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
         await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
         await sleep(800);
-        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+        lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`)));
       }
       return lines.filter((l) => /^Verifier/.test(l)).length > 0 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) ? "clean" : lines.join(" | ");
     };
@@ -9899,7 +9902,7 @@ try {
       for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
         await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
         await sleep(800);
-        out.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:|^Error/i.test(l))")));
+        out.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:|^Error/i.test(l))`)));
       }
       const err = await read("(() => { const e = document.getElementById('error'); return e && e.offsetParent ? e.textContent : ''; })()");
       return !err && out.filter((l) => /^Verifier/.test(l)).length > 0 && out.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !out.some((l) => /GOUGE:/.test(l)) ? "clean" : `${err} ${out.join(" | ")}`;
@@ -10007,7 +10010,7 @@ try {
       const m = /planned time (?:(\d+) h ?)?(?:(\d+) min ?)?(?:(\d+(?:\.\d+)?) s)?/.exec(info);
       return m ? 3600 * (m[1] || 0) + 60 * (m[2] || 0) + +(m[3] || 0) : 0;
     };
-    const lines = () => read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:/.test(l)).join(' | ')");
+    const lines = () => read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:/.test(l)).join(' | ')`);
     const spaced = /(stepover|step down) [0-9.]+ mm/;
     const each = async (title, field, name, second) => {
       const ok = await add(title, "Ball nose 3\\.175 x 22");
@@ -10955,7 +10958,7 @@ try {
     for (const t of made.files) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))`)));
     }
     check("finish test on a bar: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     await menu("^Finish test grades");
@@ -11076,7 +11079,7 @@ try {
     for (const t of made.files) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))`)));
     }
     check("finish test: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     // (Mar: "X -90°: tool library "my-tools" is not loaded") its part turned by the Part's buttons, as
@@ -12429,7 +12432,7 @@ try {
     check("rotary flowline and rotary wall: the HOZLY tapered ball their tool (from the library in the flowline's Tool list, then in the wall's)", flowRow === "in the picker" && !!wallRow && tapered.length === 2, JSON.stringify({ flowRow, wallRow, ops, tools: await read("JSON.stringify(JSON.parse(document.getElementById('job').value).tools)") }));
     check("the tapered ball's flowline and wall planned, down near the hub (radius 6), under 6.6; its flowline half a mm or more below the 3.175 mm ball's (which stays near 7)",
       !!ball && tapered.length === 2 && ball.cuts > 100 && tapered.every((t) => t.cuts > 100 && t.low < 6.6) && ball.low > tapered.find((t) => t.op === "rotary_flowline").low + 0.5, JSON.stringify(got));
-    const lines = await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision/i.test(l))");
+    const lines = await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision/i.test(l))`);
     check("verified and gouge checked clean", lines.some((x) => /^Verifier: 0 issues/.test(x)) && !lines.some((x) => /GOUGE/.test(x)), lines.join(" | "));
     // the stock, to the end
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
@@ -13286,7 +13289,7 @@ try {
     for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`)));
     }
     return lines;
   };
@@ -13339,7 +13342,7 @@ try {
     // the G-code's Y words on feed moves: how many different, and the verifier's line
     const ys = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -13556,7 +13559,7 @@ try {
     // the G-code's feed lines, and the verifier's line
     const feeds = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -13640,7 +13643,7 @@ try {
     // the G-code's feed lines, and the verifier's line
     const feeds = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -13707,7 +13710,7 @@ try {
     // the G-code's Y words on feed moves: how many different, and the verifier's line
     const ys = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, gcodeLines: g.split(String.fromCharCode(10)).length, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, gcodeLines: g.split(String.fromCharCode(10)).length, verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -13774,7 +13777,7 @@ try {
     // the G-code's Y words on feed moves: how many different, and the verifier's line
     const ys = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, most: Math.max(0, ...[...y].map(Number)), verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, most: Math.max(0, ...[...y].map(Number)), verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');

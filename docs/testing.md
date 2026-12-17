@@ -67,7 +67,10 @@ sh scripts/check.sh --fast
   dark, about a minute; each fixture's bar read only once the file is the one opened and every program
   shown is one of its outputs, not the page's startup knob, whose 1 warning it once read under load;
   a badge check that fails prints the bar's entries and whose results they are). Other sections read
-  the bar's boxes opened (`SUMMARY_LINES`, `openIssues`).
+  the bar's boxes opened (`SUMMARY_LINES`, `openIssues`), and the summary's lines with the bar's as
+  one text (`RESULT_TEXT`: the verifier's line, gouges, holder collisions, limits, the vise jaws;
+  full-35 read the summary alone and its "... clean" checks found no verifier line). e2e reads the
+  Carvera's limits with the bar unfolded.
 
 Rules:
 

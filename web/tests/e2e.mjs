@@ -457,7 +457,8 @@ try {
   await waitDone("Carvera generation", 60000);
   const info = await js("document.getElementById('machineInfo').textContent");
   check("Carvera profile shows its limits", /X 360 mm/.test(info) && /ATC 6 slots/.test(info), info);
-  const lim = await js("document.getElementById('limits').innerText");
+  // (in the warnings and errors bar under the views: read unfolded, then left as it was)
+  const lim = await js("(() => { const d = document.getElementById('issues'); const was = d.open; d.open = true; const t = document.getElementById('limits').innerText; d.open = was; return t; })()");
   check("limit check flags the Carvera's 5 RPM rotary cap (5209 > 1800 deg/min)", /Carvera/.test(lim) && /5209 deg\/min/.test(lim) && /1800 deg\/min/.test(lim), lim.split("\n")[1] || lim);
 
   // 5c. tool library: import a Fusion 360 library by URL, edit a tool, use it as T1
