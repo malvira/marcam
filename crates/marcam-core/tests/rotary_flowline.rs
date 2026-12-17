@@ -234,6 +234,41 @@ fn both_blade_sides_with_a_1_mm_ball_plan() {
     );
 }
 
+/// (Mar: "'face the walls' doesn't seem to vary Y") Blade sides both with a typed Y offset and Face
+/// the walls on (the default): Y varies along the passes from each side's offset, not only the
+/// offset's two Ys (it did only with the offset worked out); clean of the part.
+#[test]
+fn facing_the_walls_varies_y_from_a_typed_offset() {
+    let mesh = finned();
+    let ys = |extra: Value| {
+        let j = job(extra.clone());
+        let tps =
+            marcam::plan_with_mesh(&j, Some(&mesh)).unwrap_or_else(|e| panic!("{extra}: {e}"));
+        let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+        assert!(deepest < 0.01, "{extra}: {deepest} mm into the part");
+        // (the tool upright in the machine: its Y the tip's distance off the axis's radial line)
+        let mut seen = std::collections::BTreeSet::new();
+        for m in &tps[0].moves {
+            if let Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } = *m
+            {
+                let y = tip[2] * axis[1] - tip[1] * axis[2];
+                seen.insert((y * 100.0).round() as i64);
+            }
+        }
+        seen.len()
+    };
+    let faced = ys(json!({"sides": "both", "y_offset": 2.0}));
+    let fixed = ys(json!({"sides": "both", "y_offset": 2.0, "follow_walls": false}));
+    eprintln!("typed offset: facing the walls {faced} Ys, not {fixed}");
+    assert!(fixed <= 2, "{fixed} Ys with Face the walls off");
+    assert!(faced > 20, "{faced} Ys facing the walls");
+}
+
 /// (Mar: "rotary rest finishing: after flowline, finish only what a bigger ball couldn't reach,
 /// with a smaller ball") the fins' channels finished by a 6 mm ball, then rest finished by the
 /// 3.175 mm one: it cuts only where it reaches deeper (along the fins' roots, where the 6 mm ball

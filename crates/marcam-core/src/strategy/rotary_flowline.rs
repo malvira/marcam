@@ -1169,14 +1169,16 @@ pub fn rotary_flowline_sides(
     // (the drop itself, not its Rc: shared with the threads asking ahead)
     let od: &crate::dropcutter::OffsetDrop = &dc;
     let tipf = move |x: f64, a: f64, y: f64, fl: f64| od.tip(x, a, y, fl);
-    let facing = (op.follow_walls && op.y_offset == 0.0).then(|| Facing {
+    // (Mar: "'face the walls' doesn't seem to vary Y": a typed offset is each side's Y to start
+    // from, as rotary wall finishing takes it, Y varying from there)
+    let facing = op.follow_walls.then(|| Facing {
         near: Near::new(
             mesh,
             (0.5 * ball).max(0.2),
             ball + op.leave_radial.max(0.0) + 0.5,
         ),
         ball,
-        most,
+        most: most.max(op.y_offset),
         tip: &tipf,
         leave: op.leave_radial,
         floor,

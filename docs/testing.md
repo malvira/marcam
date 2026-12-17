@@ -469,7 +469,9 @@ through the bar in the simulation, the G-code verified; a full turn plans the sa
 
 Rotary flowline on blade sides: `tests/flowline_sides.rs` (each plan's G-code verified for the Z1's 4th axis; both sides of leaning blades, picked sides, the
 typed offset; `the_passes_turn_to_face_the_walls`: Y along the passes, the tool's angle to the faces) and
-usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off); the pencil pass
+usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off) and "flowline facing
+the walls from a typed Y offset" (a Y offset of 2 typed: Y still varies; `rotary_flowline.rs`'s
+`facing_the_walls_varies_y_from_a_typed_offset`, `flowline_budget.rs` the budget); the pencil pass
 along the blades' feet: `the_fillet_pencil_pass_cleans_the_corners` (what is left in the corners, with and
 without) and usereye's "fillet pencil pass" (survey item 8: Fillet pencil finds set to rolling_ball,
 clean); the rolling ball (`fillet_find`, survey item 8): `tests/fillet_pencil.rs` (not in `--fast`) on

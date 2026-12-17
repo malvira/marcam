@@ -139,7 +139,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   number of an earlier flowline's bigger ball): it cuts only where its own ball reaches deeper
   than that one could (the fillets at the blades' roots, narrow channel floors).
   On blade sides, `rotary_flowline` varies Y along its
-  passes (`follow_walls`, on by default, with the offset worked out): the tool turned to face each
+  passes (`follow_walls`, on by default, from each side's offset, typed or worked out): the tool turned to face each
   point of a wall but for 15 degrees, off its tip, as far as the part lets it; then one pass along
   each blade's foot, A and Y together, turned to face the corner it makes with the hub
   (`fillet_pencil`, on by default; `fillet_find` how it finds the foot at each X: `foot`, the
