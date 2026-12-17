@@ -150,6 +150,9 @@ pub struct OpReport {
     /// Why not, when not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The feature its picks came from (survey item 44: found once for all its operations).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feature: Option<String>,
 }
 
 /// Find every operation's picks again on the project's models as they are now (after a model
@@ -164,6 +167,46 @@ pub fn resolve(
     let (p, _) = crate::project::Project::from_json_any(&project.to_string())?;
     let mut out = project.clone();
     let mut report = Vec::new();
+    // (survey item 44) the features, each found once: (id, its picks or why not)
+    let mut feats: Vec<(String, Result<Vec<Pickable>, String>)> = Vec::new();
+    for f in &p.features {
+        let found = (|| {
+            let (_, part, frame) =
+                pickables::setup_part(&p, Some(&f.setup), None, f.index_a, mesh_of)?;
+            let list = pickables::pickables(&part, frame);
+            let hits: Vec<Result<&Pickable, String>> =
+                f.signatures.iter().map(|g| find(g, &list)).collect();
+            let missing: Vec<String> = hits
+                .iter()
+                .filter_map(|r| r.as_ref().err().cloned())
+                .collect();
+            if missing.is_empty() {
+                Ok(hits.into_iter().map(|h| h.unwrap().clone()).collect())
+            } else {
+                Err(missing.join("; "))
+            }
+        })();
+        feats.push((f.id.clone(), found));
+    }
+    if let Some(list) = out.get_mut("features").and_then(Value::as_array_mut) {
+        for f in list.iter_mut() {
+            let id = f["id"].as_str().unwrap_or("").to_string();
+            let o = f.as_object_mut().ok_or("a feature is not a table")?;
+            match feats.iter().find(|x| x.0 == id).map(|x| &x.1) {
+                Some(Ok(found)) => {
+                    o.remove("error");
+                    o.insert(
+                        "signatures".into(),
+                        Value::Array(found.iter().map(|x| x.signature.clone()).collect()),
+                    );
+                }
+                Some(Err(e)) => {
+                    o.insert("error".into(), json!(e));
+                }
+                None => {}
+            }
+        }
+    }
     let setups = out["setups"]
         .as_array_mut()
         .ok_or("the project has no setups")?;
@@ -175,6 +218,62 @@ pub fn resolve(
         // the part's features per index angle (indexed setups turn the part)
         let mut cache: Vec<(f64, String, Vec<Pickable>)> = Vec::new();
         for op in ops.iter_mut() {
+            if let Some(fid) = op["feature"].as_str().map(str::to_string) {
+                // its picks the feature's, found once above
+                let id = op["id"].as_str().unwrap_or("").to_string();
+                let ty = op["type"].as_str().unwrap_or("").to_string();
+                let model = setup_model(&p, &sid).unwrap_or_default();
+                let o = op.as_object_mut().unwrap();
+                let found = feats
+                    .iter()
+                    .find(|x| x.0 == fid)
+                    .map(|x| x.1.clone())
+                    .unwrap_or_else(|| Err("not in the project".into()));
+                let mut r = match found {
+                    Ok(list) => {
+                        let picks: Vec<&Pickable> = list.iter().collect();
+                        // (the operation's own choices kept: a spot drill's depth is not the
+                        // hole's)
+                        let own: Vec<(&str, Value)> = OWN_FIELDS
+                            .iter()
+                            .filter_map(|k| o.get(*k).map(|v| (*k, v.clone())))
+                            .collect();
+                        let r = take(
+                            o,
+                            &sid,
+                            &id,
+                            &ty,
+                            &picks,
+                            &model,
+                            &p,
+                            None,
+                            list.len(),
+                            tool_diameter,
+                        );
+                        if r.ok {
+                            for (k, v) in own {
+                                o.insert(k.to_string(), v);
+                            }
+                        }
+                        r
+                    }
+                    Err(e) => {
+                        let e = format!("feature {fid}: {e}");
+                        o.insert("error".into(), json!(e));
+                        OpReport {
+                            setup: sid.clone(),
+                            op: id,
+                            ok: false,
+                            picks: 0,
+                            error: Some(e),
+                            feature: None,
+                        }
+                    }
+                };
+                r.feature = Some(fid);
+                report.push(r);
+                continue;
+            }
             let sigs: Vec<Value> = op["picks"].as_array().cloned().unwrap_or_default();
             if sigs.is_empty() {
                 continue;
@@ -205,6 +304,7 @@ pub fn resolve(
                     ok: false,
                     picks: sigs.len(),
                     error: Some(e),
+                    feature: None,
                 });
                 continue;
             }
@@ -315,6 +415,7 @@ fn take(
         ok,
         picks: count,
         error,
+        feature: None,
     }
 }
 
@@ -445,6 +546,7 @@ pub fn moved(
                         ok: false,
                         picks: 0,
                         error: Some(format!("faces {lost:?}: not on the part where it is now")),
+                        feature: None,
                     });
                 }
                 continue;
@@ -492,6 +594,7 @@ pub fn moved(
                     ok: false,
                     picks: sigs.len(),
                     error: Some(e),
+                    feature: None,
                 });
                 continue;
             }
@@ -510,6 +613,8 @@ pub fn moved(
             ));
         }
     }
+    // (survey item 44) each feature's signatures as its operations' picks are now
+    refresh_features(&mut out);
     Ok((out, report))
 }
 
@@ -624,4 +729,43 @@ pub fn inline_tool_diameter(p: &crate::project::Project, number: u32) -> Option<
             }),
             _ => None,
         })
+}
+
+/// The fields an operation on a feature keeps when it is derived again from the feature
+/// (survey item 44): what the person chose for the operation, not where or how big the
+/// feature is (a spot drill's depth, a peck, a chamfer's width).
+const OWN_FIELDS: [&str; 7] = [
+    "depth",
+    "peck",
+    "step_down",
+    "stepover",
+    "width",
+    "leave_z",
+    "leave_xy",
+];
+
+/// Each feature's signatures taken from the first operation that cuts it (their picks, as
+/// [`moved`] left them).
+fn refresh_features(out: &mut Value) {
+    let mut now: Vec<(String, Value)> = Vec::new();
+    for s in out["setups"].as_array().into_iter().flatten() {
+        for op in s["operations"].as_array().into_iter().flatten() {
+            if let (Some(f), Some(p)) = (op["feature"].as_str(), op.get("picks")) {
+                if !now.iter().any(|x| x.0 == f) && op.get("error").is_none() {
+                    now.push((f.to_string(), p.clone()));
+                }
+            }
+        }
+    }
+    for f in out
+        .get_mut("features")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let id = f["id"].as_str().unwrap_or("").to_string();
+        if let Some((_, p)) = now.iter().find(|x| x.0 == id) {
+            f["signatures"] = p.clone();
+        }
+    }
 }

@@ -42,7 +42,7 @@ tool = 1
 rect = [8.0, 8.0, 32.0, 22.0]
 depth = 3.0
 step_down = 1.0
-stepover = 1.2
+stepover = 0.38
 feed = 600.0
 plunge_feed = 60.0
 

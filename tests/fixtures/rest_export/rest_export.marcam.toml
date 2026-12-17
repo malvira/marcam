@@ -1,0 +1,81 @@
+# marcam project (TOML). Lengths in mm, angles in degrees, feeds in mm/min unless a
+# key says otherwise. Comments are allowed and ignored. See docs/api.md.
+#
+# (machine safety) the facing after the pocket skips what the pocket cleared, so a named NC
+# export of the facing needs the pocket in it or in an export before it (see the exports at the
+# end). Opened by usereye's "an export without the cut it skips"; the engine's own check is
+# crates/marcam-core/tests/in_process.rs.
+
+schema_version = "0.2"
+name = "an export without the cut it skips"
+models = []
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[setups]]
+id = "vise1"
+name = "Vise, top side"
+machine = "makera-carvera-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "pocket1"
+name = "Deep pocket"
+enabled = true
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [8.0, 8.0, 32.0, 32.0]
+depth = 5.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "face1"
+name = "Face the plate"
+enabled = true
+type = "face"
+tool = 1
+index_a = 0.0
+depth = 3.0
+step_down = 1.0
+stepover = 0.6
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "rest_export"
+title = "Pocket, then facing (T1 flat)"
+reset_a = false
+operations = ["pocket1", "face1"]
+
+# (machine safety) named NC exports, run in this order: the facing alone first (it skips what
+# the pocket cleared and no export before it has the pocket: not written), then the pocket, then
+# the facing again (the pocket in the export before it: written)
+[[setups.exports]]
+name = "1-facing-alone"
+operations = ["face1"]
+
+[[setups.exports]]
+name = "2-pocket"
+operations = ["pocket1"]
+
+[[setups.exports]]
+name = "3-facing-after"
+operations = ["face1"]

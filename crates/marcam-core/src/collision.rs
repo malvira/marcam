@@ -1367,7 +1367,7 @@ mod tests {
     #[test]
     fn a_bar_taken_up_is_the_bar_cut_from_the_start() {
         let (job, tp) = example("knob/knob_finish.marcam.toml");
-        let cutters = |t: u32| job.tool(t).and_then(|d| crate::cutter_for(t, d.shape).ok());
+        let cutters = |t: u32| crate::tool_cutter(&job, t);
         let bodies = short(&job);
         let len = job.stock.length.max(1.0);
         let bar = (job.stock.radius, -len, 0.0);
@@ -1400,7 +1400,7 @@ mod tests {
     fn a_block_taken_up_is_the_block_cut_from_the_start() {
         let (job, tp) = example("plate/plate.marcam.toml");
         let sb = job.stock_box.unwrap();
-        let cutters = |t: u32| job.tool(t).and_then(|d| crate::cutter_for(t, d.shape).ok());
+        let cutters = |t: u32| crate::tool_cutter(&job, t);
         let bodies = short(&job);
         let run = |tp: &Toolpath, marks: Option<&mut Marks<BlockMark>>| {
             let mut hm = Heightmap3::of_job(&job, &sb, 0.5);
