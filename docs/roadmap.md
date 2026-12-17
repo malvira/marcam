@@ -64,6 +64,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Trace op: picked edges, open or closed, at any heights (Kiri:Moto set, K2) | done (2026-12-17, v9.4.0) |
 | Setup tabs left by every cut-out: outline, outside contour (Kiri:Moto set, K8; engine, project file and the setup's Tabs line in the app, Mar 2026-12-14; 3D roughing's cut-out not yet: its raster must keep out of the tabs to the block's edge) | done (2026-12-17, v9.8.0) |
 
+| Pocket areas: picks as one area, edge loops, expand/smooth, walls only, finish cut (Kiri:Moto set, K4) | done (2026-12-17, v9.5.0); raster finishing inside picked edges not done (needs the mesh at pick time) |
+
 | Material left by point vectors, `left3d --vectors` (survey item 22) | on branch feature/survey-22-pvec, for Mar to review (2026-12-10) |
 | Holder check by tool profile (survey item 24) | measured, parked (2026-12-10): the holder/shank contacts are 0.57 s of a 25 s impeller run |
 | 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |

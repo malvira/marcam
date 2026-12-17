@@ -85,6 +85,16 @@ The app draws them: the plan result's `setup_tabs` (`setup_tab_marks`: each cent
 along the side and out from it, from `outline::tab_frames`) as boxes on the part
 (`web/setuptabs.js`), brighter and through the part while the setup's Tabs line is open.
 
+Pocket areas (Kiri:Moto set, plan item K4): `pickables::apply` merges a pocket's picks at one
+top and depth (flat floors) into one region, the union of their outlines (`one_area`,
+`offset::area`: the largest of the regions' signed distances, taken a hair out over the seams
+where two touch and measured again from that outline); an `edge_loop` pick is an area from the
+stock top down to its height. `Pocket::shaped` grows the area by `area_offset` and opens it by
+`area_smooth` (shrunk that much more, grown back: corners rounded, anything narrower than twice it
+gone) before any pocket strategy runs; `area_loops` (`three_axis.rs`) gives the walls' lap alone
+(`walls_only`) or a `finish_cut` lap that far in before it. Adaptive, rectangle and part-floor
+pockets leave the last two out, with a warning.
+
 `outline` (`strategy/outline.rs`, Kiri:Moto's Outline, plan item K1) samples where the tool rests
 on the part (the drop-cutter, the walls' stock to leave in the tool's radius) over a grid round it,
 then at each level traces where the tool stands above it (marching squares, each crossing halved

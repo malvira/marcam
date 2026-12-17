@@ -3894,6 +3894,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             }
                         }
                         Operation::Pocket(o) if !o.regions.is_empty() => {
+                            // (its area grown and smoothed as asked: K4)
+                            let o = &o.shaped();
                             for i in job::region_order(&o.regions, [sb.min[0], sb.min[1]]) {
                                 let r = &o.regions[i];
                                 let mut one = o.clone();
@@ -3903,6 +3905,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 one.depth = r.depth;
                                 one.follow_floor = r.follow_floor;
                                 if one.follow_floor {
+                                    if one.walls_only || one.finish_cut > 0.0 {
+                                        b.warnings.push("pocket: walls only and the finish cut are for a flat floor's offset loops (not a floor of the part's): left out".into());
+                                    }
                                     let mesh = ctx.surface(&prog.name)?.rotated_x(index);
                                     let c = cutter_for(o.tool, shape)?;
                                     let over = over_floor(&ctx.prior, &one).map_err(err)?;
@@ -3986,6 +3991,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Face(o) => t3::face(&mut b, d, sb, safe_r, o).map_err(err)?,
                         // (a floor of any shape: the part's, level by level)
                         Operation::Pocket(o) if o.follow_floor => {
+                            let o = &o.shaped();
+                            if o.walls_only || o.finish_cut > 0.0 {
+                                b.warnings.push("pocket: walls only and the finish cut are for a flat floor's offset loops (not a floor of the part's): left out".into());
+                            }
                             let mesh = ctx.surface(&prog.name)?.rotated_x(index);
                             let c = cutter_for(o.tool, shape)?;
                             let over = over_floor(&ctx.prior, o).map_err(err)?;
@@ -4013,6 +4022,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             t3::rest_pocket(&mut b, d, big, sb, safe_r, o, over).map_err(err)?
                         }
                         Operation::Pocket(o) => {
+                            let o = &o.shaped();
                             let over = over_bar(&ctx.prior, o).map_err(err)?;
                             t3::pocket(&mut b, d, sb, safe_r, o, over).map_err(err)?
                         }

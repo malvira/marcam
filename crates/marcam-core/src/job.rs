@@ -1185,6 +1185,51 @@ pub struct Pocket {
     /// "trochoidal" (loops a stepover apart where there is room for them).
     #[serde(default = "default_slots", skip_serializing_if = "is_straight_slots")]
     pub slots: String,
+    /// (Kiri:Moto set, K4) The area (its outlines) grown this far (mm; negative: shrunk) before
+    /// it is cleared.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub area_offset: f64,
+    /// (K4) The area's corners rounded to this radius (mm; 0: as they are).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub area_smooth: f64,
+    /// (K4) Only the lap round the walls at each level, not the inside (the offset loops).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub walls_only: bool,
+    /// (K4) A finish cut: the lap before the walls' this far in from it (mm), so the last lap
+    /// takes exactly this much off the walls (0: the stepover's).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub finish_cut: f64,
+}
+
+impl Pocket {
+    /// The pocket with its area as it is cleared: its outlines (and each region's) grown by
+    /// `area_offset` and their inside corners rounded by `area_smooth`.
+    pub fn shaped(&self) -> Pocket {
+        let mut p = self.clone();
+        if self.area_offset == 0.0 && self.area_smooth <= 0.0 {
+            return p;
+        }
+        let h = crate::strategy::three_axis::POCKET_FIELD_CELL;
+        if !p.paths.is_empty() {
+            p.paths = crate::offset::area(
+                std::slice::from_ref(&p.paths),
+                self.area_offset,
+                self.area_smooth,
+                h,
+            );
+        }
+        for r in &mut p.regions {
+            if !r.paths.is_empty() {
+                r.paths = crate::offset::area(
+                    std::slice::from_ref(&r.paths),
+                    self.area_offset,
+                    self.area_smooth,
+                    h,
+                );
+            }
+        }
+        p
+    }
 }
 
 /// 3-axis: holes at `points`, pecking `peck` at a time.
