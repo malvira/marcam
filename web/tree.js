@@ -16,6 +16,7 @@ import { moveSetup, scaleSetup } from "./handles.js";
 import { lightUp } from "./pickhighlight.js";
 import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
+import { removeTool, reorderTools, setupToolNumbers } from "./toolorder.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 import { RANGE_KEYS } from "./rangegizmo.js";
 import { scrubbing, scrubWrap } from "./scrub.js";
@@ -675,10 +676,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         const e = t.doc.tools.find((y) => y.number === n);
         const i = e ? toolInfo(e) : null;
         const sel = t.focus === "tool" && t.tool === n && !t.selected;
-        return `<div class="tree-tool ${sel ? "sel" : ""}" data-tool="${n}"><span class="tree-label" data-act="tool">T${n} <span class="muted">${esc(i ? `${i.name || i.kind} · Ø${+(+i.diameter || 0).toFixed(3)}` : "not in the project")}</span></span></div>`;
+        return `<div class="tree-tool ${sel ? "sel" : ""}" data-tool="${n}" draggable="true" title="Drag to reorder: the tools take the T numbers in the new order, and their operations follow"><span class="tree-label" data-act="tool">T${n} <span class="muted">${esc(i ? `${i.name || i.kind} · Ø${+(+i.diameter || 0).toFixed(3)}` : "not in the project")}</span></span><button type="button" class="tool-del" data-act="tooldel" aria-label="Remove T${n} from this setup" title="Remove T${n} from this setup (refused while an operation uses it; the tools above it move down one number)">✕</button></div>`;
       })
       .join("");
-    return `<div class="tree-tools"><div class="tree-outname">Tools <button type="button" id="treeAddTool" class="small" title="A tool from the library for this setup (it gets the next tool number)">+ from library</button></div>${rows}</div>`;
+    return `<div class="tree-tools"><div class="tree-outname">Tools <button type="button" id="treeAddTool" class="small" title="A tool from the library for this setup (it gets the next tool number)">+ from library</button></div>${rows}${t.toolNote && t.toolNoteSetup === x.id ? `<div class="tool-note small" role="status">${esc(t.toolNote)}</div>` : ""}</div>`;
   }
   /** A tool's details: as the project has it (its number, what it is, its sizes). */
   function toolDetails(e, x) {
@@ -2577,6 +2578,25 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       }
       return;
     }
+    if (el.dataset?.act === "tooldel") {
+      const s = setup();
+      const n = +el.closest(".tree-tool").dataset.tool;
+      if (!s) return;
+      const unapplied = [t.draft?.op, t.retype?.op].find((o) => o && (o.tool === n || o.rest_tool === n));
+      const r = unapplied ? { error: `T${n} is the tool of the operation being edited: apply or cancel it first.` } : removeTool(t.doc, s, n);
+      if (r.error) {
+        // (said in the list itself: the status line is rewritten by the plan under way)
+        t.toolNote = r.error;
+        t.toolNoteSetup = s.id;
+        window.__marcam.setStatus?.(r.error, "error");
+        return render();
+      }
+      t.toolNote = null;
+      if (t.focus === "tool" && t.tool === n) t.focus = "setup";
+      else if (r.map.has(t.tool)) t.tool = r.map.get(t.tool);
+      followDrafts(r.map);
+      return commit({ label: `Removed T${n} from ${s.name || s.id}.` });
+    }
     if (el.dataset?.act === "tool") {
       if (t.picking) endPicking(false);
       t.focus = "tool";
@@ -2971,6 +2991,66 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     clearMarks();
     tree.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging"));
     dragging = null;
+  });
+  // (Mar: the tools in the setup's list dragged into a new order: they take the T numbers in
+  // that order and their operations follow; see toolorder.js)
+  let draggingTool = null;
+  /** The operation being added or retyped (not in the project yet) keeps its tool: renumbered too. */
+  const followDrafts = (map) => {
+    for (const o of [t.draft?.op, t.retype?.op, t.lastDraft?.draft?.op]) {
+      if (!o) continue;
+      if (map.has(o.tool)) o.tool = map.get(o.tool);
+      if (o.rest_tool && map.has(o.rest_tool)) o.rest_tool = map.get(o.rest_tool);
+    }
+  };
+  const toolRow = (ev) => ev.target.closest?.(".tree-tool");
+  tree.addEventListener("dragstart", (ev) => {
+    const row = toolRow(ev);
+    if (!row) return;
+    draggingTool = +row.dataset.tool;
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("application/x-marcam-tool", String(draggingTool));
+    row.classList.add("dragging");
+  });
+  tree.addEventListener("dragover", (ev) => {
+    const row = toolRow(ev);
+    if (draggingTool == null || !row) return;
+    ev.preventDefault();
+    const r = row.getBoundingClientRect();
+    clearMarks();
+    row.classList.add(ev.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after");
+  });
+  tree.addEventListener("drop", async (ev) => {
+    const row = toolRow(ev);
+    const n = draggingTool;
+    draggingTool = null;
+    clearMarks();
+    tree.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging"));
+    const s = setup();
+    if (n == null || !row || !s) return;
+    ev.preventDefault();
+    const over = +row.dataset.tool;
+    const held = setupToolNumbers(s);
+    if (over === n || !held.includes(n) || !held.includes(over)) return;
+    const r = row.getBoundingClientRect();
+    const after = ev.clientY >= r.top + r.height / 2;
+    const order = setupToolNumbers(s).filter((x) => x !== n);
+    order.splice(order.indexOf(over) + (after ? 1 : 0), 0, n);
+    let map;
+    try {
+      map = reorderTools(t.doc, s, order);
+    } catch {
+      return;
+    }
+    t.toolNote = null;
+    if (!map.size) return render();
+    if (map.has(t.tool)) t.tool = map.get(t.tool);
+    followDrafts(map);
+    await commit({ label: `Reordered the tools of ${s.name || s.id}.` });
+    window.__marcam.setStatus?.(`Tools reordered: ${[...map].map(([a, b]) => `T${a} is now T${b}`).join(", ")}`, "done");
+  });
+  tree.addEventListener("dragend", () => {
+    draggingTool = null;
   });
   tree.addEventListener("keydown", (ev) => {
     if (!ev.altKey || !(ev.key === "ArrowUp" || ev.key === "ArrowDown") || !t.selected) return;

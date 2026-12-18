@@ -334,6 +334,12 @@ body.stale #gcode, body.stale #view3d, body.stale #side { opacity: 0.45; }
 .tree-op[draggable="true"] { cursor: grab; }
 .tree-op.dragging { opacity: 0.4; }
 .tree-op.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tree-tool.dragging { opacity: 0.4; }
+.tree-tool.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tree-tool.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.tool-note { color: var(--warn, #b45309); padding: calc(2 * var(--u)) calc(4 * var(--u)); }
+.tree-tool .tool-del { padding: 0 calc(5 * var(--u)); font-size: calc(11 * var(--u)); opacity: 0.6; }
+.tree-tool .tool-del:hover { opacity: 1; }
 .tree-op.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 
 /* the one toolbar row: menus that drop down, tighter spacing */

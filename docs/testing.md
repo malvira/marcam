@@ -1023,6 +1023,15 @@ the stock's area again. Run `--light` and `--dark`: usereye's "facing handles". 
 (`web/dragsnap.js`) is unit-tested in `web/tests/dragsnap.test.mjs` (in the fast gate); the engine's
 area in `crates/marcam-core/tests/boundary_offset.rs` (`facing_x_and_y_ranges_set_the_faced_area`).
 
+The tool list (Mar, 2026-12-18: remove and drag-reorder tools, T numbers following): the pure edits
+(`web/toolorder.js`: `reorderTools`, `removeTool`, `renumber`; operations' `tool` and `rest_tool`,
+setups' tool lists and `unindexed` follow) are unit-tested in `web/tests/toolorder.test.mjs` (in
+the fast gate). usereye's "tool list": a third tool added from the library, ✕ on a tool an
+operation uses refused with the operation named in the list, the first tool dragged to the bottom
+with real pointer drags (`Input.setInterceptDrags` + `dispatchDragEvent`): the tools hold the new
+numbers and the operations follow, in the project and in the tree; ✕ on an unused tool removes it
+with no gap left.
+
 Rotary flowline's Y extents (Mar, 2026-12-17: "flowline should get definable Y extents using gizmo
 handles"): the finned hub on the 4th axis, a rotary flowline on both blade sides selected, its Y
 range drawn as two planes across the bar with a handle each past the part's free end; each handle

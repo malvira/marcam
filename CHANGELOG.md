@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The tool list: remove a tool, drag tools into a new order (2026-12-18)
+
+- Mar: the tool list needs a remove button per tool and drag-and-drop reordering, with the tool
+  index renumbered. In the tree's Tools list of a setup each tool has a ✕ and can be dragged.
+  Dragged into a new order, the tools take the T numbers the list held, in that order (the first
+  listed gets the lowest), and every operation of the project (its tool and its rest tool), each
+  setup's tool list and the "has no number" marks follow, so the NC files' T words follow too.
+  ✕ takes the tool out of the setup; it is refused, with the operations named in the list, while an
+  operation uses the tool. A tool no setup lists any more leaves the project and the tools
+  numbered above it move down one, so the numbers have no gap. The finish test's tool and an
+  operation being added or retyped follow a reorder too. Tools > Tool numbers is unchanged.
+
 ### Setup tabs (Kiri:Moto set K8, 2026-12-18)
 
 - A setup can hold tabs for all its cut-outs: a number of them evenly round the part, and tabs

@@ -553,6 +553,9 @@ the commit alone).
   over 30 seconds asks first.
 - **Tools > Tool library:** view, add, edit and remove tools and their cutting data, import a
   file or URL (Fusion 360 `.tools`/`.json`/`.mch`/`.f3d` or marcam JSON), export JSON.
+- **Tools list of a setup (in the tree):** ✕ takes a tool out of the setup (refused, naming the
+  operations, while one uses it); dragging a tool row to a new place renumbers the tools in that
+  order, and the operations and NC files follow.
 - **View > Colours:** every colour the 3D view draws with, kept in this browser, with Reset.
 
 `node web/tests/e2e.mjs` drives the page in an installed Chrome or Edge in headless mode,

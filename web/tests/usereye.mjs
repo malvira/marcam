@@ -15779,6 +15779,71 @@ try {
     check(`[${scheme}] Ctrl+Shift+0: back to 100%, and so after a reload`, near(s5.menu, s0.menu) && near(s5.body, s0.body), JSON.stringify({ s5, s0 }));
     await clean("text size");
   }
+  // ---------------------------------------------------------------- the tool list: remove, reorder
+  // (Mar, 2026-12-18: "the tool list needs a remove button per tool and drag-and-drop reordering;
+  // reordering renumbers the tool index, the operations and NC export follow") in the tree's Tools
+  // list: a tool no operation uses removed with its ✕; one an operation uses refused with a line
+  // that names the operations; a tool dragged above another by the pointer: the two swap T numbers
+  // and the operations that used them follow, in the project and in the tree
+  if (want("tool list")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await waitFor(() => where("#tree .tree-op .tree-label"), "the operations in the tree", 60000 * SLACK);
+    const job = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); return { tools: d.tools.map((t) => [t.number, t.kind]), ops: d.setups.flatMap((s) => s.operations.map((o) => [o.id, o.tool])) }; })()");
+    const rows = () => read("[...document.querySelectorAll('#tree .tree-tool')].map((e) => e.dataset.tool + ':' + e.querySelector('.tree-label').textContent.replace(/\\s+/g, ' ').trim())");
+    // a tool no operation uses: T3, from the library
+    await click("#treeAddTool");
+    await waitFor(() => where("dialog[open] #tpList .tp-row"), "the tool dialog", 15000);
+    await click("#tpList .tp-row");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-tool').length >= 3"), "the third tool in the tree", 30000);
+    const j0 = await job();
+    const rows0 = await rows();
+    const unused = j0.tools.map((t) => t[0]).find((n) => !j0.ops.some((o) => o[1] === n));
+    check("tool list: every tool row has a ✕ Remove button and can be dragged", await read("[...document.querySelectorAll('#tree .tree-tool')].every((e) => e.draggable && !!e.querySelector('button.tool-del'))"), JSON.stringify(rows0));
+    // a tool an operation uses: refused, and said why
+    const usedN = j0.ops[0][1];
+    await click(`#tree .tree-tool[data-tool="${usedN}"] .tool-del`);
+    await sleep(500);
+    const said = await read("document.getElementById('status').textContent");
+    const note = await read("(() => { const e = document.querySelector('#tree .tool-note'); return e ? e.textContent : ''; })()");
+    const j1 = await job();
+    check("tool list: ✕ on a tool an operation uses is refused, naming the operation, nothing removed", j1.tools.length === j0.tools.length && new RegExp(`T${usedN} is used by.*${j0.ops[0][0]}`).test(note), JSON.stringify({ note, said, j1 }));
+    await shot("tool_list_refused");
+    // reorder: the first used tool dragged below the last row: the tools take the numbers in the new order
+    const order0 = j0.tools.map((t) => t[0]);
+    const a = await where(`#tree .tree-tool[data-tool="${order0[0]}"] .tree-label`);
+    const lastRow = await read(`(() => { const e = document.querySelector('#tree .tree-tool[data-tool="${order0[order0.length - 1]}"]'); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.bottom - 2]; })()`);
+    const kindOf = (j, n) => j.tools.find((t) => t[0] === n)?.[1];
+    const firstKind = kindOf(j0, order0[0]);
+    await S("Input.setInterceptDrags", { enabled: true });
+    const seenAt = events.length;
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: a[0], y: a[1] });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: a[0], y: a[1], button: "left", clickCount: 1 });
+    for (let i = 1; i <= 10; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: a[0] + ((lastRow[0] - a[0]) * i) / 10, y: a[1] + ((lastRow[1] - a[1]) * i) / 10, button: "left", buttons: 1 });
+    const got = await waitFor(() => events.slice(seenAt).find((e) => e.method === "Input.dragIntercepted") || null, "the drag started", 5000);
+    const data = got.params.data;
+    for (const type of ["dragEnter", "dragOver", "drop"]) await S("Input.dispatchDragEvent", { type, x: lastRow[0], y: lastRow[1], data });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: lastRow[0], y: lastRow[1], button: "left", clickCount: 1 });
+    await S("Input.setInterceptDrags", { enabled: false });
+    await sleep(800);
+    const j2 = await job();
+    const rows2 = await rows();
+    const n = order0.length;
+    // (the dragged tool, first, now holds the last number; each other tool one number lower)
+    const followed = j0.ops.every(([id, tool]) => j2.ops.find((o) => o[0] === id)?.[1] === (tool === order0[0] ? order0[n - 1] : order0[order0.indexOf(tool) - 1]));
+    check("tool list: dragging the first tool to the bottom: it takes the last T number, the others move up, the operations follow", kindOf(j2, order0[n - 1]) === firstKind && followed, JSON.stringify({ j0, j2 }));
+    check("tool list: the tree lists them in the new order, numbered T1.. as the project has them", rows2.length === rows0.length && rows2.every((r, i) => r.startsWith(`${order0[i]}:T${order0[i]}`)) && rows2[n - 1] !== rows0[n - 1], JSON.stringify({ rows0, rows2 }));
+    await shot("tool_list_reordered");
+    // the unused one removed: it goes, the tools above it move down
+    const j3a = await job();
+    const unused2 = j3a.tools.map((t) => t[0]).find((x) => !j3a.ops.some((o) => o[1] === x));
+    await click(`#tree .tree-tool[data-tool="${unused2}"] .tool-del`);
+    await sleep(800);
+    const j3 = await job();
+    check("tool list: ✕ on a tool nothing uses removes it, the numbers have no gap, the operations are as they were", j3.tools.length === j3a.tools.length - 1 && j3.tools.map((t) => t[0]).sort((x, y) => x - y).every((x, i) => x === i + 1) && JSON.stringify(j3.ops) === JSON.stringify(j3a.ops.map(([id, t]) => [id, t > unused2 ? t - 1 : t])), JSON.stringify({ unused, unused2, j3a, j3 }));
+    await shot("tool_list_removed");
+    await clean("tool list");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

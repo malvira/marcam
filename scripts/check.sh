@@ -127,6 +127,7 @@ if [ "$1" = "--fast" ]; then
   step "scrub fields: steps and typed values" node web/tests/scrub.test.mjs
   step "the stock's size handles: snaps, Shift fine" node web/tests/stockgizmo.test.mjs
   step "the handles' snaps: 0.1 mm, Shift fine" node web/tests/dragsnap.test.mjs
+  step "the tool list: remove, reorder, renumber" node web/tests/toolorder.test.mjs
   step "View > Text size: steps, keys, remembered" node web/tests/uiscale.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
   # (Mar) the core path as a person drives it: real clicks and typing
@@ -194,6 +195,7 @@ step "the full run's stall watch" $RETRY web/tests/stallwatch.test.mjs
 step "scrub fields: steps and typed values" $RETRY web/tests/scrub.test.mjs
 step "the stock's size handles: snaps, Shift fine" $RETRY web/tests/stockgizmo.test.mjs
 step "the handles' snaps: 0.1 mm, Shift fine" $RETRY web/tests/dragsnap.test.mjs
+step "the tool list: remove, reorder, renumber" $RETRY web/tests/toolorder.test.mjs
 step "View > Text size: steps, keys, remembered" $RETRY web/tests/uiscale.test.mjs
 step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
 PART=e2e
