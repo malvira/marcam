@@ -1373,8 +1373,8 @@ function finishUniforms(THREE) {
 // The surface finish of a shown pixel (the quad's): its material left (kept in its point's w)
 // goes from about 0 in a pass's valley to the cusp between two passes, so the most less the
 // least left round it, within uFinR mm on its own surface (normals within 60 degrees), is the
-// scallop (neighbours with more than 0.5 mm left are stock beside it, left out). Looked for along four lines through it 45 degrees apart on the screen, uFinN samples
-// each way, out to uFinR mm (64 pixels at most). Lit as the cast lit its material-left colour.
+// scallop (neighbours with more than 0.5 mm left are stock beside it, left out). Looked for along four lines through it 45 degrees apart on the screen, at least uFinN samples
+// each way (one every 4 pixels, up to 48), out to uFinR mm however close the view (512 pixels at most). Lit as the cast lit its material-left colour.
 const FINISH_GLSL = `uniform highp sampler2D tNrm;
 uniform int uFinish;
 uniform float uFinR;
@@ -1408,15 +1408,16 @@ float exFinishAt(ivec2 src, vec4 at) {
   vec3 n0 = texelFetch(tNrm, src, 0).xyz;
   vec2 s0 = exFinScreen(at.xyz);
   float rpx = max(max(length(exFinScreen(at.xyz + vec3(uFinR, 0.0, 0.0)) - s0), length(exFinScreen(at.xyz + vec3(0.0, uFinR, 0.0)) - s0)), length(exFinScreen(at.xyz + vec3(0.0, 0.0, uFinR)) - s0));
-  rpx = clamp(rpx, 1.0, 64.0);
+  rpx = clamp(rpx, 1.0, 512.0);
+  int nS = int(clamp(ceil(rpx / 4.0), float(uFinN), 48.0));
   ivec2 lim = textureSize(tPos, 0) - 1;
   float lo = d0, hi = d0;
   for (int k = 0; k < 4; k++) {
     vec2 dir = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(0.0, 1.0) : k == 2 ? vec2(0.70710678, 0.70710678) : vec2(0.70710678, -0.70710678);
     // (bounds the compiler cannot know: not unrolled)
-    for (int j = -uFinN; j <= uFinN; j++) {
+    for (int j = -nS; j <= nS; j++) {
       if (j == 0) continue;
-      ivec2 q = src + ivec2(round(dir * rpx * float(j) / float(uFinN)));
+      ivec2 q = src + ivec2(round(dir * rpx * float(j) / float(nS)));
       if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, lim))) continue;
       vec4 pn = texelFetch(tPos, q, 0);
       if (pn.w < 0.5 || pn.w > 2.5 || distance(pn.xyz, at.xyz) > uFinR) continue;

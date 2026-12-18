@@ -274,7 +274,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const host = $("view3d");
     if (!host) return;
     let bar = $("finishBar");
-    if (!view.finish) {
+    if (!view.finish || m.expanded) {
       bar?.classList.add("hidden");
       return;
     }
@@ -290,10 +290,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       bar.innerHTML = `<span class="lb-unit">Scallop, mm</span>` +
         rows.map(([c, t]) => `<span class="fb-row"><i style="background:${c}"></i>${t}</span>`).join("") +
         `<span class="fb-row"><i style="background:${FINISH_UNCUT_COLOR}"></i>Uncut</span>` +
-        `<span class="lb-over" title="Overcut: the stock is inside the part (more than ${overcut.mm} mm)"><i></i>Overcut</span>`;
+        `<span class="lb-over" title="Overcut: the stock is inside the part (more than ${overcut.mm} mm)"><i></i>Overcut</span>` +
+        `<span class="fb-wait">waiting for the sharp view…</span>`;
       host.appendChild(bar);
     }
     bar.classList.remove("hidden");
+    bar.classList.toggle("waiting", !m.exact?.quad.visible);
   }
 
   function renderToggles() {
@@ -1163,6 +1165,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // the stock coloured by material left shown instead while the view moves)
     if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && (view.left || view.finish));
     if (m.exact) m.exact.quad.visible = exact && !meshed;
+    $("finishBar")?.classList.toggle("waiting", !m.exact?.quad.visible);
     if (m.exactMesh) for (const g of [m.exactMesh.group, m.exactMesh.patch]) g.visible = meshed && m.meshShown === g;
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;
     if (m.ghost) m.ghost.visible = stockOn() && $("simGhost").checked;

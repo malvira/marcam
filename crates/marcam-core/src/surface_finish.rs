@@ -66,7 +66,8 @@ pub struct Site {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SurfaceFinish {
     pub sites: usize,
-    /// Measured (finished) sites, uncut ones, overcut ones, ones nothing was seen at.
+    /// Measured (finished) sites; uncut ones; overcut ones (these are also measured: counted in
+    /// `measured` and `bins` as well); ones nothing was seen at.
     pub measured: usize,
     pub uncut: usize,
     pub overcut: usize,

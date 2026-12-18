@@ -385,6 +385,8 @@ details.menu[open] > summary { background: rgba(255, 255, 255, 0.16); }
 .left-bar .lb-over i { display: inline-block; width: calc(10 * var(--u)); height: calc(10 * var(--u)); border-radius: 2px; background: rgb(255, 0, 255); }
 .finish-bar { align-items: flex-start; }
 .finish-bar .fb-row { display: flex; align-items: center; gap: calc(4 * var(--u)); white-space: nowrap; }
+.finish-bar .fb-wait { display: none; color: var(--muted); }
+.finish-bar.waiting .fb-wait { display: inline; }
 .finish-bar .fb-row i { display: inline-block; width: calc(12 * var(--u)); height: calc(10 * var(--u)); border-radius: 2px; }
 .left-bar .lb-reset { padding: 0 calc(4 * var(--u)); font-size: calc(11 * var(--u)); line-height: 1.3; border: none; background: transparent; color: var(--muted); cursor: pointer; }
 /* (the viewer's toolbar: a floating card at the bottom centre of the view, over it, taking none of its room) */

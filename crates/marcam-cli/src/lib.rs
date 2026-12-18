@@ -1695,13 +1695,13 @@ fn cmd_surface_finish(o: &Opts) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     println!(
-        "surface finish: {} sites {} mm apart{} ({} measured, {} uncut, {} overcut, {} unseen), window {} mm, {secs:.1} s",
+        "surface finish: {} sites {} mm apart{} ({} measured, of them {} overcut; {} uncut, {} unseen), window {} mm, {secs:.1} s",
         f.sites,
         opts.spacing,
         if ids.is_empty() { "" } else { " on the picks" },
         f.measured,
-        f.uncut,
         f.overcut,
+        f.uncut,
         f.unseen,
         opts.window
     );

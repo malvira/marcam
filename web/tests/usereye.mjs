@@ -5660,15 +5660,21 @@ try {
     // (each pixel of the view put to the scallop bin whose hue is nearest, within 12 degrees; the greys
     // (background, grid), the legend, the toolbar at the bottom and the view cube left out: lit and
     // shaded pixels keep their hue where the sRGB conversion bends their RGB direction)
-    const binsSeen = async (img) => {
+    // (the view's rect and masked(x, y): true where the legends (the finish's, Material left's), the
+    // toolbar at the bottom and the view cube are, so not the stock)
+    const maskOf = async () => {
       const vr = await viewRect();
-      const bar = await read("(() => { const e = document.getElementById('finishBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
+      const bars = await read("['finishBar', 'leftBar'].map((id) => { const e = document.getElementById(id); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })");
       const cube = (await read("(() => { const e = document.querySelector('.viewcube, #viewCube, [class*=viewcube]'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 4, r.top - 4, r.right + 4, r.bottom + 4] : null; })()")) || [vr[0] + vr[2] - 140, vr[1], vr[0] + vr[2], vr[1] + 140];
+      const inside = (r, x, y) => x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+      return { vr, masked: (x, y) => y >= vr[1] + vr[3] - 70 || inside(cube, x, y) || bars.some((b) => inside(b, x, y)) };
+    };
+    const binsSeen = async (img) => {
+      const { vr, masked } = await maskOf();
       const n = new Array(6).fill(0);
-      for (let y = vr[1]; y < vr[1] + vr[3] - 70; y += 2)
+      for (let y = vr[1]; y < vr[1] + vr[3]; y += 2)
         for (let x = vr[0]; x < vr[0] + vr[2]; x += 2) {
-          if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
-          if (x >= cube[0] && x < cube[2] && y >= cube[1] && y < cube[3]) continue;
+          if (masked(x, y)) continue;
           const [h, s, v] = hsv(img.at(x, y));
           if (s < 0.35 || v < 0.15) continue;
           let best = -1, bd = 12;
@@ -5699,8 +5705,24 @@ try {
       const n = await binsSeen(img);
       const coloured = n.reduce((a, b) => a + b, 0);
       check(`${name}, Surface finish on: the stock drawn sharp in the legend's colours`, !!w && coloured > 300 && n.some((k) => k > 100), JSON.stringify({ whole: w, bins: n }));
-      // (off again: back to the operations' colours, the legend gone)
-      await press("Surface finish", "false");
+      // (Material left in its place: the stock coloured differently, not the same picture twice)
+      const mask1 = await maskOf();
+      await press("Material left");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && m.exact.quadMat.uniforms.uFinish.value === 0 && !!m.exact.complete && m.exact.quad.visible; })()"), "the material left whole", 120000 * SLACK).catch(() => false);
+      await sleep(800);
+      const img2 = await shot(`material_left_${name.replace(/\W+/g, "_")}`);
+      const mask2 = await maskOf();
+      let differ = 0;
+      for (let y = mask1.vr[1]; y < mask1.vr[1] + mask1.vr[3]; y += 2)
+        for (let x = mask1.vr[0]; x < mask1.vr[0] + mask1.vr[2]; x += 2) {
+          if (mask1.masked(x, y) || mask2.masked(x, y)) continue;
+          const a = img.at(x, y), b = img2.at(x, y);
+          if (Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])) > 40) differ++;
+        }
+      check(`${name}: Surface finish and Material left colour the stock differently`, differ > 300, JSON.stringify({ differ }));
+      // (the triad back; Material left off again: the operations' colours, the finish's legend gone)
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) { delete o.visible; o.visible = true; } return true; })()");
+      await press("Material left", "false");
       await sleep(500);
       check(`${name}, Surface finish off: its legend gone`, (await legend()) === "");
     };
