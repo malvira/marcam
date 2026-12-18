@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Several picked ovals in one face or pocket are two regions again (2026-12-17)
+
+The K4 set merge in `one_area()` swept every pick at one top and depth into one region even when their outlines stood apart, so two picked ovals 8 mm apart pocketed as a single area and the grip test saw none; picked regions now merge only when their outlines touch or overlap, keeping the K4 "one area" merges for faces that meet.
+
 ### Every 3-axis op plans on a rotary setup again (Trace) (2026-12-17)
 
 The indexed test plans every 3-axis operation on the rotary knob setup; Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test gives Trace an edge to follow, as the SolidCraft adapter test does. Tests only.
