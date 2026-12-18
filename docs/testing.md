@@ -52,7 +52,15 @@ sh scripts/check.sh --fast
   the impeller's hub face over the axis and with both blade sides, a picked blade side, and the
   same part wound inside out and wound both ways; until 2026-12-17 the passes rolled past the picks' edge: 101 of 6916
   poses off-pick, 9 with both sides; and each fails if the last pass beside a blade's root is
-  dropped, not held off the wall);
+  dropped, not held off the wall),
+  and a rotary wall on picked faces staying on them (`rotary_wall_strict.rs`, about 35 s: on the
+  impeller, the hub alone upright over the axis plans nothing and warns, and off the axis and
+  facing the walls cuts its floor; a blade's side with the hub, over the axis and facing the
+  walls; until 2026-12-18 the hub alone had 56 poses off the picks facing the walls, 2 off the
+  axis and 1640 of 9039 upright, with a side 49, 2 and 1214), and, in the full suite only, what
+  that wall still cuts on the picks (`rotary_wall_coverage.rs`, about 60 s: a blade's side over
+  the axis, off it and facing the walls, all eight sides over the axis and facing the walls, and
+  a side with the hub off the axis, no fewer poses on the part than before);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
@@ -1108,6 +1116,10 @@ A rotary flowline on a picked face stays on it (2026-12-18): usereye's "flowline
 hub" opens `tests/fixtures/picks_strict/impeller_hub.marcam` (the op test impeller's flowline with only
 its hub picked) and reads the G-code: planned, only the hub picked, no feed move past X -9.9805 toward
 the shoulder (until 2026-12-17 it cut to X -9.9999, rubbing the shoulder at X -10).
+usereye's "rotary wall keeps off unpicked walls" opens `tests/fixtures/picks_strict/impeller_wall_hub.marcam`
+(its rotary wall finishing, upright over the axis, with only the hub picked): planned, no feed move,
+and the warning that the picks have no wall in its X range (until 2026-12-18 all its 1640 poses on
+the part were on the unpicked blade walls).
 
 Rotary wall finishing with the tool off the axis (a Y offset, or facing the walls) is given the finishing
 budget too (2026-12-12: on the full-size test impeller a picked blade side leaning over its floor is

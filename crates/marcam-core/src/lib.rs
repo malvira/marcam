@@ -2812,6 +2812,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 };
                 let on = sel.as_ref().map(|s| index_cache::rotary(s, c, reach));
                 let by = beside.as_ref().map(|s| index_cache::rotary(s, c, reach));
+                // (the part's winding, for the ball's side: see SideClear)
+                let walls =
+                    sel.as_ref()
+                        .zip(beside.as_ref())
+                        .map(|(picked, beside)| strategy::Beside {
+                            beside,
+                            picked,
+                            out: left3d::check_mesh(mesh).faces_out(),
+                        });
                 if o.flank {
                     // (survey item 26: the walls cut with the side of a flat end mill)
                     let Cutter::Flat { radius } = cutter.expect("set above") else {
@@ -2916,7 +2925,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     strategy::rotary_wall_offset(
                         &mut b,
                         &dc,
-                        on.as_deref().zip(by.as_deref()),
+                        on.as_deref()
+                            .zip(by.as_deref())
+                            .zip(walls.as_ref())
+                            .map(|((s, b), m)| (s, b, m)),
                         safe_r,
                         o,
                         f,
@@ -2938,7 +2950,16 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     })
                 } else {
                     let dc = index_cache::rotary(mesh, c, 0.0);
-                    strategy::rotary_wall(&mut b, &dc, on.as_deref().zip(by.as_deref()), safe_r, o)
+                    strategy::rotary_wall(
+                        &mut b,
+                        &dc,
+                        on.as_deref()
+                            .zip(by.as_deref())
+                            .zip(walls.as_ref())
+                            .map(|((s, b), m)| (s, b, m)),
+                        safe_r,
+                        o,
+                    )
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }

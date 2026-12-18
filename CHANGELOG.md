@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Rotary wall on picked faces: stay on them (2026-12-18)
+
+- The rotary wall finishing on picked faces no longer cuts outside the picks. With only the
+  impeller's hub picked, 56 of its poses touched the blades' end faces facing the walls and 2 off
+  the axis, and upright over the axis it ran along the blades' end faces only (1640 of its 9039
+  poses, none on the picks); with a blade's side and the hub picked, 49, 2 and 1214 poses. With a
+  blade's wall picked on Mar's own part and the tool 4 mm off the axis (the Y offset), 5 poses ran
+  1.41 mm off the picked wall at the blade's outer end. The ball's side is now kept clear of the
+  part's other faces beside the picks, as the flowline's is (no pose may touch an unpicked face; a
+  flat end mill or a cone is not checked, as there), at the tip each move goes to: over the axis,
+  off it and turned to face the wall, and the low links between passes, which ran along a blade's
+  end face, are dropped for a lift to the safe radius where they would touch it. What is cut on
+  the picks stays as it was (the poses on the part within 3% of before, as the ball's side is let
+  touch a convex edge of the picks, where the picks meet the part's top). The hub alone picked
+  still finishes its floor facing the walls and off the axis (within 2% of before, 6% off the axis facing
+  the walls, without the poses on the blades' end faces); upright over the axis it has no wall to follow, so it plans
+  nothing and warns. A wall and the hub beside it picked still cuts the hub's floor passes
+  facing the walls and off the axis (within 5% of before); upright over the axis it only ever cut
+  the walls, and still does. `rotary_wall_strict.rs` (the cases that failed before: the hub alone,
+  and a side with the hub, over the axis and facing the walls) and `rotary_wall_coverage.rs`
+  (the poses on the picks, a blade's side and all of them, over the axis, off it and facing the
+  walls, and a side with the hub off the axis), on the impeller (op_impeller).
+
 ### Rotary flowline on picked faces: no rub at the picks' edge (2026-12-17)
 
 - The rotary flowline on picked faces no longer rubs an unpicked wall at the picks' edge (a

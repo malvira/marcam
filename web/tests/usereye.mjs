@@ -4936,6 +4936,37 @@ try {
     check("its passes end clear of the unpicked end shoulder (no feed move past X -9.98, and they reach to -9.9)", r.minX !== null && r.minX >= -9.9805 && r.minX <= -9.9, JSON.stringify(r));
     await clean("flowline stays on the picked hub");
   }
+  // A rotary wall finishing with only the op test impeller's hub picked, upright over the axis
+  // (tests/fixtures/picks_strict/impeller_wall_hub.marcam): the hub has no wall to follow, so it
+  // cuts nothing and says so; until 2026-12-18 all of its 1640 poses on the part were on the
+  // unpicked blade walls, up to 3.05 mm from the hub
+  if (want("rotary wall keeps off unpicked walls")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "picks_strict", "impeller_wall_hub.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("/picks_strict_wall_hub/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+    await settled();
+    await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+    const r = await read(`(() => {
+      const res = window.__marcam.state.result;
+      const g = (res?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10));
+      let mode = 0, feeds = 0;
+      for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0].split(';')[0].toUpperCase(); const gm = /G0*([0-3])(?![0-9])/.exec(c); if (gm) mode = +gm[1]; if (mode !== 0 && /[XYZA]-?[0-9.]/.test(c)) feeds++; }
+      const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_wall');
+      const warns = (res?.programs || []).flatMap((p) => p.warnings || []);
+      const e = document.getElementById('error');
+      return { error: e && e.offsetParent ? e.textContent.slice(0, 160) : '', programs: res?.programs?.length || 0, feeds, faces: op?.faces || [], said: warns.filter((w) => /no wall of the picked faces/.test(w)).length, bar: /no wall of the picked faces/.test(document.body.innerText) };
+    })()`);
+    await shot("rotary_wall_hub_picked");
+    check("the op test impeller's rotary wall with only the hub picked, upright: planned, the hub alone picked", r.programs > 0 && !r.error && r.faces.length === 1 && r.faces[0] === "f5e43e8a0", JSON.stringify(r));
+    check("it cuts nothing (no feed move: no wall of the picks to follow) and says why", r.feeds === 0 && r.said > 0, JSON.stringify(r));
+    await clean("rotary wall keeps off unpicked walls");
+  }
   if (want("planning in step across the workers")) {
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
     const file = join(local, "impeller-adaptive-finish.marcam");
