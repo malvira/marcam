@@ -222,7 +222,11 @@ impl Facing<'_> {
         let a1 = crate::kinematics::solve_a([0.0, u.cos(), u.sin()], a).ok()?;
         let m = crate::kinematics::to_machine(c, a1);
         let z = m[2] - self.ball + self.leave;
-        if m[1].abs() > self.most || z - self.leave < self.floor {
+        if m[1].abs() > self.most
+            || m[1] < self.y_lim[0]
+            || m[1] > self.y_lim[1]
+            || z - self.leave < self.floor
+        {
             return None;
         }
         let on = (self.tip)(x, a1, m[1], self.floor) + self.leave;

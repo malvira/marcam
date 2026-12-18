@@ -514,6 +514,7 @@ pub fn rotary_wall_offset(
         ),
         ball,
         most,
+        y_lim: super::facing::NO_Y_LIM,
         tip: &tipf,
         leave: op.leave_radial,
         floor,

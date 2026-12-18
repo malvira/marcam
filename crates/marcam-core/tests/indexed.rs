@@ -128,6 +128,12 @@ fn every_3_axis_type_defaults_and_plans_on_a_rotary_setup() {
         let mut v = defaults(t.kind, &cx).unwrap_or_else(|e| panic!("{}: {e}", t.kind));
         assert_eq!(v["index_a"], 0.0, "{}", t.kind);
         v["index_a"] = 45.0.into();
+        // (a trace once given an edge to follow: picked on the part, none by default, as
+        // the registry's own test gives it one (ops.rs); with none it says "pick the edges")
+        if t.kind == "trace" {
+            v["paths"] =
+                serde_json::json!([[[10.0, 10.0, -1.0], [40.0, 12.0, -3.0], [50.0, 30.0, -2.0]]]);
+        }
         let op: Operation = serde_json::from_value(v).unwrap();
         let mut one = job.clone();
         one.programs.truncate(1);

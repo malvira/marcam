@@ -196,6 +196,9 @@ Steps 3, 5 and 6 wait for Mar.
 - **A limits for the rotary operations that cut all the way round** (Mar asked 2026-12-09; on the
   branch `feature/rotary-a-limits`): an `a_range` for rotary turning, roughing, flowline, wall,
   deburr, knurl, flank chamfer and rotary thread, their moves cut to it (`awindow.rs`), with A handles.
+- **Rotary flowline Y extents** (Mar asked 2026-12-17): a `y_range` for rotary flowline, the Y the
+  tool's centre line may be at, kept by the strategy and cut to after it (`ywindow.rs`), with two
+  handles in the view (`web/rangegizmo.js`).
 - **UI overhaul** (Mar asked 2026-12-09/10, merged 2026-12-13 after the bug-fix queue cleared and
   v6.0.0 went stable): SolidCraft's look in light and dark, compact and segmented controls, scrub
   number fields as in Blender (`web/scrub.js`) with every number centred, separate planning and

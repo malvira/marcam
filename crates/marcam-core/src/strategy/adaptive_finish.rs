@@ -3364,6 +3364,7 @@ pub fn plan_bar(
         ),
         ball,
         most: 0.8 * mesh.max_radius(),
+        y_lim: super::facing::NO_Y_LIM,
         tip: &tipf,
         leave: op.leave_radial,
         floor,

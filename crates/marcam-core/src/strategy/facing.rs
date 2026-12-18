@@ -29,6 +29,9 @@ pub(super) struct Facing<'a> {
     pub ball: f64,
     /// The most Y may be (mm, either way).
     pub most: f64,
+    /// The Y a pose may be at, `[lo, hi]` (mm, machine Y; rotary flowline's `y_range`, Mar
+    /// 2026-12-17): turned no further than keeps it in; [`NO_Y_LIM`]: any.
+    pub y_lim: [f64; 2],
     /// The tip's height (machine Z) of the tool upright `y` off the axis at (`x`, `a`), dropped
     /// onto the part from above, never below `floor`: `(x, a, y, floor)`.
     pub tip: &'a (dyn Fn(f64, f64, f64, f64) -> f64 + Sync),
@@ -45,6 +48,9 @@ pub(super) struct Facing<'a> {
     /// The lean chosen along a whole pass ([`super::lean`], `Lean::Smooth`), not point by point.
     pub smooth: bool,
 }
+
+/// No limit on a pose's Y but `most` ([`Facing::y_lim`]).
+pub const NO_Y_LIM: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
 
 /// `v` (radians) brought to -pi..pi.
 fn wrap(v: f64) -> f64 {
@@ -94,7 +100,11 @@ impl Facing<'_> {
             };
             let m = crate::kinematics::to_machine(c, a1);
             let z = m[2] - self.ball + self.leave;
-            if m[1].abs() > self.most || z - self.leave < self.floor {
+            if m[1].abs() > self.most
+                || m[1] < self.y_lim[0]
+                || m[1] > self.y_lim[1]
+                || z - self.leave < self.floor
+            {
                 continue;
             }
             // (the tip dropped there: no higher than the ball where it was, nothing above it)

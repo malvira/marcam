@@ -17,6 +17,30 @@
   bottom) whenever the setup has them, brighter and seen through the part while the Tabs line is
   open.
 
+### Rotary flowline: Y extents, with handles in the view (2026-12-17)
+
+- Mar: "flowline should get definable Y extents using gizmo handles". Rotary flowline has a new
+  field, Y range [from, to]: the Y the tool's centre line may be at, off the axis. Each blade
+  side's Y and the turns that face the walls stay inside it, a side it leaves out of reach is
+  left out (said in the warnings), and any stretch still outside is left out, the tool lifted
+  over it: nothing is cut with the tool outside the range. Empty (the default): no limit, the
+  toolpaths as before. Over the axis the tool is at Y 0, so a range without 0 is refused there.
+- While the operation is selected, the range is drawn as two faint planes across the bar, with a
+  green handle each past the part's free end: drag them (0.1 mm steps, Shift for 0.01 mm), one
+  plan on release; double-click a handle for no limit.
+
+### Workholding test reads the warnings bar (2026-12-18)
+
+The workholding section was the one check still reading only the summary after the warnings moved to the bar under the views, so it no longer found the "free of what the jaws hold" sentence; it now reads the summary and the bar together as one text, as the other sections do. Tests only.
+
+### Several picked ovals in one face or pocket are two regions again (2026-12-17)
+
+The K4 set merge in `one_area()` swept every pick at one top and depth into one region even when their outlines stood apart, so two picked ovals 8 mm apart pocketed as a single area and the grip test saw none; picked regions now merge only when their outlines touch or overlap, keeping the K4 "one area" merges for faces that meet.
+
+### Every 3-axis op plans on a rotary setup again (Trace) (2026-12-17)
+
+The indexed test plans every 3-axis operation on the rotary knob setup; Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test gives Trace an edge to follow, as the SolidCraft adapter test does. Tests only.
+
 ### SolidCraft adapter test gives Trace an edge (2026-12-17)
 
 The adapter test plans every offered operation on the knob; the new Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test now gives it one edge, as the registry's own test does. Tests only.

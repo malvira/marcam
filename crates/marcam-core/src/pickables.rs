@@ -1599,8 +1599,9 @@ pub fn metric_by_major(d: f64) -> (f64, f64) {
         .expect("a list")
 }
 
-/// (Kiri:Moto set, K4) Pocket regions at the same top and depth (and a flat floor) merged into
-/// one each: their outlines' union. Others as they are, in their order.
+/// (Kiri:Moto set, K4) Pocket regions at the same top and depth (and a flat floor) whose outlines
+/// touch or overlap merged into one each: their outlines' union. Regions with nothing touching
+/// (a grip's ovals 8 mm apart) stay separate. Others as they are, in their order.
 fn one_area(regions: Vec<Value>) -> Vec<Value> {
     let key = |r: &Value| {
         (r["follow_floor"] != true).then(|| {
@@ -1609,6 +1610,9 @@ fn one_area(regions: Vec<Value>) -> Vec<Value> {
                 (r["depth"].as_f64().unwrap_or(f64::NAN) * 1000.0).round() as i64,
             )
         })
+    };
+    let paths_of = |i: usize| -> Vec<Vec<[f64; 2]>> {
+        serde_json::from_value(regions[i]["paths"].clone()).unwrap_or_default()
     };
     let mut out: Vec<Value> = Vec::new();
     let mut groups: Vec<((i64, i64), Vec<usize>)> = Vec::new();
@@ -1634,30 +1638,93 @@ fn one_area(regions: Vec<Value>) -> Vec<Value> {
             out.push(r.clone());
             continue;
         }
-        let sets: Vec<Vec<Vec<[f64; 2]>>> = members
-            .iter()
-            .map(|&m| serde_json::from_value(regions[m]["paths"].clone()).unwrap_or_default())
-            .collect();
-        let paths = crate::offset::area(
-            &sets,
-            0.0,
-            0.0,
-            crate::strategy::three_axis::POCKET_FIELD_CELL,
-        );
-        let mut m = r.clone();
-        m["paths"] = json!(paths
-            .iter()
-            .map(|l| l
+        // Split the group into clusters whose outlines touch or overlap (transitively): only
+        // those merge into one area; picked features that stand apart stay as they are.
+        let mut cls: Vec<(usize, Vec<usize>)> = Vec::new();
+        for &m in members {
+            let sets = paths_of(m);
+            match cls
+                .iter_mut()
+                .find(|(_, cs)| cs.iter().any(|&c| cs_touches(&sets, &paths_of(c))))
+            {
+                Some((_, cs)) => cs.push(m),
+                None => cls.push((m, vec![m])),
+            }
+        }
+        for (_, cs) in &cls {
+            let sets: Vec<Vec<Vec<[f64; 2]>>> = cs.iter().map(|&m| paths_of(m)).collect();
+            let paths = crate::offset::area(
+                &sets,
+                0.0,
+                0.0,
+                crate::strategy::three_axis::POCKET_FIELD_CELL,
+            );
+            let mut m = regions[cs[0]].clone();
+            m["paths"] = json!(paths
                 .iter()
-                .map(|q| [round_um(q[0]), round_um(q[1])])
-                .collect::<Vec<_>>())
-            .collect::<Vec<_>>());
-        out.push(m);
-        for &j in members {
-            done[j] = true;
+                .map(|l| l
+                    .iter()
+                    .map(|q| [round_um(q[0]), round_um(q[1])])
+                    .collect::<Vec<_>>())
+                .collect::<Vec<_>>());
+            out.push(m);
+            for &j in cs {
+                done[j] = true;
+            }
         }
     }
     out
+}
+
+/// Whether one region's outlines touch or overlap another's (bbox apart, segment-segment and
+/// vertex-in-loop): picked faces merge into one area only when their outlines do (K4).
+fn cs_touches(a: &[Vec<[f64; 2]>], b: &[Vec<[f64; 2]>]) -> bool {
+    let (a0, a1) = bbox(&a.concat());
+    let (b0, b1) = bbox(&b.concat());
+    if a1[0] < b0[0] || b1[0] < a0[0] || a1[1] < b0[1] || b1[1] < a0[1] {
+        return false;
+    }
+    cs_meet(a, b) || cs_meet(b, a)
+}
+
+/// Whether any loop of `from` touches or enters any loop of `into` (segment-segment crossings,
+/// touching, or a vertex inside the other loop).
+fn cs_meet(from: &[Vec<[f64; 2]>], into: &[Vec<[f64; 2]>]) -> bool {
+    for l in from {
+        for i in 0..l.len() {
+            let (p, q) = (l[i], l[(i + 1) % l.len()]);
+            for o in into {
+                if o.len() > 1 && wall::inside(o, p) {
+                    return true;
+                }
+                for j in 0..o.len() {
+                    if seg_meet(p, q, o[j], o[(j + 1) % o.len()]) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Whether segments `p..q` and `r..s` cross or touch, including collinear overlap.
+fn seg_meet(p: [f64; 2], q: [f64; 2], r: [f64; 2], s: [f64; 2]) -> bool {
+    let d = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+    let sub = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
+    let on = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        (a[0] - c[0]).abs() <= 1e-9 && (a[1] - c[1]).abs() <= 1e-9
+            || (b[0] - c[0]).abs() <= 1e-9 && (b[1] - c[1]).abs() <= 1e-9
+    };
+    let d1 = d(sub(q, p), sub(r, p));
+    let d2 = d(sub(q, p), sub(s, p));
+    let d3 = d(sub(s, r), sub(p, r));
+    let d4 = d(sub(s, r), sub(q, r));
+    (d1 * d2 < 0.0 && d3 * d4 < 0.0)
+        || (d1.abs() <= 1e-9 && on(r, s, p))
+        || (d2.abs() <= 1e-9 && on(r, s, q))
+        || (d3.abs() <= 1e-9 && on(p, q, r))
+        || (d4.abs() <= 1e-9 && on(p, q, s))
 }
 
 /// The kinds an operation type takes, in order of preference (empty: picking does not apply).

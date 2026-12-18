@@ -11,6 +11,7 @@ pub mod carry;
 pub mod carry_mesh;
 pub mod changer;
 pub mod check_cache;
+pub mod ywindow;
 pub use check_cache::CheckCache;
 pub mod collision;
 pub mod det;
@@ -3207,6 +3208,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 if let (true, Some(s)) = (o.passes != job::FlowPasses::Angle, sel.as_ref()) {
                     strategy::field_finish(&mut b, mesh, s, c, safe_r, o)
                 } else if o.sides == job::FlowSides::OverAxis {
+                    // (over the axis the tool is at Y 0 all along)
+                    let [lo, hi] = o.y_lim();
+                    if lo > 1e-9 || hi < -1e-9 {
+                        return Err(Error::Invalid(format!(
+                            "program {}: rotary flowline over the axis runs at Y 0, outside its Y range [{lo}, {hi}]: take 0 in, or set Blade sides",
+                            prog.name
+                        )));
+                    }
                     let on = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                     let by = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                     let dc = index_cache::rotary(mesh, c, 0.0);
@@ -4780,6 +4789,21 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 awindow::clip(tail, window, rot_before, safe_r, job.stock.radius);
             b.moves.extend(kept);
             (b.x, b.r, b.a) = (x, r, a);
+        }
+        // (Mar, 2026-12-17) a rotary flowline's Y range: whatever of it is still outside, cut out,
+        // the tool lifted over it
+        if let Operation::RotaryFlowline(o) = op {
+            if o.y_range.is_some() {
+                let tail = b.moves.split_off(op_start);
+                let (kept, cuts) = ywindow::clip(tail, o.y_lim(), safe_r, o.plunge_feed);
+                b.moves.extend(kept);
+                if cuts > 0 {
+                    b.warnings.push(format!(
+                        "rotary flowline: {cuts} stretch{} left out where the tool would go outside its Y range",
+                        if cuts == 1 { "" } else { "es" }
+                    ));
+                }
+            }
         }
         // (Mar's knob3: an outside contour 5 mm out and 10 mm down cut 8.9 mm into the knob's
         // wider body below its picked edge, said only by the simulation's numbers) a vise's

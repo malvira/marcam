@@ -171,6 +171,7 @@ pub fn field_finish(
         near: Near::new(mesh, (0.5 * ball).max(0.2), ball + 0.5),
         ball,
         most,
+        y_lim: op.y_lim(),
         tip: &tipf,
         leave: op.leave_radial,
         floor,

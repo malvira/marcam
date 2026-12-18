@@ -146,7 +146,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   first point past the wall no steeper than 45 degrees, as before, or `rolling_ball`, where the
   ball touches the wall and the floor at once, followed along X, also on picked faces); and round each blade's ends, its leading and trailing edges
   where it ends before the part and the X range do, from one side to the other, a stepover apart
-  down the blade (`edge_wrap`, on by default). `rotary_wall` does the
+  down the blade (`edge_wrap`, on by default). Its `y_range` ([from, to], empty: no limit) is
+  the Y the tool's centre line may be at: each side's Y and the turns facing the walls are kept
+  in it, a side out of its reach is left out, and any stretch still outside is left out with the
+  tool lifted over it (`ywindow.rs`); over the axis it must take Y 0 in. In the app it is two
+  handles past the part's free end while the operation is selected. `rotary_wall` does the
   same with a ball (`follow_walls`, on by default): Y varies along its waterlines, from its `y_offset`
   (0: from over the axis). With `flank` and a flat end mill (survey item 26) it cuts each wall
   with the side of the tool instead, in one pass along X, the tool's axis along the wall's
