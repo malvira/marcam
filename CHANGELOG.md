@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### Setup tabs (Kiri:Moto set K8, 2026-12-17)
+### Setup tabs (Kiri:Moto set K8, 2026-12-18)
 
 - A setup can hold tabs for all its cut-outs: a number of them evenly round the part, and tabs
   at points beside it, each with a width and a height. An outline round the part, or an outside
