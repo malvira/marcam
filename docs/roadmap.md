@@ -63,7 +63,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 3D roughing's cut-out pass, inside the outline only, through-holes skipped (Kiri:Moto set, K3) | done (2026-12-17, v9.3.0) |
 | Trace op: picked edges, open or closed, at any heights (Kiri:Moto set, K2) | done (2026-12-17, v9.4.0) |
 | Pocket areas: picks as one area, edge loops, expand/smooth, walls only, finish cut (Kiri:Moto set, K4) | done (2026-12-17, v9.5.0); raster finishing inside picked edges not done (needs the mesh at pick time) |
-| Setup tabs left by every cut-out: outline, outside contour (Kiri:Moto set, K8; engine, project file and the setup's Tabs line in the app, Mar 2026-12-14; 3D roughing's cut-out not yet: its raster must keep out of the tabs to the block's edge) | done (2026-12-18, v9.9.0) |
+| Setup tabs left by every cut-out: outline, outside contour (Kiri:Moto set, K8; engine, project file and the setup's Tabs line in the app, Mar 2026-12-14; 3D roughing's cut-out not yet: its raster must keep out of the tabs to the block's edge) | done (2026-12-18, v9.10.0) |
 
 | Drilling: mark only (a spot to a set depth) and a dwell at the bottom, G4 or G82 (Kiri:Moto set, K7) | done (2026-12-17, v9.7.0) |
 
