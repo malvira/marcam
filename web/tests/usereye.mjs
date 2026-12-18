@@ -7226,10 +7226,11 @@ try {
     await settled();
     // (Mar: "yes", a note) the block fitted to the bin is within a tool of the jaws: the new
     // outline stops at their top, does not cut the part free and leaves no tab; it says so
-    const noteOf = "[...document.querySelectorAll('#summary *')].map((e) => e.textContent.trim()).find((t) => /setup's tabs are not left/.test(t) && t.length < 600) || ''";
+    // (the tool notes are in the warnings and errors bar under the views, folded: read with it unfolded, then left as it was)
+    const noteOf = "(() => { const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const t = [...document.querySelectorAll('#summary *, #issuesList *')].map((e) => e.textContent.trim()).find((t) => /setup's tabs are not left/.test(t) && t.length < 600) || ''; if (d) d.open = was; return t; })()";
     const jaw = await look();
     const jawNote = await read(noteOf);
-    const jawSeen = await read(`(() => { const vis = ${VISIBLE}; const el = [...document.querySelectorAll('#summary *')].find((e) => /setup's tabs are not left/.test(e.textContent) && ![...e.children].some((c) => /setup's tabs are not left/.test(c.textContent))); if (!el) return false; el.scrollIntoView({ block: 'center' }); return vis(el); })()`);
+    const jawSeen = await read(`(() => { const vis = ${VISIBLE}; const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const el = [...document.querySelectorAll('#summary *, #issuesList *')].find((e) => /setup's tabs are not left/.test(e.textContent) && ![...e.children].some((c) => /setup's tabs are not left/.test(c.textContent))); let seen = false; if (el) { el.scrollIntoView({ block: 'center' }); seen = vis(el); } if (d) d.open = was; return seen; })()`);
     await shot("tabs_jaws");
     check("tabs: 4 typed on an outline stopped at the jaws' top: none left, and it says why (the jaws' top, a roomier block or Bottom down to the part's bottom), on the screen",
       jaw.tabs?.count === 4 && jaw.top <= a.top && !!jawSeen && /vise jaws' top/.test(jawNote) && /more room/.test(jawNote) && /Bottom down to the part's bottom/.test(jawNote), JSON.stringify({ before: a.top, after: jaw.top, jawNote, jawSeen }));
