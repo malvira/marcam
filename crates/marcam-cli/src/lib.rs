@@ -134,11 +134,12 @@ USAGE:
                          [--step <mm>] [--json]
       The finish the toolpaths leave, measured on the exact simulated stock: at a site
       every --spacing mm (default 1) of the part (or of the faces --picks names), the
-      peak to valley of the stock left over the part within --window mm (default 1)
-      along four lines 45 degrees apart, rays --step mm apart (default 0.02): the
-      scallop between passes, whatever the tool, the surface's slope or the 4th axis.
+      scallop of the stock left over the part within --window mm (default 1) along
+      four lines 45 degrees apart, rays --step mm apart (default 0.02): a cusp's height
+      over the higher valley beside it (a step to rest material is not one), whatever
+      the tool, the surface's slope or the 4th axis.
       Prints its spread over <=0.005/0.010/0.020/0.050/0.100 mm bins, percentiles, an
-      Ra estimate, and the uncut (over 0.1 mm left) and overcut sites.
+      Ra estimate, and the uncut (the valley under the site over 0.1 mm left) and overcut sites.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
   marcam suggest <file.stl|file.3mf> [--margin 2] [--reach 12] [--json]

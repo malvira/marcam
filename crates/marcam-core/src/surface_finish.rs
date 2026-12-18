@@ -4,15 +4,24 @@
 //! operation's settings ([`crate::roughness`] does that).
 //!
 //! On a finished surface the material left over the part goes from about 0 in each pass's
-//! valley to the cusp's height between two passes. So the scallop (peak to valley) at a point is
-//! the most left less the least left on the surface round it, within [`Opts::window`] mm: the
-//! part's curvature, the tool's shape and its lean, and the 4th axis's wrap are all already in
-//! the exact stock and in the distance to the part. The surface round a site is sampled along
-//! four lines through it 45 degrees apart in its tangent plane, so passes running any way are
-//! crossed within 22.5 degrees of square. A site with more than [`UNCUT`] mm left all round it is
-//! uncut (not a roughness); one with stock more than [`crate::sim::DEVIATION_TOL`] inside the part
-//! is an overcut. The web view (`web/gpu/exact.js`, Surface finish) measures the same on the
-//! exact picture's pixels.
+//! valley to the cusp's height between two passes. The surface round a site is sampled along
+//! four lines through it 45 degrees apart in its tangent plane (within [`Opts::window`] mm each
+//! way), so passes running any way are crossed within 22.5 degrees of square. The part's
+//! curvature, the tool's shape and its lean, and the 4th axis's wrap are all already in the exact
+//! stock and in the distance to the part.
+//!
+//! The scallop is the cusp's prominence, not the spread of the whole window: on each line a
+//! sample's prominence is its left less the higher of the lowest values before and after it
+//! ([`prominence`]), the scallop the greatest on the four lines. A step from cut surface to rest
+//! material the tool could not reach (a root fillet, the end of the operation's range, leave
+//! left by roughing) is monotone and has none; a cusp between two valleys has its height over the
+//! higher valley. Samples with more than 0.5 mm left (stock beside the surface) are kept as a
+//! plateau at that value, never a valley. A site is uncut when the valley under it (the higher
+//! of the lowest values either side of it, the least over the four lines) has more than
+//! [`UNCUT`] mm left: rest material, or all stock; a cut site beside rest material is measured,
+//! and so is a coarse cusp's peak with cut valleys either side. One with stock more than
+//! [`crate::sim::DEVIATION_TOL`] inside the part is an overcut. The web view
+//! (`web/gpu/exact.js`, Surface finish) measures the same on the exact picture's pixels.
 
 use crate::exact::Scene;
 use crate::left3d::Near;
@@ -52,10 +61,12 @@ impl Default for Opts {
 pub struct Site {
     pub at: [f64; 3],
     pub normal: [f64; 3],
-    /// The scallop: peak to valley of the stock left round it (mm). None: not measured (no stock
+    /// The scallop: the greatest prominence of the stock left round it, a cusp's height over the
+    /// higher valley beside it (mm). None: not measured (no stock
     /// seen round it, or uncut).
     pub h: Option<f64>,
-    /// The least and the most left round it (mm).
+    /// The least and the most left round it (mm), over the samples with 0.5 mm or less left
+    /// (both 0.5 when only deeper stock was seen).
     pub min_left: f64,
     pub max_left: f64,
     pub uncut: bool,
@@ -185,18 +196,30 @@ fn measure_site(
     let h = std::f64::consts::FRAC_1_SQRT_2;
     let dirs = [u, v, add(mul(u, h), mul(v, h)), sub(mul(u, h), mul(v, h))];
     let m = (o.window / o.step).round().max(1.0) as i64;
+    let tol = crate::sim::DEVIATION_TOL;
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut deep = 0usize;
     let mut seen = 0usize;
+    let mut scallop = 0.0f64;
+    let mut base = f64::INFINITY;
+    let mut line: Vec<f64> = Vec::with_capacity(2 * m as usize + 1);
     for d in dirs {
+        line.clear();
+        // (the index in `line` the site itself falls at)
+        let mut centre = 0usize;
+        let mut has_centre = false;
         for k in -m..=m {
+            if k == 0 {
+                centre = line.len();
+            }
             let q = add(p, mul(d, k as f64 * o.step));
             let org = add(q, mul(n, START));
             let Some(hit) = scene.cast(org, mul(n, -1.0), cutoff) else {
                 continue;
             };
             if hit.t <= 1e-9 {
-                deep += 1;
+                // (rays that start in stock: a high plateau, never a valley)
+                has_centre |= k == 0;
+                line.push(START);
                 seen += 1;
                 continue;
             }
@@ -205,36 +228,82 @@ fn measure_site(
                 continue;
             };
             // (another face's: across an edge)
-            if dot(pn, n) < 0.5 {
+            if dot(pn, n) < 0.5 || !l.is_finite() {
                 continue;
             }
             seen += 1;
-            // (as deep: not this surface's scallop)
+            has_centre |= k == 0;
             if l > START {
-                deep += 1;
+                line.push(START);
                 continue;
             }
             lo = lo.min(l);
             hi = hi.max(l);
+            line.push(l.max(-tol));
         }
+        let (prom, b) = prominence(&line, centre, has_centre);
+        scallop = scallop.max(prom);
+        base = base.min(b);
     }
-    // (rays that start in stock: more than START left there, a groove's or a corner's stock
-    // beside the surface, not its scallop; only those seen: uncut)
-    if deep > 0 && seen == deep {
+    // (only deep stock seen: uncut)
+    if lo > hi {
         (lo, hi) = (START, START);
     }
-    let overcut = lo < -crate::sim::DEVIATION_TOL;
-    let uncut = seen > 0 && lo > UNCUT;
-    let h = (seen > 0 && !uncut).then(|| hi - lo.max(-crate::sim::DEVIATION_TOL).min(hi));
+    let overcut = lo < -tol;
+    let uncut = seen > 0 && base > UNCUT;
+    let h = (seen > 0 && !uncut).then_some(scallop);
     Site {
         at: p,
         normal: n,
-        h: h.map(|h| h.max(0.0)),
+        h,
         min_left: if seen > 0 { lo } else { f64::NAN },
         max_left: if seen > 0 { hi } else { f64::NAN },
         uncut,
         overcut,
     }
+}
+
+/// The scallop along one line of samples (the left at each, in order; the site itself at index
+/// `centre`; `has_centre` false: the site's own ray gave no sample and `centre` is where it would
+/// fall) and the valley level under the site. A sample's prominence is its height over the
+/// higher of the lowest values either side of it: a cusp between two valleys has its height over
+/// the higher valley, a step (rest material beside a cut surface: a monotone run) has none. The
+/// scallop is the greatest prominence; the valley under the site is the higher of the lowest
+/// values either side of it (without a sample of its own: those of the samples either side).
+fn prominence(line: &[f64], centre: usize, has_centre: bool) -> (f64, f64) {
+    let n = line.len();
+    if n == 0 {
+        return (0.0, f64::INFINITY);
+    }
+    let mut suf = vec![0.0; n];
+    let mut m = f64::INFINITY;
+    for i in (0..n).rev() {
+        m = m.min(line[i]);
+        suf[i] = m;
+    }
+    let (mut pre, mut best) = (f64::INFINITY, 0.0f64);
+    let mut base = f64::INFINITY;
+    let c = centre.min(n);
+    for i in 0..n {
+        pre = pre.min(line[i]);
+        let floor = pre.max(suf[i]);
+        best = best.max(line[i] - floor);
+        if has_centre && i == c {
+            base = floor;
+        }
+    }
+    if !has_centre {
+        let before = line[..c].iter().copied().fold(f64::INFINITY, f64::min);
+        let after = line[c..].iter().copied().fold(f64::INFINITY, f64::min);
+        base = if c == 0 {
+            after
+        } else if c == n {
+            before
+        } else {
+            before.max(after)
+        };
+    }
+    (best, base)
 }
 
 /// The finish at `sites` (point, outward normal) of the part `mesh` on `scene` cut by its

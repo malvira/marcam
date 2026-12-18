@@ -286,7 +286,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       bar.setAttribute("aria-label", "Surface finish: what the colours mean");
       const f = (x) => x.toFixed(3);
       const rows = FINISH_COLORS.map((c, i) => [c, i < FINISH_BINS.length ? `≤ ${f(FINISH_BINS[i])}` : `> ${f(FINISH_BINS[FINISH_BINS.length - 1])}`]).reverse();
-      bar.title = `Surface finish: the scallop (peak to valley) the toolpaths leave between passes, from the simulated stock; Ra is about a quarter of it. Uncut: more than ${FINISH_UNCUT} mm left all round. Fuchsia: overcut, inside the part.`;
+      bar.title = `Surface finish: the scallop (a cusp's height over the higher valley beside it) the toolpaths leave between passes, from the simulated stock; Ra is about a quarter of it. Uncut: more than ${FINISH_UNCUT} mm left in the valley under it. Fuchsia: overcut, inside the part.`;
       bar.innerHTML = `<span class="lb-unit">Scallop, mm</span>` +
         rows.map(([c, t]) => `<span class="fb-row"><i style="background:${c}"></i>${t}</span>`).join("") +
         `<span class="fb-row"><i style="background:${FINISH_UNCUT_COLOR}"></i>Uncut</span>` +

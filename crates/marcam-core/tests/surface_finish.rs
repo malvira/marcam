@@ -234,3 +234,101 @@ fn stock_never_cut_is_uncut_not_rough() {
     let f = measure_scene(&sc, u32::MAX, &part, sign(&part), &sites, &Opts::default());
     assert_eq!((f.uncut, f.measured), (1, 0), "{f:?}");
 }
+
+/// Passes along X from `x0` to `x1` at height `z` (the ball's tip), `n + 1` of them `s` apart
+/// from `y0` up.
+fn passes(z: f64, s: f64, x0: f64, x1: f64, y0: f64, n: usize) -> Vec<Move> {
+    let mut moves = Vec::new();
+    for k in 0..=n {
+        let y = y0 + s * k as f64;
+        moves.push(Move::Rapid3 {
+            x: Some(x0),
+            y: Some(y),
+            z: Some(12.0),
+        });
+        for x in [x0, x1] {
+            moves.push(Move::Line3 {
+                x,
+                y,
+                z,
+                axis: [0.0, 0.0, 1.0],
+                feed: 500.0,
+            });
+        }
+        moves.push(Move::Rapid3 {
+            x: None,
+            y: None,
+            z: Some(12.0),
+        });
+    }
+    moves
+}
+
+fn flat_opts() -> Opts {
+    Opts {
+        spacing: 1.0,
+        window: 1.0,
+        step: 0.01,
+    }
+}
+
+#[test]
+fn a_step_to_rest_material_is_not_a_scallop() {
+    // (roughed to 0.3 mm left everywhere, then finished only for x below -15: the finishing
+    // ball's end leaves a step up to the rest plateau beside the cut surface)
+    let (z, s) = (6.0, 0.5);
+    let mut moves = passes(z + 0.3, s, -35.0, -5.0, -3.0, 12);
+    moves.extend(passes(z, s, -35.0, -15.0, -3.0, 12));
+    let segs = marcam::sim::segments(&program(moves));
+    let sc = Scene::of(10.0, 40.0, &segs, &ball);
+    let part = boxed([-38.0, -8.0, -9.0], [-2.0, 8.0, z]);
+    let ys = [-1.2, -0.3, 0.4, 1.1];
+    let mut sites = Vec::new();
+    for x in [-25.0, -17.0, -16.0, -15.5, -15.2, -14.9] {
+        for y in ys {
+            sites.push(([x, y, z], [0.0, 0.0, 1.0]));
+        }
+    }
+    let n_cut = sites.len();
+    for x in [-13.0, -11.0, -8.0] {
+        for y in ys {
+            sites.push(([x, y, z], [0.0, 0.0, 1.0]));
+        }
+    }
+    let f = measure_scene(&sc, u32::MAX, &part, sign(&part), &sites, &flat_opts());
+    let want = ball_scallop_flat(BALL_R, s);
+    for st in &f.per_site[..n_cut] {
+        let h = st.h.unwrap_or(f64::NAN);
+        assert!(
+            (h - want).abs() < 0.05 * want,
+            "h {h} want {want} at {:?}",
+            st.at
+        );
+    }
+    for st in &f.per_site[n_cut..] {
+        assert!(st.uncut && st.h.is_none(), "{st:?}");
+    }
+}
+
+#[test]
+fn a_coarse_cusp_over_the_uncut_limit_is_measured_not_uncut() {
+    let (z, s) = (6.0, 1.6);
+    let segs = marcam::sim::segments(&program(passes(z, s, -35.0, -5.0, -4.0, 5)));
+    let sc = Scene::of(10.0, 40.0, &segs, &ball);
+    let part = boxed([-38.0, -8.0, -9.0], [-2.0, 8.0, z]);
+    // (on the cusps' crests, half way between two passes)
+    let mut sites = Vec::new();
+    for x in [-25.0, -15.0] {
+        for k in 1..4 {
+            sites.push(([x, -4.0 + s * (k as f64 + 0.5), z], [0.0, 0.0, 1.0]));
+        }
+    }
+    let f = measure_scene(&sc, u32::MAX, &part, sign(&part), &sites, &flat_opts());
+    let want = ball_scallop_flat(BALL_R, s);
+    assert!(want > 0.2, "{want}");
+    assert_eq!(f.uncut, 0, "{f:?}");
+    for st in &f.per_site {
+        let h = st.h.unwrap();
+        assert!((h - want).abs() < 0.05 * want, "h {h} want {want}");
+    }
+}

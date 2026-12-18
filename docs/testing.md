@@ -1201,7 +1201,9 @@ The standard check for any operation that cuts to the part: judge it on the part
   fails a job.
 - In tests: `cargo test -p marcam-core --test surface_finish`: a ball-nose raster over a flat and a
   rotary raster round a cylinder each within 5% of the analytic scallop (`ball_scallop_flat`,
-  `ball_scallop_cylinder`), and stock never cut is uncut, not rough.
+  `ball_scallop_cylinder`), a finished flat beside stock left at 0.3 mm (the step is not a scallop:
+  the cut side, to the step, reads the analytic cusp; the rest side is uncut), a coarse cusp over
+  0.1 mm (ball 1.5, stepover 1.6: 0.231) still measured, and stock never cut is uncut, not rough.
 - In the app: the Surface finish toggle; usereye's "the surface finish view" (with the GPU:
   `MARCAM_E2E_GPU=1 node web/tests/usereye.mjs --only "the surface finish view"`) turns it on by its
   button on the knob and on Mar's impeller (`fixtures-local/impeller-adaptive-finish.marcam`, when

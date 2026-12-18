@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Surface finish: a step to rest material is not a scallop
+
+- Fixed: the Surface finish view (and `marcam surface-finish`) no longer counts the step to stock
+  the tool can't reach (a root fillet, the end of the op's range, roughing's leave) as a scallop.
+  Beside such a step every site within 1 mm read about 0.3 mm (on Mar's impeller 60% of sites read
+  over 0.1 mm for a true cusp near 0.008). The scallop is now a cusp's prominence between two
+  valleys; the step reads as Uncut, and the cut surface beside it shows its true cusp. A coarse
+  cusp over 0.1 mm is still measured.
+
 ### Rotary parallel on picked faces: stay on them (2026-12-18)
 
 - A rotary parallel (or rotary finishing) on picked faces no longer reaches an unpicked face beside

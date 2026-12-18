@@ -434,13 +434,19 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   The Surface finish toggle casts as Material left does (`exLeftMode` 1: the same rays, the same
   pictures, the mesh not used) and works the colour out as the picture is shown, in the quad's
   program (`FINISH_GLSL`, `exFinishColor`): each pixel's material left (its point's w) goes from
-  about 0 in a pass's valley to the cusp between passes, so the most less the least left within
-  `FINISH_WINDOW` (1 mm) of its point on its own surface (normals within 60 degrees; neighbours more
-  than 0.5 mm left are stock beside it, left out) is the scallop, looked for along four lines through
-  the pixel 45 degrees apart on the screen, at least `uFinN` (12) samples a side, one every 4 pixels up
+  about 0 in a pass's valley to the cusp between passes, so the scallop is a cusp's prominence: on
+  each of four lines through the pixel 45 degrees apart on the screen, over the samples within
+  `FINISH_WINDOW` (1 mm) of its point on its own surface (normals within 60 degrees; another
+  face's are skipped; neighbours more than 0.5 mm left are stock beside it, kept as a 0.5 mm plateau,
+  never a valley), a sample's prominence is its left less the higher of the lowest values before and
+  after it (a prefix and a suffix minimum pass over up to 97 samples), the scallop the greatest on the lines.
+  A step to rest material the tool could not reach (a root fillet, the end of the op's range, roughing's
+  leave) is monotone: it has no prominence, so it is not a scallop. Uncut: the valley under the pixel
+  (the higher of the lowest values either side of it, least over the lines) has more than 0.1 mm left;
+  a cut pixel beside rest material is measured. The lines run at least `uFinN` (12) samples a side, one every 4 pixels up
   to 48, out to 1 mm however close the view (the window's projection at the point, 512 pixels at most). Binned in `FINISH_BINS` and coloured `FINISH_COLORS`,
   lit as the cast lit the material-left colour there (the ratio of the two luminances); more than
-  `FINISH_UNCUT` (0.1 mm) all round: uncut, dark grey; overcut and off-the-part pixels keep their
+  `FINISH_UNCUT` (0.1 mm) left under the pixel: uncut, dark grey; overcut and off-the-part pixels keep their
   colours. One full-screen draw of at most 4 x 96 + 1 samples (two texel reads each) a pixel each frame it is shown, no new
   cast, no change to the cast's program (its compile time and its tiles are as they were); the
   loops' bound is a uniform, so FXC does not unroll them. The engine's `surface_finish.rs` measures the

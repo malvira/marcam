@@ -1348,8 +1348,8 @@ void exactCast() {
  *  lighting (all float), and its depth. */
 /** (Mar, 2026-12-17: "a surface roughness estimate similar to material left") The surface finish
  *  view's bins (mm, the scallop's upper ends; the finish test's grades 5, 4 and 3 are the first
- *  three) and colours, smooth to rough; past the last, red; uncut (more than FINISH_UNCUT left all
- *  round), dark grey. The engine's `surface_finish` measures the same. */
+ *  three) and colours, smooth to rough; past the last, red; uncut (more than FINISH_UNCUT left in the
+ *  valley under it), dark grey. The engine's `surface_finish` measures the same. */
 export const FINISH_BINS = [0.005, 0.01, 0.02, 0.05, 0.1];
 export const FINISH_COLORS = ["#2b6cb0", "#14a3c7", "#4caf50", "#e5c22e", "#f08a24", "#d0312d"];
 export const FINISH_UNCUT_COLOR = "#5a5f68";
@@ -1371,10 +1371,14 @@ function finishUniforms(THREE) {
   };
 }
 // The surface finish of a shown pixel (the quad's): its material left (kept in its point's w)
-// goes from about 0 in a pass's valley to the cusp between two passes, so the most less the
-// least left round it, within uFinR mm on its own surface (normals within 60 degrees), is the
-// scallop (neighbours with more than 0.5 mm left are stock beside it, left out). Looked for along four lines through it 45 degrees apart on the screen, at least uFinN samples
-// each way (one every 4 pixels, up to 48), out to uFinR mm however close the view (512 pixels at most). Lit as the cast lit its material-left colour.
+// goes from about 0 in a pass's valley to the cusp between two passes. Along four lines through it
+// 45 degrees apart on the screen (at least uFinN samples each way, one every 4 pixels, up to 48,
+// out to uFinR mm however close the view, 512 pixels at most), on its own surface (normals within
+// 60 degrees), a sample's prominence is its left less the higher of the lowest values before and
+// after it; the scallop is the greatest. A step to rest material the tool could not reach (a
+// fillet, the end of the op) is monotone: no scallop. Samples with more than 0.5 mm left are
+// plateaus, never valleys. Uncut: the valley under the pixel has more than uFinUncut left. Lit as
+// the cast lit its material-left colour. The same as surface_finish.rs measure_site.
 const FINISH_GLSL = `uniform highp sampler2D tNrm;
 uniform int uFinish;
 uniform float uFinR;
@@ -1411,25 +1415,52 @@ float exFinishAt(ivec2 src, vec4 at) {
   rpx = clamp(rpx, 1.0, 512.0);
   int nS = int(clamp(ceil(rpx / 4.0), float(uFinN), 48.0));
   ivec2 lim = textureSize(tPos, 0) - 1;
-  float lo = d0, hi = d0;
+  // (the site itself sits at its place in each line; more than 0.5 mm left is a plateau, never a
+  // valley; -0.02: the simulation's tolerance, an overcut's depth is not a scallop)
+  float dc = clamp(d0, -0.02, 0.5);
+  float scallop = 0.0, base = 1e9;
+  float ln[97];
+  float sf[97];
   for (int k = 0; k < 4; k++) {
     vec2 dir = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(0.0, 1.0) : k == 2 ? vec2(0.70710678, 0.70710678) : vec2(0.70710678, -0.70710678);
+    int cnt = 0, ci = 0;
     // (bounds the compiler cannot know: not unrolled)
     for (int j = -nS; j <= nS; j++) {
-      if (j == 0) continue;
+      if (j == 0) {
+        ci = cnt;
+        ln[cnt++] = dc;
+        continue;
+      }
       ivec2 q = src + ivec2(round(dir * rpx * float(j) / float(nS)));
       if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, lim))) continue;
       vec4 pn = texelFetch(tPos, q, 0);
       if (pn.w < 0.5 || pn.w > 2.5 || distance(pn.xyz, at.xyz) > uFinR) continue;
+      // (another face's: across an edge)
       if (dot(texelFetch(tNrm, q, 0).xyz, n0) < 0.5) continue;
       float dn = exFinLeft(pn.w);
-      // (more than half a millimetre left: stock beside the surface, not its scallop)
-      if (dn > 0.5) continue;
-      lo = min(lo, dn);
-      hi = max(hi, dn);
+      // (14.5 and up: not measured, skipped as on the CPU; 14.25: an overcut, a valley at -0.02 as the
+      // CPU's -tol; else more than 0.5 mm left is a plateau. The centre pixel: overcut or unmeasured
+      // is already returned -1 above, its own colour kept)
+      if (dn >= 14.5) continue;
+      ln[cnt++] = dn >= 14.125 ? -0.02 : clamp(dn, -0.02, 0.5);
+    }
+    // (a sample's prominence: its height over the higher of the lowest values before and after it;
+    // a cusp between two valleys has its height over the higher valley, a step to rest material none)
+    float m = 1e9;
+    for (int i = cnt - 1; i >= 0; i--) {
+      m = min(m, ln[i]);
+      sf[i] = m;
+    }
+    m = 1e9;
+    for (int i = 0; i < cnt; i++) {
+      m = min(m, ln[i]);
+      float fl = max(m, sf[i]);
+      scallop = max(scallop, ln[i] - fl);
+      if (i == ci) base = min(base, fl);
     }
   }
-  return lo > uFinUncut ? 1e3 : hi - lo;
+  // (the valley under the site higher than uFinUncut: rest material or all stock, uncut)
+  return base > uFinUncut ? 1e3 : scallop;
 }
 vec3 exFinishColor(ivec2 src, vec4 at, vec3 lit) {
   float h = exFinishAt(src, at);
