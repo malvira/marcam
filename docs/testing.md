@@ -934,7 +934,9 @@ Mar's wood bin (`fixtures-local/wood-gridfinity-bin.marcam`, skipped without it)
 setup 1 left turned over; in light and dark, its stock drawn as setup 1's (see-through, its outline)
 and the part seen through it, the Part toggle clicked off and on (usereye's "a flipped setup's stock
 see-through"). A carried piece is drawn see-through in "the cut piece carried on" and "the view's
-paths and setups" too.
+paths and setups" too. Its "live picking" check samples only the points of each picked operation's
+new path that a person can see (no part surface between the camera and the point), then wants 40% of
+them in the operation's own colour.
 An X range typed on rotary adaptive finishing (the finned hub on the 4th axis) stays in the project
 and its form after it is planned again, saved and opened again (usereye's "a typed x range on rotary
 adaptive finishing sticks"; op test parts, bug 5, not seen again).

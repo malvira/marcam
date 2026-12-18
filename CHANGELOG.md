@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Test fix: live-picking colour check ignores path hidden behind the part (2026-12-18)
+
+- usereye's "live picking" check (each picked operation's new path drawn in its own colour) failed on
+  the pocket at 0.38 against 0.4. The app drew the pocket's path correctly, in the operation's colour;
+  from the iso view most of a 3 mm deep, 6 x 6 mm pocket's floor path sits behind the pocket's own
+  walls, so no one could see it. The check now samples only the points of the path that are in line of
+  sight (a ray from the camera to the point meets no part surface first). The 0.4 threshold is
+  unchanged. No change to the app.
+
 ### The tool list: remove a tool, drag tools into a new order (2026-12-18)
 
 - Mar: the tool list needs a remove button per tool and drag-and-drop reordering, with the tool
