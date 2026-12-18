@@ -61,6 +61,13 @@ USAGE:
       The features of a setup's part an operation can be pointed at: holes,
       pockets, flat faces, edge loops, walls, surfaces (vise, indexed at --index) or
       cylindrical and revolved bands (rotary). --type: only those it takes.
+  marcam check-picks <project> [--setup <id>] [--step <mm>] [--json]
+      Whether each operation with picked faces stays on them: every feed move stepped
+      along (--step, default 0.2 mm) with the true tool against the part's faces, picked
+      and not. Prints each such operation's poses on the part, the poses touching a face
+      not picked and none picked (off the picks), how far from the picks the furthest is
+      (reach) and the deepest cut under the stock to leave into a face not picked
+      (gouge). All setups, or --setup's. Exits 1 when an operation is off its picks.
   marcam work-zero <project> [--setup <id>] [--faces] [--json]
                   [--set <point>] [--offset <x,y,z>] [--wcs <G54..>] [--out <file>]
       A setup's work zero (its WCS): where it is, and the points it can be put at
@@ -1027,6 +1034,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             &["text", "height", "at", "rotate", "tolerance"],
         )?),
         "mesh-info" => cmd_mesh_info(&parse(rest, &[])?),
+        "check-picks" => cmd_check_picks(&parse(rest, &["setup", "step", "json?"])?),
         "suggest" => cmd_suggest(&parse(rest, &["margin", "reach", "json?"])?),
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),
         "left3d" => cmd_left3d(&parse(
@@ -1619,6 +1627,98 @@ fn cmd_verify(o: &Opts) -> Result<ExitCode, String> {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    })
+}
+
+/// `check-picks`: see [`marcam::pick_check`].
+fn cmd_check_picks(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let text = read(path)?;
+    let step: f64 = o
+        .flag("step")
+        .map(|v| v.parse().map_err(|_| format!("--step: not a number: {v}")))
+        .transpose()?
+        .unwrap_or(0.2);
+    if step.is_nan() || step <= 0.0 {
+        return Err(format!("--step must be above 0 (got {step})"));
+    }
+    let dir = project_dir(path);
+    let libs = profiles_cmd::Registry::load().libraries();
+    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|src| src.load(&dir).ok())
+        .map_err(|e| format!("{path}: {e}"))?;
+    let mut rows = Vec::new();
+    let mut bad = false;
+    for (id, job) in jobs {
+        if o.flag("setup").is_some_and(|s| s != id) {
+            continue;
+        }
+        let Some(mesh) = load_mesh(&job, &dir).map_err(|e| format!("{path}: {e}"))? else {
+            let picked = job
+                .programs
+                .iter()
+                .flat_map(|p| &p.operations)
+                .filter(|op| marcam::pick_check::picks_of(op).is_some())
+                .count();
+            if picked > 0 {
+                eprintln!(
+                    "{id}: not checked: no mesh, and {picked} operation(s) with picked faces"
+                );
+                bad = true;
+            }
+            continue;
+        };
+        if marcam::left3d::check_mesh(&mesh).unsound() {
+            eprintln!(
+                "{id}: warning: the part's mesh is open, wound inconsistently or inside out: its face normals, and so the stock to leave, may be read the wrong way"
+            );
+        }
+        let tps = plan_with_mesh(&job, Some(&mesh)).map_err(|e| e.to_string())?;
+        for r in marcam::pick_check::pick_check(&job, &tps, &mesh, step) {
+            // (the ops that cut the face beside a picked edge on purpose may touch an unpicked
+            // face: only the others fail on a gouge)
+            let beside = matches!(
+                r.kind.as_str(),
+                "rotary_deburr" | "chamfer" | "flank_chamfer"
+            );
+            bad |= r.off > 0 || (r.gouge > 0.0 && !beside);
+            if r.poses == 0 {
+                eprintln!(
+                    "{id} op {} {}: not checked: no feed moves (no cutter, paused, or nothing planned)",
+                    r.op, r.kind
+                );
+                bad = true;
+            }
+            if o.has("json") {
+                rows.push(serde_json::json!({
+                    "setup": id, "op": r.op, "type": r.kind, "poses": r.poses,
+                    "on_part": r.on_part, "off": r.off, "off_percent": r.off_percent(),
+                    "reach": r.reach, "gouge": r.gouge, "at": r.at,
+                    "at_move": r.at_move.map(|m| [m.0 as usize, m.1]),
+                }));
+            } else {
+                println!(
+                    "{id} op {} {}: {} poses, {} on the part, {} off the picks ({:.2} %), reach {:.3} mm, gouge {:.3} mm{}",
+                    r.op,
+                    r.kind,
+                    r.poses,
+                    r.on_part,
+                    r.off,
+                    r.off_percent(),
+                    r.reach,
+                    r.gouge,
+                    r.at.map(|a| format!(" at ({:.2}, {:.2}, {:.2})", a[0], a[1], a[2]))
+                        .unwrap_or_default()
+                );
+            }
+        }
+    }
+    if o.has("json") {
+        println!("{}", serde_json::Value::Array(rows));
+    }
+    Ok(if bad {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     })
 }
 

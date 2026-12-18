@@ -43,6 +43,7 @@ pub mod mesh;
 pub mod numeric;
 pub mod offset;
 pub mod ops;
+pub mod pick_check;
 pub mod pickables;
 pub mod post;
 pub mod prefetch;
@@ -3194,6 +3195,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 } else {
                     None
                 };
+                if sel.is_some() && left3d::check_mesh(mesh).unsound() {
+                    b.warnings.push(
+                        "rotary flowline: the part's mesh is open, wound inconsistently or inside out; the picks' sides may be misjudged (repair the model)"
+                            .into(),
+                    );
+                }
                 if big.is_some() && o.sides != job::FlowSides::OverAxis {
                     b.warnings.push(
                         "rotary flowline: rest finishing works over the axis only; the blade sides are finished all over"
@@ -3221,10 +3228,21 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let by = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                     let dc = index_cache::rotary(mesh, c, 0.0);
                     let big = big.map(|g| index_cache::rotary(mesh, g, 0.0));
+                    let walls = sel
+                        .as_ref()
+                        .zip(beside.as_ref())
+                        .map(|(picked, beside)| strategy::Beside {
+                            beside,
+                            picked,
+                            out: left3d::check_mesh(mesh).faces_out(),
+                        });
                     strategy::rotary_flowline(
                         &mut b,
                         &dc,
-                        on.as_deref().zip(by.as_deref()),
+                        on.as_deref()
+                            .zip(by.as_deref())
+                            .zip(walls.as_ref())
+                            .map(|((s, b), m)| (s, b, m)),
                         big.as_deref(),
                         safe_r,
                         o,

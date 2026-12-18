@@ -47,7 +47,12 @@ sh scripts/check.sh --fast
   thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
   operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut
   fed over it again at every level), and adaptive roughing's flats (`rough_flats.rs`, about 4 s: until
-  2026-12-14 a pocket's floor between two step-downs was left up to a step-down high);
+  2026-12-14 a pocket's floor between two step-downs was left up to a step-down high), and a
+  rotary flowline on picked faces staying on them (`flowline_picked_strict.rs`, 27 s: on
+  the impeller's hub face over the axis and with both blade sides, a picked blade side, and the
+  same part wound inside out and wound both ways; until 2026-12-17 the passes rolled past the picks' edge: 101 of 6916
+  poses off-pick, 9 with both sides; and each fails if the last pass beside a blade's root is
+  dropped, not held off the wall);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
@@ -124,6 +129,11 @@ The usereye section "hole order" opens `tests/fixtures/holes/holes_before_after.
 `tests/fixtures/rest2d/rest2d_before_after.marcam` (a pocket with sharp corners and a 4 mm slot,
 6 mm then 2 mm): the rest pocket leaves no more than the whole one, in no more time (137 to 129 s: main's pocket already skips the stock the 6 mm cleared, v7.14.2). The
 usereye section "rest pocket" opens the same project. On the op test part: `op_parts_survey43.rs` clears `op_block`'s flat-floor pocket (12 x 10, corners r 2) with a 6 mm flat added to the project, then the part's 3.175 mm all over again or with `rest_tool` = the 6 mm: both clean, nothing left in the pocket either way (the 6 mm alone leaves its corners), the 3.175 pass 234 to 114 s.
+
+Picked faces (2026-12-18): `crates/marcam-core/tests/pick_check_rough3d.rs` (not in `--fast`, 1-3 min)
+runs the pick checker (`marcam check-picks`, `pick_check.rs`) on `op_block`'s 3D roughing (op 4) resting on a picked face:
+no pose touching an unpicked face, no gouge past its leave (until 2026-12-18 the check read
+0.198 mm there, from unpicked samples just past the tool's rim).
 
 Contour walls (survey item 28): `crates/marcam-core/tests/contour_passes.rs` (not in `--fast`;
 `contour_walls.rs` is the picked walls') cuts a 40 x 20 outline on a vise as the contour was and
@@ -1093,6 +1103,11 @@ refused as too fine on his impeller): `tests/flowline_budget.rs` (`op_limit` for
 usereye's "flowline facing the walls plans" (a copy of Mar's impeller-15 with that flowline alone,
 `impeller-15-face-walls.marcam` in the local fixtures; skipped without it): planned, not refused, Y
 varying along the passes with A.
+
+A rotary flowline on a picked face stays on it (2026-12-18): usereye's "flowline stays on the picked
+hub" opens `tests/fixtures/picks_strict/impeller_hub.marcam` (the op test impeller's flowline with only
+its hub picked) and reads the G-code: planned, only the hub picked, no feed move past X -9.9805 toward
+the shoulder (until 2026-12-17 it cut to X -9.9999, rubbing the shoulder at X -10).
 
 Rotary wall finishing with the tool off the axis (a Y offset, or facing the walls) is given the finishing
 budget too (2026-12-12: on the full-size test impeller a picked blade side leaning over its floor is

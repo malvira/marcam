@@ -220,6 +220,7 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 | `profiles::check_limits` | Check a job against a machine profile's limits. |
 | `estimate::estimate_toolpath` / `estimate::estimate_gcode` | Machining time of a program (split by operation) or of any G-code text, for a machine profile. |
 | `gouge_check` | Check toolpaths against the part. |
+| `pick_check` | Whether an operation with picked faces stays on them: its poses on the part, the poses off the picks (touching a face not picked and none picked), the furthest's distance from the picks and the deepest cut under the stock to leave. |
 | `collision_check` | Tool shank and holder against the stock, per move with its G-code line (`collision::ToolBody` gives a tool's defaults). `simulate_job` reports the same per program, and `simulate_block_job` for a 3-axis (box stock) job: the block after each program, its material left, gouges and collisions, as the web app's simulation (it calls it). |
 | `ops::registry()` | Operation types and their parameters (each with its kind, unit, default, `min`/`max`, and for a number that is often 0 a `typical` size: a form's step at 0). |
 | `ops::check` | Validate an operation. |
@@ -381,6 +382,13 @@ The CLI covers the same features:
 - `ops list|show|check|defaults`;
 - `faces`;
 - `pickables` (`--type drill` lists only what drilling takes, `--json` for programs);
+- `check-picks <project>` (`--setup`, `--step` in mm, default 0.2, `--json`): whether each
+  operation with picked faces stays on them: its poses on the part, the poses off the picks
+  (touching a face not picked and none picked), the furthest's distance from the picks, the
+  deepest cut under the stock to leave into a face not picked; exits 1 when one is off, when one
+  gouges (except deburr and chamfer operations, which cut beside a picked edge), when an
+  operation with picks has no feed moves to check, or a setup with such operations has no mesh
+  (each said on stderr as "not checked"); `--step` must be above 0;
 - `work-zero <project>` (where a setup's work zero is and the points it can be put at; `--set`,
   `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);

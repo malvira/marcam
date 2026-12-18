@@ -4903,6 +4903,39 @@ try {
       await clean("flowline facing the walls plans");
     }
   }
+  // (Mar, 2026-12-17: "An operation should never overmachine into a region thats not picked") the
+  // op test impeller with only its hub picked for the rotary flowline
+  // (tests/fixtures/picks_strict/impeller_hub.marcam), opened as a person opens a project: the
+  // passes end clear of the end shoulder at X -11 (the 2 mm ball's side 0.02 mm off it, its tip no
+  // lower in X than -9.98), not touching it: until 2026-12-17 they ran to -9.9999, and each lift
+  // and plunge there rubbed the shoulder's wall
+  if (want("flowline stays on the picked hub")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "picks_strict", "impeller_hub.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("/picks_strict_hub/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+    await settled();
+    await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+    const r = await read(`(() => {
+      const M = window.__marcam; const res = M.state.result;
+      const g = (res?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10));
+      const xs = [];
+      let mode = 0;
+      for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0].split(';')[0].toUpperCase(); const gm = /G0*([0-3])(?![0-9])/.exec(c); if (gm) mode = +gm[1]; if (mode === 0) continue; const m = /X(-?[0-9.]+)/.exec(c); if (m) xs.push(+m[1]); }
+      const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_flowline');
+      const e = document.getElementById('error');
+      return { error: e && e.offsetParent ? e.textContent.slice(0, 160) : '', programs: res?.programs?.length || 0, feeds: xs.length, minX: xs.length ? Math.min(...xs) : null, picked: (op?.geometry || []).flatMap((g) => g.ids || []) };
+    })()`);
+    await shot("flowline_hub_picked");
+    check("the op test impeller's flowline with only the hub picked: planned, the hub alone picked", r.programs > 0 && !r.error && r.picked.length === 1 && r.picked[0] === "f5e43e8a0", JSON.stringify(r));
+    check("its passes end clear of the unpicked end shoulder (no feed move past X -9.98, and they reach to -9.9)", r.minX !== null && r.minX >= -9.9805 && r.minX <= -9.9, JSON.stringify(r));
+    await clean("flowline stays on the picked hub");
+  }
   if (want("planning in step across the workers")) {
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
     const file = join(local, "impeller-adaptive-finish.marcam");

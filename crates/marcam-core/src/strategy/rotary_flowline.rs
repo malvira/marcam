@@ -194,7 +194,7 @@ const NOT_ON_PICKS: &str =
 pub fn rotary_flowline(
     b: &mut Builder,
     dc: &DropCutter,
-    sel: Option<(&DropCutter, &DropCutter)>,
+    sel: Option<(&DropCutter, &DropCutter, &Beside)>,
     rest: Option<&DropCutter>,
     safe_r: f64,
     op: &RotaryFlowline,
@@ -257,10 +257,28 @@ pub fn rotary_flowline(
     // more than what a rest finish leaves)
     // (Mar: "flowline ... still machines down off the picked face": on the picks alone, not on
     // their edge, which the face beside them shares: a ball rolling over it, down the blade's side)
-    let on = |p: P| {
-        sel.is_none_or(|(s, by)| {
+    // (Mar, 2026-12-17: "An operation should never overmachine into a region thats not
+    // picked") and not where an unpicked face stands beside the ball, against its side: a pass
+    // ended touching the wall at the picks' edge and its lift, its link and the next plunge
+    // ran down that wall (a hub picked: the end shoulder, a blade's end face)
+    // (the side check models the tip's ball: a ball's own radius, a tapered ball's tip radius,
+    // not the shank's, which would be a sphere far too big and cost picked coverage. A flat, a
+    // bull nose or a cone over the axis has no ball to model, and its side is not checked here:
+    // the picks themselves and the pick checker, `marcam check-picks`, are what hold it)
+    let tip_ball = match dc.cutter() {
+        crate::dropcutter::Cutter::Ball { radius } => Some(radius),
+        crate::dropcutter::Cutter::TaperedBall { tip_radius, .. } => Some(tip_radius),
+        _ => None,
+    };
+    let walls = sel.and_then(|(_, _, m)| tip_ball.map(|b| SideClear::new(m, b)));
+    let [xa, xb] = op.x_range;
+    let (xlo, xhi) = (xa.min(xb), xa.max(xb));
+    // on the picks (the tool resting on them alone), whatever stands beside its side
+    let on_picks = |p: P| {
+        sel.is_none_or(|(s, by, _)| {
+            let full = dc.radius_at(p.0, p.1, -1.0);
             on_faces_only(
-                dc.radius_at(p.0, p.1, -1.0),
+                full,
                 s.radius_at(p.0, p.1, -1.0),
                 by.radius_at(p.0, p.1, -1.0),
                 -1.0,
@@ -269,6 +287,45 @@ pub fn rotary_flowline(
             dc.radius_at(p.0, p.1, -1.0)
                 < g.radius_at(p.0, p.1, -1.0) - super::three_axis::REST_FINISH_MIN
         })
+    };
+    // (the ball's side clear of the unpicked faces beside the picks)
+    let side_clear = |p: P| {
+        walls
+            .as_ref()
+            .is_none_or(|w| w.clear(p.0, 0.0, dc.radius_at(p.0, p.1, -1.0), p.1))
+    };
+    let on = |p: P| on_picks(p) && side_clear(p);
+    // (a point on the picks with the ball's side against an unpicked wall (the last pass beside a
+    // blade's root) is held off it, round A, to just clear of the wall, where the pass still
+    // cuts what is up to it; only a point with no such place near it is left for `on` to lift)
+    let held = |p: P| -> P {
+        if walls.is_none() || side_clear(p) || !on_picks(p) {
+            return p;
+        }
+        let r = cl(p.0, p.1).max(0.5);
+        let deg = |mm: f64| (mm / r).to_degrees();
+        // (the smallest step, round A either way or along X (a wall facing along it: a blade's
+        // end, a shoulder, a ball's radius from a pass's end) that is on and clear, then
+        // bisected down to a hair)
+        for mm in [0.01, 0.02, 0.04, 0.08, 0.16, 0.32] {
+            for (dx, da) in [(0.0, deg(mm)), (0.0, -deg(mm)), (mm, 0.0), (-mm, 0.0)] {
+                let q1 = (p.0 + dx, p.1 + da);
+                if q1.0 < xlo || q1.0 > xhi || !on(q1) {
+                    continue;
+                }
+                let (mut bad, mut good) = (p, q1);
+                for _ in 0..8 {
+                    let m = (0.5 * (bad.0 + good.0), 0.5 * (bad.1 + good.1));
+                    if on(m) {
+                        good = m;
+                    } else {
+                        bad = m;
+                    }
+                }
+                return good;
+            }
+        }
+        p
     };
     let lerp = |p: P, q: P, t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
     let edge = |p: P, q: P, p_on: bool| {
@@ -288,6 +345,7 @@ pub fn rotary_flowline(
             cut(b, x, a);
             return;
         }
+        let (x, a) = held((x, a));
         let q = (x, a);
         let prev = was.replace(Some(q));
         match (up.get(), on(q)) {
@@ -707,7 +765,77 @@ struct Picked<'a> {
     /// beyond as near (Mar: "still machines down off the picked face"), so it is on them only
     /// where those are further
     beside: Near<'a>,
+    /// the same, against the ball's side (see [`SideClear`])
+    walls: SideClear<'a>,
     ball: f64,
+}
+
+/// How far clear of an unpicked face beside the picks the ball's side stays (mm): further than
+/// the pick checker's touch ([`crate::pick_check::TOUCH_OTHER`]).
+const SIDE_CLEAR: f64 = 0.02;
+
+/// An unpicked face this far up the ball from its tip, at the least (in its radius), stands
+/// against its side (a wall), not under it (the face beside a picked edge, which the ball rests
+/// on the edge of).
+const SIDE_UP: f64 = 0.3;
+
+/// The unpicked faces beside the picks, for a ball standing on the picks: clear of its side?
+pub(crate) struct SideClear<'a> {
+    near: Near<'a>,
+    /// the picked faces: where an unpicked face shares an edge with them
+    picks: Near<'a>,
+    /// the sign that turns the winding normals outward (-1: the part is wound inside out; 0:
+    /// wound both ways, no normal trusted, so no convex edge is let through)
+    out: f64,
+    ball: f64,
+}
+
+/// The rest of the part beside the picks, the picks, and the sign of the part's winding
+/// ([`crate::left3d::MeshCheck::faces_out`]: 0 where it is wound both ways): what
+/// [`SideClear`] needs.
+pub struct Beside<'a> {
+    pub beside: &'a crate::mesh::Mesh,
+    pub picked: &'a crate::mesh::Mesh,
+    pub out: f64,
+}
+
+impl<'a> SideClear<'a> {
+    pub(crate) fn new(w: &'a Beside<'a>, ball: f64) -> SideClear<'a> {
+        SideClear {
+            near: Near::new(w.beside, (0.5 * ball).max(0.2), ball + 2.0 * SIDE_CLEAR),
+            picks: Near::new(w.picked, 1.0, 1e-3),
+            out: w.out,
+            ball,
+        }
+    }
+
+    /// Whether the ball with its tip at (`x`, `y`, `z`) (machine, the tool along +Z), the
+    /// part turned to `a`, is [`SIDE_CLEAR`] clear of every unpicked face against its side.
+    pub(crate) fn clear(&self, x: f64, y: f64, z: f64, a: f64) -> bool {
+        let (s, c) = a.to_radians().dsin_cos();
+        let zc = z + self.ball;
+        let centre = [x, c * y + s * zc, c * zc - s * y];
+        let axis = [0.0, s, c];
+        match self.near.nearest_within(centre, self.ball + SIDE_CLEAR) {
+            Some((d, q, n)) if d < self.ball + SIDE_CLEAR => {
+                let up = (0..3).map(|k| (q[k] - centre[k]) * axis[k]).sum::<f64>() + self.ball;
+                // (the ball's centre in front of the face at its nearest point: at a convex
+                // edge, a picked wall meeting its unpicked top, it is behind the top's plane
+                // and the face is under the ball, not against its side)
+                // (only where the face meets the picks: elsewhere, a mesh wound the other way
+                // would have the ball behind every wall)
+                let facing =
+                    self.out * (0..3).map(|k| (centre[k] - q[k]) * n[k]).sum::<f64>() > 1e-9;
+                let at_picks = || {
+                    self.picks
+                        .nearest_within(q, 1e-3)
+                        .is_some_and(|p| p.0 < 1e-5)
+                };
+                up <= SIDE_UP * self.ball || (self.out != 0.0 && !facing && at_picks())
+            }
+            _ => true,
+        }
+    }
 }
 
 /// The picked faces as near the ball as the part's nearest, to this (mm): it touches them.
@@ -718,6 +846,7 @@ impl<'a> Picked<'a> {
         part: &'a crate::mesh::Mesh,
         faces: &'a crate::mesh::Mesh,
         beside: &'a crate::mesh::Mesh,
+        w: &'a Beside<'a>,
         ball: f64,
     ) -> Picked<'a> {
         let cell = (0.5 * ball).max(0.2);
@@ -725,13 +854,20 @@ impl<'a> Picked<'a> {
             part: Near::new(part, cell, ball + 0.5),
             faces: Near::new(faces, cell, ball + 0.5),
             beside: Near::new(beside, cell, ball + 0.5),
+            walls: SideClear::new(w, ball),
             ball,
         }
     }
 
     /// Whether the ball with its tip at (`x`, `y`, `z`), the part turned to `a`, touches them
-    /// (is nearer to them than to the rest of the part).
+    /// (is nearer to them than to the rest of the part) and stands clear of the faces beside
+    /// them ([`SideClear`]).
     fn on(&self, x: f64, y: f64, z: f64, a: f64) -> bool {
+        self.touches(x, y, z, a) && self.walls.clear(x, y, z, a)
+    }
+
+    /// [`Picked::on`], whatever stands against the ball's side.
+    fn touches(&self, x: f64, y: f64, z: f64, a: f64) -> bool {
         let (s, c) = a.to_radians().dsin_cos();
         let z = z + self.ball;
         let centre = [x, c * y + s * z, c * z - s * y];
@@ -1165,15 +1301,36 @@ pub fn rotary_flowline_sides(
         ));
     }
     let dc = crate::index_cache::offset(mesh, cutter);
-    let picked = sel.map(|(f, by)| Picked::new(mesh, f, by, ball));
+    // (the part's winding, for the ball's side: see SideClear)
+    let mc = crate::left3d::check_mesh(mesh);
+    let out = mc.faces_out();
+    let beside_of = sel.map(|(f, by)| Beside {
+        beside: by,
+        picked: f,
+        out,
+    });
+    let picked = sel
+        .zip(beside_of.as_ref())
+        .map(|((f, by), w)| Picked::new(mesh, f, by, w, ball));
     // (the drop itself, not its Rc: shared with the threads asking ahead)
     let od: &crate::dropcutter::OffsetDrop = &dc;
     let tipf = move |x: f64, a: f64, y: f64, fl: f64| od.tip(x, a, y, fl);
     // (Mar: "'face the walls' doesn't seem to vary Y": a typed offset is each side's Y to start
     // from, as rotary wall finishing takes it, Y varying from there)
+    // (the walls' normals turn the tool toward them: from a mesh wound outward)
+    let turned: crate::mesh::Mesh;
+    let wound = if mc.out_sign() < 0.0 {
+        turned = crate::mesh::Mesh {
+            triangles: mesh.triangles.iter().map(|t| [t[0], t[2], t[1]]).collect(),
+            faces: Vec::new(),
+        };
+        &turned
+    } else {
+        mesh
+    };
     let facing = op.follow_walls.then(|| Facing {
         near: Near::new(
-            mesh,
+            wound,
             (0.5 * ball).max(0.2),
             ball + op.leave_radial.max(0.0) + 0.5,
         ),
@@ -1426,6 +1583,47 @@ pub fn rotary_flowline_sides(
                 }
                 // only where the ball touches what is picked
                 let on = |p: [f64; 3]| pk.on(p[0], side.y_at(p[0]), p[1] - op.leave_radial, p[2]);
+                // the point of pass `k` at X index `i`; one on the picks with the ball's side
+                // against an unpicked wall (a pass beside a blade's root) is held off it, along
+                // the profile, to just clear of the wall, where the pass still cuts what is up
+                // to it (the picks' own edge lifts it as before)
+                let point = |i: usize, k: usize| -> [f64; 3] {
+                    let v = k as f64 / n as f64;
+                    let mut q = side.on(c.xs[i], &profs[i], v);
+                    q[2] += turn;
+                    let (y, lr) = (side.y_at(q[0]), op.leave_radial);
+                    if !pk.touches(q[0], y, q[1] - lr, q[2]) || on(q) {
+                        return q;
+                    }
+                    let len = profs[i][profs[i].len() - 1].2.max(1e-9);
+                    let at = |v: f64, dx: f64| {
+                        let mut q = side.on(c.xs[i] + dx, &profs[i], v.clamp(0.0, 1.0));
+                        q[2] += turn;
+                        q
+                    };
+                    // (along the profile either way, or along X where the wall faces it: a pass
+                    // end a ball's radius from a blade's end; within the X range)
+                    for mm in [0.01, 0.02, 0.04, 0.08, 0.16, 0.32] {
+                        for (dv, dx) in [(mm / len, 0.0), (-mm / len, 0.0), (0.0, mm), (0.0, -mm)] {
+                            let xx = c.xs[i] + dx;
+                            let v1 = (v + dv).clamp(0.0, 1.0);
+                            if xx < x0 || xx > x1 || !on(at(v1, dx)) {
+                                continue;
+                            }
+                            let (mut bad, mut good) = ((v, 0.0), (v1, dx));
+                            for _ in 0..8 {
+                                let m = (0.5 * (bad.0 + good.0), 0.5 * (bad.1 + good.1));
+                                if on(at(m.0, m.1)) {
+                                    good = m;
+                                } else {
+                                    bad = m;
+                                }
+                            }
+                            return at(good.0, good.1);
+                        }
+                    }
+                    q
+                };
                 let lerp = |p: [f64; 3], q: [f64; 3], t: f64| side.between(p, q, t);
                 let edge = |p: [f64; 3], q: [f64; 3], p_on: bool| {
                     let len = (q[0] - p[0]).hypot(q[1] - p[1])
@@ -1444,14 +1642,7 @@ pub fn rotary_flowline_sides(
                     if k % 2 == 1 {
                         idx.reverse();
                     }
-                    let qs: Vec<[f64; 3]> = idx
-                        .iter()
-                        .map(|&i| {
-                            let mut q = side.on(c.xs[i], &profs[i], k as f64 / n as f64);
-                            q[2] += turn;
-                            q
-                        })
-                        .collect();
+                    let qs: Vec<[f64; 3]> = idx.iter().map(|&i| point(i, k)).collect();
                     let (q4s, _) = side.facings(fc, &qs);
                     for (&q, &q4) in qs.iter().zip(&q4s) {
                         let prev = last.replace((q, q4));

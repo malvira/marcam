@@ -673,6 +673,16 @@ mesh at hand there) are still along Z.
   below the drop-cutter's height reads the smaller of that and the distance sideways (along the
   bar or round it) to where the tool clears, from 0.1 µm; within `GOUGE_TOUCH` (1 µm) is clear
   (a tool touching a wall square to it is at the wall's top straight down from it).
+- **Pick check (`pick_check.rs`)**: whether an operation with picked faces stays on them:
+  its poses on the part (each feed move stepped, the rotary axis turning with the tip),
+  the poses off the picks (a pose touching a face not picked and none picked), the furthest's
+  distance from the picks and the deepest cut under the stock to leave into a face not
+  picked; the tool is measured against the part's true faces. The stock to leave on a face is
+  read by its direction to the tool's axis (an indexed operation's, in the part's frame; else Z).
+  A ball on the picks stands `SideClear` of the unpicked faces beside them (`rotary_flowline.rs`,
+  0.02 mm, the ball's centre in front of the face): a pass point on the picks but against such a
+  wall is held off it (round A over the axis, along the profile on a blade's side), and only a
+  point with no clear place near it is lifted.
 - **Shank, holder and fixture (`collision.rs`)**: against the stock as the earlier moves left it,
   the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose
   `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.

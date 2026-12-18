@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Rotary flowline on picked faces: no rub at the picks' edge (2026-12-17)
+
+- The rotary flowline on picked faces no longer rubs an unpicked wall at the picks' edge (a
+  picked hub: the end shoulder and the blades' end faces). The picked-faces check confirms it:
+  `flowline_picked_strict.rs` (the impeller's hub face over the axis and with both blade sides,
+  a picked blade side, and the same part wound inside out; until 2026-12-17, 101 of 6916 poses
+  off-pick, 9 with both sides).
+- A pass point on the picks with the ball's side against such a wall (the last pass beside a
+  blade's root) is held off it, to 0.02 mm clear, not dropped (dropping it left the strip along
+  each blade root, 0.3-0.4 mm wide, with 0.05-0.16 mm on it); a pass end a ball's radius from a
+  wall facing along X (a blade's end, the shoulder) is held off it along X. A ball over the
+  convex edge where a picked blade side meets its unpicked top is not taken to stand against the
+  top. A part's mesh wound inside out is read outward for all of this (before, the check was off
+  on it); on one wound both ways no convex edge is let through (less of the picks may be
+  finished, nothing past them is cut), and the planner and `marcam check-picks` warn of an open, inconsistently wound or
+  inside-out mesh.
+- `marcam check-picks` also reads the stock to leave along an indexed operation's tool axis, not
+  the part's Z.
+
 ### Test fix: live-picking colour check ignores path hidden behind the part (2026-12-18)
 
 - usereye's "live picking" check (each picked operation's new path drawn in its own colour) failed on

@@ -42,7 +42,7 @@ pub use parting::{
 pub use rotary_deburr::{deburr_edges, rotary_deburr};
 pub use rotary_finish::{rotary_finish, rotary_finish_on, rotary_finish_picked};
 pub use rotary_flank::{rotary_flank, FlankReport};
-pub use rotary_flowline::{rotary_flowline, rotary_flowline_sides};
+pub use rotary_flowline::{rotary_flowline, rotary_flowline_sides, Beside};
 pub use rotary_pocket::{rotary_pocket, PocketReport};
 pub use rotary_rough::{rotary_rough, Bite, StockNear};
 pub use rotary_thread::{rotary_thread, ThreadEnds};
