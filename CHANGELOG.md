@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Every 3-axis op plans on a rotary setup again (Trace) (2026-12-17)
+
+The indexed test plans every 3-axis operation on the rotary knob setup; Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test gives Trace an edge to follow, as the SolidCraft adapter test does. Tests only.
+
 ### SolidCraft adapter test gives Trace an edge (2026-12-17)
 
 The adapter test plans every offered operation on the knob; the new Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test now gives it one edge, as the registry's own test does. Tests only.
