@@ -5801,7 +5801,8 @@ try {
       check(`${name}, Surface finish on: its legend shows the scallop's bins (0.005 to 0.100 mm), uncut and overcut, and Material left is off`, /Scallop/.test(text) && /0\.005/.test(text) && /0\.100/.test(text) && /Uncut/.test(text) && /Overcut/.test(text) && leftOff, JSON.stringify({ text, leftOff }));
       const n = await binsSeen(img);
       const coloured = n.reduce((a, b) => a + b, 0);
-      check(`${name}, Surface finish on: the stock drawn sharp in the legend's colours`, !!w && coloured > 300 && n.some((k) => k > 100), JSON.stringify({ whole: w, bins: n }));
+      // (a roughed-only impeller is mostly Uncut grey, rightly: a few hundred coloured pixels there)
+      check(`${name}, Surface finish on: the stock drawn sharp in the legend's colours`, !!w && coloured > 150 && n.some((k) => k > 50), JSON.stringify({ whole: w, bins: n }));
       // (Material left in its place: the stock coloured differently, not the same picture twice)
       const mask1 = await maskOf();
       await press("Material left");
@@ -5814,7 +5815,11 @@ try {
         for (let x = mask1.vr[0]; x < mask1.vr[0] + mask1.vr[2]; x += 2) {
           if (mask1.masked(x, y) || mask2.masked(x, y)) continue;
           const a = img.at(x, y), b = img2.at(x, y);
-          if (Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])) > 40) differ++;
+          // (or of another hue: a well finished stock is blue in both, the finish's blue and the
+          // material-left ramp's indigo, which shading brings within 40 of each other in RGB)
+          const ha = hsv(a), hb = hsv(b), dh = Math.abs(ha[0] - hb[0]);
+          const hued = ha[1] >= 0.25 && hb[1] >= 0.25 && ha[2] >= 0.15 && hb[2] >= 0.15 && Math.min(dh, 360 - dh) > 10;
+          if (hued || Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])) > 40) differ++;
         }
       check(`${name}: Surface finish and Material left colour the stock differently`, differ > 300, JSON.stringify({ differ }));
       // (the triad back; Material left off again: the operations' colours, the finish's legend gone)

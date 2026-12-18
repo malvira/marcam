@@ -1207,7 +1207,8 @@ The standard check for any operation that cuts to the part: judge it on the part
 - In the app: the Surface finish toggle; usereye's "the surface finish view" (with the GPU:
   `MARCAM_E2E_GPU=1 node web/tests/usereye.mjs --only "the surface finish view"`) turns it on by its
   button on the knob and on Mar's impeller (`fixtures-local/impeller-adaptive-finish.marcam`, when
-  there), and sees the legend, Material left off, the stock in the legend's colours, and the legend
+  there), and sees the legend, Material left off, the stock in the legend's colours, Material left
+  colouring it differently (in RGB or in hue: a well finished stock is blue in both), and the legend
   gone when it is turned off.
 
 Alongside it: the verifier with 0 issues, no gouge, no rapid through stock, no shank or holder hit,
