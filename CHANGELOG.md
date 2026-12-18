@@ -11,7 +11,8 @@
   blocky and a leftover or gouge narrower than a pixel can be missed. Only with Material left on, in
   planning; the playback and the plain stock keep every pixel. Remembered with the view's toggles. A
   second slider for the moving picture (Preview) was measured and dropped: orbit frames are at the
-  screen's refresh at every setting, so it gained nothing.
+  screen's refresh at every setting, so it gained nothing. Below 100%, turning Material left off recasts the
+  plain stock at full size first (seconds on a heavy part).
 
 ### Rotary flowline: Y extents, with handles in the view (2026-12-17)
 

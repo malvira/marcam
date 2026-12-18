@@ -415,7 +415,9 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   `web/tests/matleft_res.mjs`): a turn settles in 3.7 s at 100%, 3.25 s at 75%, 2.75 s at 50%, 2.1 s
   at 35% (time falls slower than the pixels: a fixed cost); the edges go blocky and a thin blade tip is
   partly lost at 35%. A second slider for the picture while the view moves (Preview) was tried and
-  dropped: orbit frames are at the 16.7 ms vsync tick at every setting, with the mesh on or off.
+  dropped: orbit frames are at the 16.7 ms vsync tick at every setting (the mesh is never shown with
+  Material left on). Turning Material left off, or opening the playback, below 100% recasts the plain
+  stock at full size (seconds on the impeller); the old blocky colours stay until it is cast.
 - **The mesh, while the view moves.** Once the exact picture of the whole job, or of a paused
   playback, stands, the engine meshes the same pieces (`crates/marcam-core/src/exact_mesh.rs`) in
   up to 8 workers of its own (`web/gpu/exactmesh.js`): dual contouring on a grid of 0.4, then 0.2,

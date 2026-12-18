@@ -4,10 +4,9 @@
 // the 100% picture (the share of pixels that differ).
 //
 //   MARCAM_E2E_GPU=1 node web/tests/matleft_res.mjs --project <file | example> --out <dir>
-//        [--name impeller] [--fins 100,75,50,35] [--camera px,py,pz,tx,ty,tz] [--turns 3] [--rays]
+//        [--name impeller] [--fins 100,75,50,35] [--camera px,py,pz,tx,ty,tz] [--turns 3]
 //        | --analyze <dir of pictures taken>
 //
-// `--rays`: the orbit with the mesh off (window.__marcam.noExactMesh), the moving picture by rays only.
 // Needs the GPU (software GL never builds the sharp view); wrap in pc-test-lock.sh.
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -15,19 +14,18 @@ import { gpuResets, sleep, startApp, waitFor } from "./harness.mjs";
 
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const project = arg("--project", "knob");
-const out = resolve(arg("--out", "."));
+const out = resolve(arg("--out", arg("--analyze", ".")));
 const name = arg("--name", "matleft");
 const fins = arg("--fins", "100,75,50,35").split(",").map(Number);
 const cam = arg("--camera", null);
 const turns = Number(arg("--turns", 3));
-const raysOnly = process.argv.includes("--rays");
 mkdirSync(out, { recursive: true });
 const T0 = new Date();
 const say = (w) => process.stderr.write(`[${((Date.now() - T0.getTime()) / 1000).toFixed(0)} s] ${w}\n`);
 const analyze = arg("--analyze", null);
 const app = await startApp();
 const { js, S } = app;
-const report = { project, raysOnly, pairs: {} };  // (pairs: by resolution, "100", "50"...)
+const report = { project, pairs: {} };  // (pairs: by resolution, "100", "50"...)
 
 const clickStats = `
 window.__cmp = async (aB64, bB64) => {
@@ -79,7 +77,7 @@ const complete = () => js("!!window.__marcam.state.machining.exact?.complete && 
 
 try {
   if (analyze) {
-    // (pictures already taken: each compared with the 100-100 one; no GPU needed)
+    // (pictures already taken: each compared with the 100% one; no GPU needed)
     const { readFileSync, readdirSync } = await import("node:fs");
     await js(clickStats);
     const dir = resolve(analyze);
@@ -108,10 +106,9 @@ try {
     const [px, py, pz, tx, ty, tz] = cam.split(",").map(Number);
     await js(`(() => { const v = window.__marcam.state.three; v.camera.position.set(${px}, ${py}, ${pz}); v.controls.target.set(${tx}, ${ty}, ${tz}); v.controls.update(); return true; })()`);
   }
-  if (raysOnly) await js("(window.__marcam.noExactMesh = true)");
   await js(clickStats);
   report.size = await js("(() => { const c = window.__marcam.state.three.renderer.domElement; return [c.width, c.height]; })()");
-  // (Material left on: the time to the exact picture whole, at each pair; the first at 100:100 is the first load)
+  // (Material left on: the time to the exact picture whole, at each resolution; the first is the first load)
   let base = null;
   // (the same view for every pair: turns and orbits move the camera on)
   await js("(() => { const v = window.__marcam.state.three; window.__cam0 = { p: v.camera.position.toArray(), t: v.controls.target.toArray(), u: v.camera.up.toArray() }; return true; })()");
@@ -123,11 +120,15 @@ try {
     const r = {};
     await js(`(() => { const m = window.__marcam.state.machining; if (m.view.left) window.__marcam.machining.toggle('left'); window.__marcam.setMatleftRes(${fin}); return true; })()`);
     await resetCam();
-    await sleep(800);
+    await sleep(300);
+    // (the plain stock cast whole at full size first)
+    await waitFor(complete, "the plain stock whole", 300000);
     // time to draw: the toggle to the picture whole
     const t0 = Date.now();
     await js("(() => { window.__marcam.machining.toggle('left'); return true; })()");
-    await waitFor(complete, "Material left whole", 300000);
+    // (the picture of the new size cast: not the old one's `complete`)
+    const want = `[Math.round(${report.size[0]} * ${fin} / 100), Math.round(${report.size[1]} * ${fin} / 100)]`;
+    await waitFor(() => js(`(() => { const q = window.__marcam.state.machining.exact; const w = ${want}; return !!q?.complete && q.prev?.rt.width === w[0] && q.prev?.rt.height === w[1] && !window.__marcam.state.machining.busy; })()`), "Material left whole at its size", 300000);
     r.toggleOnMs = Date.now() - t0;
     await sleep(600);
     // the picture at rest
@@ -173,7 +174,7 @@ try {
   if (e.message !== "analysis done") report.error = e.message;
   report.errors = app.pageErrors();
 } finally {
-  writeFileSync(join(out, `${name}${analyze ? "_cmp" : raysOnly ? "_rays" : ""}.json`), JSON.stringify(report, null, 1));
+  writeFileSync(join(out, `${name}${analyze ? "_cmp" : ""}.json`), JSON.stringify(report, null, 1));
   console.log(JSON.stringify(report));
   await app.close();
   process.exit(report.error ? 1 : 0);

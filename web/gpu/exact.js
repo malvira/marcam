@@ -1397,7 +1397,7 @@ const DRAW_LO = 40;
 const WORK_START = 0.5;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;
-/** The resolution of the picture (Material left's Final slider, eval branch): the share of the view's
+/** The resolution of the picture (Material left's Resolution slider, eval branch): the share of the view's
  *  pixels along a side that is cast (1: every pixel, the default: nothing changes); the picture is
  *  shown stretched to the view, as a target of another size is. 0.2 to 1. */
 const clampRes = (x) => (x > 0 ? Math.min(1, Math.max(0.2, +x)) : 1);
@@ -1814,7 +1814,7 @@ void main() {
     this.lights(main);
     const real = renderer.getDrawingBufferSize(this._real || (this._real = new THREE.Vector2()));
     if (real.x < 1 || real.y < 1) return false;
-    // (the size cast: the view's, or a share of it by the resolution sliders: see castSize)
+    // (the size cast: the view's, or a share of it by the Resolution slider: see castSize)
     const size = this.castSize(real);
     // (targets of the view's size before, kept while still shown or still read: let go now if not)
     this.sweepRetired();

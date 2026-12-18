@@ -125,8 +125,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     } catch {}
     if (!["all", "playhead", "off"].includes(v.paths)) v.paths = MODE_DEFAULT[mode].paths;
     if (!(v.leftHi > v.leftLo && v.leftLo >= 0 && v.leftHi <= 10)) [v.leftLo, v.leftHi] = [VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi];
-    // (the resolution sliders: percent of the view's pixels along a side, 20 to 100, whole)
-    if (!(v.leftFin >= 20 && v.leftFin <= 100)) v.leftFin = 100;
+    // (the Resolution slider: percent of the view's pixels along a side, 20 to 100, in steps of 5)
+    v.leftFin = v.leftFin >= 20 && v.leftFin <= 100 ? Math.round(v.leftFin / 5) * 5 : 100;
     // (Only hides every other operation's path: a view of the moment, never brought back from
     // an earlier visit)
     v.only = false;
@@ -213,7 +213,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       });
       bar.addEventListener("change", (ev) => {
         const el = ev.target.closest("input[data-lb=res]");
-        if (el) setRes(+el.value);
+        if (!el) return;
+        setRes(+el.value);
+        // (the shortcuts (M, S, P, Space) are not taken by a slider that keeps the focus)
+        el.blur();
       });
       bar.addEventListener("click", (ev) => {
         const el = ev.target.closest("[data-lb]");
