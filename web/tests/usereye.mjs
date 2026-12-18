@@ -8182,7 +8182,9 @@ try {
       await click(`#tree .tree-op[data-op=${op}] .tree-label`);
       await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
       await settled();
-      return read("document.getElementById('summary').textContent");
+      // (the jaw warning is in the bar under the views since Mar 2026-12-16, not in the summary:
+      // read the summary's lines with the bar's as one text, as the other sections do)
+      return read(RESULT_TEXT);
     };
     const loose = await said("loose1", "loose");
     await shot("holding_loose");

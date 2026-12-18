@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Workholding test reads the warnings bar (2026-12-18)
+
+The workholding section was the one check still reading only the summary after the warnings moved to the bar under the views, so it no longer found the "free of what the jaws hold" sentence; it now reads the summary and the bar together as one text, as the other sections do. Tests only.
+
 ### Several picked ovals in one face or pocket are two regions again (2026-12-17)
 
 The K4 set merge in `one_area()` swept every pick at one top and depth into one region even when their outlines stood apart, so two picked ovals 8 mm apart pocketed as a single area and the grip test saw none; picked regions now merge only when their outlines touch or overlap, keeping the K4 "one area" merges for faces that meet.
