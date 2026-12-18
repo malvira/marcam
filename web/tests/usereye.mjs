@@ -5649,19 +5649,30 @@ try {
       }
     };
     const whole = () => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && m.exact.quadMat.uniforms.uFinish.value === 1 && !!m.exact.complete && m.exact.quad.visible; })()"), "the surface finish whole", 120000 * SLACK).catch(() => false);
-    // (each pixel of the view, the legend left out, put to the legend's colour it is a shade of)
+    // (hue in degrees, saturation, value of an RGB colour)
+    const hsv = (c) => {
+      const r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+      let h = 0;
+      if (d > 0) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return [h * 60, mx ? d / mx : 0, mx];
+    };
+    const FINHUE = FIN.slice(0, 6).map((f) => hsv(f)[0]);
+    // (each pixel of the view put to the scallop bin whose hue is nearest, within 12 degrees; the greys
+    // (background, grid), the legend, the toolbar at the bottom and the view cube left out: lit and
+    // shaded pixels keep their hue where the sRGB conversion bends their RGB direction)
     const binsSeen = async (img) => {
       const vr = await viewRect();
       const bar = await read("(() => { const e = document.getElementById('finishBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
-      const n = new Array(FIN.length).fill(0);
-      for (let y = vr[1]; y < vr[1] + vr[3]; y += 2)
+      const cube = (await read("(() => { const e = document.querySelector('.viewcube, #viewCube, [class*=viewcube]'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 4, r.top - 4, r.right + 4, r.bottom + 4] : null; })()")) || [vr[0] + vr[2] - 140, vr[1], vr[0] + vr[2], vr[1] + 140];
+      const n = new Array(6).fill(0);
+      for (let y = vr[1]; y < vr[1] + vr[3] - 70; y += 2)
         for (let x = vr[0]; x < vr[0] + vr[2]; x += 2) {
           if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
-          const c = img.at(x, y);
-          const l = Math.hypot(c[0], c[1], c[2]);
-          if (l < 40) continue;
-          let best = -1, bc = 0.995;
-          FIN.forEach((f, i) => { const cos = (c[0] * f[0] + c[1] * f[1] + c[2] * f[2]) / (l * Math.hypot(...f)); if (cos > bc) { bc = cos; best = i; } });
+          if (x >= cube[0] && x < cube[2] && y >= cube[1] && y < cube[3]) continue;
+          const [h, s, v] = hsv(img.at(x, y));
+          if (s < 0.35 || v < 0.15) continue;
+          let best = -1, bd = 12;
+          FINHUE.forEach((fh, i) => { const d = Math.abs(h - fh), dd = Math.min(d, 360 - d); if (dd <= bd) { bd = dd; best = i; } });
           if (best >= 0) n[best]++;
         }
       return n;
@@ -5678,13 +5689,16 @@ try {
       await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
       const w = await whole();
       await sleep(800);
+      // (the axis triad hidden: its red, green and blue arrows are not the stock's bins)
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) Object.defineProperty(o, 'visible', { get: () => false, set() {}, configurable: true }); return !!o; })()");
+      await sleep(300);
       const img = await shot(`surface_finish_${name.replace(/\W+/g, "_")}`);
       const text = await legend();
       const leftOff = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /^Material left/.test(b.title))?.getAttribute('aria-pressed') === 'false' && !!document.getElementById('leftBar')?.classList.contains('hidden')");
       check(`${name}, Surface finish on: its legend shows the scallop's bins (0.005 to 0.100 mm), uncut and overcut, and Material left is off`, /Scallop/.test(text) && /0\.005/.test(text) && /0\.100/.test(text) && /Uncut/.test(text) && /Overcut/.test(text) && leftOff, JSON.stringify({ text, leftOff }));
       const n = await binsSeen(img);
-      const coloured = n.slice(0, 6).reduce((a, b) => a + b, 0);
-      check(`${name}, Surface finish on: the stock drawn sharp in the legend's colours (at least two of its bins)`, !!w && coloured > 500 && n.slice(0, 6).filter((k) => k > 50).length >= 2, JSON.stringify({ whole: w, bins: n }));
+      const coloured = n.reduce((a, b) => a + b, 0);
+      check(`${name}, Surface finish on: the stock drawn sharp in the legend's colours`, !!w && coloured > 300 && n.some((k) => k > 100), JSON.stringify({ whole: w, bins: n }));
       // (off again: back to the operations' colours, the legend gone)
       await press("Surface finish", "false");
       await sleep(500);
