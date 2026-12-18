@@ -907,7 +907,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   function setupHead(x, active) {
     const open = isOpen(x);
     return `<div class="tree-setup ${active ? "active" : ""} ${active && !t.selected && (!t.focus || t.focus === "setup") ? "sel" : ""}" data-setup="${esc(x.id)}">
-      <div class="tree-setuphead"><button type="button" class="twisty" data-act="fold" aria-expanded="${open}" aria-label="Show the operations of ${esc(x.name || x.id)}">${open ? "▾" : "▸"}</button>
+      <div class="tree-setuphead" draggable="true" title="Drag to reorder the setups"><button type="button" class="twisty" data-act="fold" aria-expanded="${open}" aria-label="Show the operations of ${esc(x.name || x.id)}">${open ? "▾" : "▸"}</button>
       <span class="tree-label" data-act="setup" title="This setup's details">${esc(x.name || x.id)}</span> <span class="muted">${esc(KIND_NAMES[kindOfSetup(x)])} · ${x.operations.length} op${x.operations.length === 1 ? "" : "s"}</span>
       <button type="button" class="setup-del" data-act="delsetup" aria-label="Delete the setup ${esc(x.name || x.id)}" title="Delete this setup (and its operations)">✕</button></div>`;
   }
@@ -985,6 +985,50 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     t.focus = "setup";
     t.selected = null;
     await commit({ label: `Deleted the setup "${name}".` });
+  }
+
+  /** Move setup `id` before or after setup `target` (Mar: drag and drop in the tree). Each setup
+   *  keeps its operations, stock, part and work zero; a setup that carried the stock of "the one
+   *  before" keeps carrying from the setup it did (named now, unless it is still just before).
+   *  Refused, nothing changed, when a setup would then carry from one after it (or the first
+   *  would carry). Undoable; operations are not touched (their setup is the same one). */
+  async function moveSetup(id, target, after) {
+    const doc = t.doc;
+    if (!doc || id === target) return false;
+    const from = doc.setups.findIndex((x) => x.id === id);
+    if (from < 0 || !doc.setups.some((x) => x.id === target)) return false;
+    const names = (x) => `"${x.name || x.id}"`;
+    // who each carrying setup takes its stock from, by id, as the order is now
+    const source = new Map();
+    doc.setups.forEach((x, i) => {
+      if (x.stock?.shape === "from_previous") source.set(x.id, x.stock.from || doc.setups[i - 1]?.id || null);
+    });
+    const moved = doc.setups[from];
+    const order = doc.setups.filter((x) => x.id !== id);
+    order.splice(order.findIndex((x) => x.id === target) + (after ? 1 : 0), 0, moved);
+    if (order.every((x, i) => x === doc.setups[i])) return false;
+    for (let i = 0; i < order.length; i++) {
+      const x = order[i];
+      if (!source.has(x.id)) continue;
+      const src = source.get(x.id);
+      const at = order.findIndex((y) => y.id === src);
+      if (!src || at < 0 || at >= i) {
+        const why = `${names(x)} takes its stock from ${at >= 0 ? names(order[at]) : "the setup before it"}, so it has to stay after it.`;
+        window.__marcam.setStatus?.(`Not moved: ${why}`, "ready");
+        return false;
+      }
+    }
+    if (t.picking) endPicking(false);
+    for (let i = 0; i < order.length; i++) {
+      const x = order[i];
+      if (!source.has(x.id)) continue;
+      // (named only where it is not the one just before: the default stays the default)
+      if (order[i - 1]?.id === source.get(x.id)) delete x.stock.from;
+      else x.stock.from = source.get(x.id);
+    }
+    doc.setups = order;
+    await commit({ label: `Moved the setup ${names(moved)}.` });
+    return true;
   }
 
   /** Another setup is worked on: what was being edited here is dropped. */
@@ -2947,7 +2991,29 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   const tree = $("tree");
   let dragging = null;
   const clearMarks = () => tree.querySelectorAll(".drop-before, .drop-after").forEach((r) => r.classList.remove("drop-before", "drop-after"));
+  // (Mar) the setups' order: a setup's line dragged onto another setup, above or below its line
+  let draggingSetup = null;
+  const clearSetupMarks = () => tree.querySelectorAll(".setup-drop-before, .setup-drop-after, .setup-dragging").forEach((r) => r.classList.remove("setup-drop-before", "setup-drop-after", "setup-dragging"));
+  /** The setup under the pointer and which side: the line's upper half before, else after. */
+  function setupTarget(ev) {
+    const el = ev.target.closest?.(".tree-setup");
+    if (!el || el.dataset.setup === draggingSetup) return null;
+    const hr = el.querySelector(".tree-setuphead").getBoundingClientRect();
+    return { id: el.dataset.setup, el, after: ev.clientY >= hr.top + hr.height / 2 };
+  }
   tree.addEventListener("dragstart", (ev) => {
+    draggingSetup = null;
+    dragging = null;
+    const head = ev.target.closest?.(".tree-setuphead");
+    if (head && !ev.target.closest?.(".tree-op")) {
+      const el = head.closest(".tree-setup");
+      if (!el?.dataset.setup) return ev.preventDefault();
+      draggingSetup = el.dataset.setup;
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", draggingSetup);
+      el.classList.add("setup-dragging");
+      return;
+    }
     const row = ev.target.closest?.(".tree-op");
     if (!row) return;
     dragging = row.dataset.op;
@@ -2956,6 +3022,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     row.classList.add("dragging");
   });
   tree.addEventListener("dragover", (ev) => {
+    if (draggingSetup) {
+      const to = setupTarget(ev);
+      tree.querySelectorAll(".setup-drop-before, .setup-drop-after").forEach((r) => r.classList.remove("setup-drop-before", "setup-drop-after"));
+      if (!to) return;
+      ev.preventDefault();
+      to.el.classList.add(to.after ? "setup-drop-after" : "setup-drop-before");
+      return;
+    }
     const row = ev.target.closest?.(".tree-op");
     // (Ctrl over another setup's line: a copy goes there)
     if (dragging && !row && ev.ctrlKey && ev.target.closest?.(".tree-setuphead")) return ev.preventDefault();
@@ -2967,9 +3041,17 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     row.classList.add(ev.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after");
   });
   tree.addEventListener("dragleave", (ev) => {
-    if (!tree.contains(ev.relatedTarget)) clearMarks();
+    if (!tree.contains(ev.relatedTarget)) { clearMarks(); tree.querySelectorAll(".setup-drop-before, .setup-drop-after").forEach((r) => r.classList.remove("setup-drop-before", "setup-drop-after")); }
   });
   tree.addEventListener("drop", async (ev) => {
+    if (draggingSetup) {
+      const id = draggingSetup, to = setupTarget(ev);
+      draggingSetup = null;
+      clearSetupMarks();
+      if (!to) return;
+      ev.preventDefault();
+      return moveSetup(id, to.id, to.after);
+    }
     const row = ev.target.closest?.(".tree-op");
     const id = dragging || ev.dataTransfer.getData("text/plain");
     clearMarks();
@@ -2987,11 +3069,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const r = row.getBoundingClientRect();
     await moveOp(id, row.dataset.op, ev.clientY >= r.top + r.height / 2);
   });
-  tree.addEventListener("dragend", () => {
+  // (on the document, in the capture phase: a tree drawn again during the drag took the line's element away, and its dragend never reached the tree)
+  document.addEventListener("dragend", () => {
+    draggingSetup = null;
+    clearSetupMarks();
     clearMarks();
     tree.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging"));
     dragging = null;
-  });
+  }, true);
   // (Mar: the tools in the setup's list dragged into a new order: they take the T numbers in
   // that order and their operations follow; see toolorder.js)
   let draggingTool = null;

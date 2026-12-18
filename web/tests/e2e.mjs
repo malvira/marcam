@@ -3652,6 +3652,54 @@ try {
   }
 
   }
+  // (Mar) reordering setups by dragging their lines: each keeps its operations and stock; one that
+  // carried "the one before" keeps its source (named); refused where a setup would carry from one
+  // after it; undoable; nothing planned again
+  {
+    await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");
+    await waitFor(() => js("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+    await settle();
+    for (const kind of ["carry", "own"]) {
+      await js(`(() => { const e = document.getElementById('treeAddFrom'); e.value = '${kind}'; e.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('treeAddSetup').click(); return true; })()`);
+      await waitFor(() => js("document.getElementById('setupDialog').open && !document.getElementById('setupDialog').classList.contains('embedded')"), "the add setup dialog", 30000);
+      await js("document.querySelector('.sd-kind[data-kind=\"vise\"]').click(); document.getElementById('sdOk').click(); true");
+      await waitFor(() => js("!(document.getElementById('setupDialog').open && !document.getElementById('setupDialog').classList.contains('embedded'))"), "the setup added", 60000);
+      await settle();
+    }
+    const jobSetups = () => js("JSON.parse(document.getElementById('job').value).setups.map((s) => ({ id: s.id, ops: s.operations.length, stock: s.stock && { shape: s.stock.shape, from: s.stock.from } }))");
+    const ids = (await jobSetups()).map((x) => x.id);
+    // (setup 2 continues from 1, setup 3 is independent)
+    const dragSetup = (src, dst, before) => js(`(() => { const a = document.querySelector('#tree .tree-setup[data-setup="${src}"] > .tree-setuphead'), b = document.querySelector('#tree .tree-setup[data-setup="${dst}"] > .tree-setuphead');
+      const dt = new DataTransfer(); const r = b.getBoundingClientRect(); const y = ${before} ? r.top + 2 : r.bottom - 2;
+      const draggable = a.draggable;
+      a.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      b.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+      const line = b.closest('.tree-setup').classList.contains(${before} ? 'setup-drop-before' : 'setup-drop-after');
+      b.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+      a.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+      return { line, draggable }; })()`);
+    const before = await jobSetups();
+    // 3 dropped on the upper half of 2: 1, 3, 2; 2 had "the one before" (1): now named
+    const d1 = await dragSetup(ids[2], ids[1], true);
+    await settle();
+    const moved = await jobSetups();
+    const treeOrder = await js("[...document.querySelectorAll('#tree .tree-setup')].map((e) => e.dataset.setup)");
+    // undone
+    await js("document.getElementById('menuUndo').click(); true");
+    await settle();
+    const undone = await jobSetups();
+    // 2 dropped above 1: it carries from 1, so refused
+    const d2 = await dragSetup(ids[1], ids[0], true);
+    await settle();
+    const refused = await jobSetups();
+    const msg = await js("document.getElementById('status')?.textContent || ''");
+    check("reordering setups by dragging: the drop line, the order, 'the one before' kept as its source (named), the same stock and operations each, Undo, a carried-from setup refused to move before its source",
+      d1.draggable && d1.line && moved.map((x) => x.id).join() === [ids[0], ids[2], ids[1]].join() && moved[2].stock.from === ids[0] && moved.every((x) => before.find((y) => y.id === x.id).ops === x.ops)
+        && treeOrder.join() === moved.map((x) => x.id).join() && undone.map((x) => x.id).join() === ids.join() && !undone[1].stock.from && JSON.stringify(undone) === JSON.stringify(before)
+        && d2.line && JSON.stringify(refused) === JSON.stringify(before) && /Not moved/.test(msg),
+      JSON.stringify({ d1, d2, moved, treeOrder, undone: undone.map((x) => x.id), refused: refused.map((x) => x.id), msg }));
+  }
+
   // 9. phone width: layout stacks, no horizontal scroll
   await S("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(800);

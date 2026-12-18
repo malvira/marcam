@@ -119,6 +119,16 @@ expected surface finish based on the actual tool paths".
   those bins, percentiles, an Ra estimate, and the uncut and overcut share of the part (or of the
   picked faces).
 
+### Reorder the setups by dragging their lines (2026-12-18)
+
+- Mar: drag and drop to reorder setups. A setup's line in the tree is dragged onto another's (a line
+  shows above or below it; the upper half of the line is "before"). Each setup keeps its operations,
+  stock, part and work zero; the order is the project's (so the NC exports', the plan's, the saved
+  file's) and Edit > Undo puts it back. Nothing is planned again.
+- A setup that continued from "the one before" keeps continuing from the setup it did (named now,
+  unless it is still just before). A move that would leave a setup continuing from one after it (or
+  the first setup continuing from anything) is refused: nothing moves and the status line says why.
+
 ### Rotary flowline: Y extents, with handles in the view (2026-12-17)
 
 - Mar: "flowline should get definable Y extents using gizmo handles". Rotary flowline has a new

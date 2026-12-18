@@ -333,6 +333,9 @@ body.stale #gcode, body.stale #view3d, body.stale #side { opacity: 0.45; }
 /* reordering operations by dragging: the line where it goes */
 .tree-op[draggable="true"] { cursor: grab; }
 .tree-op.dragging { opacity: 0.4; }
+.tree-setup.setup-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tree-setup.setup-drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.tree-setup.setup-dragging > .tree-setuphead { opacity: .5; }
 .tree-op.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
 .tree-tool.dragging { opacity: 0.4; }
 .tree-tool.drop-before { box-shadow: inset 0 2px 0 var(--accent); }

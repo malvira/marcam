@@ -5494,6 +5494,78 @@ try {
       await clean("the impeller's material left");
     }
   }
+  // ---------------------------------------------------------------- setup order: drag a setup's line
+  // (Mar: drag and drop to reorder the setups) the plate with three setups, 2 continuing from 1, 3
+  // independent: 3's line pressed and dragged with the real mouse onto 2's upper half; the drop
+  // line, then the order in the tree and the project; 2 keeps carrying from 1; Undo; then 2
+  // dragged above 1 (it carries from it): nothing moves, and the screen says so
+  if (want("setup order: drag a setup's line")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    for (const own of [false, true]) {
+      if (own) await read("(() => { const e = document.getElementById('treeAddFrom'); e.value = 'own'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAddSetup");
+      await waitFor(() => read("document.getElementById('setupDialog').open && !document.getElementById('setupDialog').classList.contains('embedded')"), "the add setup dialog", 60000 * SLACK);
+      await click("#sdOk");
+      await waitFor(() => read("!(document.getElementById('setupDialog').open && !document.getElementById('setupDialog').classList.contains('embedded'))"), "the setup added", 120000 * SLACK);
+      await settled();
+    }
+    const order = () => read("[...document.querySelectorAll('#tree .tree-setup')].map((e) => e.dataset.setup)");
+    const job = () => read("JSON.parse(document.getElementById('job').value).setups.map((s) => ({ id: s.id, ops: s.operations.length, shape: s.stock?.shape, from: s.stock?.from || null }))");
+    const ids = await order();
+    const start = await job();
+    // the middle of a setup's line, in its empty part (right of its words), as the mouse goes
+    const lineAt = (id, frac) => read(`(() => { const h = document.querySelector('#tree .tree-setup[data-setup="${id}"] > .tree-setuphead'); h.scrollIntoView({ block: 'nearest' }); const r = h.getBoundingClientRect(); let right = r.right - 6; for (const b of h.querySelectorAll('button')) { const q = b.getBoundingClientRect(); if (q.width && q.left > r.left + r.width / 2) right = Math.min(right, q.left - 6); } let words = r.left; for (const e of h.querySelectorAll('.tree-label, .muted')) for (const rr of e.getClientRects()) words = Math.max(words, rr.right); return [Math.round((words + right) / 2), Math.round(r.top + r.height * ${frac})]; })()`);
+    // a drag as the mouse does it: the press, moves, the drop; the browser's own drag (intercepted
+    // by the test browser, as a headless one has no window to drag in) goes on over the drop line
+    const dragLine = async (from, to) => {
+      const t0 = events.length;
+      await S("Input.setInterceptDrags", { enabled: true });
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await sleep(50);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", buttons: 1, clickCount: 1 });
+      let data = null;
+      for (let i = 1; i <= 8 && !data; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + i * 3, y: from[1] + i * 3, button: "left", buttons: 1 });
+        await sleep(40);
+        data = events.slice(t0).find((e) => e.method === "Input.dragIntercepted")?.params.data || null;
+      }
+      if (!data) { await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: from[0], y: from[1], button: "left", clickCount: 1 }); await S("Input.setInterceptDrags", { enabled: false }); return { started: false }; }
+      const at = (i) => [from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10];
+      await S("Input.dispatchDragEvent", { type: "dragEnter", x: at(1)[0], y: at(1)[1], data });
+      for (let i = 2; i <= 10; i++) await S("Input.dispatchDragEvent", { type: "dragOver", x: at(i)[0], y: at(i)[1], data });
+      const line = await read("[...document.querySelectorAll('#tree .tree-setup.setup-drop-before, #tree .tree-setup.setup-drop-after')].map((e) => e.dataset.setup + ':' + (e.classList.contains('setup-drop-before') ? 'before' : 'after'))");
+      await shot("setup_drag_line");
+      await S("Input.dispatchDragEvent", { type: "drop", x: to[0], y: to[1], data });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      await S("Input.setInterceptDrags", { enabled: false });
+      return { started: true, line };
+    };
+    check("setup order: three setups to work with, the second continuing from the first, the third independent", ids.length === 3 && start[1].shape === "from_previous" && !start[1].from && start[2].shape !== "from_previous", JSON.stringify(start));
+    const d1 = await dragLine(await lineAt(ids[2], 0.5), await lineAt(ids[1], 0.25));
+    await settled();
+    const moved = await order();
+    const after1 = await job();
+    check("setup order: 3's line dragged with the mouse onto the upper half of 2's: the drop line above 2, then 1, 3, 2 in the tree and in the project, each with its operations and stock, 2 still continuing from 1",
+      d1.started && d1.line.join() === ids[1] + ":before" && moved.join() === [ids[0], ids[2], ids[1]].join() && after1.map((x) => x.id).join() === moved.join() && after1.every((x) => x.ops === start.find((y) => y.id === x.id).ops && x.shape === start.find((y) => y.id === x.id).shape) && after1[2].shape === "from_previous" && (after1[2].from === ids[0]), JSON.stringify({ d1, moved, after1 }));
+    await shot("setup_order_moved");
+    // Undo (the Edit menu's, as a person reaches it)
+    await read("document.getElementById('menuUndo').click(); true");
+    await settled();
+    const undone = await order();
+    check("setup order: Undo puts the setups back as they were", undone.join() === ids.join() && JSON.stringify(await job()) === JSON.stringify(start), JSON.stringify({ undone }));
+    // 2 carries from 1: dragged above it, nothing moves
+    const d2 = await dragLine(await lineAt(ids[1], 0.5), await lineAt(ids[0], 0.25));
+    await settled();
+    const kept = await order();
+    const said = await read("document.getElementById('status')?.textContent || ''");
+    check("setup order: 2 (continuing from 1) dragged above 1: nothing moves, and the screen says why", d2.started && kept.join() === ids.join() && /Not moved/.test(said), JSON.stringify({ d2, kept, said }));
+    await clean("setup order");
+  }
   // ---------------------------------------------------------------- tree rows: the whole row
   // (Mar: "the setup line is hard to click on. you have to click on the bold word only. this
   // is different than the other lines in the tree where you can click anywhere on the row")

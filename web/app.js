@@ -466,7 +466,8 @@ async function picksFollow(doc) {
     return doc;
   }
   if (doc?.schema_version !== "0.2" || was?.schema_version !== "0.2" || !state.mesh) return doc;
-  const placed = (d) => JSON.stringify([(d.models || []).map((m) => [m.id, m.file, m.axis, m.rotate, m.scale, m.turn, m.translate]), (d.setups || []).map((s) => [s.id, s.part, s.stock, s.stock?.offset, s.stock?.turn, s.kind, s.holding?.along])]);
+  // (the setups by id, and a carried stock's source as the setup it names: the order of the setups, with the source kept, moves nothing)
+  const placed = (d) => JSON.stringify([(d.models || []).map((m) => [m.id, m.file, m.axis, m.rotate, m.scale, m.turn, m.translate]), (d.setups || []).map((s) => [s.id, s.part, stockByName(d, s), s.stock?.offset, s.stock?.turn, s.kind, s.holding?.along]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))]);
   if (placed(was) === placed(doc)) return doc;
   // (typed coordinates, no picks: moved and turned with the part in a vise, see follow.js)
   for (const s of doc.setups || []) if (was.setups?.some((x) => x.id === s.id)) carryTyped(was, doc, s);
@@ -610,6 +611,11 @@ function scheduleAuto() {
 // with nothing paused, and so does a project opened (New, Open, an example: see resetProject),
 // except one saved with its toolpaths (Mar #29), whose pauses are restored (setPaused).
 const pausedOps = new Set();
+/** Setup `s`'s stock with a carried one's source named (the setup before it, where none is): moving the setups is not a change of stock. */
+function stockByName(doc, s) {
+  if (s?.stock?.shape !== "from_previous") return s?.stock;
+  return { ...s.stock, from: s.stock.from || doc.setups[doc.setups.indexOf(s) - 1]?.id || null };
+}
 const pauseKey = (setupId, opId) => `${setupId}/${opId}`;
 function isPaused(setupId, opId) {
   return pausedOps.has(pauseKey(setupId, opId));
@@ -618,15 +624,19 @@ function isPaused(setupId, opId) {
 function heldOps(doc) {
   const held = new Set();
   if (!pausedOps.size || doc?.schema_version !== "0.2") return held;
-  let carry = false;
+  // (by setup id: a carried stock comes from the setup it names, else the one before)
+  const blockedAfter = new Map();
+  let prev = null;
   for (const s of doc.setups || []) {
-    let blocked = carry && s.stock?.shape === "from_previous";
+    const src = s.stock?.shape === "from_previous" ? s.stock.from || prev : null;
+    let blocked = !!src && !!blockedAfter.get(src);
     for (const o of planOrder(s)) {
       if (o.enabled === false) continue;
       if (isPaused(s.id, o.id)) blocked = true;
       else if (blocked) held.add(pauseKey(s.id, o.id));
     }
-    carry = blocked;
+    blockedAfter.set(s.id, blocked);
+    prev = s.id;
   }
   return held;
 }
@@ -735,6 +745,7 @@ function setupKey(doc, s) {
   // showed "being planned" though the engine replayed them; where each operation is planned is
   // compared operation by operation, see placeKey)
   const { operations, outputs, name, exports, ...rest } = s;
+  if (rest.stock) rest.stock = stockByName(doc, s);
   return JSON.stringify([rest, doc.tools, doc.models, doc.unindexed || [], outputs.map((o) => [o.name, o.reset_a])]);
 }
 /** Operation `opId` of setup `s` as planned, with the ones planned before it in its setup (each
