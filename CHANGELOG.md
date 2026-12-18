@@ -101,6 +101,25 @@
 - `marcam check-picks` also reads the stock to leave along an indexed operation's tool axis, not
   the part's Z.
 
+### Rotary flowline no longer drives its shank into stock (2026-12-18)
+
+- Mar's impeller: a rotary flowline with a 2 mm ball (6 mm of flutes) on the blade sides planned 55 moves
+  whose 3.2 mm shank went up to 0.36 mm into the stock the roughing left beside the blades ("HOLDER/SHANK
+  COLLISION", "T2 needs 6.4 mm of flutes"). Flowline now tests each cutting move against the stock the
+  operations before it left, as the other finishes do, and leaves out the moves its flutes cannot clear:
+  the pass is broken there, the tool goes up, and a warning gives the number of moves left out and the
+  flutes that would reach them. That stock stays uncut (a longer tool reaches it). The tool comes down
+  again over the next move it keeps by a rapid to the lowest height (over the start, or just over the stock beside it) where the ball (0.5 mm wider, for the
+  simulations' own cells) takes no stock and the shank and holder are clear, then at the plunge feed with
+  the shank and holder clear all the way (the ball may cut on the way down, as the passes' own entries
+  do); where there is none the move is left out too and a warning says so. A rapid that comes after
+  moves left out goes across at the safe radius and down over where it ends, not from where the tool was
+  planned to be. A lift that takes stock goes up the length of the flutes at the plunge feed. The passes,
+  picks, Y extents and sides are as planned; a flowline whose shank is clear of that stock everywhere is
+  unchanged. The flowline is planned as before and the clearing is kept in the plan cache for the
+  moves before it: an edit of an earlier operation clears the flowline again, the flowline itself is
+  not planned again.
+
 ### Test fix: live-picking colour check ignores path hidden behind the part (2026-12-18)
 
 - usereye's "live picking" check (each picked operation's new path drawn in its own colour) failed on

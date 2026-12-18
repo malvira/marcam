@@ -1,0 +1,651 @@
+//! Rotary flowline's flute reach: its finished path with the moves left out where the tool's
+//! shank or holder would go into the stock the operations before it left (a 2 mm ball with 6 mm
+//! of flutes down a channel deeper than that: its 3.2 mm shank 0.3 mm into the blade stock the
+//! roughing left beside the passes). The moves are the others' as they are: a pass is broken
+//! where the tool cannot reach, the tool goes up to the safe radius and comes down again where
+//! it can. What is left stands uncut, as the other finishes leave what their flutes cannot
+//! reach.
+
+use super::rotary_wall::upright;
+use crate::collision::{contact_radial, ray_top, Contact, ToolBody};
+use crate::det::Det;
+use crate::dropcutter::Cutter;
+use crate::sim::{self, RadialMap, Segment};
+use crate::toolpath::{Move, Toolpath};
+
+/// Tool positions checked along a move are at most this far apart (mm).
+const CHECK: f64 = 0.25;
+/// Stamps of the cut stock are this far apart (mm), as the holder and shank check cuts it.
+const CUT_STEP: f64 = 0.4;
+/// The tool comes down from this far above where a pass starts again (mm), as the passes' own
+/// entries do.
+const ABOVE: f64 = 0.5;
+/// Heights above the tip the tool may come down to by rapid, lowest first (mm).
+const HOVER: [f64; 8] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 10.0];
+
+/// The ball is this much wider where a rapid is tested (mm).
+const RAPID_MARGIN: f64 = 0.5;
+
+/// What the pass left out.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Reach {
+    /// Cutting moves left out where the tool's shank or holder would go into the stock.
+    pub dropped: usize,
+    /// Cutting moves left out for want of a way down to their start that is clear of it.
+    pub no_way_in: usize,
+    /// Anything of the path changed (moves left out, a way in, an absolute move for a partial one).
+    pub changed: bool,
+    /// The deepest the shank would have gone into the stock (mm).
+    pub shank: f64,
+    /// The deepest the holder would have gone into it (mm).
+    pub holder: f64,
+}
+
+/// A tool tip, machine X, Y, Z, and the rotary axis's A (degrees).
+#[derive(Clone, Copy, Debug)]
+struct Pos {
+    t: [f64; 3],
+    a: f64,
+}
+
+impl Pos {
+    fn same(&self, o: &Pos) -> bool {
+        let da = (self.a - o.a).rem_euclid(360.0);
+        self.t.iter().zip(&o.t).all(|(p, q)| (p - q).abs() < 1e-6) && da.min(360.0 - da) < 1e-6
+    }
+}
+
+/// Where a move takes the tool (from where it is), and whether it cuts.
+fn target(m: &Move, cur: Option<Pos>) -> Option<(Pos, bool)> {
+    match *m {
+        Move::Pose { tip, axis, feed } => {
+            let a = crate::kinematics::solve_a(axis, cur.map_or(0.0, |c| c.a)).ok()?;
+            Some((
+                Pos {
+                    t: crate::kinematics::to_machine(tip, a),
+                    a,
+                },
+                feed.is_some(),
+            ))
+        }
+        Move::Rapid { x, r, a } => {
+            let c = cur?;
+            Some((
+                Pos {
+                    t: [x.unwrap_or(c.t[0]), c.t[1], r.unwrap_or(c.t[2])],
+                    a: a.unwrap_or(c.a),
+                },
+                false,
+            ))
+        }
+        Move::Plunge { r, .. } => {
+            let c = cur?;
+            Some((
+                Pos {
+                    t: [c.t[0], c.t[1], r],
+                    a: c.a,
+                },
+                true,
+            ))
+        }
+        Move::Cut { x, r, a, .. } => {
+            let c = cur?;
+            Some((
+                Pos {
+                    t: [x, c.t[1], r],
+                    a,
+                },
+                true,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// The tool at `p` as a move: a general pose, or the rotary axes' (a tool over the axis).
+fn go(pose: bool, p: Pos, plunge: Option<f64>) -> Move {
+    if pose {
+        upright(p.t[0], p.t[1], p.t[2], p.a, plunge)
+    } else if let Some(feed) = plunge {
+        Move::Plunge { r: p.t[2], feed }
+    } else {
+        Move::Rapid {
+            x: Some(p.t[0]),
+            r: Some(p.t[2]),
+            a: Some(p.a),
+        }
+    }
+}
+
+/// The tool's tip and A at the two ends of a segment: machine X, Y, Z and the rotary axis's A.
+type Ends = (([f64; 3], f64), ([f64; 3], f64));
+
+fn ends(seg: &Segment) -> Ends {
+    let at = |p: [f64; 3]| match seg.index_a {
+        Some(a) => (p, a),
+        None => ([p[0], 0.0, p[1]], p[2]),
+    };
+    let q = at(seg.to);
+    let p = seg.from.map_or(q, at);
+    ((p.0, seg.a_from.unwrap_or(p.1)), q)
+}
+
+/// How deep the tool's body goes into `stock` along a segment, and which part, if it does.
+fn deepest(
+    stock: &RadialMap,
+    bar: (f64, f64, f64),
+    body: &ToolBody,
+    seg: &Segment,
+) -> Option<(Contact, f64)> {
+    let ((p, ap), (q, aq)) = ends(seg);
+    // (the turn at the radius the tip is at, as the simulation's own length of a move)
+    let arc = 0.5 * (p[1].dhypot(p[2]) + q[1].dhypot(q[2])) * (aq - ap).to_radians().abs();
+    let len = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2))
+        .sqrt()
+        .max(arc);
+    let n = ((len / CHECK).ceil() as usize).max(1);
+    let mut worst: Option<(Contact, f64)> = None;
+    for k in 0..=n {
+        let t = k as f64 / n as f64;
+        let tip = [0, 1, 2].map(|i| p[i] + (q[i] - p[i]) * t);
+        let a = ap + (aq - ap) * t;
+        if let Some((c, d)) = contact_radial(stock, bar, tip, a, body) {
+            if worst.is_none_or(|(_, w)| d > w) {
+                worst = Some((c, d));
+            }
+        }
+    }
+    worst
+}
+
+/// What is needed to test and apply moves one at a time.
+struct Ctx<'a> {
+    tool: u32,
+    pose: bool,
+    cutter: &'a Cutter,
+    /// The tool's flutes: a lift that takes stock goes up this far at the plunge feed.
+    flutes: f64,
+    plunge_feed: f64,
+    mk: &'a dyn Fn(Vec<Move>) -> Toolpath,
+}
+
+impl Ctx<'_> {
+    /// The segment of `m` made from `from` (as a rapid before it).
+    fn seg(&self, from: Pos, m: &Move) -> Option<Segment> {
+        let tp = (self.mk)(vec![
+            Move::ToolChange {
+                tool: self.tool,
+                rpm: 0,
+            },
+            go(self.pose, from, None),
+            m.clone(),
+        ]);
+        sim::segments(std::slice::from_ref(&tp)).pop()
+    }
+}
+
+/// The path of `moves` (one flowline's, the tool `tool` loaded before them) with the cutting
+/// moves left out whose tool body (`body`) would go into `stock` (the bar as the operations
+/// before left it, `bar` its radius and X extent as [`contact_radial`] takes it), each one
+/// tested on the stock the moves kept before it have cut. Where a stretch is left out the tool
+/// goes up to `safe_r`, and comes down again to the next move kept (a way in, see below); a move
+/// with no way in that is clear is left out too. `start`: where the tool stands before `moves`
+/// (X, radius, A) if known. `mk` makes a toolpath of some moves.
+///
+/// The way in comes down over the move's start from `safe_r` by rapid to the lowest height
+/// (of `HOVER`, above the start) where the rapid, with the ball [`RAPID_MARGIN`] wider (the
+/// simulations that judge it have cells and stamps of their own), takes no stock and the shank
+/// and holder are clear, and from there at `plunge_feed`: the ball cutting on the way down is as
+/// the passes' own entries do it, the shank and holder clear all the way.
+#[allow(clippy::too_many_arguments)]
+pub fn keep_shank_clear(
+    moves: &[Move],
+    start: Option<(f64, f64, f64)>,
+    stock: &mut RadialMap,
+    bar: (f64, f64, f64),
+    tool: u32,
+    cutter: &Cutter,
+    body: &ToolBody,
+    safe_r: f64,
+    plunge_feed: f64,
+    mk: &dyn Fn(Vec<Move>) -> Toolpath,
+) -> (Vec<Move>, Reach) {
+    let pose = moves.iter().any(|m| matches!(m, Move::Pose { .. }));
+    let cx = Ctx {
+        tool,
+        pose,
+        cutter,
+        flutes: body.flute_length,
+        plunge_feed,
+        mk,
+    };
+    let at = start.map(|(x, r, a)| Pos { t: [x, 0.0, r], a });
+    let mut rep = Reach::default();
+    // (the whole path as segments, once: the moves that make one, by index)
+    let lead = 1 + usize::from(at.is_some());
+    let mut all = vec![Move::ToolChange { tool, rpm: 0 }];
+    if let Some(p) = at {
+        all.push(go(pose, p, None));
+    }
+    all.extend(moves.iter().cloned());
+    let segs = sim::segments(std::slice::from_ref(&mk(all)));
+    let mut seg_of: Vec<Option<usize>> = vec![None; moves.len()];
+    for (si, s) in segs.iter().enumerate() {
+        if let Some(k) = s.move_index.checked_sub(lead).filter(|&k| k < moves.len()) {
+            seg_of[k] = Some(si);
+        }
+    }
+    // (what each move is: where it goes, and whether it is tested: a cut, or a rapid down)
+    let mut kinds: Vec<Option<(Pos, Option<Pos>, bool)>> = Vec::with_capacity(moves.len());
+    let mut planned = at;
+    for m in moves {
+        kinds.push(target(m, planned).map(|(to, cuts)| {
+            let from = planned.replace(to);
+            (to, from, cuts)
+        }));
+    }
+    let tested = |k: usize| {
+        kinds[k].is_some_and(|(to, from, cuts)| from.is_some() && (cuts || to.t[2] < safe_r - 1e-6))
+    };
+    // (the stock only shrinks as the moves cut it: a move clear of the stock as the operations
+    // before left it is clear of what is left when it comes, so only the others are tested one
+    // by one; and a path with none is as it was)
+    let todo: Vec<(usize, usize)> = (0..moves.len())
+        .filter(|&k| tested(k))
+        .filter_map(|k| seg_of[k].map(|s| (k, s)))
+        .collect();
+    let threads = sim::sim_threads(stock.grid.nx).max(1);
+    let stock_ro: &RadialMap = stock;
+    let clear = |c: &[(usize, usize)]| -> Vec<usize> {
+        c.iter()
+            .filter(|&&(_, s)| deepest(stock_ro, bar, body, &segs[s]).is_some())
+            .map(|&(k, _)| k)
+            .collect()
+    };
+    // (in batches, so that the plan's progress is told between them)
+    let mut flagged: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    crate::step_span(Some((100, 300)));
+    let batch = (todo.len() / 20).max(512);
+    for (bi, chunk) in todo.chunks(batch).enumerate() {
+        crate::phase_step("shank reach", bi * batch, todo.len());
+        if threads <= 1 {
+            flagged.extend(clear(chunk));
+        } else {
+            let per = chunk.len().div_ceil(threads).max(1);
+            std::thread::scope(|sc| {
+                let hs: Vec<_> = chunk
+                    .chunks(per)
+                    .map(|c| sc.spawn(move || clear(c)))
+                    .collect();
+                for h in hs {
+                    flagged.extend(h.join().expect("a shank reach test thread"));
+                }
+            });
+        }
+    }
+    if flagged.is_empty() {
+        return (moves.to_vec(), rep);
+    }
+    // (the rapid's test, on a copy of the stock kept in step with it by the columns the test
+    // touches)
+    let mut scratch = stock.clone();
+    let fat = widened(cutter, RAPID_MARGIN);
+    let mut out: Vec<Move> = Vec::with_capacity(moves.len() + 64);
+    // (where the tool stands as the path made so far has it)
+    let mut actual = at;
+    let up = |p: Pos| Pos {
+        t: [p.t[0], p.t[1], safe_r],
+        a: p.a,
+    };
+    crate::step_span(Some((300, 1000)));
+    for (k, m) in moves.iter().enumerate() {
+        crate::phase_step("shank reach", k, moves.len());
+        let Some((to, from, cuts)) = kinds[k] else {
+            out.push(m.clone());
+            continue;
+        };
+        let Some(p) = from else {
+            out.push(m.clone());
+            actual = Some(to);
+            continue;
+        };
+        let here = actual.is_some_and(|at| at.same(&p));
+        let high = to.t[2] >= safe_r - 1e-6;
+        let low_rapid = !cuts && !high;
+        if !cuts && high && here {
+            // (a rapid as planned, from where it was planned from)
+            out.push(m.clone());
+            actual = Some(to);
+            continue;
+        }
+        // (a high rapid from where the tool is not: the move it makes from there, tested)
+        if !cuts && high {
+            let seg = cx.seg(actual.unwrap_or(p), m);
+            let hit = seg.as_ref().and_then(|s| deepest(stock, bar, body, s));
+            if let Some((c, d)) = hit {
+                rep.changed = true;
+                note(&mut rep, c, d);
+                // (up where it stands, then across at the safe radius to where the move ends:
+                // the path's state after it is what it was planned to be)
+                lift(&cx, stock, &mut out, &mut actual, up);
+                out.push(go(pose, to, None));
+                actual = Some(to);
+                continue;
+            }
+            if matches!(m, Move::Pose { .. }) {
+                out.push(m.clone());
+            } else {
+                // (a partial rapid as an absolute one, from where the tool is)
+                out.push(go(pose, to, None));
+                rep.changed = true;
+            }
+            if let Some(s) = seg {
+                sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+            }
+            actual = Some(to);
+            continue;
+        }
+        // (a cut: tested from where it was planned to start)
+        if cuts {
+            let seg = match seg_of[k] {
+                Some(s) if here => Some(segs[s]),
+                _ => cx.seg(p, m),
+            };
+            let hit = (flagged.contains(&k) || !here)
+                .then(|| seg.as_ref().and_then(|s| deepest(stock, bar, body, s)))
+                .flatten();
+            if let Some((c, d)) = hit {
+                // (left out: and the tool up, once; the moves left out after take no more)
+                rep.dropped += 1;
+                rep.changed = true;
+                note(&mut rep, c, d);
+                lift(&cx, stock, &mut out, &mut actual, up);
+                continue;
+            }
+            if !here
+                && !enter(
+                    &cx,
+                    (stock, &mut scratch, &fat),
+                    (bar, body, safe_r),
+                    p,
+                    (&mut out, &mut actual, &mut rep),
+                )
+            {
+                rep.no_way_in += 1;
+                continue;
+            }
+            if let Some(s) = seg {
+                sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+            }
+            out.push(m.clone());
+            actual = Some(to);
+            continue;
+        }
+        // (a rapid down, `low_rapid`)
+        debug_assert!(low_rapid);
+        if !here {
+            // (from where the tool is not: down over where it ends, by the way in, as to a cut)
+            if enter(
+                &cx,
+                (stock, &mut scratch, &fat),
+                (bar, body, safe_r),
+                to,
+                (&mut out, &mut actual, &mut rep),
+            ) {
+                actual = Some(to);
+            }
+            continue;
+        }
+        let seg = seg_of[k].map(|s| segs[s]);
+        let hit = flagged
+            .contains(&k)
+            .then(|| seg.as_ref().and_then(|s| deepest(stock, bar, body, s)))
+            .flatten();
+        if let Some((c, d)) = hit {
+            rep.changed = true;
+            note(&mut rep, c, d);
+            lift(&cx, stock, &mut out, &mut actual, up);
+            continue;
+        }
+        out.push(m.clone());
+        if let Some(s) = seg {
+            sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+        }
+        actual = Some(to);
+    }
+    (out, rep)
+}
+
+/// What the plan warns about of `rep` (`body`: the tool as it is, not as it was tested; `number`:
+/// its number): the moves left out where the shank or holder would go into the stock, and the
+/// ones left out for want of a way in.
+pub fn warnings(rep: &Reach, body: &ToolBody, number: u32) -> Vec<String> {
+    let mut warns = Vec::new();
+    if rep.dropped > 0 {
+        let up = |v: f64| (v * 10.0 - 1e-6).ceil() / 10.0;
+        let mut by = Vec::new();
+        if rep.shank > 0.0 {
+            by.push(format!(
+                "{:.1} mm of flutes (it has {:.1} mm)",
+                up(body.neck_length + (rep.shank - 0.05).max(0.0)),
+                body.neck_length
+            ));
+        }
+        if rep.holder > 0.0 {
+            by.push(format!(
+                "{:.1} mm of stickout (it has {:.1} mm)",
+                up(body.stickout + rep.holder),
+                body.stickout
+            ));
+        }
+        warns.push(format!(
+            "rotary flowline: {} move(s) left out, where the tool's {} would go up to {:.2} mm into the stock the operations before left: T{} needs {} there; that stock is left uncut",
+            rep.dropped,
+            if rep.shank > 0.0 { "shank" } else { "holder" },
+            rep.shank.max(rep.holder),
+            number,
+            by.join(" and ")
+        ));
+    }
+    if rep.no_way_in > 0 {
+        warns.push(format!(
+            "rotary flowline: {} move(s) left out: no way down to their start that the shank and holder of T{} clear, in the stock the operations before left; that stock is left uncut",
+            rep.no_way_in, number
+        ));
+    }
+    warns
+}
+
+/// A hit noted: the deepest of the shank's and of the holder's.
+fn note(rep: &mut Reach, c: Contact, d: f64) {
+    if c == Contact::Holder {
+        rep.holder = rep.holder.max(d);
+    } else {
+        rep.shank = rep.shank.max(d);
+    }
+}
+
+/// The cutter `d` wider all round (a tapered ball: its tip and its top).
+fn widened(c: &Cutter, d: f64) -> Cutter {
+    match *c {
+        Cutter::Flat { radius } => Cutter::Flat { radius: radius + d },
+        Cutter::Ball { radius } => Cutter::Ball { radius: radius + d },
+        Cutter::Cone { radius, half_angle } => Cutter::Cone {
+            radius: radius + d,
+            half_angle,
+        },
+        Cutter::TaperedBall {
+            tip_radius,
+            half_angle,
+            radius,
+        } => Cutter::TaperedBall {
+            tip_radius: tip_radius + d,
+            half_angle,
+            radius: radius + d,
+        },
+        Cutter::Bull { radius, corner } => Cutter::Bull {
+            radius: radius + d,
+            corner,
+        },
+    }
+}
+
+/// `scratch` made the same as `stock` in the columns of X a segment of the cutter `fat` can
+/// touch: as far either side of it as the cutter's radius, and a cell more.
+fn sync(scratch: &mut RadialMap, stock: &RadialMap, seg: &Segment, fat: &Cutter) {
+    let ((p, _), (q, _)) = ends(seg);
+    let g = stock.grid;
+    let cell = |x: f64| (((x - g.x0) / g.dx).floor().max(0.0) as usize).min(g.nx);
+    let pad = fat.radius() + g.dx;
+    let (i0, i1) = (
+        cell(p[0].min(q[0]) - pad),
+        (cell(p[0].max(q[0]) + pad) + 1).min(g.nx),
+    );
+    let (c0, c1) = (i0 * g.na, i1 * g.na);
+    scratch.r[c0..c1].copy_from_slice(&stock.r[c0..c1]);
+    scratch.op[c0..c1].copy_from_slice(&stock.op[c0..c1]);
+}
+
+/// Whether a rapid along `seg` takes stock with the ball `fat` (the cut on `scratch`, a copy of
+/// `stock` kept in step by the columns the test touches).
+fn grazes(scratch: &mut RadialMap, stock: &RadialMap, seg: &Segment, fat: &Cutter) -> bool {
+    sync(scratch, stock, seg, fat);
+    sim::apply_segment(scratch, seg, Some(fat), CUT_STEP).rapid_hit
+}
+
+/// The highest the stock stands, as machine Z, inside a disc of `radius` about where the tool
+/// is at `goal` (the radial map's rays from the axis, the part turned to its A).
+fn stock_top(stock: &RadialMap, goal: Pos, radius: f64) -> f64 {
+    let g = stock.grid;
+    let a = goal.a.to_radians();
+    let cell = |x: f64| (((x - g.x0) / g.dx).floor().max(0.0) as usize).min(g.nx);
+    let (i0, i1) = (
+        cell(goal.t[0] - radius),
+        (cell(goal.t[0] + radius) + 1).min(g.nx),
+    );
+    let mut top = 0.0f64;
+    for i in i0..i1 {
+        let dx = g.x(i) - goal.t[0];
+        let w = (radius * radius - dx * dx).max(0.0).sqrt();
+        if w <= 0.0 {
+            continue;
+        }
+        for j in 0..g.na {
+            let rho = stock.r[i * g.na + j] as f64;
+            if let Some(z) = ray_top(rho, g.phi(j) + a, goal.t[1] - w, goal.t[1] + w) {
+                top = top.max(z);
+            }
+        }
+    }
+    top
+}
+
+/// The way in to `goal` (the tool is, or is made, up at the safe radius): the moves down over
+/// it, from the safe radius, by rapid to the lowest height where the rapid takes nothing with
+/// the ball wider and the shank and holder are clear, then at the plunge feed to `goal`, which
+/// the shank and holder must clear. They are put in `out` and cut in the stock; the tool is at
+/// `goal`. False (and the tool up, nothing put in `out`) where there is none.
+///
+/// The dives and lifts are safe against the part only because every pose of a flowline is a drop
+/// result: the tool was dropped along machine Z at its own Y onto the part, so the way straight
+/// down or up over it is clear of the part. A strategy that feeds this pass poses that are not
+/// drop results must add a check against the part.
+fn enter(
+    cx: &Ctx<'_>,
+    (stock, scratch, fat): (&mut RadialMap, &mut RadialMap, &Cutter),
+    (bar, body, safe_r): ((f64, f64, f64), &ToolBody, f64),
+    goal: Pos,
+    (out, actual, rep): (&mut Vec<Move>, &mut Option<Pos>, &mut Reach),
+) -> bool {
+    let up = |p: Pos| Pos {
+        t: [p.t[0], p.t[1], safe_r],
+        a: p.a,
+    };
+    lift(cx, stock, out, actual, up);
+    rep.changed = true;
+    let over = |z: f64| Pos {
+        t: [goal.t[0], goal.t[1], z],
+        a: goal.a,
+    };
+    let top = over(safe_r.max(goal.t[2] + ABOVE));
+    // (the heights below the top, and the top itself, with no rapid: the lowest clear one;
+    // the hovers over the start, and one just over the stock inside the wide ball's footprint
+    // there, which the ball is clear of from there up)
+    let mut hovers: Vec<f64> = HOVER.iter().map(|h| goal.t[2] + h).collect();
+    hovers.push(stock_top(stock, goal, fat.radius()) + 0.25);
+    hovers.retain(|&z| z > goal.t[2] + 1e-6 && z < top.t[2] - 1e-6);
+    hovers.sort_by(f64::total_cmp);
+    hovers.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let heights = hovers.into_iter().chain(std::iter::once(top.t[2]));
+    for z in heights {
+        let h = over(z);
+        let rapid = if z < top.t[2] - 1e-6 {
+            let Some(r) = cx.seg(top, &go(cx.pose, h, None)) else {
+                return false;
+            };
+            if deepest(stock, bar, body, &r).is_some() {
+                continue;
+            }
+            if grazes(scratch, stock, &r, fat) {
+                continue;
+            }
+            Some(r)
+        } else {
+            None
+        };
+        // (the lowest height the rapid is clear from: higher ones are clear too, and the dive
+        // from any of them passes through this one's)
+        let Some(dive) = cx.seg(h, &go(cx.pose, goal, Some(cx.plunge_feed))) else {
+            return false;
+        };
+        if deepest(stock, bar, body, &dive).is_some() {
+            return false;
+        }
+        out.push(go(cx.pose, top, None));
+        if let Some(r) = rapid {
+            out.push(go(cx.pose, h, None));
+            sim::apply_segment(stock, &r, Some(cx.cutter), CUT_STEP);
+        }
+        out.push(go(cx.pose, goal, Some(cx.plunge_feed)));
+        sim::apply_segment(stock, &dive, Some(cx.cutter), CUT_STEP);
+        *actual = Some(goal);
+        return true;
+    }
+    false
+}
+
+/// The tool up to the safe radius where it stands, if it is not there. The stock the tool left
+/// in on its way up (it was in the cut it was in) is cut; where that is by a rapid, the first
+/// of its flutes' length goes up at the plunge feed instead. Straight up over a pose is clear of
+/// the part for the same reason as the way in ([`enter`]): every pose is a drop result along
+/// machine Z at its own Y; poses that are not need a check against the part.
+fn lift(
+    cx: &Ctx<'_>,
+    stock: &mut RadialMap,
+    out: &mut Vec<Move>,
+    actual: &mut Option<Pos>,
+    up: impl Fn(Pos) -> Pos,
+) {
+    let Some(at) = actual.filter(|p| up(*p).t[2] - p.t[2] > 1e-6) else {
+        return;
+    };
+    let goal = up(at);
+    let m = go(cx.pose, goal, None);
+    let hit = cx
+        .seg(at, &m)
+        .is_some_and(|s| sim::apply_segment(stock, &s, Some(cx.cutter), CUT_STEP).rapid_hit);
+    if hit {
+        let z = (at.t[2] + cx.flutes).min(goal.t[2]);
+        let mid = Pos {
+            t: [at.t[0], at.t[1], z],
+            a: at.a,
+        };
+        out.push(go(cx.pose, mid, Some(cx.plunge_feed)));
+        if z < goal.t[2] - 1e-6 {
+            out.push(m);
+        }
+    } else {
+        out.push(m);
+    }
+    *actual = Some(goal);
+}

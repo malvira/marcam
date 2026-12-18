@@ -436,7 +436,7 @@ pub fn contact_radial(
 
 /// Highest Z of the material along a cell's ray (angle `th` in the machine Y/Z plane, from
 /// the axis out to `rho`) with machine Y in `ylo..=yhi`.
-fn ray_top(rho: f64, th: f64, ylo: f64, yhi: f64) -> Option<f64> {
+pub(crate) fn ray_top(rho: f64, th: f64, ylo: f64, yhi: f64) -> Option<f64> {
     let (sn, c) = th.dsin_cos();
     if rho <= 0.0 || sn <= 0.0 || yhi - ylo < 1e-9 {
         return None;
