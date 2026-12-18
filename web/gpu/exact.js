@@ -1397,11 +1397,9 @@ const DRAW_LO = 40;
 const WORK_START = 0.5;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;
-/** The two resolutions of the picture (Material left's sliders, eval branch): `pre` while the view
- *  moves and for RES_REST_MS after, `fin` once it has been still. Each the share of the view's
+/** The resolution of the picture (Material left's Final slider, eval branch): the share of the view's
  *  pixels along a side that is cast (1: every pixel, the default: nothing changes); the picture is
  *  shown stretched to the view, as a target of another size is. 0.2 to 1. */
-const RES_REST_MS = 250;
 const clampRes = (x) => (x > 0 ? Math.min(1, Math.max(0.2, +x)) : 1);
 /** A target's colour texture (a cast target's first). */
 const colorOf = (rt) => (Array.isArray(rt.texture) ? rt.texture[0] : rt.texture);
@@ -1816,9 +1814,8 @@ void main() {
     this.lights(main);
     const real = renderer.getDrawingBufferSize(this._real || (this._real = new THREE.Vector2()));
     if (real.x < 1 || real.y < 1) return false;
-    const now0 = performance.now();
     // (the size cast: the view's, or a share of it by the resolution sliders: see castSize)
-    const size = this.castSize(real, camera, work, now0);
+    const size = this.castSize(real);
     // (targets of the view's size before, kept while still shown or still read: let go now if not)
     this.sweepRetired();
     // (what is shown of another size, until a picture of this one replaces it: stretched to it)
@@ -1830,19 +1827,7 @@ void main() {
     const vals = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, ...work.matrixWorld.elements];
     const fixed = [size.x, size.y, this.uniforms.exLeftR.value].join();
     const cut = this.uniforms.exCut.value;
-    let camSame = this.vals && fixed === this.fixed && vals.every((x, i) => Math.abs(x - this.vals[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
-    // (only the cast size changed, by the resolution sliders (preview -> final at rest): the view is
-    // still, so no moving frame is made of the picture shown: it stays, stretched, and the whole one
-    // is cast at once)
-    const realKey = `${real.x}x${real.y}`;
-    if (!camSame && this.resVals && this.vals && !this.mv && realKey === this.realKey && fixed !== this.fixed && fixed.split(",")[2] === (this.fixed || "").split(",")[2] && (this.colorGen || 0) === (this.colorSeen || 0) && vals.every((x, i) => Math.abs(x - this.vals[i]) <= 1e-7 * Math.max(1, Math.abs(x)))) {
-      this.fixed = fixed;
-      this.job = null;
-      this.castPose = null;
-      this.moveAgain = false;
-      camSame = true;
-    }
-    this.realKey = realKey;
+    const camSame = this.vals && fixed === this.fixed && vals.every((x, i) => Math.abs(x - this.vals[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
     const now = performance.now();
     this.mesh.matrix.copy(work.matrixWorld);
     this.mesh.matrixWorld.copy(work.matrixWorld);
@@ -2012,39 +1997,20 @@ void main() {
     return true;
   }
 
-  /** The resolutions asked for (share of the view's pixels along a side, 0.2 to 1): `pre` while the
-   *  view moves, `fin` at rest. A test may set globalThis.__marcam.exactPreviewRes / exactFinalRes. */
-  setRes(pre, fin) {
-    this.resPre = clampRes(pre);
+  /** The resolution asked for (share of the view's pixels along a side, 0.2 to 1). A test may set
+   *  globalThis.__marcam.exactFinalRes. */
+  setRes(fin) {
     this.resFin = clampRes(fin);
   }
 
-  /** The size the view is cast at: the drawing buffer's, scaled by `pre` while the camera or the
-   *  work has moved within RES_REST_MS, by `fin` after. Both 1 (the default): the buffer's size,
-   *  nothing else touched. A change of size is handled as the view's own (the picture shown stays,
-   *  stretched, until the one of the new size is cast). */
-  castSize(real, camera, work, now) {
-    const g = globalThis.__marcam;
-    const pre = clampRes(g?.exactPreviewRes ?? this.resPre ?? 1), fin = clampRes(g?.exactFinalRes ?? this.resFin ?? 1);
-    if (pre === 1 && fin === 1) {
-      this.resVals = null;
-      // (the drawing buffer's own size object, as before the sliders)
-      return real;
-    }
+  /** The size the view is cast at: the drawing buffer's scaled by the resolution. At 1 (the
+   *  default) the buffer's own size, nothing else touched. A change of it is handled as the view's
+   *  own size changing (the picture shown stays, stretched, until the one of the new size is cast). */
+  castSize(real) {
+    const fin = clampRes(globalThis.__marcam?.exactFinalRes ?? this.resFin ?? 1);
+    if (fin === 1) return real;
     const size = this._size || (this._size = new this.THREE.Vector2());
-    work.updateWorldMatrix(true, false);
-    camera.updateMatrixWorld();
-    const vals = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, ...work.matrixWorld.elements];
-    // (steps not called for a while, as while the mesh stands in: a camera moved then is not a move now)
-    const gap = now - (this.resCallAt ?? -Infinity) > RES_REST_MS;
-    this.resCallAt = now;
-    if (!this.resVals) this.resMoveAt = -Infinity;
-    else if (gap) this.resMoveAt = Math.min(this.resMoveAt ?? -Infinity, now - RES_REST_MS);
-    else if (!vals.every((x, i) => Math.abs(x - this.resVals[i]) <= 1e-7 * Math.max(1, Math.abs(x)))) this.resMoveAt = now;
-    this.resVals = vals;
-    const s = now - this.resMoveAt < RES_REST_MS ? pre : fin;
-    this.resNow = s;
-    return size.set(Math.max(1, Math.round(real.x * s)), Math.max(1, Math.round(real.y * s)));
+    return size.set(Math.max(1, Math.round(real.x * fin)), Math.max(1, Math.round(real.y * fin)));
   }
 
   /** A target of the view's size before, let go: kept while it is the one shown or the one whose

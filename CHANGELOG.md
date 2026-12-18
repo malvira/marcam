@@ -2,15 +2,16 @@
 
 ## Unreleased
 
-### Material left: resolution sliders, Preview and Final (eval branch, 2026-12-18)
+### Material left: Resolution slider (eval branch, 2026-12-18)
 
-- Mar: "would a resolution slider for the material left view help speed it up?" Two sliders in the
-  colour bar's corner, 20 to 100%: **Preview** (the picture's resolution while the view moves and
-  for a quarter second after) and **Final** (once it is still). Each is the share of the view's
-  pixels along a side that are cast; the picture is shown stretched to the view. The default
-  is 100% for both: every pixel, exact, as before. Lower Final risks hiding a leftover or gouge
-  narrower than a pixel (measured in `docs/gpu.md`). They apply with Material left on in planning
-  only; the playback and the plain stock keep every pixel. Remembered with the view's toggles.
+- Mar: "would a resolution slider for the material left view help speed it up?" A Resolution slider in
+  the colour bar, 20 to 100% (the share of the view's pixels along a side that are cast; the picture is
+  shown stretched to the view). The default is 100%: every pixel, exact, as before. Lower settles a turn
+  quicker (Mar's impeller: 3.7 s at 100%, 3.25 s at 75%, 2.75 s at 50%, 2.1 s at 35%), but the picture is
+  blocky and a leftover or gouge narrower than a pixel can be missed. Only with Material left on, in
+  planning; the playback and the plain stock keep every pixel. Remembered with the view's toggles. A
+  second slider for the moving picture (Preview) was measured and dropped: orbit frames are at the
+  screen's refresh at every setting, so it gained nothing.
 
 ### Rotary flowline: Y extents, with handles in the view (2026-12-17)
 

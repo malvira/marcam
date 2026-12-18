@@ -1,11 +1,11 @@
-// Material left's two resolution sliders measured (eval branch): for each "pre:fin" pair (percent of the
-// view's pixels along a side), the time to settle after a turn, the frames of an orbit (median, 95th
-// percentile, worst), the longest draw, the time to draw Material left on, and the picture at rest
-// (PNG), each compared with the 100:100 picture: how much of a thin leftover (red) or overcut
-// (fuchsia) it still shows.
+// Material left's resolution slider measured (eval branch): for each resolution (percent of the view's
+// pixels along a side), the time to settle after a turn, the frames of an orbit (median, 95th
+// percentile, worst), the time to draw Material left on, and the picture at rest (PNG), compared with
+// the 100% picture (the share of pixels that differ).
 //
 //   MARCAM_E2E_GPU=1 node web/tests/matleft_res.mjs --project <file | example> --out <dir>
-//        [--name impeller] [--pairs 100:100,100:50,50:100] [--camera px,py,pz,tx,ty,tz] [--turns 3] [--rays]
+//        [--name impeller] [--fins 100,75,50,35] [--camera px,py,pz,tx,ty,tz] [--turns 3] [--rays]
+//        | --analyze <dir of pictures taken>
 //
 // `--rays`: the orbit with the mesh off (window.__marcam.noExactMesh), the moving picture by rays only.
 // Needs the GPU (software GL never builds the sharp view); wrap in pc-test-lock.sh.
@@ -17,7 +17,7 @@ const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.inde
 const project = arg("--project", "knob");
 const out = resolve(arg("--out", "."));
 const name = arg("--name", "matleft");
-const pairs = arg("--pairs", "100:100,100:75,100:50,100:35,75:100,50:100,35:100,50:50").split(",").map((p) => p.split(":").map(Number));
+const fins = arg("--fins", "100,75,50,35").split(",").map(Number);
 const cam = arg("--camera", null);
 const turns = Number(arg("--turns", 3));
 const raysOnly = process.argv.includes("--rays");
@@ -27,7 +27,7 @@ const say = (w) => process.stderr.write(`[${((Date.now() - T0.getTime()) / 1000)
 const analyze = arg("--analyze", null);
 const app = await startApp();
 const { js, S } = app;
-const report = { project, raysOnly, pairs: {} };
+const report = { project, raysOnly, pairs: {} };  // (pairs: by resolution, "100", "50"...)
 
 const clickStats = `
 window.__cmp = async (aB64, bB64) => {
@@ -84,8 +84,8 @@ try {
     await js(clickStats);
     const dir = resolve(analyze);
     const b64 = (f) => readFileSync(join(dir, f)).toString("base64");
-    const base64 = b64(`${name}_100-100.png`);
-    for (const f of readdirSync(dir).filter((x) => x.startsWith(`${name}_`) && x.endsWith(".png") && !x.includes("100-100"))) report.pairs[f] = await compare(base64, b64(f));
+    const base64 = b64(`${name}_100.png`);
+    for (const f of readdirSync(dir).filter((x) => x.startsWith(`${name}_`) && x.endsWith(".png") && x !== `${name}_100.png`)) report.pairs[f] = await compare(base64, b64(f));
     process.exitCode = 0;
     throw new Error("analysis done");
   }
@@ -116,12 +116,12 @@ try {
   // (the same view for every pair: turns and orbits move the camera on)
   await js("(() => { const v = window.__marcam.state.three; window.__cam0 = { p: v.camera.position.toArray(), t: v.controls.target.toArray(), u: v.camera.up.toArray() }; return true; })()");
   const resetCam = () => js("(() => { const v = window.__marcam.state.three, c = window.__cam0; v.camera.position.fromArray(c.p); v.camera.up.fromArray(c.u); v.controls.target.fromArray(c.t); v.controls.update(); window.__marcam.kickView?.(); return true; })()");
-  for (const [pre, fin] of pairs) {
-    const key = `${pre}:${fin}`;
+  for (const fin of fins) {
+    const key = `${fin}`;
     say(`pair ${key}`);
     if (gpuResets(T0)) throw new Error("the GPU was reset: stopped");
     const r = {};
-    await js(`(() => { const m = window.__marcam.state.machining; if (m.view.left) window.__marcam.machining.toggle('left'); window.__marcam.setMatleftRes(${pre}, ${fin}); return true; })()`);
+    await js(`(() => { const m = window.__marcam.state.machining; if (m.view.left) window.__marcam.machining.toggle('left'); window.__marcam.setMatleftRes(${fin}); return true; })()`);
     await resetCam();
     await sleep(800);
     // time to draw: the toggle to the picture whole
@@ -131,10 +131,10 @@ try {
     r.toggleOnMs = Date.now() - t0;
     await sleep(600);
     // the picture at rest
-    r.shotFile = `${name}_${pre}-${fin}.png`;
+    r.shotFile = `${name}_${fin}.png`;
     const data = await shotView(r.shotFile);
-    if (key === "100:100") base = data;
-    if (base && key !== "100:100") r.vs100 = await compare(base, data);
+    if (key === "100") base = data;
+    if (base && key !== "100") r.vs100 = await compare(base, data);
     // turns: the time from the turn to the picture whole again
     const settles = [];
     for (let i = 0; i < turns; i++) {
@@ -153,16 +153,15 @@ try {
       const frame = () => new Promise((r) => requestAnimationFrame(() => r(performance.now())));
       await frame(); await frame();
       ex.slowestBatch = 0;
-      const dts = []; let last = await frame(), exact = 0, resSeen = new Set();
+      const dts = []; let last = await frame(), exact = 0;
       for (let i = 0; i < 120; i++) {
         v.camera.position.sub(T).applyAxisAngle(ax, 0.015).add(T);
         v.controls.update(); window.__marcam.kickView?.();
         const t = await frame(); dts.push(t - last); last = t;
         if (ex.quad.visible && !(m.stockMesh?.visible)) exact++;
-        resSeen.add(ex.resNow ?? 1);
       }
       const s = [...dts].sort((a, b) => a - b);
-      return JSON.stringify({ frames: 120, exactFrames: exact, medianMs: +s[60].toFixed(1), p95Ms: +s[114].toFixed(1), maxMs: +s[119].toFixed(1), longestDrawMs: +(ex.slowestBatch || 0).toFixed(0), resNow: [...resSeen] });
+      return JSON.stringify({ frames: 120, exactFrames: exact, medianMs: +s[60].toFixed(1), p95Ms: +s[114].toFixed(1), maxMs: +s[119].toFixed(1), longestDrawMs: +(ex.slowestBatch || 0).toFixed(0) });
     })()`));
     await waitFor(complete, "settled after the orbit", 120000);
     r.finalSize = await js("(() => { const q = window.__marcam.state.machining.exact; return [q.prev?.rt.width, q.prev?.rt.height]; })()");
