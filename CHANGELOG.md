@@ -17,6 +17,22 @@
   bottom) whenever the setup has them, brighter and seen through the part while the Tabs line is
   open.
 
+### Surface finish view (2026-12-17)
+
+Mar: "add a surface roughness estimate similar to material left, so you can visualize the
+expected surface finish based on the actual tool paths".
+
+- A new view toggle, Surface finish (key F), beside Material left (one or the other): the
+  simulated stock coloured by the scallop (peak to valley) the planned toolpaths leave between
+  passes, with a legend: 0.005, 0.010, 0.020, 0.050, 0.100 mm and over (the finish test's grades
+  5, 4 and 3 are the first three), Uncut (more than 0.1 mm left all round) and Overcut (fuchsia,
+  as in Material left). It is measured on the exact stock, so it follows the real stepover, the
+  tool's shape and lean, the surface's slope and the 4th axis's wrap. Ra is about a quarter of
+  the scallop.
+- `marcam surface-finish <project> [--picks <ids>]` measures the same on the CPU: the spread over
+  those bins, percentiles, an Ra estimate, and the uncut and overcut share of the part (or of the
+  picked faces).
+
 ### Rotary flowline: Y extents, with handles in the view (2026-12-17)
 
 - Mar: "flowline should get definable Y extents using gizmo handles". Rotary flowline has a new

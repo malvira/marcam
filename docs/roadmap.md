@@ -206,6 +206,9 @@ Steps 3, 5 and 6 wait for Mar.
   stock's size in the 3D view, a vise's bar too (`web/stockgizmo.js`).
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
+- **Surface finish view** (Mar, 2026-12-17): the expected finish from the actual toolpaths, a view
+  toggle beside Material left with its legend, and `marcam surface-finish`. Next (Mar): the impeller
+  finished with each rotary finish, compared on it, and the generators refined.
 
 ## Next
 

@@ -1144,6 +1144,21 @@ The standard check for any operation that cuts to the part: judge it on the part
   (a stock from a file 0.3 mm over a finned part, nothing cut: 0.3 left, not the bar's gaps).
 - In the app: Material left, coloured over the part.
 
+## Surface finish
+
+- `marcam surface-finish <project> [--picks <ids>] [--spacing] [--window] [--step] [--json]` measures
+  the scallop the toolpaths leave on the exact simulated stock (`surface_finish.rs`): the spread over
+  the legend's bins, percentiles, an Ra estimate, uncut and overcut sites. Informational: it never
+  fails a job.
+- In tests: `cargo test -p marcam-core --test surface_finish`: a ball-nose raster over a flat and a
+  rotary raster round a cylinder each within 5% of the analytic scallop (`ball_scallop_flat`,
+  `ball_scallop_cylinder`), and stock never cut is uncut, not rough.
+- In the app: the Surface finish toggle; usereye's "the surface finish view" (with the GPU:
+  `MARCAM_E2E_GPU=1 node web/tests/usereye.mjs --only "the surface finish view"`) turns it on by its
+  button on the knob and on Mar's impeller (`fixtures-local/impeller-adaptive-finish.marcam`, when
+  there), and sees the legend, Material left off, the stock in the legend's colours, and the legend
+  gone when it is turned off.
+
 Alongside it: the verifier with 0 issues, no gouge, no rapid through stock, no shank or holder hit,
 no overloaded move.
 
