@@ -5508,10 +5508,10 @@ try {
     await settled();
     for (const own of [false, true]) {
       if (own) await read("(() => { const e = document.getElementById('treeAddFrom'); e.value = 'own'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      // (added at once, no dialog)
+      const had = await read("document.querySelectorAll('#tree .tree-setup').length");
       await click("#treeAddSetup");
-      await waitFor(() => read("document.getElementById('setupDialog').open && !document.getElementById('setupDialog').classList.contains('embedded')"), "the add setup dialog", 60000 * SLACK);
-      await click("#sdOk");
-      await waitFor(() => read("!(document.getElementById('setupDialog').open && !document.getElementById('setupDialog').classList.contains('embedded'))"), "the setup added", 120000 * SLACK);
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-setup').length > ${had}`), "the setup added", 120000 * SLACK);
       await settled();
     }
     const order = () => read("[...document.querySelectorAll('#tree .tree-setup')].map((e) => e.dataset.setup)");

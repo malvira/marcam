@@ -3660,10 +3660,10 @@ try {
     await waitFor(() => js("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
     await settle();
     for (const kind of ["carry", "own"]) {
+      // (added at once, no dialog)
+      const had = await js("document.querySelectorAll('#tree .tree-setup').length");
       await js(`(() => { const e = document.getElementById('treeAddFrom'); e.value = '${kind}'; e.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('treeAddSetup').click(); return true; })()`);
-      await waitFor(() => js("document.getElementById('setupDialog').open && !document.getElementById('setupDialog').classList.contains('embedded')"), "the add setup dialog", 30000);
-      await js("document.querySelector('.sd-kind[data-kind=\"vise\"]').click(); document.getElementById('sdOk').click(); true");
-      await waitFor(() => js("!(document.getElementById('setupDialog').open && !document.getElementById('setupDialog').classList.contains('embedded'))"), "the setup added", 60000);
+      await waitFor(() => js(`document.querySelectorAll('#tree .tree-setup').length > ${had}`), "the setup added", 60000);
       await settle();
     }
     const jobSetups = () => js("JSON.parse(document.getElementById('job').value).setups.map((s) => ({ id: s.id, ops: s.operations.length, stock: s.stock && { shape: s.stock.shape, from: s.stock.from } }))");
