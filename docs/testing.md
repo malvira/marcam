@@ -416,6 +416,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | simulation fuzz | `node web/tests/simfuzz.mjs` |
 | frame budget | `node web/tests/perf.mjs --gate` |
 | exact stock (skipped without a GPU: the app draws the tiles then) | `node web/tests/exact_same.mjs --project knob_indexed` |
+| Material left's resolution sliders: settle, orbit frames, longest draw, and thin leftovers kept, per pre:fin pair (GPU; `--analyze <dir>` compares pictures taken) | `MARCAM_E2E_GPU=1 node web/tests/matleft_res.mjs --project knob --out <dir> [--rays]` |
 | exact stock's mesh (with the GPU: `MARCAM_E2E_GPU=1`) | `node web/tests/exact_mesh.mjs --project knob` |
 | the playback's kept mesh against the exact picture (with the GPU) | `node web/tests/exact_mesh.mjs --play` |
 | how closely a playback's stock follows the playhead (with the GPU) | `node web/tests/exact_play.mjs --project knob` (`--rays`: without the mesh) |

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Material left: resolution sliders, Preview and Final (eval branch, 2026-12-18)
+
+- Mar: "would a resolution slider for the material left view help speed it up?" Two sliders in the
+  colour bar's corner, 20 to 100%: **Preview** (the picture's resolution while the view moves and
+  for a quarter second after) and **Final** (once it is still). Each is the share of the view's
+  pixels along a side that are cast; the picture is shown stretched to the view. The default
+  is 100% for both: every pixel, exact, as before. Lower Final risks hiding a leftover or gouge
+  narrower than a pixel (measured in `docs/gpu.md`). They apply with Material left on in planning
+  only; the playback and the plain stock keep every pixel. Remembered with the view's toggles.
+
 ### Rotary flowline: Y extents, with handles in the view (2026-12-17)
 
 - Mar: "flowline should get definable Y extents using gizmo handles". Rotary flowline has a new
