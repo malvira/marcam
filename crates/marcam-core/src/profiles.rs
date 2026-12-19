@@ -656,6 +656,7 @@ impl LibTool {
             edge_radius: None,
             runout: None,
             flutes: None,
+            corner_radius: None,
         })
     }
 }
@@ -880,6 +881,8 @@ pub fn resolve_job_tools(job: &mut Value, libraries: &[ToolLibrary]) -> Result<(
         if jt.edge_radius.is_some() {
             jt.flutes = lt.flutes;
         }
+        // (survey item 41) the project's corner radius for it (a bull nose)
+        jt.corner_radius = t.get("corner_radius").and_then(Value::as_f64);
         *t = serde_json::to_value(jt).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -965,6 +968,17 @@ pub fn check_limits(job: &Job, tps: &[Toolpath], m: &MachineProfile) -> Vec<Limi
         );
     }
     if let Some(tc) = &m.tool_changer {
+        // (survey item 44) fitted into more slots than the changer has
+        if let (Some(k), Some(slots)) = (job.post.as_ref().and_then(|p| p.changer_slots), tc.slots)
+        {
+            if k > slots || k == 0 {
+                push(
+                    "error",
+                    None,
+                    format!("the tools are fitted into {k} slots; the tool changer has {slots}"),
+                );
+            }
+        }
         for t in &job.tools {
             let d = match t.shape {
                 ToolShape::Flat { diameter }
@@ -984,7 +998,14 @@ pub fn check_limits(job: &Job, tps: &[Toolpath], m: &MachineProfile) -> Vec<Limi
                     );
                 }
             }
-            if let (true, Some(slots)) = (tc.kind == "atc", tc.slots) {
+            // (survey item 44: the tools fitted into the slots by the post, no more of them
+            // than there are)
+            let fitted = job
+                .post
+                .as_ref()
+                .and_then(|p| p.changer_slots)
+                .is_some_and(|k| tc.slots.is_none_or(|s| k <= s));
+            if let (true, Some(slots), false) = (tc.kind == "atc", tc.slots, fitted) {
                 if t.number == 0 || t.number > slots {
                     push(
                         "error",
@@ -1729,6 +1750,7 @@ fn fusion_machine(v: &Value, stem: &str) -> Result<Import, String> {
             preamble: vec!["G21 G90 G94".into(), "G17".into()],
             reset_rotary: Some("G92 A0".into()),
             tool_change: "M6 T{tool}".into(),
+            pause: None,
             spindle_on: "M3 S{rpm}".into(),
             dwell: Some("G4 P3".into()),
             postamble: vec!["M5".into(), "G0 Z{safe}".into(), "M30".into()],

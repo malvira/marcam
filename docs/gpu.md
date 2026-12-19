@@ -430,7 +430,28 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   rays' spacing (`left3d::stock_surface` keeps the sign too); the radial and block heightmaps, whose
   cells straddle walls, do not (the simulation's "deepest gouge" says it). The colour bar has an
   "Overcut" swatch under its ramp.
-- **A selected operation's picks** are drawn over the stock for the camera as it is. With Material left
+- **The surface finish** (Mar, 2026-12-17: "a surface roughness estimate similar to material left").
+  The Surface finish toggle casts as Material left does (`exLeftMode` 1: the same rays, the same
+  pictures, the mesh not used) and works the colour out as the picture is shown, in the quad's
+  program (`FINISH_GLSL`, `exFinishColor`): each pixel's material left (its point's w) goes from
+  about 0 in a pass's valley to the cusp between passes, so the scallop is a cusp's prominence: on
+  each of four lines through the pixel 45 degrees apart on the screen, over the samples within
+  `FINISH_WINDOW` (1 mm) of its point on its own surface (normals within 60 degrees; another
+  face's are skipped; neighbours more than 0.5 mm left are stock beside it, kept as a 0.5 mm plateau,
+  never a valley), a sample's prominence is its left less the higher of the lowest values before and
+  after it (a prefix and a suffix minimum pass over up to 97 samples), the scallop the greatest on the lines.
+  A step to rest material the tool could not reach (a root fillet, the end of the op's range, roughing's
+  leave) is monotone: it has no prominence, so it is not a scallop. Uncut: the valley under the pixel
+  (the higher of the lowest values either side of it, least over the lines) has more than 0.1 mm left;
+  a cut pixel beside rest material is measured. The lines run at least `uFinN` (12) samples a side, one every 4 pixels up
+  to 48, out to 1 mm however close the view (the window's projection at the point, 512 pixels at most). Binned in `FINISH_BINS` and coloured `FINISH_COLORS`,
+  lit as the cast lit the material-left colour there (the ratio of the two luminances); more than
+  `FINISH_UNCUT` (0.1 mm) left under the pixel: uncut, dark grey; overcut and off-the-part pixels keep their
+  colours. One full-screen draw of at most 4 x 96 + 1 samples (two texel reads each) a pixel each frame it is shown, no new
+  cast, no change to the cast's program (its compile time and its tiles are as they were); the
+  loops' bound is a uniform, so FXC does not unroll them. The engine's `surface_finish.rs` measures the
+  same on the CPU's exact scene (the reference: sites on the part, rays along the normal).
+ for the camera as it is. With Material left
   on they are not drawn at all (Mar, 2026-12-05; `syncFrame` in `web/machining.js`): they hid the 0
   to 0.3 mm colours, and while the view moved they stood over a picture still of where the view had
   been, the stock looking see-through.
@@ -470,7 +491,18 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   three in one loop, a step begun where the walk before it ends, the same march step for step (about
   a second less to compile, its draws no slower). Side by side, the least of five, with the PC busy:
   the cast's 6.56 s against phase 1's 6.38 s (the stretch's run of poses and its search about 0.5 s
-  of it); quiet: the holes' 3.43 s against phase 1's 4.11 s and three loops' 4.37 s.
+  of it); quiet: the holes' 3.43 s against phase 1's 4.11 s and three loops' 4.37 s. No array indexed by a variable
+  (v6.3.0): FXC keeps one in indexable memory and takes far longer over the code round it, so the
+  extent's quadric and lines are vectors (`qa`, `qb`, `L0` to `L3`, the lines tested one by one,
+  `exLineOk`), the tool's profile six corners (`exSdEdge` an edge), the part's walks follow skip
+  links (`exPartSkip`, the node after a subtree: the same nodes in the same order as the stack they
+  had). The same sums in the same order: the same picture (exact_same's every pixel as v6.2.0's).
+  Interleaved, the best of three: the cast's 5.98 s to 5.29 s, the holes' 4.93 s to 4.26 s; on the
+  RTX 5080 Mar's impeller's hold as a fresh browser opens it 6.4 s to 5.7 to 6.0 s, its draws no
+  slower (whole again after a turn 1.5 to 2.0 s, as before). (Sixteen distances as four vectors,
+  written element by element, took FXC longer: `exHolds` keeps its array. A span's three parts and
+  their extents in one loop took FXC 0.1 s less and the hold to 5.5 s, but its draws about 0.2 s
+  longer to come whole after a turn: not taken.)
 - **Checks.** `cargo test -p marcam-core exact` compares straight sweeps with brute force, and
   turning moves with the tool's poses every 0.01° (no miss, no invented material, no material
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis
@@ -479,12 +511,20 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   boundaries at four views, extreme zoom included, every ray to its end (`exWorkMax` 0); with
   `--cap <budget>` it casts again with that budget and counts the pixels that differ (none may) and
   those stopped. `exact_same` wants no stopped pixel left in a picture at rest, and casts the view
-  again with a budget of 3,000 (`--resume-budget`; on the knob an eighth of its rays stop, resumed in
-  4 rounds) against no budget (`--resume-ref`, 0): the same, but for the GPU's two answers tile by
+  again with a budget of 3,000 (`--resume-budget`, or several: `--resume-budgets 200,500,3000`; on the
+  knob an eighth of its rays stop, resumed in 4 rounds) against no budget (`--resume-ref`, 0), the work
+  scale held at 1 meanwhile (`__marcam.exactWorkScale`: the governor's scale, set by the GPU's timing,
+  stopped other rays at other places run after run, and a red came and went; `--resume-rest <n>` the
+  resumed draws' budget apart, `--resume-only` nothing after). A resumed ray whose last stretch took it
+  both past its budget and out of the bar is done, the background (v7.3.1): kept as stopped, it was
+  resumed from beyond the bar, where nothing holds its point, and drawn as the stock there (a pixel or
+  a few on the knob's silhouette at budgets 200 to 2,500 on the RTX 5080, none since): the same, but for the GPU's two answers tile by
   tile (Mar, 2026-12-10: "allow whole tiles"): the knob's cast, with no budget too and on the shader
   before this one, takes one of two answers a 128 px tile at a time, a ten-thousandth of a millimetre
   apart, so the pixels that differ are not counted; none the stock in one only, none another
-  operation's, the colour within the allowance and every point within 0.001 mm. Mar's impeller: 2,000
+  operation's, the colour within the allowance and every point within 0.002 mm (Mar, 2026-12-13:
+  "allow 0.002mm"; the RTX 5080's two answers reach 0.00118 mm on 11 whole tiles of the knob at budgets
+  of 1,000 and more, the same with no fix and no budget, and held it red at 0.001 mm). Mar's impeller: 2,000
   (5,600 rays stopped, 4 rounds) against 80,000, as uncapped it nears the driver's reset. It starts once the plan and its simulation's line are in (the line comes in above the view and makes it shorter). `web/tests/exact_mesh.mjs` holds the mesh to the
   exact picture pixel by pixel (mm, pixels, what only one of them has) and times both;
   with `--play` the playback's too, at playheads played and scrubbed to. `web/tests/exact_play.mjs`

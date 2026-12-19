@@ -3,3 +3,5 @@
 *.3mf binary
 *.png binary
 *.sc binary
+# (a Windows .scad kept with its CRLF line ends: the OpenSCAD parts test of them)
+tests/fixtures/scad_crlf/*.scad -text

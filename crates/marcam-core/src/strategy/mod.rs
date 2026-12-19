@@ -1,18 +1,28 @@
 //! Toolpath strategies. Each one appends moves to a [`Builder`].
 
+/// How far a hop between cuts (survey item 27, [`crate::job::Link::StayDown`]) goes above
+/// what was cleared or the stock's top (mm).
+pub const HOP: f64 = 1.0;
+
 pub mod adaptive;
 pub mod adaptive_finish;
 pub mod bore;
+mod contour_walls;
 pub mod custom;
 pub mod edges;
 pub mod engrave;
 mod facing;
+mod field_finish;
 mod flank_chamfer;
 mod helical_knurl;
+mod lean;
+mod order;
+pub mod outline;
 pub mod parting;
 pub mod pocket_floor;
 mod rotary_deburr;
 mod rotary_finish;
+mod rotary_flank;
 pub mod rotary_flowline;
 mod rotary_pocket;
 mod rotary_rough;
@@ -20,7 +30,9 @@ pub mod rotary_thread;
 mod rotary_turning;
 mod rotary_wall;
 pub mod three_axis;
+pub mod trace;
 
+pub use field_finish::field_finish;
 pub use flank_chamfer::flank_chamfer;
 pub use helical_knurl::helical_knurl;
 pub use parting::{
@@ -28,8 +40,10 @@ pub use parting::{
     NECK_MIN as PARTING_NECK_MIN, PLUNGE_MAX as PARTING_PLUNGE_MAX,
 };
 pub use rotary_deburr::{deburr_edges, rotary_deburr};
-pub use rotary_finish::{rotary_finish, rotary_finish_on};
-pub use rotary_flowline::{rotary_flowline, rotary_flowline_sides};
+pub(crate) use rotary_finish::side_ball;
+pub use rotary_finish::{rotary_finish, rotary_finish_on, rotary_finish_picked};
+pub use rotary_flank::{rotary_flank, FlankReport};
+pub use rotary_flowline::{rotary_flowline, rotary_flowline_sides, Beside};
 pub use rotary_pocket::{rotary_pocket, PocketReport};
 pub use rotary_rough::{rotary_rough, Bite, StockNear};
 pub use rotary_thread::{rotary_thread, ThreadEnds};

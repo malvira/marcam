@@ -315,7 +315,7 @@ function bladesStl() {
 
 // the fast suite (scripts/check.sh --fast) runs the core path only: a new project, a part put in
 // the vise, an operation edited live, the playback, NC exports. The rest is the full suite's.
-//   --fast              the core path
+//   --fast              the core path, and the sections in IN_FAST (the warnings and errors bar)
 //   --only "<words>"    the core path and the sections whose heading has those words (a new
 //                       feature's own section, before it is merged)
 const ONLY = arg("--only")?.toLowerCase();
@@ -374,6 +374,8 @@ const SECTION_S = {
   "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
   "an overcut in fuchsia": [0, 0],
+  "material left in the vise": [0, 0],
+  "the surface finish view": [0, 0],
 };
 let shardPlan = null;
 const shardOf = (heading) => {
@@ -402,6 +404,9 @@ const shardOf = (heading) => {
   return h % SHARD[1];
 };
 // (AFTER: false until that heading has been passed; "at" while its own blocks come)
+// (the sections the fast suite runs too, after the core path: the warnings and errors bar holds
+// every warning and error, so a page that cannot show them is broken; Mar, 2026-12-16)
+const IN_FAST = ["the warnings and errors bar"];
 let passed = AFTER ? false : true;
 const want = (heading) => {
   if (passed !== true) {
@@ -412,7 +417,7 @@ const want = (heading) => {
     if (passed === false) return false;
     passed = true;
   }
-  const on = SECTIONS ? SECTIONS.includes(heading) : SHARD ? shardOf(heading) === SHARD[0] - 1 : ALL || (!!ONLY && heading.toLowerCase().includes(ONLY));
+  const on = SECTIONS ? SECTIONS.includes(heading) : SHARD ? shardOf(heading) === SHARD[0] - 1 : ALL || (!!ONLY && heading.toLowerCase().includes(ONLY)) || (process.argv.includes("--fast") && IN_FAST.includes(heading));
   if (on) wanted.push(heading);
   // (its checks' times by section: web/tests/timings.mjs; the section said, for scripts/retry.mjs)
   if (on) globalThis.__timingSection?.(heading);
@@ -462,6 +467,12 @@ const check = (name, ok, detail = "") => {
 
 // ---- visible things, by what a person sees
 const VISIBLE = `(e) => { if (!e) return false; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity === 0) return false; const c = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2))); return !!c && (c === e || e.contains(c) || c.contains(e)); }`;
+// (the warnings and errors went to the bar under the views, Mar 2026-12-16) the summary's visible
+// lines and the bar's, read as a person reads them with the bar unfolded, then left as it was
+const SUMMARY_LINES = `(() => { const v = ${VISIBLE}; const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const box = (e) => { const r = e.getBoundingClientRect(); return r.width >= 2 && r.height >= 2; }; const t = [...document.querySelectorAll('#summary *')].filter((e) => v(e)).concat([...document.querySelectorAll('#issuesList *')].filter(box)).map((e) => e.textContent.trim()); if (d) d.open = was; return t; })()`;
+// (the same, as one text: the summary's and, unfolded, the bar's, one line per line a person reads; its
+// folded boxes their headline alone, as they were in the summary)
+const RESULT_TEXT = `(() => { const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const t = document.getElementById('summary').innerText + (d && !d.classList.contains('hidden') ? String.fromCharCode(10) + document.getElementById('issuesList').innerText : ''); if (d) d.open = was; return t; })()`;
 /** The centre of the visible element (`css` selector, its text matching `text`). */
 const where = (css, text) => read(`(() => { const vis = ${VISIBLE}; const re = ${text ? `new RegExp(${JSON.stringify(text)}, 'i')` : "null"}; for (const e of document.querySelectorAll(${JSON.stringify(css)})) { if (re && !re.test(e.textContent.trim() || e.value || e.title || '')) continue; if (e.getBoundingClientRect().width < 2) continue; e.scrollIntoView({ block: 'nearest' }); if (!vis(e)) continue; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; } return null; })()`);
 const click = async (css, text) => {
@@ -471,6 +482,11 @@ const click = async (css, text) => {
   await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
   await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
   return p;
+};
+/** The warnings and errors bar under the views unfolded, by a click on it as a person does. */
+const openIssues = async () => {
+  await waitFor(() => read("!document.getElementById('issues').classList.contains('hidden')"), "the warnings and errors bar", 300000 * SLACK).catch(() => {});
+  if (!(await read("!!document.getElementById('issues')?.open"))) await click("#issues > summary");
 };
 const drag = async (from, to, steps = 12) => {
   await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
@@ -537,6 +553,10 @@ try {
   await sleep(200);
   await click("#projectNew");
   await sleep(1200);
+  // (File > New is done once the engine has let the old project go: its empty state then. A fixed
+  // 1.2 s read it before that once, at a retry's start under the PC's full load; on the PC it
+  // shows in 1.3-1.7 s under load)
+  await waitFor(() => where("#emptyState button", "Add setup"), "the new project's empty state", 60000 * SLACK).catch(() => {});
   await clean("New project");
   // (Mar's left pane) no Machine and no Attach mesh at its top; "No setups yet" and its
   // button; Add setup makes one at once (a plate), its part then loaded on its Part line
@@ -686,6 +706,10 @@ try {
       await sleep(2500);
     }
   };
+  /** A project just opened from a file: its first plan landed before the tree is clicked (the
+   *  tree's operations grow as their times come in, so a click aimed before that took what moved
+   *  under it: "flip register" on the PC's full run, "feed guard" on GitHub's). */
+  const opened = () => settled();
   const partBox = (img, [x0, y0, w, h]) => {
     let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], sx = 0, n = 0;
     for (let y = y0; y < y0 + h; y += 2)
@@ -1200,6 +1224,16 @@ try {
   await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'face'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAdd");
   await waitFor(() => read("(() => { try { const d = JSON.parse(document.getElementById('job').value); return d.setups[1]?.operations.length === 1 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "setup 2's facing", 120000).catch(() => {});
+  // (2026-12-15, the PC's full runs, 3 in a row under load: its default 0.5 mm on the piece carried
+  // from setup 1, already faced 0.5 mm there, met only what stands above that, a sliver;
+  // a facing skips what is already cut, and it planned no moves at all, nothing to
+  // play) 2 mm off the carried piece: a facing with work for certain
+  if (await where("#opForm [name=depth]")) {
+    await read("document.querySelector('#opForm [name=depth]').scrollIntoView({ block: 'center' }), true");
+    await typeInto("#opForm [name=depth]", "2");
+    await waitFor(() => read("(() => { try { const d = JSON.parse(document.getElementById('job').value); return d.setups[1]?.operations[0]?.depth === 2 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "setup 2's facing 2 mm deep", 120000).catch(() => {});
+  }
+  await settled();
   await controls("setup 2 (continuing)");
   // (Windows CI: the example list gone here, the page itself gone or another: what it was,
   // for the log)
@@ -1901,7 +1935,7 @@ try {
       await settled();
       const path1 = await read(opPath);
       // on the screen: the operation's own colour where its new path is
-      const drawnAt = await read("(() => { const st = window.__marcam.state, v = st.three, id = st.tree.selected; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const PAL = ['#3b82f6', '#f59e0b', '#10b981', '#ef4444', '#a855f7', '#14b8a6', '#e11d48', '#84cc16']; const i0 = s.operations.findIndex((o) => o.id === id); const hex = s.operations[i0]?.color || PAL[i0 % PAL.length]; const p = st.result.programs[st.tab]; const ops = (p?.toolpath?.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start); const k = ops.findIndex((o) => o.id === id); if (k < 0) return { hex, pts: [] }; const end = k + 1 < ops.length ? ops[k + 1].start : p.toolpath.points.length / 4; const r = v.renderer.domElement.getBoundingClientRect(); const pts = []; const P = p.toolpath.points; for (let i = ops[k].start + 1; i < end && pts.length < 40; i += Math.max(1, Math.floor((end - ops[k].start) / 40))) { if (!(P[4 * i + 3] % 2)) continue; const q = new v.THREE.Vector3(P[4 * i], P[4 * i + 1], P[4 * i + 2]).project(v.camera); if (Math.abs(q.x) < 0.95 && Math.abs(q.y) < 0.95) pts.push([r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height]); } return { hex, pts }; })()");
+      const drawnAt = await read("(() => { const st = window.__marcam.state, v = st.three, id = st.tree.selected; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const PAL = ['#3b82f6', '#f59e0b', '#10b981', '#ef4444', '#a855f7', '#14b8a6', '#e11d48', '#84cc16']; const i0 = s.operations.findIndex((o) => o.id === id); const hex = s.operations[i0]?.color || PAL[i0 % PAL.length]; const p = st.result.programs[st.tab]; const ops = (p?.toolpath?.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start); const k = ops.findIndex((o) => o.id === id); if (k < 0) return { hex, pts: [] }; const end = k + 1 < ops.length ? ops[k + 1].start : p.toolpath.points.length / 4; const r = v.renderer.domElement.getBoundingClientRect(); const pts = []; const P = p.toolpath.points; const rc = new v.THREE.Raycaster(), pm = st.tree.pickMesh?.visible ? st.tree.pickMesh : null; pm?.updateWorldMatrix(true, false); /* (the design part stands in for the stock as the occluder: the stock is never smaller, so this only under-skips) */ const n = end - ops[k].start; for (let i = ops[k].start + 1; i < end; i += Math.max(1, Math.floor(n / 400))) { if (!(P[4 * i + 3] % 2)) continue; const w = new v.THREE.Vector3(P[4 * i], P[4 * i + 1], P[4 * i + 2]); const q = w.clone().project(v.camera); if (!(Math.abs(q.x) < 0.95 && Math.abs(q.y) < 0.95)) continue; rc.setFromCamera({ x: q.x, y: q.y }, v.camera); const hit = pm ? rc.intersectObject(pm, false)[0] : null; if (hit && hit.distance < w.clone().sub(rc.ray.origin).dot(rc.ray.direction) - 0.05) continue; pts.push([r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height]); } /* (the visible ones, thinned evenly to 40) */ if (pts.length > 40) { const all = pts.splice(0); for (let j = 0; j < 40; j++) pts.push(all[Math.floor(j * all.length / 40)]); } return { hex, pts }; })()");
       const img = await shot(`carry_picked_${what.replace(/\W+/g, "_")}`);
       const hs = ([r, g, b]) => { const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b); if (!d) return [0, 0]; const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [(h * 60 + 360) % 360, d / mx]; };
       const [h0] = hs([1, 3, 5].map((k) => parseInt(drawnAt.hex.slice(k, k + 2), 16)));
@@ -1939,7 +1973,7 @@ try {
     // (the pocket's picked face is 0.5 mm under the bar's top, never faced: its rapids came
     // down 0.375 mm into the stock, a crash) said, and its stock simulated as a person turns it
     // on: no rapid through it
-    const descents = await read("[...document.querySelectorAll('#summary *')].some((e) => /rapid descent\\(s\\) would have come down into the stock/.test(e.textContent))");
+    const descents = await read("[...document.querySelectorAll('#summary *, #issuesList *')].some((e) => /rapid descent\\(s\\) would have come down into the stock/.test(e.textContent))");
     await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the plate's simulation", 180000 * SLACK).catch(() => {});
     const through = await read("(/(\\d+) rapid\\(s\\) through stock/.exec(document.getElementById('summary').textContent) || [])[1] ?? ''");
@@ -1989,13 +2023,14 @@ try {
     const buttons = await read("[...document.querySelectorAll('#carryQuick button')].map((b) => b.textContent.trim())");
     check("carried onto the 4th axis: the piece centred on A (Y, Z), its length along X, nothing else drawn as stock; the A axis and its ends labelled; plain-word buttons, typed coordinates folded away",
       onAxis(p0.piece) && p0.extra === 0 && p0.guide && buttons.some((b) => /Flip end for end/.test(b)) && buttons.some((b) => /Turn 90/.test(b)) && !(await read("document.getElementById('stTyped')?.open")), JSON.stringify({ p0, buttons }));
-    // (Mar: the carried piece "drawn as striped slabs") at the Fine grid too: one opaque solid,
-    // drawn from the solid it was sampled from, the samples holding the same material (1%)
+    // (Mar: the carried piece "drawn as striped slabs") at the Fine grid too: one solid, drawn from
+    // the solid it was sampled from, the samples holding the same material (1%); (Mar, 2026-12-13)
+    // drawn as the stock is, see-through, not opaque
     await read("(() => { const s = document.getElementById('simRes'); s.value = 'fine'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await settled();
-    const fine = await read("(async () => { const v = window.__marcam.state.three; const ms = v.groups.stock.children.filter((c) => c.userData.carried); const mats = []; for (const c of ms) c.traverse((o) => { if (o.isMesh) mats.push(o.material); }); const t = window.__marcam.state.tree; const r = (await window.__marcam.engine('carriedMesh', t.doc, { setup: t.setup, res: 'fine' }, window.__marcam.state.mesh)).result; return { pieces: ms.length, meshes: mats.length, opaque: mats.every((m) => !m.transparent && m.opacity === 1), solid: r.solid, vol: r.volume }; })()");
-    check("the carried piece at the Fine grid: one opaque solid (not slabs), its samples within 1% of its volume",
-      fine.pieces === 1 && fine.meshes >= 1 && fine.opaque && fine.solid && Math.abs(fine.vol.simulated - fine.vol.drawn) <= 0.01 * fine.vol.drawn, JSON.stringify(fine));
+    const fine = await read("(async () => { const v = window.__marcam.state.three; const ms = v.groups.stock.children.filter((c) => c.userData.carried); const mats = []; for (const c of ms) c.traverse((o) => { if (o.isMesh) mats.push(o.material); }); const t = window.__marcam.state.tree; const r = (await window.__marcam.engine('carriedMesh', t.doc, { setup: t.setup, res: 'fine' }, window.__marcam.state.mesh)).result; return { pieces: ms.length, meshes: mats.length, seeThrough: mats.every((m) => m.transparent && m.opacity < 1), solid: r.solid, vol: r.volume }; })()");
+    check("the carried piece at the Fine grid: one solid (not slabs), drawn see-through as the stock is, its samples within 1% of its volume",
+      fine.pieces === 1 && fine.meshes >= 1 && fine.seeThrough && fine.solid && Math.abs(fine.vol.simulated - fine.vol.drawn) <= 0.01 * fine.vol.drawn, JSON.stringify(fine));
     await read("(() => { const s = document.getElementById('simRes'); s.value = 'normal'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await settled();
     const imgA = await shot("carry_orient_before");
@@ -2129,10 +2164,17 @@ try {
       }
       return at.length ? hit / at.length : 0;
     };
-    const coloursSeen = async (tag) => {
-      const ops = await read(opsAt);
-      const img = await shot(`paths_colours_${tag}`);
-      return ops.map((o) => ({ id: o.id, hex: o.hex, at: o.at.length, seen: +near(img, o.hex, o.at).toFixed(2) }));
+    // (full-31, ubuntu under load, and the flipped-stock thread's runs: these three checks red once,
+    // green run again alone; 1.5 s after the view turned, the paths not yet all drawn there) looked
+    // at again, up to 10 s, until `ok` of what is seen holds
+    const coloursSeen = async (tag, ok = (seen) => seen.filter((o) => o.at >= 3).every((o) => o.seen >= 0.5)) => {
+      let seen;
+      for (const t0 = Date.now(); ; await sleep(1000)) {
+        const ops = await read(opsAt);
+        const img = await shot(`paths_colours_${tag}`);
+        seen = ops.map((o) => ({ id: o.id, hex: o.hex, at: o.at.length, seen: +near(img, o.hex, o.at).toFixed(2) }));
+        if (ok(seen) || Date.now() - t0 > 10000) return seen;
+      }
     };
     const normal = await coloursSeen("normal");
     check("the view: each operation's path drawn in its own swatch colour, where its path is", normal.length >= 3 && normal.filter((o) => o.at >= 3).every((o) => o.seen >= 0.5), JSON.stringify(normal));
@@ -2156,7 +2198,7 @@ try {
     await settled();
     await read("window.__marcam.setView('top', {})");
     await sleep(1500);
-    const added = await coloursSeen("added");
+    const added = await coloursSeen("added", (a) => a.length === normal.length + 1 && a.filter((o) => o.at >= 3 && o.id !== "op3").length > 0 && Math.max(...a.filter((o) => o.id === "op3" || !normal.some((n) => n.id === o.id)).map((o) => o.seen)) >= 0.5 && a.filter((o) => o.at >= 3 && o.id !== "op3" && normal.some((n) => n.id === o.id)).every((o) => o.seen >= 0.5));
     const tools = await read("[...new Set(window.__marcam.state.tree.doc.setups[0].operations.map((o) => o.tool))].length");
     // (the copy goes in after its original: the id that is new)
     const copyOf = await read(`window.__marcam.state.tree.doc.setups[0].operations.map((o) => o.id).find((id) => !${JSON.stringify(idsBefore)}.includes(id))`);
@@ -2198,14 +2240,15 @@ try {
     check("the view: the pocket's step-down changed: its new path drawn (no hide/show); its colour changed: drawn in it at once",
       s1 > s0 && (drawn.still >= 2 * (s1 - 2) * 0.5 || drawn.playback > 0) && pocket?.hex === "#ff00ff" && pocket.seen >= 0.5, JSON.stringify({ s0, s1, drawn, pocket, sw }));
     await clean("the paths in their colours");
-    // the carried piece: a solid (as the setup before's simulation), no stripes of edges
+    // the carried piece: drawn as the stock is (Mar, 2026-12-13: see-through, its outline), no
+    // stripes of edges
     await read("(() => { for (const [id, v] of [['treeAddKind', 'vise'], ['treeAddFrom', 'carry']]) { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } return true; })()");
     await click("#treeAddSetup");
     await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried)"), "the carried piece", 120000 * SLACK).catch(() => {});
     await settled();
     await read("window.__marcam.setView('iso', {})");
     await sleep(1500);
-    const box = await read("(() => { const v = window.__marcam.state.three; const g = v.groups.stock; const b = new v.THREE.Box3().setFromObject(g); const r = v.renderer.domElement.getBoundingClientRect(); let lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const q = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = r.left + (q.x + 1) / 2 * r.width, sy = r.top + (1 - q.y) / 2 * r.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return { lo, hi, edges: g.children.some((o) => o.children.some((c) => c.isLineSegments)), opaque: g.children.every((o) => o.children.every((c) => !c.material?.transparent)) }; })()");
+    const box = await read("(() => { const v = window.__marcam.state.three; const g = v.groups.stock; const b = new v.THREE.Box3().setFromObject(g); const r = v.renderer.domElement.getBoundingClientRect(); let lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const q = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = r.left + (q.x + 1) / 2 * r.width, sy = r.top + (1 - q.y) / 2 * r.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return { lo, hi, edges: g.children.some((o) => o.children.some((c) => c.isLineSegments)), seeThrough: g.children.filter((o) => !o.userData.guide).every((o) => o.children.every((c) => c.isLineSegments || (c.material?.transparent && c.material.opacity < 1))) }; })()");
     const pimg = await shot("carried_piece_solid");
     // the middle of its outline: covered (not the background), and few sharp light/dark
     // alternations along rows (stripes of edge lines)
@@ -2227,7 +2270,7 @@ try {
         prev = l;
       }
     }
-    check("the carried piece: drawn solid (opaque, no edge lines), no stripes across it", !box.edges && box.opaque && covered > n * 0.9 && flips < steps * 0.05, JSON.stringify({ edges: box.edges, opaque: box.opaque, covered, n, flips, steps }));
+    check("the carried piece: drawn as the stock is (see-through, its outline), no stripes across it", box.edges && box.seeThrough && covered > n * 0.9 && flips < steps * 0.05, JSON.stringify({ edges: box.edges, seeThrough: box.seeThrough, covered, n, flips, steps }));
     // the setup's type, from its icon cards at the top of its details (Mar: "just move up the
     // icon based one"): for the carried setup, the
     // plate's first (a part, operations), and a setup with no part
@@ -2344,7 +2387,7 @@ try {
     const onSlot = await blueNear(20, 8), inPocket = await blueNear(44, 24);
     check("a custom toolpath: its path on the screen (its cuts drawn at the slot and in the pocket)", onSlot > 3 && inPocket > 3, JSON.stringify({ onSlot, inPocket, view: vr }));
     // (its program's rows: the estimated time and the verifier's, for the program it is in)
-    const rows = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { time: t.filter((x) => /^Estimated time: /.test(x)).sort((a, b) => a.length - b.length)[0] || '', verifier: t.find((x) => /^Verifier: /.test(x)) || '', tree: [...document.querySelectorAll('#tree .tree-op')].map((e) => e.textContent).find((x) => /Custom/.test(x))?.replace(/\\s+/g, ' ').slice(0, 80) || '' }; })()`);
+    const rows = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { time: t.filter((x) => /^Estimated time: /.test(x)).sort((a, b) => a.length - b.length)[0] || '', verifier: t.find((x) => /^Verifier: /.test(x)) || '', tree: [...document.querySelectorAll('#tree .tree-op')].map((e) => e.textContent).find((x) => /Custom/.test(x))?.replace(/\\s+/g, ' ').slice(0, 80) || '' }; })()`);
     check("a custom toolpath: its estimated time and the verifier's line shown, its time in the tree", /Estimated time: .*\d/.test(rows.time) && /Verifier: /.test(rows.verifier) && /\d+ (s|min)/.test(rows.tree), JSON.stringify(rows));
     // simulated: the stock as the program leaves it, on the screen (the view's Simulated stock
     // toggle on, as a person does)
@@ -2418,9 +2461,24 @@ try {
     await click(`#tree .tree-op[data-op="${op?.id}"] [data-act=eye]`);
     await settled();
     const at = pts.map(([x, y]) => { let n = 0; for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) { const q = shown.at(Math.round(x + dx), Math.round(y + dy)), w = hidden.at(Math.round(x + dx), Math.round(y + dy)); if (q && w && Math.abs(q[0] - w[0]) + Math.abs(q[1] - w[1]) + Math.abs(q[2] - w[2]) > 60) n++; } return n; });
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     check("facing ticked \"clear to stock\" and \"outward only\" (clicks, no typing): its path out at all four corners of the block, round the dome, no gouge",
       op?.type === "face" && op.clear_to_stock === true && op.outward_only === true && at.every((n) => n >= 4) && (!res.gouge || /deepest 0\.0+ mm/.test(res.gouge)) && !res.red.length && !res.error, JSON.stringify({ op: op && { clear: op.clear_to_stock, outward: op.outward_only, depth: op.depth }, at, res }));
+    // (survey item 27) Links in its form, retract at first; stay_down: planned again, fewer
+    // lifts to the safe height (hops over the dome instead), the same clean result
+    const lifts = `(() => { const st = window.__marcam.state; const k = st.result.programs.findIndex((p) => (p.toolpath?.ops || []).some((o) => o.id === st.tree.selected)); const g = (st.result.programs[k]?.gcode || '').split(String.fromCharCode(10)); let z = null, up = 0; for (const l of g) { const c = l.split('(')[0]; const m = c.match(/Z(-?[0-9.]+)/); if (m) { if (/^G0 /.test(c) && z !== null && +m[1] > z + 2) up++; z = +m[1]; } } return up; })()`;
+    const up0 = await read(lifts);
+    const lk = await read(`(() => { const e = document.querySelector('#opForm [name=link]'); return e ? { value: e.value, options: [...e.options].map((o) => o.textContent.trim()) } : null; })()`);
+    await read(`(() => { const e = document.querySelector('#opForm [name=link]'); if (!e) return false; e.scrollIntoView({ block: 'center' }); e.value = 'stay_down'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await waitFor(() => read("(() => { const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); return s.operations.find((o) => o.id === st.tree.selected)?.link === 'stay_down'; })()"), "links stay_down", 20000).catch(() => {});
+    await sleep(1500);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 120000 * SLACK).catch(() => {});
+    await settled();
+    const up1 = await read(lifts);
+    const res2 = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("facing_clear_to_stock_stay_down");
+    check("Links: in facing's form, retract or stay_down, retract at first; stay_down: fewer lifts to the safe height, no gouge, the NC clean",
+      !!lk && lk.value === "retract" && lk.options.join() === "retract,stay_down" && up1 < up0 && (!res2.gouge || /deepest 0\.0+ mm/.test(res2.gouge)) && (!res2.verifier || /0 issues/.test(res2.verifier)) && !res2.red.length && !res2.error, JSON.stringify({ lk, up0, up1, res2 }));
     // (Mar) the stock's outline: a view toggle, on by default; off, the block is not drawn
     // (the view changes), on again, it is back
     await read("window.__marcam.setView('iso', {})");
@@ -2482,7 +2540,7 @@ try {
     await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     await settled();
-    const rr = await read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'rotary_rough'); const g = document.getElementById('gcode').value; const fs = [...g.matchAll(/F(\\d+(?:\\.\\d+)?)/g)].map((m) => +m[1]); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { feed: op?.feed, fast: fs.filter((f) => f > (op?.feed || 1e9) * 1.01 && f <= 2000).length, feeds: fs.length, time: t.filter((x) => /^Estimated time: /.test(x)).sort((a, b) => a.length - b.length)[0] || '', tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const rr = await read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'rotary_rough'); const g = document.getElementById('gcode').value; const fs = [...g.matchAll(/F(\\d+(?:\\.\\d+)?)/g)].map((m) => +m[1]); const t = ${SUMMARY_LINES}; return { feed: op?.feed, fast: fs.filter((f) => f > (op?.feed || 1e9) * 1.01 && f <= 2000).length, feeds: fs.length, time: t.filter((x) => /^Estimated time: /.test(x)).sort((a, b) => a.length - b.length)[0] || '', tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rough_flat_piece");
     check("rotary roughing round a flat carried piece: planned clean, its time shown, the air round it crossed at a feed above its own (in its G-code)",
       rr.fast > 20 && rr.feeds > rr.fast && /Estimated time: .*\d/.test(rr.time) && rr.tabs.some((x) => /OK/.test(x)) && !rr.error, JSON.stringify(rr));
@@ -2597,7 +2655,7 @@ try {
     await drag(simB.at, simB.at, 1);
     await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the simulation", 180000 * SLACK).catch(() => {});
     await settled();
-    const ov = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const sim = window.__marcam.state.sim?.stocks?.[0]; return { summary: t.filter((x) => /^Simulated stock:/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gc: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', cells: sim?.gouge_cells ?? null, red: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent) }; })()`);
+    const ov = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const sim = window.__marcam.state.sim?.stocks?.[0]; return { summary: t.filter((x) => /^Simulated stock:/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gc: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', cells: sim?.gouge_cells ?? null, red: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent) }; })()`);
     await shot("overhang_sim");
     check("under an overhang: a ball finish beside the ledges, simulated: no gouge said (0 cells, under 0.02 mm), none in red, the gouge check's too",
       +((ov.summary.match(/deepest gouge ([\d.]+) mm/) || [])[1] ?? 9) < 0.02 && ov.cells === 0 && !/gouge/i.test(ov.red) && /deepest 0\.0[0-1]\d* mm/.test(ov.gc) && ov.tabs.some((x) => /OK/.test(x)), JSON.stringify(ov));
@@ -2651,7 +2709,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const rr = await read(`(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_rough'); const all = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' '); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { rest: op?.rest === true, along: /rest roughing [([]along X[)\\]]/.test(all), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const rr = await read(`(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_rough'); const all = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' '); const t = ${SUMMARY_LINES}; return { rest: op?.rest === true, along: /rest roughing [([]along X[)\\]]/.test(all), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rest_roughing");
     check("rotary rest roughing after indexed roughing (rest ticked by a click): planned along X where stock is left, clean (no verifier issue, no gouge)",
       rr.rest && rr.along && rr.tabs.length && rr.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(rr.verifier) && (!rr.gouge || /deepest 0\.0[0-1]\d* mm/.test(rr.gouge)) && !rr.error, JSON.stringify(rr));
@@ -2673,7 +2731,7 @@ try {
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const after = await read(restCode);
-    const rb = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const rb = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rest_roughing_max_bite");
     check("rest roughing: its Max bite empty, folded under More (nothing new in the form), the limit worked out (1.5 x the 3.175 tool's normal bite: a ball's 5.94, a flat's 7.56); typed in there (0.3 mm3/mm): passes in two where over it, clean",
       folded && before.maxBite === null && before.limit === (before.ball ? "5.94" : "7.56") && after.maxBite === 0.3 && after.limit === "0.30" && after.lines > before.lines && rb.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(rb.verifier) && (!rb.gouge || /deepest 0\.0[0-1]\d* mm/.test(rb.gouge)) && !rb.error, JSON.stringify({ folded, before, after, rb }));
@@ -2719,7 +2777,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const parallelState = `(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_parallel'); const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { pattern: op?.pattern, ...(() => { let x = null, a = null, xa = 0, aOnly = 0; for (const l of g) { if (!/^G1 /.test(l)) { const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); if (mx) x = +mx[1]; if (ma) a = +ma[1]; continue; } const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a; if (nx !== x && na !== a) xa++; else if (nx === x && na !== a) aOnly++; x = nx; a = na; } return { xa, aOnly }; })(), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
+    const parallelState = `(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_parallel'); const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); const t = ${SUMMARY_LINES}; return { pattern: op?.pattern, ...(() => { let x = null, a = null, xa = 0, aOnly = 0; for (const l of g) { if (!/^G1 /.test(l)) { const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); if (mx) x = +mx[1]; if (ma) a = +ma[1]; continue; } const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a; if (nx !== x && na !== a) xa++; else if (nx === x && na !== a) aOnly++; x = nx; a = na; } return { xa, aOnly }; })(), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
     const okPlan = (r) => r.tabs.length && r.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(r.verifier) && (!r.gouge || /deepest 0[.]0[0-1][0-9]* mm/.test(r.gouge)) && !r.error;
     const spiral = await read(parallelState);
     await shot("rotary_parallel_spiral");
@@ -2803,7 +2861,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const flowState = `(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
+    const flowState = `(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
     const flow = await read(flowState);
     await shot("rotary_flowline");
     check("rotary flowline, offered in the menu and picked with a ball on the finned hub: its channels followed round (A and X together), a plunge a channel, clean",
@@ -3089,7 +3147,7 @@ try {
     // (the tool's number and its options' note aside: the moves)
     const movesOf = (g) => g.split("\n").map((l) => l.split("(")[0].trim()).filter((l) => /^(G0|G1)\b/.test(l));
     const whole = movesOf(await gcode());
-    const said = () => read(`(() => { const vis = ${VISIBLE}; const i = document.getElementById('surfInfo'); const text = i && vis(i) ? i.textContent : ''; const num = (re) => { const m = re.exec(text); return m ? +m[1].replace(/,/g, '') : 0; }; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_flowline'); const ids = (op.geometry || []).flatMap((g) => g.ids || []); const e = document.getElementById('error'); const t = [...document.querySelectorAll('#summary *')].filter((x) => vis(x)).map((x) => x.textContent.trim()); return { picked: num(/^([0-9,]+) of/), of: num(/of ([0-9,]+) tri/), patches: num(/([0-9,]+) patches/), painted: ids.filter((x) => x.startsWith('tri:')).length, id: ids.find((x) => x.startsWith('tri:')) || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(e) ? e.textContent : '' }; })()`);
+    const said = () => read(`(() => { const vis = ${VISIBLE}; const i = document.getElementById('surfInfo'); const text = i && vis(i) ? i.textContent : ''; const num = (re) => { const m = re.exec(text); return m ? +m[1].replace(/,/g, '') : 0; }; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_flowline'); const ids = (op.geometry || []).flatMap((g) => g.ids || []); const e = document.getElementById('error'); const t = ${SUMMARY_LINES}; return { picked: num(/^([0-9,]+) of/), of: num(/of ([0-9,]+) tri/), patches: num(/([0-9,]+) patches/), painted: ids.filter((x) => x.startsWith('tri:')).length, id: ids.find((x) => x.startsWith('tri:')) || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(e) ? e.textContent : '' }; })()`);
     await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
     const toolsSeen = await waitFor(() => where("#surfTools [data-surf=patches]"), "the surface tools", 15000).catch(() => null);
     await click("#surfTools [data-surf=patches]");
@@ -3221,7 +3279,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && na === a && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rotary_wall");
     check("rotary wall finishing, offered in the menu and picked with a ball on the finned hub: waterlines on the fins' faces along their twist (A and X together), clean",
       offeredW && wallR.xa > 200 && wallR.plunges >= 8 && wallR.tabs.length && wallR.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallR.verifier) && (!wallR.gouge || /deepest 0[.]0[0-1][0-9]* mm/.test(wallR.gouge)) && !wallR.error, JSON.stringify({ offeredW, wallR }));
@@ -3275,10 +3333,30 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rotary_deburr");
     check("rotary deburr, offered in the menu and picked with the 90° V-bit on the finned hub: the fins' top edges followed (X and A together), clean",
       offeredW && wallR.xa > 50 && wallR.plunges >= 4 && wallR.tabs.length && wallR.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallR.verifier) && !wallR.error, JSON.stringify({ offeredW, wallR }));
+    // (survey item 7) Order in its form, nearest at first; tour: the same edges, planned again, clean
+    // (an advanced field: under the form's More, as the UI overhaul put those, and a choice of two
+    // shown as its segmented control, its select hidden; full-31: read as not shown)
+    await openMore("opEditor");
+    // (full-31: below the form's fold, read as not shown) brought into view first
+    await read(`(() => { const e = document.querySelector('#opForm [name=order]'); (e?.__seg || e)?.scrollIntoView({ block: 'center' }); return true; })()`);
+    await sleep(300);
+    const ord = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=order]'); return { shown: !!e && vis(e.__seg || e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    await read(`document.querySelector('#opForm [name=order]')?.scrollIntoView({ block: 'center' }), true`);
+    await read(`(() => { const e = document.querySelector('#opForm [name=order]'); if (!e) return false; e.value = 'tour'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_deburr')?.order === 'tour'"), "order tour", 20000).catch(() => {});
+    await sleep(1500);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    // (plunges: straight down, X and A still; full-31: a run cut the other way in the tour, down
+    // the fin's edge as A turns, was counted as thousands of them)
+    const wallT = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && na === a && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("rotary_deburr_tour");
+    check("Order: in rotary deburr's form, nearest or tour, nearest at first; tour: the same edges followed, clean",
+      ord.shown && ord.value === "nearest" && ord.options.join() === "nearest,tour" && wallT.plunges === wallR.plunges && wallT.xa > 50 && wallT.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallT.verifier) && !wallT.error, JSON.stringify({ ord, wallT }));
     await clean("rotary deburr");
   }
   // ---------------------------------------------------------------- rotary pocket roughing (4-axis simultaneous)
@@ -3323,7 +3401,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rotary_pocket");
     // its stock simulated, as a person turns it on
     await click(".view-toggles button[title^='Simulated stock']");
@@ -3408,6 +3486,7 @@ try {
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
       await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
     }
+    await openIssues();
     const heavy = await waitFor(() => read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('heavyBites'); return e && vis(e) ? e.textContent : ''; })()`), "the overload warning", 300000 * SLACK).catch(() => "");
     await shot("overloaded");
     check("a ball finish straight into the bar, its stock simulated: said to be overloaded (more than 2x its tool's normal bite, with how many moves and the worst), on the screen",
@@ -3950,6 +4029,7 @@ try {
     await waitFor(() => read("!!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), "the near-miss project", 180000 * SLACK).catch(() => {});
     await settled();
     const holder = () => read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('holderCheck'); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const c = getComputedStyle(e); return { shown: vis(e), cls: e.className, text: e.textContent, bg: c.backgroundColor, fg: c.color }; })()`);
+    await openIssues();
     const before = await holder();
     await click("#tree .tree-op[data-op=op1] .tree-label");
     await settled();
@@ -3976,6 +4056,83 @@ try {
         after && /check: clear/.test(after.text),
       JSON.stringify({ before, near, after }));
     await clean("the holder check's near miss");
+  }
+  // ---------------------------------------------------------------- the warnings and errors bar
+  // (Mar, 2026-12-16: "all the warning boxes to go somewhere else ... at the bottom under an
+  // accordion. Collapsed would have number badges for the number of warnings or errors. When you
+  // expand the accordion, then you can get the list") in light and in dark: a clean pocket, its
+  // bar under the views saying 0 issues; a project with 1 error (its spindle over the machine's) and
+  // 2 warnings (its feed over the cap, the holder's near miss): the badges say so, folded, no box in
+  // the summary or the bar; a click on the bar: every box under it, the limits' entries a click
+  // more, the near miss's link to its place in the playback; a click again: folded
+  if (want("the warnings and errors bar")) {
+    const scheme0 = ["dark", "light"].find((s) => process.argv.includes(`--${s}`)) || "";
+    const openFixture = async (name) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", name)], nodeId });
+      // (its own results: the file opened, every program shown one of its outputs. The page's
+      // startup knob, 1 warning (its feeds over the controller's cap), was still being planned
+      // when the file was given; under load its results landed while the file was read, the page
+      // at rest, and the bar was read off them before the file's own plan came)
+      const own = `(() => { const st = window.__marcam.state; const outs = new Set((st.tree?.doc?.setups || []).flatMap((s) => (s.outputs || []).map((o) => o.name))); return window.__marcam.project?.state?.fileName === ${JSON.stringify(name)} && !!st.result?.programs?.length && st.result.programs.every((p) => outs.has(p.name)); })()`;
+      await waitFor(() => read(`${own} && !document.getElementById('issues').classList.contains('hidden') && !!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'`), `${name} planned`, 180000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // what a person sees of the bar: where it is against the views, its badges and their colours,
+    // the boxes shown in it and in the summary above (shown: not in a folded <details>, whose content
+    // keeps its boxes in Chrome, hidden by content-visibility)
+    const bar = () => read(`(() => { const vis = ${VISIBLE}; const b = document.getElementById('issues'); const r = b.getBoundingClientRect(); const v = document.getElementById('views').getBoundingClientRect(); const probe = (c) => { const d = document.createElement('div'); d.style.background = c; document.body.appendChild(d); const x = getComputedStyle(d).backgroundColor; d.remove(); return x; }; const badge = (id) => { const e = document.getElementById(id); return e && vis(e) ? { text: e.textContent.trim(), bg: getComputedStyle(e).backgroundColor } : null; }; const seen = (e) => e.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true }) && vis(e); const boxes = (root) => [...document.querySelectorAll(root + ' .issues, ' + root + ' .limits, ' + root + ' .error')].filter(seen).map((e) => (e.querySelector('summary') || e).textContent.trim().slice(0, 140)); return { shown: vis(b.querySelector('summary')), open: b.open, below: r.top >= v.bottom - 1, h: Math.round(r.height), title: b.querySelector('summary').textContent.trim(), errors: badge('issuesErrors'), warnings: badge('issuesWarnings'), none: badge('issuesNone'), badBg: probe('var(--bad-bg)'), warnBg: probe('var(--warn-bg)'), okBg: probe('var(--ok-bg)'), inBar: boxes('#issuesList'), inSummary: boxes('#summary'), time: vis(document.getElementById('timeEst')), view: Math.round(document.getElementById('view3d').getBoundingClientRect().height) }; })()`);
+    // (a check failed on its badges: what the bar holds, read folded as it is, and whose results
+    // they are; once "1 warning" on the clean pocket under load, its text not known)
+    const barSaid = () => read("(() => { const st = window.__marcam.state; const p = st.result?.programs?.[st.tab]; return { file: window.__marcam.project?.state?.fileName ?? null, program: p?.name ?? null, busy: document.body.dataset.state === 'busy', said: [...document.querySelectorAll('#issuesList > *')].map((e) => e.textContent.replace(/\\s+/g, ' ').trim().slice(0, 300)).filter(Boolean) }; })()");
+    const bgs = {};
+    for (const scheme of ["light", "dark"]) {
+      await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      // a clean pocket: 0 issues, folded
+      await openFixture("near_miss.marcam.toml");
+      const ok = await bar();
+      const okPass = ok.shown && !ok.open && ok.below && ok.h < 40 && ok.none?.text === "0 issues" && ok.none.bg === ok.okBg && !ok.errors && !ok.warnings && !ok.inSummary.length && ok.time;
+      check(`warnings bar (${scheme}): a clean pocket: one slim bar under the views, "0 issues" in green, no box in the summary`,
+        okPass, JSON.stringify(okPass ? ok : { ...ok, ...(await barSaid()) }));
+      // 1 error, 2 warnings
+      await openFixture("warnings_bar.marcam.toml");
+      const c = await bar();
+      await shot(`warnings_bar_${scheme}_collapsed`);
+      const cPass = c.shown && !c.open && c.below && c.h < 40 && c.errors?.text === "1 error" && c.errors.bg === c.badBg && c.warnings?.text === "2 warnings" && c.warnings.bg === c.warnBg && c.badBg !== c.warnBg && !c.none && !c.inBar.length && !c.inSummary.length && c.time;
+      check(`warnings bar (${scheme}): folded, "1 error" in red and "2 warnings" in amber, under the views, slim; no box shown in it or in the summary, the estimated time still up there`,
+        cPass, JSON.stringify(cPass ? c : { ...c, ...(await barSaid()) }));
+      bgs[scheme] = c.errors?.bg;
+      // unfolded with a click
+      await click("#issues > summary");
+      await sleep(400);
+      const e = await bar();
+      check(`warnings bar (${scheme}): a click unfolds it: the verifier's line, the machine limits (2 problems) and the holder's near miss in it, the badges still on its bar, the view shorter by no more than the list`,
+        e.open && e.below && e.inBar.some((t) => /^Verifier: 0 issues/.test(t)) && e.inBar.some((t) => /Machine limits .*: 2 problems/.test(t)) && e.inBar.some((t) => /Holder\/shank check: no collision, but .* within 0\.5 mm/.test(t)) && e.errors?.text === "1 error" && e.warnings?.text === "2 warnings" && !e.inSummary.length, JSON.stringify(e));
+      await click("#limits > summary");
+      await sleep(300);
+      const items = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#limits li')].filter((e) => { e.scrollIntoView({ block: 'nearest' }); return vis(e); }).map((e) => e.textContent.trim()); })()`);
+      await shot(`warnings_bar_${scheme}_expanded`);
+      check(`warnings bar (${scheme}): the limits unfolded: the spindle's error and the feed's warning, each its line`,
+        items.length === 2 && items.some((t) => /^error: spindle 40000 rpm/.test(t)) && items.some((t) => /^warning: .*F30000/.test(t)), JSON.stringify(items));
+      // the near miss's link: the playback at that move
+      const link = await read("(() => { const a = document.querySelector('#issuesList #holderCheck a.jump'); return a ? +a.dataset.move : null; })()");
+      if (link != null) await click("#issuesList #holderCheck a.jump");
+      const at = link == null ? null : await waitFor(() => read(`(() => { const m = window.__marcam.machining.state; const s = m.session; if (!s || !s.moves || m.busy || !m.expanded || !m.pos) return null; return s.moves[m.pos - 1] >= ${link} && (m.pos < 2 || s.moves[m.pos - 2] < ${link}) ? m.pos : null; })()`), "the playback at the near miss", 120000 * SLACK).catch(() => null);
+      check(`warnings bar (${scheme}): the near miss's line, a link in the bar: the playback at its first move`, link != null && !!at, JSON.stringify({ link, at }));
+      // folded again
+      await click("#issues > summary");
+      await sleep(400);
+      const f = await bar();
+      check(`warnings bar (${scheme}): a click again folds it: the badges alone, no box shown`, !f.open && f.h < 40 && f.errors?.text === "1 error" && f.warnings?.text === "2 warnings" && !f.inBar.length && !f.inSummary.length, JSON.stringify(f));
+    }
+    check("warnings bar: its badges in the dark scheme's colours there, not the light's", !!bgs.light && !!bgs.dark && bgs.light !== bgs.dark, JSON.stringify(bgs));
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme0 }] });
+    await clean("the warnings and errors bar");
   }
   // ---------------------------------------------------------------- a tool's reach on the stock as cut
   // (Mar: "your checks on effective tool length are too aggressive": a ball's flutes against the
@@ -4031,6 +4188,7 @@ try {
     await settled();
     await waitFor(() => read("!!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
+    await openIssues();
     const short = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('holderCheck'); if (e?.tagName === 'DETAILS') e.open = true; const n = e?.querySelector('.holder-need'); n?.scrollIntoView({ block: 'center' }); const d = JSON.parse(document.getElementById('job').value); return { head: e?.querySelector('summary')?.textContent || e?.textContent || '', cls: e?.className || '', need: n?.textContent || '', shown: !!n && vis(n), tool: d.tools[d.tools.length - 1], error: document.getElementById('error')?.textContent || '' }; })()`);
     await shot("tool_reach");
     check("a new ball typed with its flutes, shank and stickout: planned all the same, what its flutes are short for in red by operation, with the flute length that clears it",
@@ -4406,7 +4564,10 @@ try {
       await sleep(300);
     }
     const keep = await read("document.querySelector('#opForm [name=x_range]').value");
-    await read("document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }), true");
+    // (full-31: Advanced still folded, the field below the form's fold: the click landed on
+    // Advanced's title and nothing was typed) Advanced open, the field brought into view
+    await read("(() => { const d = document.getElementById('opAdvanced'); if (d) d.open = true; document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(300);
     await typeInto("#opForm [name=x_range]", "59.6 69.6");
     const offPart = await waitFor(() => read(`(() => { const vis = ${VISIBLE}; for (const e of document.querySelectorAll('body *')) if (!e.children.length && vis(e) && /is off the part, at/.test(e.textContent)) return e.textContent.trim(); return null; })()`), "said to be off the part", 60000).catch(() => null);
     check("its X range typed off the part: \"its X range 59.6 to 69.6 is off the part, at ... to ...\" on the screen, nothing of flutes", !!offPart && /X range 59\.6 to 69\.6 is off the part, at -?[0-9.]+ to -?[0-9.]+/.test(offPart) && !/flute/.test(offPart), offPart || "nothing said");
@@ -4425,7 +4586,8 @@ try {
       const vis = ${VISIBLE};
       const st = window.__marcam.state, g = window.__marcam.partingHandles.state;
       const f = document.getElementById('opForm');
-      const val = (n) => { const e = f?.elements[n]; return e && vis(e) && !e.closest('#opAdvanced') && !e.closest('#opMore') ? e.value : null; };
+      // (a choice of 2 to 4 shown as its segmented control since the UI overhaul, its select hidden)
+      const val = (n) => { const e = f?.elements[n]; return e && vis(e.__seg || e) && !e.closest('#opAdvanced') && !e.closest('#opMore') ? e.value : null; };
       let lo = Infinity, hi = -Infinity, deep = Infinity;
       for (const p of st.result?.programs || []) { let on = false, x = null, z = null; for (const l of String(p.gcode || '').split('\\n')) { if (/^\\(---/.test(l)) on = /parting at X/.test(l); if (!on) continue; const X = /X(-?[0-9.]+)/.exec(l), Z = /Z(-?[0-9.]+)/.exec(l); if (X) x = +X[1]; if (Z) z = +Z[1]; if (x != null && z != null && z < st.three.bounds.R - 0.5) { lo = Math.min(lo, x); hi = Math.max(hi, x); deep = Math.min(deep, z); } } }
       return { x: val('x'), side: val('side'), stop: val('stop_radius'), shown: !!g.root?.visible, line: g.ring ? +g.ring.position.x.toFixed(2) : null, neck: g.neck ? +g.neck.scale.y.toFixed(2) : null, band: g.now ? [g.now.lo, g.now.hi].map((v) => +v.toFixed(2)) : null, cuts: [lo, hi, deep].map((v) => +v.toFixed(2)), marks: (g.marks || []).filter((m) => m.visible).map((m) => +m.position.x.toFixed(2)), at: ['x', 'stop_radius'].map((k) => window.__marcam.partingHandles.screenOf(k)) };
@@ -4492,6 +4654,7 @@ try {
     const q6 = await parts();
     check("its X typed: the line and the cuts there", Math.abs(q6.line - (q2.marks[0] + 4)) < 0.01 && Math.abs(q6.cuts[1] - (q6.line - 1.59)) < 0.05, JSON.stringify(q6));
     // (4 mm into the part, its fins: said in red, by name, the program's tab no longer OK)
+    await openIssues();
     const into = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('gougeErrors'); const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); return { said: e && vis(e) ? e.textContent.trim() : '', tab: t?.textContent || '' }; })()`);
     check("the parting 4 mm into the part: said in red which operation cuts how deep into it and where, the tab not OK", /Cuts into the part: op2 parting cuts [0-9.]+ mm into the part, at X -/.test(into.said) && /issue/.test(into.tab), JSON.stringify(into));
     await typeInto("#opForm [name=x]", String(q2.marks[0]));
@@ -4759,6 +4922,103 @@ try {
       check("facing the walls: Y varies along the passes with A (many Y values, over a millimetre)", r.yDistinct > 50 && r.ySpan > 1 && r.aSpan > 30, JSON.stringify(r));
       await clean("flowline facing the walls plans");
     }
+  }
+  // (Mar, 2026-12-17: "An operation should never overmachine into a region thats not picked") the
+  // op test impeller with only its hub picked for the rotary flowline
+  // (tests/fixtures/picks_strict/impeller_hub.marcam), opened as a person opens a project: the
+  // passes end clear of the end shoulder at X -11 (the 2 mm ball's side 0.02 mm off it, its tip no
+  // lower in X than -9.98), not touching it: until 2026-12-17 they ran to -9.9999, and each lift
+  // and plunge there rubbed the shoulder's wall
+  if (want("flowline stays on the picked hub")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "picks_strict", "impeller_hub.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("/picks_strict_hub/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+    await settled();
+    await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+    const r = await read(`(() => {
+      const M = window.__marcam; const res = M.state.result;
+      const g = (res?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10));
+      const xs = [];
+      let mode = 0;
+      for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0].split(';')[0].toUpperCase(); const gm = /G0*([0-3])(?![0-9])/.exec(c); if (gm) mode = +gm[1]; if (mode === 0) continue; const m = /X(-?[0-9.]+)/.exec(c); if (m) xs.push(+m[1]); }
+      const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_flowline');
+      const e = document.getElementById('error');
+      return { error: e && e.offsetParent ? e.textContent.slice(0, 160) : '', programs: res?.programs?.length || 0, feeds: xs.length, minX: xs.length ? Math.min(...xs) : null, picked: (op?.geometry || []).flatMap((g) => g.ids || []) };
+    })()`);
+    await shot("flowline_hub_picked");
+    check("the op test impeller's flowline with only the hub picked: planned, the hub alone picked", r.programs > 0 && !r.error && r.picked.length === 1 && r.picked[0] === "f5e43e8a0", JSON.stringify(r));
+    check("its passes end clear of the unpicked end shoulder (no feed move past X -9.98, and they reach to -9.9)", r.minX !== null && r.minX >= -9.9805 && r.minX <= -9.9, JSON.stringify(r));
+    await clean("flowline stays on the picked hub");
+  }
+  // A rotary wall finishing with only the op test impeller's hub picked, upright over the axis
+  // (tests/fixtures/picks_strict/impeller_wall_hub.marcam): the hub has no wall to follow, so it
+  // cuts nothing and says so; until 2026-12-18 all of its 1640 poses on the part were on the
+  // unpicked blade walls, up to 3.05 mm from the hub
+  if (want("rotary wall keeps off unpicked walls")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "picks_strict", "impeller_wall_hub.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("/picks_strict_wall_hub/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+    await settled();
+    await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+    const r = await read(`(() => {
+      const res = window.__marcam.state.result;
+      const g = (res?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10));
+      let mode = 0, feeds = 0;
+      for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0].split(';')[0].toUpperCase(); const gm = /G0*([0-3])(?![0-9])/.exec(c); if (gm) mode = +gm[1]; if (mode !== 0 && /[XYZA]-?[0-9.]/.test(c)) feeds++; }
+      const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_wall');
+      const warns = (res?.programs || []).flatMap((p) => p.warnings || []);
+      const e = document.getElementById('error');
+      return { error: e && e.offsetParent ? e.textContent.slice(0, 160) : '', programs: res?.programs?.length || 0, feeds, faces: op?.faces || [], said: warns.filter((w) => /no wall of the picked faces/.test(w)).length, bar: /no wall of the picked faces/.test(document.body.innerText) };
+    })()`);
+    await shot("rotary_wall_hub_picked");
+    check("the op test impeller's rotary wall with only the hub picked, upright: planned, the hub alone picked", r.programs > 0 && !r.error && r.faces.length === 1 && r.faces[0] === "f5e43e8a0", JSON.stringify(r));
+    check("it cuts nothing (no feed move: no wall of the picks to follow) and says why", r.feeds === 0 && r.said > 0, JSON.stringify(r));
+    await clean("rotary wall keeps off unpicked walls");
+  }
+  // A rotary parallel finishing with only op_sculpt's revolved band picked
+  // (tests/fixtures/picks_strict/sculpt_parallel.marcam: setup 2's op6 alone, X -19 to -10): its
+  // passes stay clear of the shoulder beyond the band. Until 2026-12-18 414 of its feed moves were
+  // at X -10, the band's end, the ball's side against the shoulder there (9 poses 2.65 mm onto
+  // it); now 64, and the end ring is cut held off the wall, just short of X -10.02 (157 feed moves
+  // between X -10.15 and -10.02, 20 before)
+  if (want("rotary parallel stays on the picks")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "picks_strict", "sculpt_parallel.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("/picks_strict_sculpt_parallel/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+    await settled();
+    await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+    const r = await read(`(() => {
+      const res = window.__marcam.state.result;
+      const g = (res?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10));
+      let mode = 0, feeds = 0, atEnd = 0, held = 0;
+      for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0].split(';')[0].toUpperCase(); const gm = /G0*([0-3])(?![0-9])/.exec(c); if (gm) mode = +gm[1]; if (mode === 0) continue; const m = /X(-?[0-9.]+)/.exec(c); if (m) { feeds++; if (+m[1] >= -10.02) atEnd++; else if (+m[1] > -10.15) held++; } }
+      const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_parallel');
+      const e = document.getElementById('error');
+      return { error: e && e.offsetParent ? e.textContent.slice(0, 160) : '', programs: res?.programs?.length || 0, feeds, atEnd, held, picked: (op?.geometry || []).flatMap((g) => g.ids || []) };
+    })()`);
+    await shot("rotary_parallel_band_picked");
+    check("op_sculpt's rotary parallel with only the revolved band picked: planned, the band alone picked", r.programs > 0 && !r.error && r.picked.length === 1 && r.picked[0] === "f47eb9e68", JSON.stringify(r));
+    check("its passes cut the band (over 3000 feed moves) and few at X -10, where the ball's side met the shoulder (64 now, 414 before)", r.feeds > 3000 && r.atEnd <= 150, JSON.stringify(r));
+    check("the end ring is still cut, held off the wall just short of it (over 100 feed moves between X -10.15 and -10.02: 157 now, 20 before)", r.held > 100, JSON.stringify(r));
+    await clean("rotary parallel stays on the picks");
   }
   if (want("planning in step across the workers")) {
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
@@ -5254,6 +5514,78 @@ try {
       await clean("the impeller's material left");
     }
   }
+  // ---------------------------------------------------------------- setup order: drag a setup's line
+  // (Mar: drag and drop to reorder the setups) the plate with three setups, 2 continuing from 1, 3
+  // independent: 3's line pressed and dragged with the real mouse onto 2's upper half; the drop
+  // line, then the order in the tree and the project; 2 keeps carrying from 1; Undo; then 2
+  // dragged above 1 (it carries from it): nothing moves, and the screen says so
+  if (want("setup order: drag a setup's line")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    for (const own of [false, true]) {
+      if (own) await read("(() => { const e = document.getElementById('treeAddFrom'); e.value = 'own'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      // (added at once, no dialog)
+      const had = await read("document.querySelectorAll('#tree .tree-setup').length");
+      await click("#treeAddSetup");
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-setup').length > ${had}`), "the setup added", 120000 * SLACK);
+      await settled();
+    }
+    const order = () => read("[...document.querySelectorAll('#tree .tree-setup')].map((e) => e.dataset.setup)");
+    const job = () => read("JSON.parse(document.getElementById('job').value).setups.map((s) => ({ id: s.id, ops: s.operations.length, shape: s.stock?.shape, from: s.stock?.from || null }))");
+    const ids = await order();
+    const start = await job();
+    // the middle of a setup's line, in its empty part (right of its words), as the mouse goes
+    const lineAt = (id, frac) => read(`(() => { const h = document.querySelector('#tree .tree-setup[data-setup="${id}"] > .tree-setuphead'); h.scrollIntoView({ block: 'nearest' }); const r = h.getBoundingClientRect(); let right = r.right - 6; for (const b of h.querySelectorAll('button')) { const q = b.getBoundingClientRect(); if (q.width && q.left > r.left + r.width / 2) right = Math.min(right, q.left - 6); } let words = r.left; for (const e of h.querySelectorAll('.tree-label, .muted')) for (const rr of e.getClientRects()) words = Math.max(words, rr.right); return [Math.round((words + right) / 2), Math.round(r.top + r.height * ${frac})]; })()`);
+    // a drag as the mouse does it: the press, moves, the drop; the browser's own drag (intercepted
+    // by the test browser, as a headless one has no window to drag in) goes on over the drop line
+    const dragLine = async (from, to) => {
+      const t0 = events.length;
+      await S("Input.setInterceptDrags", { enabled: true });
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await sleep(50);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", buttons: 1, clickCount: 1 });
+      let data = null;
+      for (let i = 1; i <= 8 && !data; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + i * 3, y: from[1] + i * 3, button: "left", buttons: 1 });
+        await sleep(40);
+        data = events.slice(t0).find((e) => e.method === "Input.dragIntercepted")?.params.data || null;
+      }
+      if (!data) { await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: from[0], y: from[1], button: "left", clickCount: 1 }); await S("Input.setInterceptDrags", { enabled: false }); return { started: false }; }
+      const at = (i) => [from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10];
+      await S("Input.dispatchDragEvent", { type: "dragEnter", x: at(1)[0], y: at(1)[1], data });
+      for (let i = 2; i <= 10; i++) await S("Input.dispatchDragEvent", { type: "dragOver", x: at(i)[0], y: at(i)[1], data });
+      const line = await read("[...document.querySelectorAll('#tree .tree-setup.setup-drop-before, #tree .tree-setup.setup-drop-after')].map((e) => e.dataset.setup + ':' + (e.classList.contains('setup-drop-before') ? 'before' : 'after'))");
+      await shot("setup_drag_line");
+      await S("Input.dispatchDragEvent", { type: "drop", x: to[0], y: to[1], data });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      await S("Input.setInterceptDrags", { enabled: false });
+      return { started: true, line };
+    };
+    check("setup order: three setups to work with, the second continuing from the first, the third independent", ids.length === 3 && start[1].shape === "from_previous" && !start[1].from && start[2].shape !== "from_previous", JSON.stringify(start));
+    const d1 = await dragLine(await lineAt(ids[2], 0.5), await lineAt(ids[1], 0.25));
+    await settled();
+    const moved = await order();
+    const after1 = await job();
+    check("setup order: 3's line dragged with the mouse onto the upper half of 2's: the drop line above 2, then 1, 3, 2 in the tree and in the project, each with its operations and stock, 2 still continuing from 1",
+      d1.started && d1.line.join() === ids[1] + ":before" && moved.join() === [ids[0], ids[2], ids[1]].join() && after1.map((x) => x.id).join() === moved.join() && after1.every((x) => x.ops === start.find((y) => y.id === x.id).ops && x.shape === start.find((y) => y.id === x.id).shape) && after1[2].shape === "from_previous" && (after1[2].from === ids[0]), JSON.stringify({ d1, moved, after1 }));
+    await shot("setup_order_moved");
+    // Undo (the Edit menu's, as a person reaches it)
+    await read("document.getElementById('menuUndo').click(); true");
+    await settled();
+    const undone = await order();
+    check("setup order: Undo puts the setups back as they were", undone.join() === ids.join() && JSON.stringify(await job()) === JSON.stringify(start), JSON.stringify({ undone }));
+    // 2 carries from 1: dragged above it, nothing moves
+    const d2 = await dragLine(await lineAt(ids[1], 0.5), await lineAt(ids[0], 0.25));
+    await settled();
+    const kept = await order();
+    const said = await read("document.getElementById('status')?.textContent || ''");
+    check("setup order: 2 (continuing from 1) dragged above 1: nothing moves, and the screen says why", d2.started && kept.join() === ids.join() && /Not moved/.test(said), JSON.stringify({ d2, kept, said }));
+    await clean("setup order");
+  }
   // ---------------------------------------------------------------- tree rows: the whole row
   // (Mar: "the setup line is hard to click on. you have to click on the bold word only. this
   // is different than the other lines in the tree where you can click anywhere on the row")
@@ -5484,6 +5816,137 @@ try {
       check("the colour bar: an Overcut swatch in fuchsia under its ramp", sw?.text === "Overcut" && /255,\s*0,\s*255/.test(sw?.bg || ""), JSON.stringify(sw));
     }
     await clean("an overcut in fuchsia");
+  }
+  // ---------------------------------------------------------------- the surface finish view
+  // (Mar, 2026-12-17: "a surface roughness estimate similar to material left. so you can visualize the
+  // expected surface finish based on the actual tool paths") its button in the view's toolbar: the
+  // stock in the legend's colours (the scallop's bins), the legend beside it, Material left off; the
+  // knob, then Mar's impeller (when it is beside the checkout). With the GPU (MARCAM_E2E_GPU=1).
+  if (want("the surface finish view")) {
+    const soft = await softDrawn();
+    const FIN = ["#2b6cb0", "#14a3c7", "#4caf50", "#e5c22e", "#f08a24", "#d0312d", "#5a5f68"].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+    const press = async (title, want = "true") => {
+      const b = await read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${title}/.test(b.title)); if (!b) return null; const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === '${want}' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      if (b) await drag(b, b, 1);
+      return b;
+    };
+    const pathsOff = async () => {
+      for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+        const pb = await where(".view-toggles button[data-v=paths]");
+        if (pb) await drag(pb, pb, 1);
+        await sleep(300);
+      }
+    };
+    const whole = () => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && m.exact.quadMat.uniforms.uFinish.value === 1 && !!m.exact.complete && m.exact.quad.visible; })()"), "the surface finish whole", 120000 * SLACK).catch(() => false);
+    // (hue in degrees, saturation, value of an RGB colour)
+    const hsv = (c) => {
+      const r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+      let h = 0;
+      if (d > 0) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return [h * 60, mx ? d / mx : 0, mx];
+    };
+    const FINHUE = FIN.slice(0, 6).map((f) => hsv(f)[0]);
+    // (each pixel of the view put to the scallop bin whose hue is nearest, within 12 degrees; the greys
+    // (background, grid), the legend, the toolbar at the bottom and the view cube left out: lit and
+    // shaded pixels keep their hue where the sRGB conversion bends their RGB direction)
+    // (the view's rect and masked(x, y): true where the legends (the finish's, Material left's), the
+    // toolbar at the bottom and the view cube are, so not the stock)
+    const maskOf = async () => {
+      const vr = await viewRect();
+      const bars = await read("['finishBar', 'leftBar'].map((id) => { const e = document.getElementById(id); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })");
+      const cube = (await read("(() => { const e = document.querySelector('.viewcube, #viewCube, [class*=viewcube]'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 4, r.top - 4, r.right + 4, r.bottom + 4] : null; })()")) || [vr[0] + vr[2] - 140, vr[1], vr[0] + vr[2], vr[1] + 140];
+      const inside = (r, x, y) => x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+      return { vr, masked: (x, y) => y >= vr[1] + vr[3] - 70 || inside(cube, x, y) || bars.some((b) => inside(b, x, y)) };
+    };
+    const binsSeen = async (img) => {
+      const { vr, masked } = await maskOf();
+      const n = new Array(6).fill(0);
+      for (let y = vr[1]; y < vr[1] + vr[3]; y += 2)
+        for (let x = vr[0]; x < vr[0] + vr[2]; x += 2) {
+          if (masked(x, y)) continue;
+          const [h, s, v] = hsv(img.at(x, y));
+          if (s < 0.35 || v < 0.15) continue;
+          let best = -1, bd = 12;
+          FINHUE.forEach((fh, i) => { const d = Math.abs(h - fh), dd = Math.min(d, 360 - d); if (dd <= bd) { bd = dd; best = i; } });
+          if (best >= 0) n[best]++;
+        }
+      return n;
+    };
+    const legend = () => read("(() => { const e = document.getElementById('finishBar'); return e && !e.classList.contains('hidden') && e.getBoundingClientRect().width > 2 ? e.textContent : ''; })()");
+    const one = async (name) => {
+      await press("Simulated stock");
+      await pathsOff();
+      // (Material left first: turned off by the surface finish's button)
+      await press("Material left");
+      await sleep(500);
+      const pressed = await press("Surface finish");
+      check(`${name}: a "Surface finish" button in the view's toolbar`, !!pressed || (await read("window.__marcam.machining.state.view.finish")) === true);
+      await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      const w = await whole();
+      await sleep(800);
+      // (the axis triad hidden: its red, green and blue arrows are not the stock's bins)
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) Object.defineProperty(o, 'visible', { get: () => false, set() {}, configurable: true }); return !!o; })()");
+      await sleep(300);
+      const img = await shot(`surface_finish_${name.replace(/\W+/g, "_")}`);
+      const text = await legend();
+      const leftOff = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /^Material left/.test(b.title))?.getAttribute('aria-pressed') === 'false' && !!document.getElementById('leftBar')?.classList.contains('hidden')");
+      check(`${name}, Surface finish on: its legend shows the scallop's bins (0.005 to 0.100 mm), uncut and overcut, and Material left is off`, /Scallop/.test(text) && /0\.005/.test(text) && /0\.100/.test(text) && /Uncut/.test(text) && /Overcut/.test(text) && leftOff, JSON.stringify({ text, leftOff }));
+      const n = await binsSeen(img);
+      const coloured = n.reduce((a, b) => a + b, 0);
+      // (a roughed-only impeller is mostly Uncut grey, rightly: a few hundred coloured pixels there)
+      check(`${name}, Surface finish on: the stock drawn sharp in the legend's colours`, !!w && coloured > 150 && n.some((k) => k > 50), JSON.stringify({ whole: w, bins: n }));
+      // (Material left in its place: the stock coloured differently, not the same picture twice)
+      const mask1 = await maskOf();
+      await press("Material left");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && m.exact.quadMat.uniforms.uFinish.value === 0 && !!m.exact.complete && m.exact.quad.visible; })()"), "the material left whole", 120000 * SLACK).catch(() => false);
+      await sleep(800);
+      const img2 = await shot(`material_left_${name.replace(/\W+/g, "_")}`);
+      const mask2 = await maskOf();
+      let differ = 0;
+      for (let y = mask1.vr[1]; y < mask1.vr[1] + mask1.vr[3]; y += 2)
+        for (let x = mask1.vr[0]; x < mask1.vr[0] + mask1.vr[2]; x += 2) {
+          if (mask1.masked(x, y) || mask2.masked(x, y)) continue;
+          const a = img.at(x, y), b = img2.at(x, y);
+          // (or of another hue: a well finished stock is blue in both, the finish's blue and the
+          // material-left ramp's indigo, which shading brings within 40 of each other in RGB)
+          const ha = hsv(a), hb = hsv(b), dh = Math.abs(ha[0] - hb[0]);
+          const hued = ha[1] >= 0.25 && hb[1] >= 0.25 && ha[2] >= 0.15 && hb[2] >= 0.15 && Math.min(dh, 360 - dh) > 10;
+          if (hued || Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])) > 40) differ++;
+        }
+      check(`${name}: Surface finish and Material left colour the stock differently`, differ > 300, JSON.stringify({ differ }));
+      // (the triad back; Material left off again: the operations' colours, the finish's legend gone)
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) { delete o.visible; o.visible = true; } return true; })()");
+      await press("Material left", "false");
+      await sleep(500);
+      check(`${name}, Surface finish off: its legend gone`, (await legend()) === "");
+    };
+    if (soft) console.log(`      (the surface finish checked without the exact stock: ${soft})`);
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      await one("the knob");
+      const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+      const file = join(local, "impeller-adaptive-finish.marcam");
+      if (!existsSync(file)) console.log("      (the impeller skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+      else {
+        await S("Page.navigate", { url });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; return true; })()");
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        await waitFor(() => read("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await settled();
+        await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+        await settled();
+        await one("Mar's impeller");
+      }
+    }
   }
   // ---------------------------------------------------------------- the stock at rest, untouched
   // (Mar: "what is this view when tool paths are first generated? also I have to click the
@@ -5903,13 +6366,23 @@ try {
     await waitFor(async () => /out of sync/.test(await row()), "out of sync", 60000).catch(() => {});
     const r4 = await row();
     check("NC exports: the chamfer's feed changed, the toolpaths updated by themselves: its line says out of sync", /out of sync/.test(r4), r4);
+    // (12-14, a survey ship's gate: once the file written again never came, the line in sync: the page
+    // had written it. Chrome writes a download of the same name over the file there, by replacing
+    // it, which on Windows fails when something holds the old file then, a virus scan of the new
+    // file just written say) written again into a folder of its own, nothing there to replace; and
+    // what Chrome said of the download, should it not come
+    const dl2 = mkdtempSync(join(tmpdir(), "marcam-eye-dl-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl2, eventsEnabled: true });
+    const ev0 = events.length;
     await click("#treeExports .tree-exp button[data-act=writeexp]");
-    // (a download of the same name: Chrome writes it over the file, or beside it numbered)
-    const newer = () => readdirSync(dl).filter((f) => /^knob_turn_chamfer.*\.nc$/.test(f)).map((f) => [f, readFileSync(join(dl, f), "utf8")]).find(([, t]) => t && t !== text);
+    const newer = () => readdirSync(dl2).filter((f) => /^knob_turn_chamfer.*\.nc$/.test(f)).map((f) => [f, readFileSync(join(dl2, f), "utf8")]).find(([, t]) => t && t !== text);
     const [file2, text2] = (await waitFor(newer, "the file written again", 60000).catch(() => null)) || [null, ""];
     await settled();
     const r5 = await row();
-    check("NC exports: written again from its line: the file changed, in sync again", !!text2 && text2 !== text && /in sync/.test(r5) && !/out of sync/.test(r5), JSON.stringify({ file2, r5 }));
+    const said = text2 ? undefined : events.slice(ev0).filter((e) => /^Browser\.download/.test(e.method)).map((e) => e.params.state || e.params.suggestedFilename || e.method).slice(-6);
+    check("NC exports: written again from its line: the file changed, in sync again", !!text2 && text2 !== text && /in sync/.test(r5) && !/out of sync/.test(r5), JSON.stringify({ file2, r5, said }));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    rmSync(dl2, { recursive: true, force: true });
     await shot("nc_exports");
     await clean("NC exports");
   }
@@ -5919,6 +6392,43 @@ try {
   // its top (the starting depth) typed 1.5 mm under the bar, deeper than 0.3 of its 3 mm tool:
   // refused; typed 0.5 mm under it: the export's line goes out of sync,
   // written again the file starts its cut there (a plunge from over the bar), in sync again
+  // ---------------------------------------------------------------- a drill's canned cycle
+  // (fix) a drill set to a canned cycle, first in its program with its own tool change, on a
+  // machine with canned cycles (LinuxCNC's): its program writes the cycle (G81) after the M6, not
+  // the holes as moves
+  if (want("a drill's canned cycle after its tool change")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-eye-canned-"));
+    const project = join(dir, "canned_drill.marcam");
+    writeFileSync(project, storedZip([
+      ["project.toml", Buffer.from(['schema_version = "0.2"', 'name = "canned_drill"', "", "[[models]]", 'id = "part"', 'name = "op_block.stl"', 'kind = "mesh"', 'file = "op_block.stl"', 'axis = "x"', "translate = [0.0, 0.0, 0.0]", "", "[[tools]]", "number = 1", 'description = "3 mm drill"', 'kind = "flat"', "diameter = 3.0", "flute_length = 12.0", "", "[[setups]]", 'id = "setup1"', 'name = "Vise"', 'machine = "linuxcnc-4axis"', 'kind = "vise"', "clearance = 3.0", 'part = ["part"]', "spindle_rpm = 12000", "", "[setups.stock]", 'shape = "box"', "min = [0.0, 0.0, -15.0]", "max = [60.0, 48.0, 0.0]", "", "[setups.holding]", 'kind = "vise"', "tailstock = false", "", "[[setups.operations]]", 'id = "op1"', 'name = "Holes"', 'type = "drill"', "tool = 1", "canned = true", "points = [[31.0, 9.5], [31.0, 18.5]]", "top = 0.0", "depth = 12.0", "peck = 0.0", "retract = 1.0", "feed = 120.0", "", "[[setups.outputs]]", 'name = "holes"', 'title = "holes"', 'operations = ["op1"]', ""].join("\n"))],
+      ["op_block.stl", readFileSync(join(root, "tests", "fixtures", "op_tests", "op_block.stl"))],
+    ]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("window.confirm = () => true");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [project], nodeId });
+    }
+    await waitFor(() => where("#tree .tree-op .tree-label", "Holes"), "the drill in the tree", 120000).catch(() => {});
+    await settled();
+    // (an opened project's operations plan; one left paused is planned with a click on its badge)
+    await waitFor(() => read("[...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 60000).catch(() => {});
+    if (!(await read("[...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"))) {
+      await click("#tree .op-state");
+      await waitFor(() => read("[...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 120000).catch(() => {});
+    }
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "idle", 120000).catch(() => {});
+    await settled();
+    const g = await read(`(() => { const vis = ${VISIBLE}; const p = (window.__marcam.state.result?.programs || [])[0]; const ls = (p?.gcode || '').split('\\n'); const m6 = ls.findIndex((l) => /\\bM6\\b/.test(l)); const cyc = ls.map((l, i) => /\\bG81\\b/.test(l) ? i : -1).filter((i) => i >= 0); return { m6, cyc, fedDown: ls.filter((l) => /^G1\\b.*Z-12\\.000/.test(l)).length, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("canned_drill");
+    check("a drill's canned cycle after its tool change: two G81 lines after the M6, the holes not written as moves too, no issue",
+      g.m6 >= 0 && g.cyc.length === 2 && g.cyc[0] > g.m6 && g.fedDown === 0 && !g.error && g.tabs.length >= 1 && g.tabs.every((x) => /OK/.test(x)), JSON.stringify(g));
+    await clean("a drill's canned cycle after its tool change");
+    rmSync(dir, { recursive: true, force: true });
+  }
   if (want("a parting's starting depth in its NC export")) {
     const dl = mkdtempSync(join(tmpdir(), "marcam-eye-dl-"));
     await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
@@ -6054,20 +6564,20 @@ try {
     const typed = [await setTo("step_down", "1"), await setTo("sample", "1")];
     check("3D roughing: its step down and sample typed in its form", typed.join() === "1,1", JSON.stringify(typed));
     await click(".view-toggles button[title^='Simulated stock']");
-    const stats = () => read("(() => { const m = document.getElementById('summary').innerText.match(/Simulated stock: material left[^\\n]*through stock/); return m && m[0]; })()");
+    const stats = () => read(`(() => { const m = ${RESULT_TEXT}.match(/Simulated stock: material left[^\\n]*through stock/); return m && m[0]; })()`);
     const line = await waitFor(stats, "simulated", 240000 * SLACK).catch(() => null);
     const n = /(\d+) rapid\(s\) through stock/.exec(line || "");
     check("3D roughing the dome grid, its points 1 mm apart: the simulation finds no rapid through stock", !!n && Number(n[1]) === 0, JSON.stringify({ line }));
     // (Mar's impeller: a thin shell left standing round the block) the tool's centre goes to the
     // block's edges in X and in Y, and stays above the vise's jaws past the part's outline
-    const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = document.getElementById('summary').innerText; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
+    const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = ${RESULT_TEXT}; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
     check("3D roughing: the tool goes to the block's edges, past the part's outline; nothing cuts into the vise jaws", edge.stock[0] > edge.range[0][1] - edge.range[0][0] + 1 && [0, 1].every((k) => Math.abs(edge.moved[k] - edge.stock[k]) < 0.02) && !edge.jaws, JSON.stringify(edge));
     await shot("rough3d_rapids");
     // (the adaptive pattern went 0.4 mm into the jaws) chosen in its form: planned, no warning of it
     await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.scrollIntoView({ block: 'center' }); s.value = 'adaptive'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await sleep(800);
     await planned();
-    const adaptive = await read("({ pattern: document.querySelector('#opForm [name=pattern]')?.value, g: /roughing.{0,4}adaptive/i.test((window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' ')), jaws: /vise jaws/.test(document.getElementById('summary').innerText) })");
+    const adaptive = await read(`({ pattern: document.querySelector('#opForm [name=pattern]')?.value, g: /roughing.{0,4}adaptive/i.test((window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' ')), jaws: /vise jaws/.test(${RESULT_TEXT}) })`);
     check("3D roughing, the adaptive pattern chosen: nothing cuts into the vise jaws", adaptive.pattern === "adaptive" && adaptive.g && !adaptive.jaws, JSON.stringify(adaptive));
     await shot("rough3d_adaptive");
     await clean("3D roughing rapids");
@@ -6278,6 +6788,114 @@ try {
       await stop();
     }
     await clean("sharp in the vise");
+  }
+  // ---------------------------------------------------------------- material left in the vise
+  // (Mar: "does material left view work for all setup types? 4th axis and 3 axis" ... "yes." to a
+  // check of it) Material left turned on for 3-axis vise setups, as it is on the impeller and the
+  // knob: (1) the plate example's block, all its operations planned; (2) the flip test part's
+  // flipped setup, its stock carried from the setup before (its pocket, cut there, now underneath).
+  // Each: the sharp picture whole and staying so; its stock pixels read back (each one's distance
+  // to the part, which picks its colour): the ramp's on the machined faces, at the part on the
+  // finished ones, the uncut stock's colour on the rest, no overcut; on the screen the colours
+  // changed from the simulation's and no fuchsia
+  if (want("material left in the vise")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const soft = await softDrawn();
+    if (soft) console.log(`      (skipped: ${soft}; MARCAM_E2E_GPU=1 for it)`);
+    else {
+      const press = async (title, on = true) => {
+        const b = await read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${title}/.test(b.title)); if (!b) return null; const r = b.getBoundingClientRect(); return (b.getAttribute('aria-pressed') === 'true') === ${on} ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        if (b) await drag(b, b, 1);
+      };
+      const pathsOff = async () => {
+        for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+          const pb = await where(".view-toggles button[data-v=paths]");
+          if (pb) await drag(pb, pb, 1);
+          await sleep(300);
+        }
+      };
+      const simmed = () => waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      const whole = (left) => waitFor(() => read(`(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === ${left ? 1 : 0} && !!m.exact.complete && m.exact.quad.visible; })()`), "the sharp picture whole", 120000 * SLACK).catch(() => false);
+      // (whole, and still whole 2 s on: the view settled, not drawn again and again)
+      const stays = () => read("(async () => { const m = window.__marcam.machining.state; let off = 0; for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 50)); if (!m.exact?.complete) off++; } return off; })()");
+      // (the stock's pixels in the sharp picture: each one's distance to the part, as its colour is picked)
+      const pixels = () => read(`(() => { const v = window.__marcam.state.three, r = v.renderer, e = window.__marcam.machining.state.exact, gl = r.getContext(); const rt = e.prev.rt, W = rt.width, H = rt.height; const pv = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, r.properties.get(rt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); const px = new Float32Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv);
+        const o = { stock: 0, ramp: 0, atPart: 0, left: 0, red: 0, uncut: 0, over: 0, capped: 0 }; for (let k = 3; k < px.length; k += 4) { const w = px[k]; if (w <= 0.5) continue; if (w > 2.75) { o.capped++; continue; } o.stock++; const base = w < 1.125 ? 1 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2; const d = (w - base) * 512; if (d >= 14.5) o.uncut++; else if (d >= 14.125) o.over++; else { o.ramp++; if (d < 0.05) o.atPart++; else o.left++; if (d >= 0.45) o.red++; } } return o; })()`);
+      // (on the screen: the pixels that changed from the simulation's colours, and the fuchsia ones,
+      // the colour bar left out)
+      const screen = async (name, before) => {
+        const vr = await viewRect();
+        const img = await shot(name);
+        const bar = await read("(() => { const e = document.getElementById('leftBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
+        let fuchsia = 0, changed = 0;
+        for (let y = vr[1]; y < vr[1] + vr[3]; y++)
+          for (let x = vr[0]; x < vr[0] + vr[2]; x++) {
+            if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
+            const [r, g, b] = img.at(x, y);
+            if (r > 120 && b > 120 && g < 0.35 * Math.min(r, b)) fuchsia++;
+            const q = before?.at(x, y);
+            if (q && Math.abs(r - q[0]) + Math.abs(g - q[1]) + Math.abs(b - q[2]) > 40) changed++;
+          }
+        return { img, fuchsia, changed };
+      };
+      // ---- (1) the plate example's block, all its operations
+      await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      await press("Simulated stock");
+      await pathsOff();
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) Object.defineProperty(o, 'visible', { get: () => false, set() {}, configurable: true }); return !!o; })()");
+      await simmed();
+      await whole(false);
+      await sleep(500);
+      const sim1 = await screen("vise_left_off");
+      await press("Material left");
+      const w1 = await whole(true);
+      const off1 = await stays();
+      const p1 = await pixels();
+      const s1 = await screen("vise_left_on", sim1.img);
+      const ops1 = await read("window.__marcam.machining.state.session?.ops?.length || 0");
+      check("the plate's vise block, all its operations, Material left on: its sharp picture whole and staying so",
+        !!w1 && off1 === 0, JSON.stringify({ whole: w1, offFor50msTimes: off1 }));
+      check("the plate's vise block, Material left on: its machined faces in the ramp's colours (some at the part), the rest of the block the uncut stock's, no overcut",
+        ops1 >= 2 && p1.ramp > 2000 && p1.atPart > 500 && p1.uncut > 2000 && p1.over === 0 && p1.capped < 0.03 * p1.stock, JSON.stringify({ ops: ops1, ...p1 }));
+      check("the plate's vise block, Material left on: on the screen, the stock's colours changed from the simulation's, no fuchsia",
+        s1.changed > 3000 && s1.fuchsia < 20, JSON.stringify({ changed: s1.changed, fuchsia: s1.fuchsia }));
+      // ---- (2) the flip test part's flipped setup, its stock carried from the setup before
+      await read("(() => { window.confirm = () => true; return true; })()");
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_register_before_after.marcam")], nodeId });
+      }
+      await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the flip project opened", 120000 * SLACK);
+      await opened();
+      await click('#tree .tree-setup[data-setup="before_flip"] [data-act=setup]');
+      await settled();
+      await press("Simulated stock");
+      await pathsOff();
+      await press("Material left");
+      await simmed();
+      const w2 = await whole(true);
+      const off2 = await stays();
+      const base = await read("window.__marcam.machining.state.exact?.base || 0");
+      const top = await pixels();
+      const s2 = await screen("vise_flipped_left_on");
+      // (from underneath: the old top, its pocket cut in the setup before)
+      await read("(() => { const v = window.__marcam.state.three, T = v.THREE; const b = new T.Box3().setFromObject(v.groups.part), c = b.getCenter(new T.Vector3()); v.controls.target.copy(c); v.camera.position.copy(c).add(new T.Vector3(25, -45, -70)); v.camera.updateMatrixWorld(); v.controls.update(); v.controls.dispatchEvent({ type: 'change' }); return true; })()");
+      await sleep(500);
+      const w3 = await whole(true);
+      const under = await pixels();
+      const s3 = await screen("vise_flipped_left_under");
+      check("the flipped vise setup (stock carried from the setup before), Material left on: its sharp picture whole and staying so, the setup before's cuts carried in",
+        !!w2 && off2 === 0 && !!w3 && base > 0, JSON.stringify({ whole: w2, offFor50msTimes: off2, under: w3, carriedPieces: base }));
+      check("the flipped vise setup, Material left on: from above its faced bottom in the ramp's colours; from underneath the setup before's pocket at the part, its floor with no strips 0.45 mm or more above it (were 3, at a stepover of 1.2 tool diameters); uncut stock beside; no overcut",
+        top.ramp > 2000 && under.atPart > 500 && under.red < 100 && under.uncut > 500 && top.over === 0 && under.over === 0, JSON.stringify({ top, under }));
+      check("the flipped vise setup, Material left on: no fuchsia on the screen, from above or underneath", s2.fuchsia < 20 && s3.fuchsia < 20, JSON.stringify({ above: s2.fuchsia, under: s3.fuchsia }));
+    }
+    await clean("material left in the vise");
   }
   // (Mar: "yes i want them") an operation selected, its faces to pick on: the stock drawn exact as
   // without it, at rest, turned and played, the picks over it and still picked by a click (through
@@ -6578,6 +7196,7 @@ try {
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
     await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
     // (the after setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -6595,11 +7214,60 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { ra: f?.elements['ra']?.value ?? null }; })()");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("roughness_after");
     check("roughness target: the after finish's Ra 0.5 as set, the project planned clean",
       +form.ra === 0.5 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
     await clean("roughness target");
+  }
+  // ---------------------------------------------------------------- rough to a flat floor
+  // (Mar: "a hard time getting the bottom of that pocket to final dimension. I think the 3d rough
+  // with floor 0 should work") tests/fixtures/rough_flats: a pocket's floor at Z-6.3, between the
+  // adaptive roughing's step-downs (1.8 apart). Opened as a person opens it, the roughing clicked
+  // in the tree: its G-code cuts a level at the floor, Z-6.300, and the program plans clean
+  if (want("rough to a flat floor")) {
+    // the project with its mesh in one .marcam, as File > Save writes it (a bare .toml has no mesh)
+    const fx = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rough_flats");
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-flats-")), "rough_flats.marcam");
+    writeFileSync(file, storedZip([
+      ["project.toml", readFileSync(join(fx, "rough_flats.marcam.toml"))],
+      ["pocket_block.stl", readFileSync(join(fx, "pocket_block.stl"))],
+    ]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=rough1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    const opCss = "#tree .tree-op[data-op=rough1] .tree-label";
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the roughing's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy' && /3D roughing/.test(document.getElementById('gcode').value)"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    // the heights the roughing cuts at (feed moves' Z, 20 or more of them: a level)
+    const lv = await read(`(() => {
+      const g = document.getElementById('gcode').value;
+      const n = new Map();
+      let g1 = false;
+      for (const line of g.split('\\n')) {
+        if (line.startsWith('(')) continue;
+        const m = line.match(/\\bG0?([01])\\b/);
+        if (m) g1 = m[1] === '1';
+        const z = line.match(/Z(-?[\\d.]+)/);
+        if (g1 && z && /[XY]/.test(line)) n.set(z[1], (n.get(z[1]) || 0) + 1);
+      }
+      return [...n].filter(([, c]) => c >= 20).map(([z]) => +z).sort((a, b) => b - a);
+    })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("rough_flat_floor");
+    check("rough to a flat floor: the roughing cuts a level at the pocket's floor, Z-6.3 (none below it)",
+      lv.some((z) => Math.abs(z + 6.3) < 1e-6) && Math.min(...lv) > -6.3 - 1e-6, JSON.stringify(lv));
+    check("rough to a flat floor: the program plans clean",
+      res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("rough to a flat floor");
   }
   // ---------------------------------------------------------------- feed guard
   // (survey item 39) its before/after project opened as a person opens it: every setup plans
@@ -6614,6 +7282,7 @@ try {
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
     await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
     // (the after setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -6623,7 +7292,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("microfeed_after");
     check("feed guard: the project planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("feed guard");
@@ -6633,6 +7302,1454 @@ try {
   // the block round it, and laid flat in the block `marcam suggest` gives; both plan clean
   if (want("stock suggestion")) {
     const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "suggest", "suggest_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=after1] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("stock_suggestion_after");
+    check("stock suggestion: the part as drawn and laid flat as suggested, the project planned clean",
+      res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("stock suggestion");
+  }
+  // ---------------------------------------------------------------- flip wizard
+  // (survey item 36) its before/after project (the wizard's output beside the before) opened as a
+  // person opens it: the flipped setup's facing plans
+  if (want("flip wizard")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    await opened();
+    // (it opens on its first setup: the op's own setup made the active one)
+    for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
+      if (await read("!!document.querySelector('#tree .tree-op[data-op=after_flip_face]')")) break;
+      await click(`#tree .tree-setup[data-setup="${sid}"] [data-act=setup]`);
+      await sleep(1500);
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after_flip_face]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after_flip_face] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("flip_after");
+    check("flip wizard: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
+    await clean("flip wizard");
+  }
+  // ---------------------------------------------------------------- flip register
+  // (survey item 36, Kiri:Moto's register) the before/after project (the vise stop alone; dowel
+  // holes) opened as a person opens it: the after's flipped setup, its register check first, plans
+  if (want("flip register")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_register_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after_flip"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after_flip_register]')"), "the register check", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after_flip_register] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("flip_register_after");
+    check("flip register: the flipped setup with its register check planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
+    await clean("flip register");
+  }
+  // ---------------------------------------------------------------- the tree steady as times come in
+  // (Mar, 2026-12-15: "keep line heights steady") a project opened: its setups' names stay where
+  // they are as its first plan lands and each operation's time comes in (they moved ~30 px half a
+  // second after Opened, and a click aimed at one took what moved under it)
+  if (want("the tree steady as times come in")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_register_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    // (each setup name's place on the screen, from the moment the page says the project is Opened
+    // until its first plan's times are in)
+    await read("(() => { window.__tops = []; const t0 = performance.now(); const f = () => { const h = [...document.querySelectorAll('#tree .tree-setup[data-setup] > .tree-setuphead')]; if (/^Opened/.test(document.getElementById('status')?.textContent || '')) window.__open = true; if (window.__open && h.length > 3) window.__tops.push(h.map((e) => Math.round(e.getBoundingClientRect().top))); if (performance.now() - t0 < 120000) setTimeout(f, 30); }; f(); return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await waitFor(() => read("[...document.querySelectorAll('#tree .tree-op .tree-time')].some((e) => e.offsetWidth)"), "the operations' times", 120000 * SLACK).catch(() => {});
+    await sleep(500);
+    const r = JSON.parse(await read("JSON.stringify({ tops: window.__tops, times: [...document.querySelectorAll('#tree .tree-op .tree-time')].filter((e) => e.offsetWidth).map((e) => e.textContent) })"));
+    const first = r.tops[0] || [], last = r.tops.at(-1) || [];
+    const moved = Math.max(0, ...r.tops.flatMap((t) => t.map((y, i) => Math.abs(y - (first[i] ?? y)))));
+    check("the tree steady: a setup's name stays put as the opened project's operation times come in (0 px)", r.times.length > 0 && first.length > 3 && moved === 0, JSON.stringify({ first, last, moved, samples: r.tops.length, times: r.times }));
+    await clean("the tree steady as times come in");
+  }
+  // ---------------------------------------------------------------- kiri outline
+  // (Kiri:Moto set, K1) the op test part kiri_set (a bin: drafted wall, foot fillet, pocket, two
+  // through-holes) imported as a person does, on a vise, the block fitted; "Outline (3-axis)"
+  // found in the list by its name, added with nothing picked: it plans clean, its form shows
+  // its own fields; then "Skip through-holes" ticked (a click): planned again with it, clean
+  if (want("kiri outline")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    // the operation by its name in the list, as a person finds it
+    const offered = await read("[...document.getElementById('treeAddType').options].map((o) => o.textContent.trim())");
+    check("outline: offered in the vise setup's list as \"Outline (3-axis)\"", offered.includes("Outline (3-axis)"), JSON.stringify(offered));
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Outline (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=omit_through]')"), "the outline's form", 60000);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'outline') || null; const t = ${SUMMARY_LINES}; const fields = [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { op, fields: fields.filter((f) => /^(side|skip through-holes|skip pockets|ramp|wide|tabs)/i.test(f)), moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    await shot("outline_planned");
+    check("outline: added with nothing picked, its fields shown (side, skip through-holes, skip pockets, ramp, wide, tabs), planned clean with cuts",
+      !!a.op && a.op.side === "both" && a.fields.length >= 5 && a.moves > 100 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ ...a, op: a.op && { side: a.op.side, step_down: a.op.step_down } }));
+    await read("document.querySelector('#opForm [name=omit_through]').scrollIntoView({ block: 'center' }), true");
+    await settled();
+    await click("#opForm [name=omit_through]");
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned again", 240000 * SLACK).catch(() => {});
+    await settled();
+    const b = await look();
+    await shot("outline_skip_through");
+    check("outline: \"Skip through-holes\" ticked: planned again with it, clean, fewer cuts (the two holes left out)",
+      b.op?.omit_through === true && b.moves > 100 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, after: b.moves, omit: b.op?.omit_through, tabs: b.tabs, error: b.error }));
+    await clean("kiri outline");
+  }  // ---------------------------------------------------------------- kiri tabs
+  // (Kiri:Moto set, K8; Mar 2026-12-14 "Add the Tabs line") the setup's Tabs line in the tree: a
+  // count typed there gives the outline its tabs, a click on the part's side places one
+  if (want("kiri tabs")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    const typeIn = async (css, text) => {
+      await click(css);
+      await key("a", 2);
+      for (const ch of text) await type(ch);
+      await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    };
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Outline (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=omit_through]')"), "the outline's form", 60000);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    // (how many toolpath points are at the tabs' top, 1.5 mm over the lowest cut; the setup's tabs and its line)
+    const look = async () => read(`(() => { const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const pts = (st.result?.programs || []).flatMap((p) => { const a = p.toolpath?.points || []; const z = []; for (let k = 2; k < a.length; k += 4) z.push(a[k]); return z; }); const lo = Math.min(...pts); const top = pts.filter((z) => Math.abs(z - lo - 1.5) < 0.02).length; const line = document.querySelector('#tree .tree-setup.active [data-act=tabs]')?.textContent.trim().replace(/\\s+/g, ' ') || ''; const t = [...document.querySelectorAll('#summary *')].map((e) => e.textContent.trim()); const js = st.job?.setups?.find((x) => x.id === st.tree.setup); return { tabs: s.tabs || null, top, moves: pts.length, dbg: { jobTabs: js?.tabs || null, state: window.__marcam.opState?.(s.id, s.operations[0]?.id), idle: window.__marcam.planIdle?.(), auto: document.getElementById('autoGen')?.checked, stale: !!st.stale, err: st.planError || null },  line, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 3), error: document.getElementById('opErrors')?.textContent.trim() || '' }; })()`);
+    const a = await look();
+    // the Tabs line, clicked as a person does: its pane
+    const hasLine = await where("#tree .tree-setup.active [data-act=tabs]");
+    check("tabs: the vise setup has a Tabs line in the tree (none set)", !!hasLine && /^Tabs none/.test(a.line), JSON.stringify({ line: a.line }));
+    await click("#tree .tree-setup.active [data-act=tabs]");
+    await settled();
+    const pane = await read(`(() => { const vis = ${VISIBLE}; const p = document.getElementById('tabsPane'); return p ? [...p.querySelectorAll('label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')) : null; })()`);
+    check("tabs: its pane shows Count, Width and Height", Array.isArray(pane) && ["Count", "Width", "Height"].every((n) => pane.some((l) => l.startsWith(n))), JSON.stringify(pane));
+    await shot("tabs_pane");
+    // (Mar 2026-12-17: "are the setup tabs suppose to be visible some how?") the tab boxes'
+    // colour on the screen: magenta, none of it before any tab is set
+    const magenta = async () => {
+      const img = png(Buffer.from((await S("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      let n = 0;
+      for (let y = 0; y < img.h; y += 2) for (let x = 0; x < img.w; x += 2) { const [r, g, bl] = img.at(x, y); if (r > 150 && bl > 100 && g < 90 && r - g > 100) n++; }
+      return n;
+    };
+    const noTabsPx = await magenta();
+    // a count and a height typed: the outline planned again with them
+    await typeIn("#tbHeight", "1.5");
+    await settled();
+    await typeIn("#tbCount", "4");
+    await settled();
+    await idle();
+    await settled();
+    // (Mar: "yes", a note) the block fitted to the bin is within a tool of the jaws: the new
+    // outline stops at their top, does not cut the part free and leaves no tab; it says so
+    // (the tool notes are in the warnings and errors bar under the views, folded: read with it unfolded, then left as it was)
+    const noteOf = "(() => { const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const t = [...document.querySelectorAll('#summary *, #issuesList *')].map((e) => e.textContent.trim()).find((t) => /setup's tabs are not left/.test(t) && t.length < 600) || ''; if (d) d.open = was; return t; })()";
+    const jaw = await look();
+    const jawNote = await read(noteOf);
+    const jawSeen = await read(`(() => { const vis = ${VISIBLE}; const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const el = [...document.querySelectorAll('#summary *, #issuesList *')].find((e) => /setup's tabs are not left/.test(e.textContent) && ![...e.children].some((c) => /setup's tabs are not left/.test(c.textContent))); let seen = false; if (el) { el.scrollIntoView({ block: 'center' }); seen = vis(el); } if (d) d.open = was; return seen; })()`);
+    await shot("tabs_jaws");
+    check("tabs: 4 typed on an outline stopped at the jaws' top: none left, and it says why (the jaws' top, a roomier block or Bottom down to the part's bottom), on the screen",
+      jaw.tabs?.count === 4 && jaw.top <= a.top && !!jawSeen && /vise jaws' top/.test(jawNote) && /more room/.test(jawNote) && /Bottom down to the part's bottom/.test(jawNote), JSON.stringify({ before: a.top, after: jaw.top, jawNote, jawSeen }));
+    // its Bottom typed down to the part's bottom, as a person cutting it out does: the tabs left
+    await click("#tree .tree-op .tree-label");
+    await settled();
+    const partLow = await read("(() => { const v = window.__marcam.state.three; const b = new v.THREE.Box3().setFromObject(v.groups.part); return +b.min.z.toFixed(2); })()");
+    await read("(() => { const f = document.querySelector('#opForm [name=bottom]'); f.scrollIntoView({ block: 'center' }); return true; })()");
+    await typeIn("#opForm [name=bottom]", String(partLow));
+    await settled();
+    await idle();
+    await click("#tree .tree-setup.active [data-act=tabs]");
+    await settled();
+    const b = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    await shot("tabs_four");
+    const openPx = await magenta();
+    const drawn = await read("window.__marcam.setupTabsDrawn ?? -1");
+    check("tabs: the 4 drawn on the part as boxes, bright while the Tabs pane is open (magenta on the screen, none before any was set)",
+      drawn === 4 && openPx > 40 && noTabsPx < 10, JSON.stringify({ drawn, openPx, noTabsPx }));
+    // the pane closed (the setup's own line clicked): still drawn, in their usual colour
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    await sleep(500);
+    const shutPx = await magenta();
+    await shot("tabs_drawn");
+    check("tabs: with the Tabs pane closed the boxes stay drawn on the part", (await read("window.__marcam.setupTabsDrawn ?? -1")) === 4 && shutPx > 10, JSON.stringify({ shutPx }));
+    await click("#tree .tree-setup.active [data-act=tabs]");
+    await settled();
+    check("tabs: Bottom typed down to the part's bottom: the outline planned again leaving them (passes over them at their top), its line says so, the note gone, clean",
+      b.tabs?.count === 4 && b.top > jaw.top + 50 && /4 round/.test(b.line) && !b.red.length && !b.error && !(await read(noteOf)), JSON.stringify({ before: { top: jaw.top, moves: jaw.moves }, after: b }));
+    // a click on the part's side: a tab placed there; again: removed
+    const side = await read(`(() => { const v = window.__marcam.state.three; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const bb = new v.THREE.Box3().setFromObject(v.groups.part); for (let y = 0.1; y < 0.95; y += 0.01) for (let x = 0.1; x < 0.9; x += 0.01) { ray.setFromCamera(new v.THREE.Vector2(x * 2 - 1, -(y * 2 - 1)), v.camera); const h = ray.intersectObject(v.groups.part, true)[0]; if (!h || !h.face) continue; const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (Math.abs(n.z) > 0.2) continue; const p = h.point; const outer = Math.min(Math.abs(p.x - bb.min.x), Math.abs(p.x - bb.max.x), Math.abs(p.y - bb.min.y), Math.abs(p.y - bb.max.y)) < 3 && p.z < bb.min.z + 4; if (!outer) continue; return [Math.round(rc.left + x * rc.width), Math.round(rc.top + y * rc.height)]; } window.__tabsDbg = { kids: v.groups.part.children.length, bb: [bb.min.toArray(), bb.max.toArray()] }; return null; })()`);
+    const clickAt = async (at) => {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(800);
+      await settled();
+    };
+    if (side) await clickAt(side);
+    await idle();
+    await settled();
+    const c = await look();
+    const info = await read("document.getElementById('tbInfo')?.textContent || ''");
+    await shot("tabs_placed");
+    const sideDbg = side ? null : await read("window.__tabsDbg || null");
+    check("tabs: a click on the part's side places a tab there (1 placed), planned again clean",
+      !!side && c.tabs?.at?.length === 1 && /^1 placed/.test(info) && /1 placed/.test(c.line) && !c.red.length && !c.error, JSON.stringify({ side, sideDbg, info, ...c }));
+    if (side) await clickAt(side);
+    await idle();
+    const d = await look();
+    check("tabs: a click on it again removes it", !d.tabs?.at?.length && /none placed/.test(await read("document.getElementById('tbInfo')?.textContent || ''")), JSON.stringify(d.tabs));
+    await clean("kiri tabs");
+  }
+
+  // ---------------------------------------------------------------- kiri rough
+  // (Kiri:Moto set, K3) 3D roughing's Kiri options, on the kiri_set bin imported as a person
+  // imports it: the roughing added with the 3.175 mm flat shows Cut-out pass, Inside the part
+  // only and Skip through-holes, off, and plans clean; the cut-out ticked: planned again with
+  // more cuts; inside the part only ticked: fewer than at first
+  if (want("kiri rough")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === '3D roughing')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=cut_out]')"), "the roughing's form", 60000);
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'rough3d') || null; const t = ${SUMMARY_LINES}; const fields = [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { op, fields: fields.filter((f) => /^(cut-out pass|inside the part only|skip through-holes)/i.test(f)), moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const ok = (x) => x.moves > 100 && !x.red.length && !x.error && x.tabs.length >= 1 && x.tabs.every((t) => /OK/.test(t));
+    const a = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    await shot("rough_kiri_planned");
+    check("kiri rough: 3D roughing shows Cut-out pass, Inside the part only and Skip through-holes, all off, and plans clean",
+      !!a.op && a.fields.length === 3 && !a.op.cut_out && !a.op.inside_only && !a.op.omit_through && ok(a), JSON.stringify({ ...a, op: a.op && { cut_out: a.op.cut_out, inside_only: a.op.inside_only } }));
+    const tick = async (name) => {
+      await read(`document.querySelector('#opForm [name=${name}]').scrollIntoView({ block: 'center' }), true`);
+      await settled();
+      await click(`#opForm [name=${name}]`);
+      await settled();
+      await idle();
+      await settled();
+      return look();
+    };
+    const b = await tick("cut_out");
+    await shot("rough_kiri_cut_out");
+    check("kiri rough: \"Cut-out pass\" ticked: planned again with it, clean, more cuts (the pass round the part)",
+      b.op?.cut_out === true && ok(b) && b.moves > a.moves, JSON.stringify({ before: a.moves, after: b.moves, tabs: b.tabs, error: b.error }));
+    const c = await tick("inside_only");
+    await shot("rough_kiri_inside_only");
+    check("kiri rough: \"Inside the part only\" ticked too: clean, fewer cuts than the whole block",
+      c.op?.inside_only === true && ok(c) && c.moves < a.moves, JSON.stringify({ first: a.moves, now: c.moves, tabs: c.tabs, error: c.error }));
+    await clean("kiri rough");
+  }
+  // ---------------------------------------------------------------- kiri trace
+  // (Kiri:Moto set, K2) Trace: the chamfer's sloped edge on kiri_set picked with a click on it,
+  // followed along its heights; then beside it (left)
+  if (want("kiri trace")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const offered = await read("[...document.getElementById('treeAddType').options].map((o) => o.textContent.trim())");
+    check("trace: offered in the vise setup's list as \"Trace (3-axis)\"", offered.includes("Trace (3-axis)"), JSON.stringify(offered));
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Trace (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=follow]')"), "the trace's form", 60000);
+    await settled();
+    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(side|follow the edge|depth|offset|cut through)/i.test(f)); })()`);
+    const prompt = await read("document.getElementById('pickNone')?.textContent || ''");
+    check("trace: its form (side, follow the edge's heights, depth, offset, cut through) and the prompt to pick an edge",
+      fields.length >= 5 && /edge/.test(prompt), JSON.stringify({ fields, prompt }));
+    // the chamfer's sloped edge: open, 3 mm or more high, the farthest out in X
+    const pred = "(x) => x.kind === 'edge_chain' && !x.data.closed && x.data.z[1] - x.data.z[0] > 3 && x === window.__marcam.state.tree.pick.list.filter((y) => y.kind === 'edge_chain' && !y.data.closed && y.data.z[1] - y.data.z[0] > 3).sort((a, b) => Math.max(...b.data.path3.map((q) => q[0])) - Math.max(...a.data.path3.map((q) => q[0])))[0]";
+    // a point beside the edge on one of its faces, where a click picks that edge (the nearest)
+    const edgeAt = `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target) return null; const want = new Set(target.faces); const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const l = target.data.path3; for (let k = 0; k + 1 < l.length; k++) { const m = [0, 1, 2].map((d) => (l[k][d] + l[k + 1][d]) / 2); for (const o of [[0.4, 0, 0], [-0.4, 0, 0], [0, 0.4, 0], [0, -0.4, 0], [0, 0, 0.4], [0, 0, -0.4]]) { const c = t.pickMesh.localToWorld(new v.THREE.Vector3(m[0] + o[0], m[1] + o[1], m[2] + o[2])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; ray.setFromCamera(new v.THREE.Vector2(p.x, p.y), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; if (!h) continue; const region = t.regions.list[t.regions.of[h.faceIndex]]; if (!want.has(region.id)) continue; const q = t.pickMesh.worldToLocal(h.point.clone()); if (Math.hypot(q.x - m[0], q.y - m[1], q.z - m[2]) > 0.8) continue; return [Math.round(rc.left + ((p.x + 1) / 2) * rc.width), Math.round(rc.top + ((1 - p.y) / 2) * rc.height)]; } } return null; })()`;
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "trace: picking", 60000);
+    await still();
+    let at = await read(edgeAt);
+    for (const vw of ["iso", "front", "back"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(edgeAt);
+    }
+    const pickedNow = () => read("(() => { const t = window.__marcam.state.tree; return [...(t.pick?.sel || [])].map((id) => t.pick.list.find((x) => x.id === id)?.label).join(' | '); })()");
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const picked = await pickedNow();
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'trace') || null; const t = ${SUMMARY_LINES}; const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); const zs = (op?.paths?.[0] || []).map((q) => q[2]); return { side: op?.side, follow: op?.follow, edges: op?.paths?.length || 0, rise: zs.length ? +(Math.max(...zs) - Math.min(...zs)).toFixed(2) : 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("trace_chamfer_edge");
+    check("trace: a click on the chamfer's sloped edge picks it, followed along its heights, planned clean",
+      /^Edge .* \(open\)/.test(picked) && a.edges === 1 && a.rise > 3 && a.follow === true && a.moves > 10 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ at, picked, ...a }));
+    await read("(() => { const s = document.querySelector('#opForm [name=side]'); s.value = 'left'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned again", 240000 * SLACK).catch(() => {});
+    await settled();
+    const b = await look();
+    await shot("trace_left_of_edge");
+    check("trace: \"left\" of the edge: planned again beside it, clean",
+      b.side === "left" && b.moves > 10 && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify(b));
+    await clean("kiri trace");
+  }
+  // ---------------------------------------------------------------- kiri area
+  // (Kiri:Moto set, K4) a pocket on a picked area: the bin's top rim picked on kiri_set, cleared,
+  // then its walls only, then the area shrunk
+  if (want("kiri area")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Pocket (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=walls_only]')"), "the pocket's form", 60000);
+    await settled();
+    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(Expand area|Smooth area|Walls only|Finish cut)/.test(f)); })()`);
+    check("area: the pocket's form has expand area, smooth area, walls only and finish cut", fields.length >= 4, JSON.stringify(fields));
+    // the bin's top rim: the flat face at Z-1
+    const pred = "(x) => x.kind === 'flat_face' && (Math.abs(x.data.z + 1) < 0.01 || Math.abs(x.data.z + 0.5) < 0.01)";
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "area: picking", 60000);
+    await still();
+    let at = await read(faceAt(pred));
+    for (const vw of ["iso", "front", "back"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const picked = await read("(() => { const t = window.__marcam.state.tree; return [...(t.pick?.sel || [])].map((id) => t.pick.list.find((x) => x.id === id)?.label).join(' | '); })()");
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'pocket') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { walls: op?.walls_only ?? false, offset: op?.area_offset ?? 0, paths: op?.paths?.length || 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1200);
+    await shot("area_rim_cleared");
+    check("area: a click on the bin's top rim picks it, cleared clean", /^Flat face at Z-(1\.00|0\.50),/.test(picked) && a.paths >= 1 && a.moves > 20 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ at, picked, ...a }));
+    // (under More, if the form folds it there: opened as a person does)
+    if (await read("!!document.querySelector('#opForm [name=walls_only]')?.closest('details:not([open])')")) await click("#treeDetails details.op-more > summary");
+    await read("document.querySelector('#opForm [name=walls_only]').scrollIntoView({ block: 'center' }), true");
+    await settled();
+    await click("#opForm [name=walls_only]");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    await shot("area_walls_only");
+    check("area: \"Walls only\" ticked: planned again, clean, fewer points (the walls' lap alone)",
+      b.walls === true && b.moves > 10 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, after: b.moves, ...b }));
+    if (await read("!!document.querySelector('#opForm [name=area_offset]')?.closest('details:not([open])')")) await click("#treeDetails details.op-more > summary");
+    await read("document.querySelector('#opForm [name=area_offset]').scrollIntoView({ block: 'center' }), true");
+    await typeInto("#opForm [name=area_offset]", "-0.3");
+    await settled();
+    await idle();
+    await settled();
+    const c = await look();
+    await shot("area_shrunk");
+    check("area: \"Expand area\" -0.3: planned again, clean", c.offset === -0.3 && c.moves > 10 && !c.red.length && !c.error && c.tabs.every((x) => /OK/.test(x)), JSON.stringify(c));
+    await clean("kiri area");
+  }
+  // ---------------------------------------------------------------- kiri rings
+  // (Kiri:Moto set, K5) 3D parallel finishing in rings: the pocket's surface on kiri_set picked,
+  // finished in rows, then the pattern set to rings: fewer points, planned clean
+  if (want("kiri rings")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === '3D parallel finishing')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose metal 3\\.175 x 10"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose metal 3\\.175 x 10");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=pattern]')"), "the finish's form", 60000);
+    await settled();
+    const choices = await read("[...document.querySelector('#opForm [name=pattern]').options].map((o) => o.value)");
+    check("rings: the 3D parallel finish's pattern offers rings", choices.includes("rings"), JSON.stringify(choices));
+    // the pocket's surface (its floor, the dome, the filleted walls)
+    const pred = "(x) => x.kind === 'surface' && /^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)/.test(x.label)";
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "rings: picking", 60000);
+    await still();
+    let at = await read(faceAt(pred));
+    for (const vw of ["iso", "front", "back"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'raster3d') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { pattern: op?.pattern, faces: (op?.geometry || []).find((g) => g.kind === 'faces')?.faces?.length || op?.picks?.length || 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("rings_rows");
+    check("rings: the pocket's surface picked, finished in rows, clean", a.faces >= 1 && a.moves > 100 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify(a));
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'rings'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1200);
+    await shot("rings_planned");
+    check("rings: set to rings, planned again clean, fewer points than the rows",
+      b.pattern === "rings" && b.moves > 100 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ rows: a.moves, rings: b.moves, ...b }));
+    await clean("kiri rings");
+  }
+  // ---------------------------------------------------------------- kiri drill
+  // (Kiri:Moto set, K7) drilling's extras on kiri_set: a hole picked, Mark only and Dwell in the
+  // form; marked: one feed down each hole, fewer points; a dwell: G4 at each hole's bottom
+  if (want("kiri drill")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Drilling / pecking (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Drill 3 x 12"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Drill 3 x 12");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=mark]')"), "the drill's form", 60000);
+    await settled();
+    // a hole picked
+    const pred = "(x) => x.kind === 'hole' && /^Hole 4\\.00/.test(x.label)";
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "drill: picking", 60000);
+    await still();
+    let at = await read(faceAt(pred));
+    for (const vw of ["top", "iso", "front"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    // (a 4 mm hole's wall is small in the whole part's view: the camera close to it, looking
+    // down into it at a slant)
+    for (const off of [[6, -6, 14], [6, 14, -6], [14, -6, 6], [-6, 6, 14], [-6, 14, 6], [6, 6, -14]]) {
+      if (at) break;
+      await read(`(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick.list.find(${pred}); if (!target) return false; const want = new Set(target.faces); const tri = t.regions.tri; const c = [0, 0, 0]; let n = 0; for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id)) continue; for (let d = 0; d < 9; d++) c[d % 3] += tri[9 * k + d]; n += 3; } if (!n) return false; const w = t.pickMesh.localToWorld(new v.THREE.Vector3(c[0] / n, c[1] / n, c[2] / n)); v.controls.target.copy(w); v.camera.position.set(w.x + ${off[0]}, w.y + ${off[1]}, w.z + ${off[2]}); v.controls.update(); window.__marcam.kickView?.(); return true; })()`);
+      await sleep(800);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'drill') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const fields = [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const progs = st.result?.programs || []; const moves = progs.reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); const g4 = progs.reduce((n, p) => n + ((p.gcode || '').match(/^G4 P1\\.000?$/gm) || []).length, 0); return { points: op?.points?.length || 0, mark: op?.mark, dwell: op?.dwell, fields: fields.filter((f) => /^(mark only|dwell)/i.test(f)), moves, g4, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("drill_holes");
+    check("drill: a hole picked, Mark only and Dwell in the form, planned clean", a.points >= 1 && a.fields.length === 2 && a.moves > 3 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify(a));
+    const setField = (name, v) => read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = '${v}'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await setField("mark", "0.5");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    check("drill: Mark only 0.5: planned again clean, fewer points (one feed down each hole)", b.mark === 0.5 && b.moves > 3 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, ...b }));
+    await setField("mark", "0");
+    await setField("dwell", "1");
+    await settled();
+    await idle();
+    await settled();
+    const c = await look();
+    await shot("drill_dwell");
+    check("drill: Dwell 1 s: the program holds at each hole's bottom (G4 P1)", c.dwell === 1 && c.g4 === c.points && !c.red.length && !c.error && c.tabs.every((x) => /OK/.test(x)), JSON.stringify(c));
+    await clean("kiri drill");
+  }
+  // ---------------------------------------------------------------- tool sequence
+  // (survey item 26) its before/after project opened as a person opens it: the after setup
+  // (the 6 mm, then the 3.175 as rest roughing, as the wizard chose) plans clean
+  if (want("tool sequence")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "tool_sequence", "tool_sequence_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=arough_2]')"), "the after setup's rest roughing", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=arough_2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("tool_sequence_after");
+    check("tool sequence: the 6 mm then the 3.175 as rest planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("tool sequence");
+  }
+  // ---------------------------------------------------------------- font text
+  // (survey item 44) its before/after project opened as a person opens it: the after setup
+  // (the plaque V-carved from DejaVu Sans's outlines) plans clean
+  if (want("font text")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "font_text", "font_text_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's V-carve", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("font_text_after");
+    check("font text: the plaque in DejaVu Sans planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("font text");
+  }
+  // ---------------------------------------------------------------- more features
+  // (survey item 44) its before/after project opened as a person opens it: the after setups
+  // (features = "more": the slot, step, counterbore and side hole picked) plan clean
+  if (want("more features")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "more_features", "more_features_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    const res = [];
+    for (const [setup, op] of [["after", "after4"], ["iafter", "iafter2"]]) {
+      await click(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await waitFor(() => read(`!!document.querySelector('#tree .tree-op[data-op=${op}]')`), `the ${setup} setup's operation`, 60000 * SLACK);
+      await click(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+      res.push(await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`));
+      await shot(`more_features_${setup}`);
+    }
+    check("more features: the after setups (block, shaft) planned clean", res.every((r) => r.tabs.length >= 1 && r.tabs.every((x) => /OK/.test(x)) && !r.red.length && !r.error), JSON.stringify(res));
+    await clean("more features");
+  }
+  // ---------------------------------------------------------------- changer fit
+  // (survey item 44) its before/after project opened as a person opens it: the after setup,
+  // eight tools fitted into the Carvera's 6 slots, plans with no machine error
+  if (want("changer fit")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "changer_fit", "changer_fit_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after9]')"), "the after setup's operations", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after9] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), slots: /the tool changer has slots/.test(document.body.innerText), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("changer_fit_after");
+    check("changer fit: the after setup planned clean, no slot error", !res.slots && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("changer fit");
+  }
+  // ---------------------------------------------------------------- arcs at one A
+  // (survey item 26) its before/after project opened as a person opens it: the after setup's
+  // rotary finish, Arc fit set, plans clean
+  if (want("arcs at one A")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rotary_arcs", "arcs_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=arc_fit]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.checked : null }; })()`);
+    await shot("arcs_after");
+    check("arcs at one A: the after finish planned clean, Arc fit set", res.form === true && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("arcs at one A");
+  }
+  // ---------------------------------------------------------------- g-code operation
+  // (survey item 50) its before/after project opened as a person opens it: the after setup's
+  // M0-only custom operation plans with no error (it was refused: no feed moves)
+  if (want("g-code operation")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "gcodeop", "gcode_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after3]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after3] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'after3'); const t = document.getElementById('tree').textContent; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', g: op ? op.gcode : null, refused: /no feed moves/.test(t + (vis(document.getElementById('error')) ? document.getElementById('error').textContent : '')) }; })()`);
+    await shot("gcode_after");
+    check("g-code operation: the M0-only operation planned, not refused", res.tabs.length >= 1 && !res.error && !res.refused && /M0/.test(res.g || ""), JSON.stringify(res));
+    await clean("g-code operation");
+  }
+  // ---------------------------------------------------------------- rotary seam
+  // (survey item 17) its before/after project opened as a person opens it: the after's rotary
+  // pocket has its seam on the part, the project plans clean
+  if (want("rotary seam")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rotary_seam", "seam_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    // (the after setup starts folded: opened as a person does, a click on it)
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's rotary pocket", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { seam: f?.elements['seam']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("seam_after");
+    check("rotary seam: the after's rotary pocket with its seam on the part, the project planned clean",
+      form.seam === "part" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("rotary seam");
+  }
+  // ---------------------------------------------------------------- picked by contact
+  // (survey item 2) its before/after project opened as a person opens it: the after setup's
+  // rotary finish on the painted pad top, On faces by contact, plans clean
+  if (want("picked by contact")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "picked_contact", "contact_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=on_faces_by]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    await shot("picked_contact_after");
+    check("picked by contact: the after finish planned clean, On faces by contact", res.form === "contact" && res.tabs.length >= 1 && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("picked by contact");
+  }
+  // ---------------------------------------------------------------- rolling ball fillet
+  // (survey item 8) its before/after project opened as a person opens it: it plans clean, the
+  // after's fillet_find rolling_ball
+  if (want("rolling ball fillet")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "filleted_hub", "fillet_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op2]')"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click("#tree .tree-op[data-op=op2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'op2'); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', v: op ? op.fillet_find : null }; })()`);
+    await shot("survey8_after");
+    check("rolling ball fillet: the project planned, both programs, the after's fillet_find rolling_ball", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error && res.v === "rolling_ball", JSON.stringify(res));
+    await clean("rolling ball fillet");
+  }
+  // ---------------------------------------------------------------- short tour
+  // (survey item 7) its before/after project opened as a person opens it: it plans clean, the
+  // after's order tour
+  if (want("short tour")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "studded_bar", "order_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op2]')"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click("#tree .tree-op[data-op=op2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'op2'); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', v: op ? op.order : null }; })()`);
+    await shot("survey7_after");
+    check("short tour: the project planned, both programs, the after's order tour", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error && res.v === "tour", JSON.stringify(res));
+    await clean("short tour");
+  }
+  // ---------------------------------------------------------------- 3D chamfer
+  // (survey item 42) its before/after project opened as a person opens it: the after chamfer's
+  // edges "part" as set, the project plans clean
+  if (want("3D chamfer")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "deburr3d", "deburr3d_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=after1] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { edges: f?.elements['edges']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("deburr3d_after");
+    check("3D chamfer: the after chamfer's edges \"part\" as set, the project planned",
+      form.edges === "part" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify({ form, res }));
+    await clean("3D chamfer");
+  }
+  // ---------------------------------------------------------------- descents by stock
+  // (survey item 45) its before/after project opened as a person opens it: the pocket's rest
+  // finish has Descents: stock, the project plans clean
+  if (want("descents by stock")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "descents", "descents_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    // (its setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="pocket_after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="pocket_after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=pocket_after2]')"), "the pocket_after setup's operation", 60000 * SLACK);
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=pocket_after2] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { d: f?.elements['descents']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("descents_pocket_after");
+    check("descents by stock: the pocket's rest finish with descents by the stock, the project planned clean",
+      form.d === "stock" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("descents by stock");
+  }
+  // ---------------------------------------------------------------- flank cut
+  // (survey item 26) its before/after project opened as a person opens it: the after setup
+  // (the blades cut with the side of a flat end mill) plans clean, its Flank cut field on
+  if (want("flank cut")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "ruled_blades", "ruled_blades_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's flank cut", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const f = document.querySelector('#opForm [name=flank]'); return { flank: f ? f.checked : null, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("flank_cut_after");
+    check("flank cut: the blades flank-cut, planned clean", res.flank === true && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("flank cut");
+  }
+  // ---------------------------------------------------------------- feed from engagement
+  // (survey item 15) its before/after project opened as a person opens it: both setups plan
+  if (want("feed from engagement")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "feedsched", "feedsched_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    await opened();
+    // (it opens on its first setup: the op's own setup made the active one)
+    for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
+      if (await read("!!document.querySelector('#tree .tree-op[data-op=after1]')")) break;
+      await click(`#tree .tree-setup[data-setup="${sid}"] [data-act=setup]`);
+      await sleep(1500);
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("feedsched_after");
+    check("feed from engagement: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
+    await clean("feed from engagement");
+  }
+  // ---------------------------------------------------------------- short links
+  // (survey item 16) its before/after project opened as a person opens it: both setups plan
+  if (want("short links")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "links", "links_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("links_after");
+    check("short links: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
+    await clean("short links");
+  }
+  // ---------------------------------------------------------------- rest levels
+  // (survey item 26) its before/after project opened as a person opens it: the after setup's
+  // 3D roughing, Rest levels 0.5 mm, plans clean
+  if (want("rest levels")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rest_levels", "rest_levels_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=rest_step]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    await shot("rest_levels_after");
+    check("rest levels: the after 3D roughing planned clean, Rest levels 0.5 mm", Number(res.form) === 0.5 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("rest levels");
+  }
+  // ---------------------------------------------------------------- steep shallow split
+  // (survey item 21) its before/after project opened as a person opens it: both setups plan
+  if (want("steep shallow split")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "steep", "steep_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    // (its setup may start folded: opened as a person does, a click on it)
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=araster]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=araster] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("steep_after");
+    check("steep shallow split: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
+    await clean("steep shallow split");
+  }
+  // ---------------------------------------------------------------- waterline scallop
+  // (survey item 30) its before/after project opened as a person opens it: the after setup's
+  // waterline shows its Scallop as set, both setups plan clean
+  if (want("waterline scallop")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "cusp_dome", "cusp_levels_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    // (its setup may start folded: opened as a person does, a click on it)
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => f.elements[n]?.value ?? null; return { scallop: v('scallop'), step_down: v('step_down') }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("cusp_levels_after");
+    check("waterline scallop: the after waterline's Scallop 0.004 and step-down 1 as set, the project planned clean",
+      !!form && +form.scallop === 0.004 && +form.step_down === 1 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("waterline scallop");
+  }
+  // ---------------------------------------------------------------- flat areas
+  // (survey item 29) its before/after project opened as a person opens it: the after setup's
+  // waterline shows Flat levels and Flat finish set, both setups plan clean
+  if (want("flat areas")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flats", "flats_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    await opened();
+    // (it opens on its first setup: the op's own setup made the active one)
+    for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
+      if (await read("!!document.querySelector('#tree .tree-op[data-op=after2]')")) break;
+      await click(`#tree .tree-setup[data-setup="${sid}"] [data-act=setup]`);
+      await sleep(1500);
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => { const e = f.elements[n]; return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; }; return { flat_levels: v('flat_levels'), flat_finish: v('flat_finish') }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("flats_after");
+    check("flat areas: the after waterline's Flat levels and Flat finish set, the project planned clean",
+      !!form && form.flat_levels === true && form.flat_finish === true && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("flat areas");
+  }
+  // ---------------------------------------------------------------- skip flats
+  // (survey item 29, Kiri:Moto's skip flats) its before/after project opened as a person opens it:
+  // the after setup's parallel finish plans clean with Skip flats set
+  if (want("skip flats")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flats", "skipflats_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after3]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after3] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=skip_flats]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.checked : null }; })()`);
+    await shot("skipflats_after");
+    check("skip flats: the after parallel finish planned clean, Skip flats set", res.form === true && res.tabs.length >= 1 && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("skip flats");
+  }
+  // ---------------------------------------------------------------- coastline links
+  // (survey item 47) its before/after project opened as a person opens it: the after setup plans
+  // clean with Links coast
+  if (want("coastline links")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "coast", "coast_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'after1'); const f = document.querySelector('#opForm [name=links]'); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', v: op ? op.links : null, form: f ? f.value : null }; })()`);
+    await shot("coast_after");
+    check("coastline links: the after setup planned, Links coast in its form", res.tabs.length >= 1 && !res.error && res.v === "coast" && res.form === "coast", JSON.stringify(res));
+    await clean("coastline links");
+  }
+  // ---------------------------------------------------------------- corner arcs
+  // (survey item 26) its before/after project opened as a person opens it: the after setup's
+  // contour, Corners set to Round, plans clean
+  if (want("corner arcs")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "corner_arcs", "corner_arcs_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operations", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=corners]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    await shot("corner_arcs_after");
+    check("corner arcs: the after contour planned clean, Corners set to Round", res.form === "round" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("corner arcs");
+  }
+  // ---------------------------------------------------------------- thin walls
+  // (survey item 44) its before/after project opened as a person opens it: the after setup's
+  // contour, Order set to Level, plans clean
+  if (want("thin walls")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "thin_walls", "thin_walls_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=order]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    await shot("thin_walls_after");
+    check("thin walls: the after contour planned clean, Order set to Level", res.form === "level" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("thin walls");
+  }
+  // ---------------------------------------------------------------- workholding
+  // (survey item 31) its before/after project opened as a person opens it: the setup with no
+  // tabs says the part is cut loose; the after setup's tabs are placed auto, no such warning
+  if (want("workholding")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "holding", "holding_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    const said = async (op, setup) => {
+      // (each op's setup opened first, scrolled to as a person scrolls, and the op too)
+      const into = (css) => read(`document.querySelector('${css}')?.scrollIntoView({ block: "center" }) ?? true`);
+      await into(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await sleep(200);
+      await click(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await waitFor(() => read(`!!document.querySelector('#tree .tree-op[data-op=${op}]')`), `the ${setup} setup's operation`, 60000 * SLACK);
+      await into(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await sleep(200);
+      await click(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+      // (the jaw warning is in the bar under the views since Mar 2026-12-16, not in the summary:
+      // read the summary's lines with the bar's as one text, as the other sections do)
+      return read(RESULT_TEXT);
+    };
+    const loose = await said("loose1", "loose");
+    await shot("holding_loose");
+    const after = await said("after1", "after");
+    const form = await read("document.getElementById('opForm')?.elements['tab_place']?.value ?? null");
+    await shot("holding_after");
+    check("workholding: no tabs said to be cut loose; the after contour's tabs auto, nothing said loose",
+      /free of what the jaws hold/.test(loose) && !/free of what the jaws hold/.test(after) && form === "auto", JSON.stringify({ loose: (loose.match(/[^.]*free of what the jaws hold[^.]*/) || [""])[0], form }));
+    await clean("workholding");
+  }
+  // ---------------------------------------------------------------- slot feed
+  // (survey item 48) its before/after project opened as a person opens it: the after setup plans
+  // clean, its contour with Ramp and Slot feed in its form
+  if (want("slot feed")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "slotfeed", "slot_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 2 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
+    await read(`document.querySelector('#tree .tree-op[data-op=after2]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    // (the contour's own form, not the pocket's: both have Slot feed; only the contour has Spiral)
+    await waitFor(() => read("!!document.querySelector('#tree form input[name=spiral]')"), "the after contour's form", 30000 * SLACK).catch(() => {});
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'after2'); const r = document.querySelector('#tree form input[name=spiral]') || document.querySelector('#opForm [name=spiral]'); const f = document.querySelector('#opForm [name=slot_feed]'); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', op: op ? [op.spiral, op.slot_feed] : null, form: [r ? r.checked : null, f ? f.value : null] }; })()`);
+    await shot("slot_after");
+    check("slot feed: the after contour planned, Spiral on and Slot feed 0.6 in its form", res.tabs.length >= 1 && !res.error && res.op && res.op[0] === true && res.op[1] === 0.6 && res.form[0] === true && Number(res.form[1]) === 0.6, JSON.stringify(res));
+    await clean("slot feed");
+  }
+  // ---------------------------------------------------------------- corner rest
+  // (survey item 33) its before/after project opened as a person opens it: the after rest finish
+  // shows its passes along the corners, the project plans clean
+  if (want("corner rest")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "corner_rest", "corner_rest_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    // (it opens on its first setup: the op's own setup made the active one)
+    for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
+      if (await read("!!document.querySelector('#tree .tree-op[data-op=after2]')")) break;
+      await click(`#tree .tree-setup[data-setup="${sid}"] [data-act=setup]`);
+      await sleep(1500);
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const mode = await read("document.getElementById('opForm')?.elements['rest_mode']?.value ?? null");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("corner_rest_after");
+    check("corner rest: the after rest finish's passes along the corners, the project planned clean",
+      mode === "corner" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ mode, res }));
+    await clean("corner rest");
+  }
+  // ---------------------------------------------------------------- contour walls
+  // (survey item 28) its before/after project opened as a person opens it: the after setup's
+  // contour shows its new fields as set (ramp, XY passes, finishing and spring pass, overlap,
+  // tab ramp), plans clean with no plunge into the stock, the open groove traced
+  if (want("contour walls")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "contour_walls", "contour_walls_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (its setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => { const e = f.elements[n]; return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; }; return { ramp: v('ramp'), xy_passes: v('xy_passes'), finish_pass: v('finish_pass'), spring_pass: v('spring_pass'), lead_overlap: v('lead_overlap'), tab_ramp: v('tab_ramp'), open: v('open') }; })()`);
+    const tabAt = await read("(() => { const st = window.__marcam.state; return (st.result?.programs || []).findIndex((p) => (p.toolpath?.ops || []).some((o) => o.id === 'after2')); })()");
+    if (tabAt >= 0) await click(`#tabs button:nth-child(${tabAt + 1})`);
+    await settled();
+    // straight-down feeds below the top in the after program's G-code (the two at the full
+    // depth come down in the slot already cut)
+    const plunges = await read(`(() => { const p = (window.__marcam.state.result?.programs || [])[${tabAt}]; const g = (p?.gcode || '').split(String.fromCharCode(10)); let x = null, y = null, z = null, n = 0; for (const l of g) { const c = l.split('(')[0]; const m = /^G([0-3])\\b/.exec(c); const gx = c.match(/X(-?[0-9.]+)/), gy = c.match(/Y(-?[0-9.]+)/), gz = c.match(/Z(-?[0-9.]+)/); const nx = gx ? +gx[1] : x, ny = gy ? +gy[1] : y, nz = gz ? +gz[1] : z; if (m && m[1] === '1' && z !== null && nz < z - 1e-6 && nz < -0.01 && nx === x && ny === y) n++; if (m) { x = nx; y = ny; z = nz; } } return n; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("contour_walls_after");
+    check("contour walls: the after contour's fields as set (ramp 3, 2 XY passes, finishing 0.2, spring pass, overlap 1, tab ramp 30), planned clean, at most the 2 descents in the cut slot",
+      !!form && +form.ramp === 3 && +form.xy_passes === 2 && +form.finish_pass === 0.2 && form.spring_pass === true && +form.lead_overlap === 1 && +form.tab_ramp === 30 && form.open === false && plunges <= 2 && res.tabs.every((x) => /OK/.test(x)) && (!res.verifier || /0 issues/.test(res.verifier)) && !res.red.length && !res.error, JSON.stringify({ form, plunges, res }));
+    await clean("contour walls");
+  }
+  // ---------------------------------------------------------------- rest pocket
+  // (survey item 43) its before/after project opened as a person opens it: the rest pocket's
+  // rest tool as set, the project plans clean
+  if (want("rest pocket")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rest2d", "rest2d_before_after.marcam");
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
@@ -6655,13 +8772,253 @@ try {
     await sleep(300);
     await click(opCss);
     if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
-    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
-    await shot("stock_suggestion_after");
-    check("stock suggestion: the part as drawn and laid flat as suggested, the project planned clean",
-      res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
-    await clean("stock suggestion");
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { rest: f?.elements['rest_tool']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("rest2d_after");
+    check("rest pocket: the after pocket's rest tool 1 as set, the project planned clean",
+      +form.rest === 1 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("rest pocket");
+  }
+  // ---------------------------------------------------------------- hole order
+  // (survey item 34) its before/after project opened as a person opens it: the after drill's
+  // order and chip break as set, the project plans clean
+  if (want("hole order")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "holes", "holes_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=after1] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { order: f?.elements['order']?.value ?? null, chip: f?.elements['chip_break']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("holes_after");
+    check("hole order: the after drill's shortest order and 0.3 chip break as set, the project planned clean",
+      form.order === "shortest" && +form.chip === 0.3 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("hole order");
+  }
+  // ---------------------------------------------------------------- projected engrave
+  // (survey item 44) its before/after project opened as a person opens it: the after setup
+  // (the text projected onto the arch) plans clean, its Project field on
+  if (want("projected engrave")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "projected_engrave", "projected_engrave_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's engraving", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const f = document.querySelector('#opForm [name=project]'); return { project: f ? f.checked : null, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("projected_engrave_after");
+    check("projected engrave: the text on the arch planned clean", res.project === true && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("projected engrave");
+  }
+  // ---------------------------------------------------------------- trochoidal slots
+  // (survey item 18) its before/after project opened as a person opens it: the after's adaptive
+  // pocket has trochoidal slots, the project plans clean
+  if (want("trochoidal slots")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "narrow", "narrow_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { slots: f?.elements['slots']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("narrow_after");
+    check("trochoidal slots: the after's adaptive pocket with trochoidal slots, the project planned clean",
+      form.slots === "trochoidal" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("trochoidal slots");
+  }
+  // ---------------------------------------------------------------- feature layer
+  // (survey item 44, machining features) its before/after project opened as a person opens it:
+  // the after setup's operations (on one feature, a key the app does not show) plan clean
+  if (want("feature layer")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "feature_layer", "feature_layer_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's spotting", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("feature_layer_after");
+    check("feature layer: the operations on a feature planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("feature layer");
+  }
+  // ---------------------------------------------------------------- round finishing
+  // (survey item 37) its before/after project opened as a person opens it: the radial
+  // finish's pattern as set, every setup plans clean
+  if (want("round finishing")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "round_finish", "round_finish_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (its setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="radial"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="radial"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=radial1]')"), "the radial setup's operation", 60000 * SLACK);
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=radial1] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { pattern: f?.elements['pattern']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("round_finish_radial");
+    check("round finishing: the radial finish's pattern as set, the project planned clean",
+      form.pattern === "radial" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("round finishing");
+  }
+  // ---------------------------------------------------------------- bull nose
+  // (survey item 41) its before/after project opened as a person opens it: both setups plan
+  if (want("bull nose")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "bullnose", "bullnose_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    // (it opens on its first setup: the op's own setup made the active one)
+    for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
+      if (await read("!!document.querySelector('#tree .tree-op[data-op=after1]')")) break;
+      await click(`#tree .tree-setup[data-setup="${sid}"] [data-act=setup]`);
+      await sleep(1500);
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("bullnose_after");
+    check("bull nose: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
+    await clean("bull nose");
+  }
+  // ---------------------------------------------------------------- corner reliefs
+  // (survey item 49) its before/after project opened as a person opens it: the after setup plans
+  // with no error, Corner relief dogbone in the pocket's form
+  if (want("corner reliefs")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "corners", "corner_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 2 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'after1'); const f = document.querySelector('#opForm [name=corner_relief]'); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', v: op ? op.corner_relief : null, form: f ? f.value : null }; })()`);
+    await shot("corner_after");
+    check("corner reliefs: the after pocket planned with no error, Corner relief dogbone in its form", res.tabs.length >= 1 && !res.error && res.v === "dogbone" && res.form === "dogbone", JSON.stringify(res));
+    await clean("corner reliefs");
+  }
+  // ---------------------------------------------------------------- v-carve inlays
+  // (survey item 32) its before/after project opened as a person opens it: the offset pocket and
+  // the male plug show their fields as set, all three setups plan clean
+  if (want("v-carve inlays")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "vcarve_inlay", "vcarve_inlay_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (its setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="plug"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="plug"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=plug1]')"), "the plug setup's operation", 60000 * SLACK);
+    const fields = async (op, setup) => {
+      // (each op's setup opened first, scrolled to as a person scrolls, and the op too)
+      const into = (css) => read(`document.querySelector('${css}')?.scrollIntoView({ block: "center" }) ?? true`);
+      await into(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await sleep(200);
+      await click(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await waitFor(() => read(`!!document.querySelector('#tree .tree-op[data-op=${op}]')`), `the ${setup} setup's operation`, 60000 * SLACK);
+      await into(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await sleep(200);
+      await click(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+      return read("(() => { const f = document.getElementById('opForm'); const v = (n) => f?.elements[n]?.value ?? null; return { pattern: v('vcarve_pattern'), inlay: v('inlay'), start: v('start_depth'), gap: v('glue_gap') }; })()");
+    };
+    const after = await fields("after1", "after");
+    await shot("vcarve_offset_after");
+    const plug = await fields("plug1", "plug");
+    await shot("vcarve_male_plug");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    check("v-carve inlays: the offset pocket and the male plug's fields as set, the project planned clean",
+      after.pattern === "offset" && plug.inlay === "male" && +plug.start === 0.3 && +plug.gap === 0.1 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ after, plug, res }));
+    await clean("v-carve inlays");
   }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
@@ -6801,7 +9158,7 @@ try {
       for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
         await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
         await sleep(800);
-        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|^Holder.shank|rapid/i.test(l))")));
+        lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|^Holder.shank|rapid/i.test(l))`)));
       }
       return lines;
     };
@@ -6873,6 +9230,55 @@ try {
     const low = await finish("floors", floorAt);
     check("cut to the filleted floor's flat, and round the dome's foot", Math.abs(low[0] + 6) < 0.01 && low[1] < -4, JSON.stringify(low));
     await clean("pockets of any floor");
+  }
+  // ---------------------------------------------------------------- a pocket's floor picked alone
+  // (Mar: "pocket can't pick only the bottom face. it does the walls too"; his pick: "Click the floor
+  // once for the whole cavity, again for the floor face alone, a third time to unpick") the
+  // bracket's pocket: its floor clicked on the part with a pocket being picked: the pocket; again: its
+  // floor face alone (cut down to the floor inside its outline, planned clean); again: nothing picked
+  if (want("a pocket's floor picked alone")) {
+    const { addPocket, seenAt, move, still, planned, summary, cleanLines } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    await addPocket();
+    const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent.trim())");
+    const floor = [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]];
+    await still();
+    let p = null;
+    for (const q of floor) if (!p) p = await seenAt(q);
+    const press = async () => {
+      // (where the floor is now: the view is fitted again once a pick is planned)
+      let q2 = null;
+      for (const q of floor) if (!q2) q2 = await seenAt(q);
+      if (q2) p = q2;
+      const before = JSON.stringify(await chips());
+      await move([p[0] - 1, p[1]]);
+      await move(p);
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await waitFor(async () => JSON.stringify(await chips()) !== before, "the picks changed", 30000).catch(() => {});
+      await planned();
+      return chips();
+    };
+    check("a pocket's floor picked alone: its floor seen on the screen", !!p, JSON.stringify(p));
+    if (p) {
+      const one = await press();
+      check("a pocket's floor picked alone: the floor clicked once, the whole pocket picked", one.length === 1 && /^Pocket /.test(one[0]), JSON.stringify(one));
+      // (moved off and back: what lights under the pointer is what a click there takes, the floor)
+      await move([p[0] + 1, p[1]]);
+      await sleep(400);
+      const two = await press();
+      const op = await read("(() => { const st = window.__marcam.state, t = st.tree; const s = t.doc.setups.find((x) => x.id === t.setup); const o = s.operations.find((x) => x.id === t.selected); return { depth: o?.depth, top: o?.top, regions: (o?.regions || []).length, follow: !!o?.follow_floor }; })()");
+      await shot("pocket_floor_alone");
+      // (cut from the operation's top down to the floor's own Z, the chip's)
+      const fz = +((two[0] || "").match(/^Flat face at Z(-?[\d.]+)/) || [])[1];
+      check("a pocket's floor picked alone: clicked again, its floor face alone in its place, cut down to the floor and not following a floor",
+        two.length === 1 && Number.isFinite(fz) && Math.abs((+op.top || 0) - +op.depth - fz) < 0.01 && !op.follow, JSON.stringify({ two, op }));
+      const l = await summary();
+      check("a pocket's floor picked alone: planned clean", cleanLines(l), l.join(" | "));
+      const three = await press();
+      check("a pocket's floor picked alone: clicked a third time, nothing picked", three.length === 0, JSON.stringify(three));
+    }
+    await clean("a pocket's floor picked alone");
   }
   // ---------------------------------------------------------------- every pick removed
   // (Mar: "can't delete all the picked geometries": the × on a pocket's only pick left it there, and
@@ -7404,7 +9810,7 @@ try {
     // (the thread still selected, picking on, while the view's buttons are pressed: a click on them picks
     // nothing under them, and the operation keeps its one pick)
     const noShank = async (what) => {
-      const t = await read("document.getElementById('summary').innerText");
+      const t = await read(`${RESULT_TEXT}`);
       check(`${what}: no holder or shank collision`, !/Holder\/shank collision/.test(t), (t.match(/Holder\/shank.*/) || [""])[0]);
     };
     const picks = () => read("document.querySelectorAll('#pickChips .pick-chip').length");
@@ -7614,7 +10020,7 @@ try {
     for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`)));
     }
     check("adaptive finishing: planned clean (the verifier's issues, the gouge check)", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length >= 1 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) && lines.filter((l) => /^Gouge check/i.test(l)).every((l) => /clean|no gouge|OK|0\.00/i.test(l)), lines.join(" | "));
     const g0 = await gcode();
@@ -7669,6 +10075,7 @@ try {
     const toggleRough = async () => {
       await click("#tree .tree-op [data-act=enable]");
       await planned();
+      await openIssues();
       return read(`(() => { const vis = ${VISIBLE}; const w = document.getElementById('toolWarnings'); return w && vis(w) ? w.innerText : ''; })()`);
     };
     const without = await toggleRough();
@@ -7741,7 +10148,7 @@ try {
     for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`)));
     }
     check("rotary adaptive finishing: planned clean (the verifier's issues, the gouge check)", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length >= 1 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     const g0 = await gcode();
@@ -7788,6 +10195,196 @@ try {
     const g2 = await gcode();
     check("rotary adaptive finishing: Y offset 0 and Face the walls off: over the axis all along", g2.off === 0 && g2.turns > 1000, JSON.stringify({ g1, g2 }));
     await clean("adaptive finish on the 4th axis");
+  }
+  // ---------------------------------------------------------------- smooth lean
+  // (the toolpath survey's item 3) the twisted-blade test part on the 4th axis: rotary flowline on
+  // both blade sides added by its name with a ball; its Lean field found in its form beside Face
+  // the walls, per_point at first; set to smooth: planned again by itself, clean, and A turning
+  // back on itself less often in its G-code than per point
+  if (want("smooth lean on twisted blades")) {
+    // (the before/after project opened, as a person opens it: building the operation in a new
+    // project planned the whole part at the app's defaults, past the 5-minute cap, and the
+    // G-code compared was the same both ways)
+    const file = join(root, "tests", "fixtures", "twisted_blades", "lean_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op2]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // (a paused operation's badge clicked: planned)
+    for (const id of ["op1", "op2"]) {
+      if (await read(`document.querySelector('#tree .tree-op[data-op=${id}] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op=${id}] .op-state`);
+    }
+    await planned();
+    const op = (id) => read(`JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === ${JSON.stringify(id)}) || null`);
+    const choose = async (id, name, value) => {
+      await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+      await read(`document.querySelector('#opForm [name=${name}]')?.scrollIntoView({ block: 'center' }), true`);
+      // (2 to 4 choices: a segmented control stands for the select, hidden behind it)
+      if (await read(`!!document.querySelector('#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]')`)) await click(`#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]`);
+      else {
+        await click(`#opForm [name=${name}]`);
+        await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      }
+      await waitFor(async () => (await op(id))?.[name] === value, `${name} ${value}`, 20000).catch(() => {});
+    };
+    // the G-code's A words in order, per program: how often A turns back on itself (a turn over
+    // half a degree)
+    const swings = (name) => read(`(() => { const p = (window.__marcam.state.result?.programs || []).find((p) => p.name === ${JSON.stringify(name)}); const g = p?.gcode || ''; const as = [...g.matchAll(/ A(-?[0-9.]+)/g)].map((m) => +m[1]); let back = 0, last = 0, prev = null; for (const a of as) { if (prev !== null) { const d = a - prev; if (Math.abs(d) > 0.5) { if (d * last < 0) back++; last = d; } } prev = a; } return { lines: g ? g.split(String.fromCharCode(10)).length : 0, back, n: as.length }; })()`);
+    const cleanPlan = async () => {
+      const lines = [];
+      for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+        await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+        await sleep(800);
+        lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`)));
+      }
+      return lines.filter((l) => /^Verifier/.test(l)).length > 0 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) ? "clean" : lines.join(" | ");
+    };
+    // Lean in each operation's form: per point on the before, smooth on the after
+    const lean = async (id) => {
+      await click(`#tree .tree-op[data-op=${id}] .tree-label`);
+      await settled();
+      // (optional fields: folded under the form's More)
+      await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+      return read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=lean]'); const lab = e?.closest('label'); const sg = document.querySelector('#opForm [data-seg-for=lean]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
+    };
+    const l1 = await lean("op1");
+    const l2 = await lean("op2");
+    check("smooth lean: Lean in rotary flowline's form, per_point or smooth: per_point before, smooth after", l1.shown && l1.value === "per_point" && l1.options.join() === "per_point,smooth" && /^Lean/.test(l1.label) && l2.value === "smooth", JSON.stringify({ l1, l2 }));
+    const before = await swings("before_flowline");
+    const after = await swings("after_flowline");
+    const c0 = await cleanPlan();
+    await shot("lean_before_after");
+    check("smooth lean: both planned, clean", before.n > 0 && after.n > 0 && c0 === "clean", JSON.stringify({ c0 }));
+    check("smooth lean: A turns back on itself less often than per point, in fewer lines", after.back < before.back && after.lines < before.lines, JSON.stringify({ before, after }));
+    // (survey item 4) Side Y in the after's form, one at first; per_x: planned again, clean
+    const sy = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=side_y]'); const sg = document.querySelector('#opForm [data-seg-for=side_y]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    await choose("op2", "side_y", "per_x");
+    await planned();
+    const c2 = await cleanPlan();
+    await shot("side_y_per_x");
+    check("Side Y: in rotary flowline's form, one or per_x, one at first; per_x planned clean", sy.shown && sy.value === "one" && sy.options.join() === "one,per_x" && (await op("op2"))?.side_y === "per_x" && c2 === "clean", JSON.stringify({ sy, c2 }));
+    // (survey item 10) Pose check in the same form, ends at first; between: checked again, clean
+    const pc = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=pose_check]'); const sg = document.querySelector('#opForm [data-seg-for=pose_check]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    await choose("op2", "pose_check", "between");
+    await planned();
+    const c3 = await cleanPlan();
+    check("Pose check: in rotary flowline's form, ends or between, ends at first; between checked clean", pc.shown && pc.value === "ends" && pc.options.join() === "ends,between" && (await op("op2"))?.pose_check === "between" && c3 === "clean", JSON.stringify({ pc, c3 }));
+    await clean("smooth lean on twisted blades");
+  }
+  if (want("field passes on picked faces")) {
+    // (survey items 5 and 6) a patch of the twisted blades picked for a rotary flowline; Passes
+    // angle (as before), then morph and geodesic: planned on the picks, clean
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "twisted_blades", "twisted_blades.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const there = await read(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim().startsWith("Rotary flowline")); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    if (there) {
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
+    }
+    const op = () => read("JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.type === 'rotary_flowline') || null");
+    const opId = (await op())?.id;
+    const choose = async (name, value) => {
+      // (optional fields: folded under the form's More; 2 to 4 choices: a segmented control stands
+      // for the select, hidden behind it)
+      await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+      await read(`document.querySelector('#opForm [name=${name}]')?.scrollIntoView({ block: 'center' }), true`);
+      if (await read(`!!document.querySelector('#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]')`)) await click(`#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]`);
+      else {
+        await click(`#opForm [name=${name}]`);
+        await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      }
+      await waitFor(async () => (await op())?.[name] === value, `${name} ${value}`, 20000).catch(() => {});
+    };
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${opId}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${opId}"] .op-state`);
+    await planned();
+    if (!(await read("!!document.getElementById('opForm')"))) await click(`#tree .tree-op[data-op="${opId}"] .tree-label`);
+    // a patch picked where the view's middle is
+    const toolsSeen = await waitFor(() => where("#surfTools [data-surf=patches]"), "the surface tools", 30000).catch(() => null);
+    if (toolsSeen) {
+      await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
+      await click("#surfTools [data-surf=patches]");
+      await sleep(1500);
+    }
+    const [vx, vy, vw, vh] = await viewRect();
+    const at = [vx + vw * 0.5, vy + vh * 0.5];
+    for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: at[0], y: at[1], button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1 });
+    await sleep(1500);
+    await planned();
+    const picks = await read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === '${opId}'); return [...(o.faces || []), ...(o.geometry || []).flatMap((g) => g.ids || [])].length; })()`);
+    const lines = () => read("(() => { const p = window.__marcam.state.result?.programs || []; return p.reduce((n, x) => n + (x.lines || 0), 0); })()");
+    const cleanPlan = async () => {
+      const out = [];
+      for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+        await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+        await sleep(800);
+        out.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:|^Error/i.test(l))`)));
+      }
+      const err = await read("(() => { const e = document.getElementById('error'); return e && e.offsetParent ? e.textContent : ''; })()");
+      return !err && out.filter((l) => /^Verifier/.test(l)).length > 0 && out.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !out.some((l) => /GOUGE:/.test(l)) ? "clean" : `${err} ${out.join(" | ")}`;
+    };
+    await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+    const field = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=passes]'); const sg = document.querySelector('#opForm [data-seg-for=passes]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    check("field passes: Passes in rotary flowline's form, angle, morph or geodesic, angle at first; a patch picked", field.shown && field.value === "angle" && field.options.join() === "angle,morph,geodesic" && picks > 0, JSON.stringify({ field, picks }));
+    const l0 = await lines();
+    const c0 = await cleanPlan();
+    await shot("field_angle");
+    await choose("lean", "smooth");
+    await choose("passes", "morph");
+    await planned();
+    const l1 = await lines();
+    const c1 = await cleanPlan();
+    await shot("field_morph");
+    await choose("passes", "geodesic");
+    await planned();
+    const l2 = await lines();
+    const c2 = await cleanPlan();
+    await shot("field_geodesic");
+    check("field passes: morph and geodesic planned on the picks by themselves, clean, as angle was", (await op())?.passes === "geodesic" && l1 > 0 && l2 > 0 && c0 === "clean" && c1 === "clean" && c2 === "clean", JSON.stringify({ l0, l1, l2, c0, c1, c2 }));
+    await clean("field passes on picked faces");
   }
   // ---------------------------------------------------------------- finish slider
   // (Mar: the finish slider on the other finishing operations) each one added by its name with a
@@ -7872,7 +10469,7 @@ try {
       const m = /planned time (?:(\d+) h ?)?(?:(\d+) min ?)?(?:(\d+(?:\.\d+)?) s)?/.exec(info);
       return m ? 3600 * (m[1] || 0) + 60 * (m[2] || 0) + +(m[3] || 0) : 0;
     };
-    const lines = () => read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:/.test(l)).join(' | ')");
+    const lines = () => read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:/.test(l)).join(' | ')`);
     const spaced = /(stepover|step down) [0-9.]+ mm/;
     const each = async (title, field, name, second) => {
       const ok = await add(title, "Ball nose 3\\.175 x 22");
@@ -8072,6 +10669,107 @@ try {
     const edgeOff = await look("hover_edge_off");
     check("the pointer off the edge's entry: the part as it was", edgeOff.n === edgeRest.n && edgeOff.still === edgeRest.still, JSON.stringify({ rest: edgeRest.n, off: edgeOff.n }));
     await key("Escape");
+  }
+  // ---------------------------------------------------------------- walls picked for a contour
+  // (Mar, 2026-12-14: "there is no way to mill these walls. I should be able to select them with a
+  // contour path"; then the walls inside the pocket, "a simple contour like path that just traces the
+  // wall and cuts them with the side of the mill") a bin like Mar's Gridfinity one, open side up: a
+  // contour added, its outer wall clicked on the part, then the pocket's wall; each an entry, the
+  // contour planned round them, no error. With Mar's own projects (fixtures-local) the same on his bin.
+  if (want("walls picked for a contour")) {
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 120000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const openFile = async (file) => {
+      await S("Page.navigate", { url });
+      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await waitFor(() => read("document.querySelectorAll('#tree .tree-op, #tree .tree-setup').length > 0 && document.body.dataset.state !== 'busy'"), "the project", 60000);
+      await settled();
+    };
+    /** A contour added from the tree's add row (its tool, if the library asks), picking on. */
+    const addContour = async () => {
+      await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'contour'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row");
+      await waitFor(() => read("window.__marcam.state.tree.pick?.mode.kinds.includes('wall') && !!window.__marcam.state.tree.pickMesh"), "picking for the contour", 60000);
+      await sleep(800);
+    };
+    /** The wall `pred` picks clicked on the part, as a person clicks it; its entry and the plan. */
+    const pickWall = async (pred, tag) => {
+      const at = await read(faceAt(pred));
+      if (!at) return { at: null };
+      const n = await read("document.querySelectorAll('#pickChips .pick-chip').length");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await sleep(300);
+      const hover = await read("document.getElementById('pickInfo')?.textContent || ''");
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await waitFor(() => read(`document.querySelectorAll('#pickChips .pick-chip').length > ${n}`), "the wall's entry", 60000).catch(() => {});
+      await planned();
+      await sleep(1500);
+      await shot(tag);
+      return { at, hover, ...JSON.parse(await read("JSON.stringify({ chips: [...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.textContent.replace('×', '').trim()), notes: document.getElementById('pickNotes')?.textContent || '', state: [...document.querySelectorAll('#tree .tree-op.selected .op-state, #tree .tree-op .op-state')].map((e) => e.dataset.state).pop() || '', error: [document.getElementById('error'), document.getElementById('opErrors')].map((e) => e && !e.classList.contains('hidden') ? e.textContent.trim() : '').join('') })")) };
+    };
+    const fx = join(root, "tests", "fixtures", "walls");
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-walls-")), "bin.marcam.json");
+    const project = JSON.parse(readFileSync(join(fx, "bin.project.json"), "utf8"));
+    writeFileSync(file, JSON.stringify({ format: "marcam-project", version: 1, project, meshes: { "bin.stl": readFileSync(join(fx, "bin.stl")).toString("base64") } }));
+    await openFile(file);
+    await addContour();
+    // (Mar: "detect the edges / contours and add them to the pick list") the walls found, listed
+    // ready to pick before any is clicked: outer first
+    const foundOf = () => read("JSON.stringify([...document.querySelectorAll('#pickFound .pick-found')].map((e) => e.textContent.trim()))").then(JSON.parse);
+    const found0 = await foundOf();
+    await shot("walls_found_listed");
+    check("walls: the bin's three walls listed as found, ready to pick, the outer first", found0.length === 3 && /^\+ Wall Z4\.75\.\.25\.00 \(outer/.test(found0[0]) && found0.some((f) => /\(inner/.test(f)), JSON.stringify(found0));
+    const outer = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'outside' && x.data.top > 20", "walls_outer_picked");
+    check("walls: the bin's outer wall clicked for a contour: picked (its entry), planned round it, no error", !!outer.at && outer.chips.some((c) => /^Wall Z4\.75\.\.25\.00 \(outer/.test(c)) && outer.state === "planned" && !outer.error, JSON.stringify(outer));
+    // (Mar: "circle around the wall in a spiral") picking the wall turned Spiral on, in its form
+    const spiral = await read("(() => { const e = document.querySelector('#tree form input[name=spiral]'); return e ? e.checked : null; })()");
+    check("walls: picking the wall turned the contour's Spiral on", spiral === true, String(spiral));
+    const inner = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'inside'", "walls_inner_picked");
+    check("walls: the pocket's wall clicked too: both picked, planned, no error", !!inner.at && inner.chips.length === 2 && inner.chips.some((c) => /^Wall Z6\.50\.\.25\.00 \(inner/.test(c)) && inner.state === "planned" && !inner.error, JSON.stringify(inner));
+    // the toolpath drawn round the outer wall and in the pocket: the contour's lines in the view
+    const drawn = await read("(() => { const v = window.__marcam.state.three; let n = 0; v.scene.traverse((o) => { if ((o.isLine || o.isLineSegments) && o.visible && o.geometry?.attributes?.position) n += o.geometry.attributes.position.count; }); return n; })()");
+    check("walls: the contour's toolpath is drawn", drawn > 100, String(drawn));
+    // the one left listed (the band under the foot) picked from the list: a third entry, planned
+    const found1 = await foundOf();
+    await click("#pickFound .pick-found");
+    await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length === 3"), "the third entry", 60000).catch(() => {});
+    await planned();
+    await shot("walls_found_picked");
+    const third = JSON.parse(await read("JSON.stringify({ chips: document.querySelectorAll('#pickChips .pick-chip').length, found: document.querySelectorAll('#pickFound .pick-found').length, error: [document.getElementById('error'), document.getElementById('opErrors')].map((e) => e && !e.classList.contains('hidden') ? e.textContent.trim() : '').join('') })"));
+    check("walls: the wall left in the found list picked from it: three entries, none left listed, no error", found1.length === 1 && third.chips === 3 && third.found === 0 && !third.error, JSON.stringify({ found1, third }));
+    await key("Escape");
+    // Mar's own bin (skipped without it): its outer walls, then (the bin turned over) its pocket's
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(root, "..", "fixtures-local");
+    for (const [name, setupName, pred, label] of [
+      ["wood-gridfinity-bin-2.marcam", null, "(x) => x.kind === 'wall' && x.data.side === 'outside' && x.data.top - x.data.bottom > 12", "outer"],
+      ["wood-gridfinity-bin-5.marcam", "Setup 2", "(x) => x.kind === 'wall' && x.data.side === 'inside' && x.data.top - x.data.bottom > 12", "inner"],
+    ]) {
+      const f = join(local, "gridfinity", name);
+      if (!existsSync(f)) {
+        console.log(`      (skipped: no ${f})`);
+        continue;
+      }
+      await openFile(f);
+      if (setupName) {
+        await click("#tree .tree-setuphead .tree-label[data-act=setup]", `^${setupName}`);
+        await settled();
+      }
+      await addContour();
+      const got = await pickWall(pred, `walls_mars_${label}`);
+      check(`walls: Mar's bin (${name}): its ${label} wall clicked for a contour, picked and planned, no error`, !!got.at && got.chips.some((c) => /^Wall /.test(c)) && got.state === "planned" && !got.error, JSON.stringify(got));
+      await key("Escape");
+    }
   }
   // ---------------------------------------------------------------- the work zero (WCS)
   // (Mar: "need a way to pick / edit the WCS for a setup") the setup's name clicked: its work
@@ -8918,7 +11616,7 @@ try {
     for (const t of made.files) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))`)));
     }
     check("finish test on a bar: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     await menu("^Finish test grades");
@@ -9039,7 +11737,7 @@ try {
     for (const t of made.files) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))`)));
     }
     check("finish test: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     // (Mar: "X -90°: tool library "my-tools" is not loaded") its part turned by the Part's buttons, as
@@ -9496,7 +12194,7 @@ try {
       // domes' file: the stock as the whole job leaves it (the first file's is the roughing's)
       await click("#tabs button", "finish_test_2");
       await sleep(800);
-      const verified = await read("document.querySelector('#summary .issues')?.textContent.trim() || ''");
+      const verified = await read("document.querySelector('#issuesList .issues')?.textContent.trim() || ''");
       if ((await read("document.querySelector('#viewToggles button[data-v=stock]')?.getAttribute('aria-pressed')")) !== "true") await click("#viewToggles button[data-v=stock]");
       let said = "";
       const t0 = Date.now();
@@ -10122,11 +12820,10 @@ try {
     const openForm = async () => {
       if (!(await read("!!document.getElementById('opForm')"))) await click(`#tree .tree-op[data-op="${opId}"] .tree-label`);
       await waitFor(() => read("!!document.getElementById('opForm')"), "its form", 30000);
-      if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) {
-        await click("#opAdvanced > summary");
-        await sleep(300);
-      }
-      await read("document.querySelector('#opForm [name=x_range]')?.scrollIntoView({ block: 'center' }), true");
+      // (full-31's rerun: the field under Advanced, still folded, below the form's fold, read as
+      // shown: the typing went to Advanced's title) Advanced open, the field brought into view
+      await read("(() => { const d = document.getElementById('opAdvanced'); if (d) d.open = true; document.querySelector('#opForm [name=x_range]')?.scrollIntoView({ block: 'center' }); return true; })()");
+      await sleep(300);
     };
     const state = () => read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_adaptive_finish'); return { x: o?.x_range || null, field: document.querySelector('#opForm [name=x_range]')?.value ?? null, badge: document.querySelector('#tree .tree-op .op-state[data-state-for="' + (o?.id || '') + '"]')?.dataset.state || document.querySelector('#tree .tree-op[data-op="' + (o?.id || '') + '"] .op-state')?.dataset.state || '' }; })()`);
     await openForm();
@@ -10393,7 +13090,7 @@ try {
     check("rotary flowline and rotary wall: the HOZLY tapered ball their tool (from the library in the flowline's Tool list, then in the wall's)", flowRow === "in the picker" && !!wallRow && tapered.length === 2, JSON.stringify({ flowRow, wallRow, ops, tools: await read("JSON.stringify(JSON.parse(document.getElementById('job').value).tools)") }));
     check("the tapered ball's flowline and wall planned, down near the hub (radius 6), under 6.6; its flowline half a mm or more below the 3.175 mm ball's (which stays near 7)",
       !!ball && tapered.length === 2 && ball.cuts > 100 && tapered.every((t) => t.cuts > 100 && t.low < 6.6) && ball.low > tapered.find((t) => t.op === "rotary_flowline").low + 0.5, JSON.stringify(got));
-    const lines = await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision/i.test(l))");
+    const lines = await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision/i.test(l))`);
     check("verified and gouge checked clean", lines.some((x) => /^Verifier: 0 issues/.test(x)) && !lines.some((x) => /GOUGE/.test(x)), lines.join(" | "));
     // the stock, to the end
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
@@ -10909,6 +13606,164 @@ try {
     await read("(() => { clearInterval(window.__stockWatch); return true; })()");
     await clean("stock live");
   }
+  // ---------------------------------------------------------------- stock snaps
+  // (Mar: "changing stock size with handles should have snaps, maybe 0.1mm and shift goes to fine
+  // adjust") the plate's Stock: its X handle dragged out with the mouse, the size field a 0.1 mm
+  // multiple at every step; then, the same drag going on, Shift pressed: the size moves in 0.01 mm
+  // (some value off the 0.1 grid seen) and far less for the same pointer travel, with no jump as
+  // Shift goes down; let go, one edit with the size shown
+  if (want("stock snaps")) {
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock?.shape === 'box' && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await waitFor(() => read("!!document.querySelector('#stockPane #stX')"), "the Stock's pane", 30000);
+    await sleep(800);
+    const h = await read(`(() => { const sh = window.__marcam.stockHandles; const p = sh?.screenOf('stX'); if (!p) return null; const v = window.__marcam.state.three; const g = sh.state.handles[0]; const w = new v.THREE.Vector3(); g.getWorldPosition(w); const q = w.clone().add(new v.THREE.Vector3(10, 0, 0)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const s = [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; const d = [s[0] - p[0], s[1] - p[1]]; const n = Math.hypot(...d) || 1; return { p, d: [d[0] / n, d[1] / n], pxPerMm: n / 10, top: document.elementFromPoint(p[0], p[1])?.tagName }; })()`);
+    check("stock snaps: the Stock selected, its X handle in the view", !!h && h.top === "CANVAS", JSON.stringify(h));
+    if (h) {
+      const field = () => read("+document.getElementById('stX').value");
+      const readout = () => read("document.getElementById('stockReadout')?.textContent || ''");
+      const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+      const hundredth = (x) => Math.abs(x * 100 - Math.round(x * 100)) < 1e-6;
+      await read("(() => { const j = document.getElementById('job'); const seen = window.__snapSeen = []; const at = () => { try { return JSON.stringify(JSON.parse(j.value).setups[0].stock); } catch { return null; } }; let last = at(); clearInterval(window.__snapWatch); window.__snapWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()");
+      const v0 = await field();
+      const [px, py] = h.p;
+      // (moves of 1.7 px: a pointer's travel off any whole number of 0.1 mm)
+      const at = (i) => [px + h.d[0] * 1.7 * i, py + h.d[1] * 1.7 * i];
+      const move = (i, shift) => S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at(i)[0], y: at(i)[1], button: "left", buttons: 1, modifiers: shift ? 8 : 0 });
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      const coarse = [];
+      for (let i = 1; i <= 24; i++) {
+        await move(i, false);
+        coarse.push(await field());
+      }
+      await sleep(300);
+      const c = { field: await field(), readout: await readout() };
+      await shot("stock_snap_coarse");
+      check("stock snaps: the handle dragged, the size a 0.1 mm multiple at every step, the readout says it",
+        c.field > v0 && coarse.every(tenth) && c.readout.includes(`${c.field} mm`), JSON.stringify({ v0, ...c, coarse }));
+      // Shift pressed (as a person: the key down, then the pointer goes on with it held)
+      await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 8 });
+      await move(24, true);
+      const atPress = await field();
+      const fine = [];
+      for (let i = 25; i <= 48; i++) {
+        await move(i, true);
+        fine.push(await field());
+      }
+      await sleep(300);
+      const f = { field: await field(), readout: await readout() };
+      await shot("stock_snap_fine");
+      const coarseMoved = c.field - v0, fineMoved = f.field - atPress;
+      check("stock snaps: Shift pressed mid-drag, the size does not jump", Math.abs(atPress - c.field) < 1e-6, JSON.stringify({ before: c.field, atPress }));
+      check("stock snaps: Shift held, the size moves in 0.01 mm (off the 0.1 grid seen) and the readout says it",
+        fine.every(hundredth) && fine.some((x) => !tenth(x)) && f.readout.includes(`${f.field} mm`), JSON.stringify({ ...f, fine }));
+      check("stock snaps: Shift held, the same pointer travel moves the size far less (about a tenth)",
+        fineMoved > 0 && fineMoved < coarseMoved / 5, JSON.stringify({ coarseMoved: +coarseMoved.toFixed(2), fineMoved: +fineMoved.toFixed(2), pxPerMm: h.pxPerMm }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at(48)[0], y: at(48)[1], button: "left", clickCount: 1, modifiers: 8 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 0 });
+      await sleep(1500);
+      await settled();
+      const after = await read("(() => { const st = JSON.parse(document.getElementById('job').value).setups[0].stock; return { edits: window.__snapSeen.length, proj: +(st.max[0] - st.min[0]).toFixed(3), field: +document.getElementById('stX').value }; })()");
+      check("stock snaps: let go, the stock takes the size shown, once", after.edits === 1 && Math.abs(after.proj - f.field) < 1e-6 && after.field === f.field, JSON.stringify(after));
+      await read("(() => { clearInterval(window.__snapWatch); return true; })()");
+    }
+    await clean("stock snaps");
+  }
+  // ---------------------------------------------------------------- facing after a deeper cut
+  // (Mar: "it doesn't seem like 3axis facing or pocket takes previous cuts into consideration and
+  // recuts them") tests/fixtures/rest_facing: a pocket clears [8, 8, 32, 32] to -5, then the
+  // facing takes the plate to -3. Opened as a person opens it, the facing clicked in the tree: its
+  // G-code feeds round the pocket, not over it, and the program plans clean
+  if (want("facing after a deeper cut")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rest_facing", "rest_facing.marcam.toml");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=face1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    const opCss = "#tree .tree-op[data-op=face1] .tree-label";
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the facing's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy' && /--- facing ---/.test(document.getElementById('gcode').value)"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    // the facing's feeds at depth (its G-code from its comment on): how far with the tool wholly
+    // over the pocket (0.1 mm in from the tool's edge), and in all
+    const fed = await read(`(() => {
+      const g = document.getElementById('gcode').value;
+      const k = g.indexOf('--- facing ---');
+      if (k < 0) return null;
+      const r = 3.175 / 2 + 0.1;
+      const inside = (x, y) => x > 8 + r && x < 32 - r && y > 8 + r && y < 32 - r;
+      let at = null, g1 = false, over = 0, all = 0;
+      for (const line of g.slice(k).split('\\n')) {
+        if (line.startsWith('(')) continue;
+        const m = line.match(/\\bG0?([01])\\b/);
+        if (m) g1 = m[1] === '1';
+        const v = {};
+        for (const [, a, n] of line.matchAll(/([XYZ])(-?[\\d.]+)/g)) v[a] = +n;
+        if (!Object.keys(v).length) continue;
+        const to = [v.X ?? at?.[0], v.Y ?? at?.[1], v.Z ?? at?.[2]];
+        if (g1 && at && Math.abs(to[2] - at[2]) < 1e-9) {
+          const l = Math.hypot(to[0] - at[0], to[1] - at[1]);
+          const n = Math.max(1, Math.ceil(l / 0.1));
+          for (let i = 0; i < n; i++) {
+            const t = (i + 0.5) / n;
+            if (inside(at[0] + (to[0] - at[0]) * t, at[1] + (to[1] - at[1]) * t)) over += l / n;
+          }
+          all += l;
+        }
+        at = to;
+      }
+      return { over: Math.round(over), all: Math.round(all) };
+    })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("rest_facing");
+    // (each stretch's way in from the air beside the pocket: a sample's worth at most)
+    check("facing after a deeper cut: the facing feeds round the cleared pocket, not over it",
+      !!fed && fed.all > 2000 && fed.over < 30, JSON.stringify(fed));
+    check("facing after a deeper cut: the program plans clean",
+      res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("facing after a deeper cut");
+  }
+  // ---------------------------------------------------------------- an export without the cut it skips
+  // (machine safety) tests/fixtures/rest_export: the facing after the pocket skips what the pocket
+  // cleared. Its NC exports in order: the facing alone (no export before it has the pocket: not
+  // written, and the row and the export's details say which operation to tick), the pocket, then
+  // the facing again (the pocket in the export before it: written)
+  if (want("an export without the cut it skips")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rest_export", "rest_export.marcam.toml");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=face1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && (window.__marcam.state.result?.exports || []).length === 3"), "its exports made", 240000 * SLACK).catch(() => {});
+    await settled();
+    const ex = await read("(window.__marcam.state.result?.exports || []).map((e) => ({ name: e.name, refused: e.refused || null, fp: !!e.fingerprint, lines: e.lines }))");
+    const rows = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#treeExports .tree-exp')].map((r) => { r.scrollIntoView({ block: 'nearest' }); return { text: vis(r) ? r.textContent.replace(/\\s+/g, ' ').trim() : '', title: [...r.querySelectorAll('[title]')].map((e) => e.title).join(' | ') }; }); })()`);
+    await shot("export_refused");
+    const [alone, pocket, after] = ex;
+    check("an export without the cut it skips: the facing alone first is not written, and it says to tick the pocket",
+      !!alone && !alone.fp && /face1/.test(alone.refused || "") && /pocket1/.test(alone.refused || "") && /Tick pocket1/.test(alone.refused || ""), JSON.stringify(alone));
+    check("an export without the cut it skips: the pocket, then the facing after it: both written",
+      !!pocket && pocket.fp && !pocket.refused && !!after && after.fp && !after.refused && after.lines > 100, JSON.stringify({ pocket, after }));
+    check("an export without the cut it skips: its row in the tree says not written (⚠), with why; the facing after the pocket's does not",
+      rows.length === 3 && /⚠ not written/.test(rows[0].text) && /Tick pocket1/.test(rows[0].title) && !/⚠/.test(rows[2].text), JSON.stringify(rows));
+    await clean("an export without the cut it skips");
+  }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
   // it down a line while the person was clicking. The settings panel made as narrow as the new size
@@ -11092,7 +13947,7 @@ try {
     for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
       await sleep(800);
-      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+      lines.push(...(await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`)));
     }
     return lines;
   };
@@ -11145,7 +14000,7 @@ try {
     // the G-code's Y words on feed moves: how many different, and the verifier's line
     const ys = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -11163,6 +14018,152 @@ try {
     check("facing the walls, Y varies along the passes; off, one Y a side; verified clean both ways",
       follow.n > 20 && fixed.n <= 2 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(follow.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(fixed.verifier) && !follow.gouge && !fixed.gouge, JSON.stringify({ follow, fixed }));
     await clean("flowline facing the walls");
+  }
+  // (Mar: "'face the walls' doesn't seem to vary Y": with a Y offset typed it was silently off, only
+  // Y2.000 and Y-2.000 in the G-code) the finned hub, a rotary flowline on both blade sides, its Y
+  // offset typed 2, Face the walls on: Y varies along the passes from there; verified clean
+  if (want("flowline facing the walls from a typed Y offset")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
+    await click("#opForm input[name=y_offset]");
+    await key("a", 2);
+    await type("2");
+    await key("Tab");
+    await waitFor(() => read(`${jobOps}[0].y_offset === 2`), "Y offset 2", 20000).catch(() => {});
+    const box = await read("(() => { const e = document.querySelector('#opForm [name=follow_walls]'); return e ? { on: e.checked } : null; })()");
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const r = JSON.parse(await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, typed: JSON.parse(document.getElementById('job').value).setups[0].operations[0].y_offset }; })())"));
+    r.lines = await fileLines();
+    // (the verifier's line and any cut into the part: in the warnings and errors bar under the views)
+    r.verifier = await read("[...document.querySelectorAll('#issuesList .issues')].map((e) => e.textContent.trim()).join(' | ')");
+    r.gouge = r.lines.some((l) => /GOUGE:/.test(l)) || (await read("!!document.getElementById('gougeErrors')"));
+    await shot("flowline_facing_walls_typed_offset");
+    check("rotary flowline on blade sides, Y offset typed 2, Face the walls on: Y varies along the passes; verified clean",
+      !!box && box.on && r.typed === 2 && r.n > 20 && /^Verifier: 0 issues/.test(r.verifier) && !r.gouge, JSON.stringify({ box, r }));
+    await clean("flowline facing the walls from a typed Y offset");
+  }
+  // (Mar: "flowline finishing with both offsets looks pretty good but it leaves a gap in the
+  // middle") the finned hub, a rotary flowline on both blade sides, its Y offset typed 4: the two
+  // sides' passes meet in the middle of each channel's floor (from the G-code: the ball's centre
+  // round the axis, A and its turn off the A it is under, on the floor at the middle X: no gap
+  // wider than a stepover and a half, but across the fins); verified clean
+  if (want("flowline both blade sides meet in the middle")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
+    await click("#opForm input[name=y_offset]");
+    await key("a", 2);
+    await type("4");
+    await key("Tab");
+    await waitFor(() => read(`${jobOps}[0].y_offset === 4`), "Y offset 4", 20000).catch(() => {});
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const r = JSON.parse(await read(`JSON.stringify((() => {
+      const op = ${jobOps}[0], ball = 3.175 / 2, nl = String.fromCharCode(10);
+      const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(nl);
+      const st = { X: 0, Y: 0, Z: 0, A: 0 }; let feed = false; const pts = [];
+      for (const l of g.split(nl)) {
+        if (/^G0+(?![0-9])| G0 /.test(l)) feed = false;
+        if (/^G0*1(?![0-9])/.test(l)) feed = true;
+        let moved = false;
+        for (const k of 'XYZA') { const m = l.match(new RegExp(k + '(-?[0-9.]+)')); if (m) { st[k] = +m[1]; moved = true; } }
+        if (feed && moved) pts.push({ x: st.X.toFixed(3), q: ((st.A + Math.atan2(st.Y, st.Z + ball) * 180 / Math.PI) % 360 + 360) % 360, rad: Math.hypot(st.Y, st.Z + ball) });
+      }
+      if (!pts.length) return { n: 0 };
+      const rmin = Math.min(...pts.map((p) => p.rad));
+      const floor = pts.filter((p) => p.rad < rmin + 0.2);
+      const by = {}; for (const p of floor) (by[p.x] = by[p.x] || []).push(p.q);
+      const xs = Object.keys(by).sort((a, b) => a - b).filter((x) => by[x].length > 8);
+      const x = xs[Math.floor(xs.length / 2)];
+      const qs = (by[x] || []).sort((a, b) => a - b);
+      let widest = 0;
+      qs.forEach((q, i) => { const d = ((qs[(i + 1) % qs.length] - q) % 360 + 360) % 360; if (d < 30) widest = Math.max(widest, d); });
+      return { n: qs.length, x, widest: +widest.toFixed(2), step: +(op.stepover_mm / (rmin) * 180 / Math.PI).toFixed(2), typed: op.y_offset };
+    })())`));
+    r.lines = await fileLines();
+    // (the verifier's line and any cut into the part: in the warnings and errors bar under the views)
+    r.verifier = await read("[...document.querySelectorAll('#issuesList .issues')].map((e) => e.textContent.trim()).join(' | ')");
+    r.gouge = r.lines.some((l) => /GOUGE:/.test(l)) || (await read("!!document.getElementById('gougeErrors')"));
+    await shot("flowline_both_sides_meet");
+    check("rotary flowline on both blade sides, Y offset typed 4: the sides' passes meet in the middle of the floor; verified clean",
+      r.typed === 4 && r.n > 8 && r.widest > 0 && r.widest < 1.5 * r.step && /^Verifier: 0 issues/.test(r.verifier) && !r.gouge, JSON.stringify(r));
+    await clean("flowline both blade sides meet in the middle");
   }
   // (Mar's #16) the finned hub on the 4th axis, a rotary flowline on both blade sides: "Fillet pencil
   // pass" in its form, on; on, more feed moves (a pass along each blade's foot, A and Y together) than
@@ -11216,7 +14217,7 @@ try {
     // the G-code's feed lines, and the verifier's line
     const feeds = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -11230,6 +14231,19 @@ try {
       await waitFor(() => read(`${jobOps}[0].fillet_pencil === false`), "the pencil pass off", 20000).catch(() => {});
     }
     const off = await feeds();
+    // (survey item 8) Fillet pencil finds: foot at first; the pencil on again, rolling_ball: planned
+    // again, more feed moves than without it, clean
+    if (box) {
+      await click("#opForm [name=fillet_pencil]");
+      await waitFor(() => read(`${jobOps}[0].fillet_pencil !== false`), "the pencil pass on", 20000).catch(() => {});
+    }
+    const ff = await read("(() => { const e = document.querySelector('#opForm [name=fillet_find]'); return e ? { value: e.value, options: [...e.options].map((o) => o.textContent.trim()) } : null; })()");
+    await read("(() => { const e = document.querySelector('#opForm [name=fillet_find]'); if (!e) return false; e.scrollIntoView({ block: 'center' }); e.value = 'rolling_ball'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].fillet_find === 'rolling_ball'`), "rolling ball", 20000).catch(() => {});
+    const ball = await feeds();
+    await shot("fillet_pencil_rolling_ball");
+    check("Fillet pencil finds: in its form, foot or rolling_ball, foot at first; rolling_ball: a pencil pass (more feed moves than without), clean",
+      !!ff && ff.value === "foot" && ff.options.join() === "foot,rolling_ball" && ball.n > off.n + 20 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(ball.verifier) && !ball.gouge, JSON.stringify({ ff, ball }));
     check("rotary flowline on blade sides: \"Fillet pencil pass\" in its form, on", !!box && box.on, JSON.stringify(box));
     check("with the pencil pass, more feed moves (along the blades' feet) than without; verified clean both ways",
       on.n > off.n + 20 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(on.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(off.verifier) && !on.gouge && !off.gouge, JSON.stringify({ on, off }));
@@ -11287,7 +14301,7 @@ try {
     // the G-code's feed lines, and the verifier's line
     const feeds = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -11354,7 +14368,7 @@ try {
     // the G-code's Y words on feed moves: how many different, and the verifier's line
     const ys = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, gcodeLines: g.split(String.fromCharCode(10)).length, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, gcodeLines: g.split(String.fromCharCode(10)).length, verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -11421,7 +14435,7 @@ try {
     // the G-code's Y words on feed moves: how many different, and the verifier's line
     const ys = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, most: Math.max(0, ...[...y].map(Number)), verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read(`JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, most: Math.max(0, ...[...y].map(Number)), verifier: ${RESULT_TEXT}.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(${RESULT_TEXT}) }; })())`);
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -11759,6 +14773,271 @@ try {
     const p3z = await read("[window.__marcam.rangeHandles.screenOf('top', 0), window.__marcam.rangeHandles.screenOf('depth', 0)].map((p) => !!p)");
     check("an operation with no X, Y or floor limits selected (the bore): no X, Y or floor handles, only its top's and depth's", p3.shown && !p3.at.x_range0 && !p3.at.y_range0 && !p3.at.floor0 && p3z[0] && p3z[1], JSON.stringify({ p3, p3z }));
     await clean("an operation's limits on a vise");
+  }
+  // ---------------------------------------------------------------- facing handles
+  // (Mar: "3axis facing should have handles to set full boundary as well as depth") the plate, a
+  // Facing (3-axis) added as a person adds it: the area it faces drawn as a box with a handle on
+  // each side (X start and end, Y start and end) and one at the bottom of the cut. Each dragged with
+  // real mouse moves (and a pause mid-drag: nothing applied under the hand): the box and the field
+  // follow live, nothing planned; let go, one edit and one plan, the facing's passes there, the
+  // camera unmoved. Then the X end with Shift held: 0.01 mm steps, a tenth as far, no jump
+  if (want("facing handles")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'face'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "3\\.175"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "3\\.175");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=clear_to_stock]')"), "the facing's form", 60000);
+    const planned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    const look = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = window.__marcam.state, rh = window.__marcam.rangeHandles, g = rh.state;
+      const f = document.getElementById('opForm');
+      const op = st.tree.doc.setups.flatMap((s) => s.operations).find((o) => o.id === st.tree.selected);
+      const at = {};
+      for (const [k, n] of [['x_range', 2], ['y_range', 2], ['depth', 1], ['top', 1]]) for (let i = 0; i < n; i++) { const p = rh.screenOf(k, i); if (p) at[k + i] = p.map(Math.round); }
+      // the facing's cutting moves: their extents
+      let ext = null;
+      for (const p of st.result?.programs || []) { const ops = (p.toolpath?.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start); const k = ops.findIndex((o) => o.id === op?.id); if (k < 0) continue; const end = k + 1 < ops.length ? ops[k + 1].start : p.toolpath.points.length / 4; const P = p.toolpath.points; const e = [Infinity, -Infinity, Infinity, -Infinity, Infinity]; for (let i = ops[k].start; i < end; i++) { if (!(P[4 * i + 3] % 2)) continue; e[0] = Math.min(e[0], P[4 * i]); e[1] = Math.max(e[1], P[4 * i]); e[2] = Math.min(e[2], P[4 * i + 1]); e[3] = Math.max(e[3], P[4 * i + 1]); e[4] = Math.min(e[4], P[4 * i + 2]); } ext = e.map((x) => +x.toFixed(3)); }
+      const e = document.getElementById('error');
+      return { type: op?.type, id: op?.id, shown: !!g.root?.visible, box: !!g.box?.visible, at, op: op && { x: op.x_range ?? null, y: op.y_range ?? null, depth: op.depth }, field: { x: f?.elements.x_range?.value ?? null, y: f?.elements.y_range?.value ?? null, depth: f?.elements.depth?.value ?? null }, now: g.now && { x: g.now.x, y: g.now.y, zBot: g.now.zBot, zTop: g.now.zTop }, ext, plans: window.__marcam.calls.planAndPost || 0, cam: st.three.camera.position.toArray().map((v) => +v.toFixed(3)), error: e && vis(e) ? e.textContent.trim() : '', red: [...document.querySelectorAll('#tree .op-error')].filter((x) => vis(x)).map((x) => x.title), readout: document.getElementById('rangeReadout')?.classList.contains('hidden') ? '' : document.getElementById('rangeReadout')?.textContent || '' };
+    })()`);
+    /** Where a handle would be on the screen moved \`mm\` along its line (key, end). */
+    const ahead = (k, i, mm) => read(`(() => { const v = window.__marcam.state.three, g = window.__marcam.rangeHandles.state; const h = g.handles.find((x) => x.userData.key === ${JSON.stringify(k)} && x.userData.i === ${i}); const p = new v.THREE.Vector3(); h.getWorldPosition(p); const d = ${JSON.stringify(k)} === 'x_range' ? new v.THREE.Vector3(1, 0, 0) : ${JSON.stringify(k)} === 'y_range' ? new v.THREE.Vector3(0, 1, 0) : new v.THREE.Vector3(0, 0, 1); p.addScaledVector(d, ${mm}); p.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    const near = (a, b, tol) => a != null && b != null && Math.abs(+a - +b) <= tol;
+    const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+    const hundredth = (x) => Math.abs(x * 100 - Math.round(x * 100)) < 1e-6;
+    // (the project's edits as they land: the facing's area and depth)
+    await read(`(() => { const j = document.getElementById('job'); const seen = window.__faceSeen = []; const at = () => { try { const o = JSON.parse(j.value).setups.flatMap((s) => s.operations).find((o) => o.id === window.__marcam.state.tree.selected); return JSON.stringify([o?.x_range, o?.y_range, o?.depth]); } catch { return null; } }; let last = at(); clearInterval(window.__faceWatch); window.__faceWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()`);
+    const f0 = await look();
+    await shot("facing_handles_selected");
+    check("a Facing (3-axis) added to the plate and selected: its area drawn as a box with handles for X's two ends, Y's two ends and the bottom of the cut, its area the stock's (nothing set), planned, nothing in red",
+      f0.type === "face" && f0.shown && f0.box && f0.at.x_range0 && f0.at.x_range1 && f0.at.y_range0 && f0.at.y_range1 && f0.at.depth0 && f0.op.x == null && f0.op.y == null && !!f0.ext && !f0.error && !f0.red.length, JSON.stringify(f0));
+    /** A handle dragged with real moves, a pause of 1.2 s on the way (nothing applied under the
+     *  hand), the box and field seen mid-drag; `shift`: Shift held from the start. */
+    const dragHandle = async (k, i, mm, name, { shift = false, steps = 14 } = {}) => {
+      const from = (await look()).at[k + i];
+      const to = await ahead(k, i, mm);
+      const mods = shift ? 8 : 0;
+      const pre = await look();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await sleep(50);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1, modifiers: mods });
+      const fields = [];
+      let mid = null;
+      for (let s = 1; s <= steps; s++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * s) / steps, y: from[1] + ((to[1] - from[1]) * s) / steps, button: "left", buttons: 1, modifiers: mods });
+        await sleep(30);
+        if (s === Math.round(steps * 0.6)) {
+          await sleep(1200);
+          mid = await look();
+          await shot(`${name}_mid_drag`);
+        }
+        fields.push(await read(`document.getElementById('opForm')?.elements[${JSON.stringify(k === "top" ? "top" : k)}]?.value ?? ''`));
+      }
+      const held = await look();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1, modifiers: mods });
+      await planned();
+      const after = await look();
+      return { pre, mid, held, after, fields };
+    };
+    const edits0 = () => read("window.__faceSeen.length");
+    const results = {};
+    for (const [k, i, mm, label] of [["x_range", 0, 6, "X start"], ["x_range", 1, -9, "X end"], ["y_range", 0, 4, "Y start"], ["y_range", 1, -5, "Y end"], ["depth", 0, -1.2, "the depth"]]) {
+      const e0 = await edits0();
+      const r = await dragHandle(k, i, mm, `facing_${k}${i}`);
+      const e1 = await edits0();
+      results[label] = r;
+      const pi = k === "depth" ? null : i;
+      const live = k === "depth" ? r.mid?.now && near(r.mid.now.zBot, r.pre.now.zBot + mm * 0.6, 0.6) && r.mid.field.depth !== r.pre.field.depth
+        : r.mid?.now && near(r.mid.now[k === "x_range" ? "x" : "y"][pi], r.pre.now[k === "x_range" ? "x" : "y"][pi] + mm * 0.6, 0.6) && r.mid.field[k === "x_range" ? "x" : "y"] !== r.pre.field[k === "x_range" ? "x" : "y"];
+      // (the handle moved on the screen with it)
+      const px = r.mid?.at[k + i] ? Math.hypot(r.mid.at[k + i][0] - r.pre.at[k + i][0], r.mid.at[k + i][1] - r.pre.at[k + i][1]) : 0;
+      const moved = px > 2;
+      check(`facing handles: ${label} dragged (real moves, a 1.2 s pause on the way): the box, its handle and the field follow live, the readout says it, nothing applied or planned while held`,
+        !!live && moved && /mm|\d/.test(r.mid?.readout || "") && r.mid.plans === r.pre.plans && r.held.plans === r.pre.plans && JSON.stringify(r.mid.op) === JSON.stringify(r.pre.op),
+        JSON.stringify({ px: +px.toFixed(1), pre: r.pre.now, mid: r.mid && { now: r.mid.now, field: r.mid.field, readout: r.mid.readout, plans: r.mid.plans, op: r.mid.op }, prePlans: r.pre.plans }));
+      const a = r.after, p = r.pre;
+      let landed;
+      if (k === "depth") landed = near(a.op.depth, p.op.depth - mm, 0.3) && tenth(a.op.depth) && a.ext && near(a.ext[4], p.ext[4] + mm, 0.31);
+      else {
+        const key = k === "x_range" ? "x" : "y", e = k === "x_range" ? [0, 1] : [2, 3];
+        landed = Array.isArray(a.op[key]) && near(a.op[key][i], p.now[key][i] + mm, 0.3) && a.op[key].every(tenth) && a.field[key] === a.op[key].join(", ") && a.ext && near(a.ext[e[i]], p.ext[e[i]] + mm, 0.31) && near(a.ext[e[1 - i]], p.ext[e[1 - i]], 0.001);
+      }
+      check(`facing handles: ${label} let go: one edit, one plan, the facing's passes moved with it (0.1 mm steps), the camera unmoved, nothing in red`,
+        landed && e1 - e0 === 1 && a.plans - p.plans === 1 && JSON.stringify(a.cam) === JSON.stringify(p.cam) && !a.error && !a.red.length,
+        JSON.stringify({ op: [p.op, a.op], field: a.field, ext: [p.ext, a.ext], edits: e1 - e0, plans: a.plans - p.plans, cam: [p.cam, a.cam], error: a.error, red: a.red }));
+    }
+    // Shift held: the X end in 0.01 mm steps, a tenth as far for the same travel
+    const e0 = await edits0();
+    const sh = await dragHandle("x_range", 1, 8, "facing_x_end_fine", { shift: true, steps: 20 });
+    const e1 = await edits0();
+    const xs = sh.fields.map((t) => +t.split(",")[1]).filter(Number.isFinite);
+    const moved = sh.after.op.x[1] - sh.pre.now.x[1];
+    check("facing handles: Shift held, the X end moves in 0.01 mm steps (off the 0.1 grid seen), about a tenth of the travel, the readout says fine; let go, one edit and one plan",
+      xs.length > 5 && xs.every(hundredth) && xs.some((x) => !tenth(x)) && moved > 0.3 && moved < 1.6 && /fine/.test(sh.mid?.readout || "") && e1 - e0 === 1 && sh.after.plans - sh.pre.plans === 1 && !sh.after.error,
+      JSON.stringify({ xs, moved, readout: sh.mid?.readout, edits: e1 - e0, plans: sh.after.plans - sh.pre.plans }));
+    // double-clicked: the X range back to the stock's (emptied), planned once
+    const z0 = await look();
+    const p = z0.at.x_range0;
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+    for (const c of [1, 2]) {
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: c });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: c });
+    }
+    await planned();
+    const z1 = await look();
+    await shot("facing_handles_reset");
+    check("facing handles: an X handle double-clicked: the X range emptied (the stock's again), the passes back over the stock's length",
+ z1.type === "face" && z1.op.x == null && z1.field.x === "" && z1.ext && near(z1.ext[0], f0.ext[0], 0.001) && near(z1.ext[1], f0.ext[1], 0.001) && !z1.error, JSON.stringify({ op: z1.op, field: z1.field, ext: [f0.ext, z1.ext] }));
+    await read("(() => { clearInterval(window.__faceWatch); return true; })()");
+    await clean("facing handles");
+  }
+  // (Mar: "flowline should get definable Y extents using gizmo handles") the finned hub on the 4th
+  // axis, a rotary flowline on both blade sides: selected, its Y range shown as two planes across
+  // the bar with a handle each past the part's free end; each handle dragged like a person would
+  // (real moves): the field follows live, nothing planned while held, one edit and one plan on
+  // release; every feed move's Y in the G-code then inside the range, still cutting; double-click
+  // a handle: that end back to no limit. In light and in dark.
+  if (want("flowline y extents")) {
+    const scheme0 = ["dark", "light"].find((x) => process.argv.includes(`--${x}`));
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    const planned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    const look = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = window.__marcam.state, rh = window.__marcam.rangeHandles, g = rh.state;
+      const f = document.getElementById('opForm');
+      const op = ${jobOps}[0];
+      const at = {};
+      for (let i = 0; i < 2; i++) { const p = rh.screenOf('y_range', i); if (p) at['y' + i] = p.map(Math.round); }
+      // every feed move's Y in the G-code (G1 to the next G0), and how many there are
+      const nl = String.fromCharCode(10), gc = (st.result?.programs || []).map((p) => p.gcode || '').join(nl);
+      let feed = false, y = 0, n = 0, lo = Infinity, hi = -Infinity;
+      for (const l0 of gc.split(nl)) { const l = l0.split('(')[0].split(';')[0]; if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m) y = +m[1]; if (feed && /[XYZA]-?[0-9.]/.test(l)) { n++; lo = Math.min(lo, y); hi = Math.max(hi, y); } }
+      const e = document.getElementById('error');
+      return { shown: !!g.root?.visible, planes: !!g.yPlanes?.visible, at, op: op?.y_range ?? null, field: f?.elements.y_range?.value ?? null, now: g.now?.y ?? null, R: g.now?.R ?? null, feeds: n, ylo: n ? +lo.toFixed(3) : null, yhi: n ? +hi.toFixed(3) : null, plans: window.__marcam.calls.planAndPost || 0, cam: st.three.camera.position.toArray().map((v) => +v.toFixed(3)), error: e && vis(e) ? e.textContent.trim() : '', red: [...document.querySelectorAll('#tree .op-error')].filter((x) => vis(x)).map((x) => x.title), readout: document.getElementById('rangeReadout')?.classList.contains('hidden') ? '' : document.getElementById('rangeReadout')?.textContent || '', dark: matchMedia('(prefers-color-scheme: dark)').matches };
+    })()`);
+    const ahead = (i, mm) => read(`(() => { const v = window.__marcam.state.three, g = window.__marcam.rangeHandles.state; const h = g.handles.find((x) => x.userData.key === 'y_range' && x.userData.i === ${i} && x.visible); const p = new v.THREE.Vector3(); h.getWorldPosition(p); p.y += ${mm}; p.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    const near = (a, b, tol) => a != null && b != null && Math.abs(+a - +b) <= tol;
+    const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+    const y0 = await look();
+    await shot("flowline_y_extents_selected");
+    check("flowline y extents: a rotary flowline on both blade sides selected: its Y range drawn as two planes with a handle each, no limit set (the bar's radius either side), the field empty, planned with Y either side of the axis, nothing in red",
+      y0.shown && y0.planes && !!y0.at.y0 && !!y0.at.y1 && y0.op == null && y0.field === "" && y0.feeds > 200 && y0.ylo < -0.5 && y0.yhi > 0.5 && !y0.error && !y0.red.length, JSON.stringify(y0));
+    // each end dragged in to half of how far the passes went that way
+    const want2 = [Math.round(y0.ylo * 5) / 10, Math.round(y0.yhi * 5) / 10];
+    let prev = y0;
+    for (const i of [1, 0]) {
+      const from = prev.at["y" + i], mm = want2[i] - prev.now[i];
+      const to = await ahead(i, mm);
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await sleep(50);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
+      let mid = null;
+      const steps = 14;
+      for (let s = 1; s <= steps; s++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * s) / steps, y: from[1] + ((to[1] - from[1]) * s) / steps, button: "left", buttons: 1 });
+        await sleep(30);
+        if (s === Math.round(steps * 0.6)) {
+          await sleep(1200);
+          mid = await look();
+          await shot(`flowline_y_extents_${i ? "max" : "min"}_mid_drag`);
+        }
+      }
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      await planned();
+      const after = await look();
+      check(`flowline y extents: Y ${i ? "to" : "from"} dragged (real moves, a 1.2 s pause on the way): its handle, the planes and the field follow live, the readout says it, nothing planned while held`,
+        !!mid && near(mid.now?.[i], prev.now[i] + mm * 0.6, 0.6) && mid.field !== prev.field && /Y/.test(mid.readout) && mid.plans === prev.plans && JSON.stringify(mid.op) === JSON.stringify(prev.op),
+        JSON.stringify({ mid: mid && { now: mid.now, field: mid.field, readout: mid.readout, plans: mid.plans }, prev: { now: prev.now, plans: prev.plans } }));
+      const r = after.op;
+      check(`flowline y extents: Y ${i ? "to" : "from"} let go: one plan, the range set in 0.1 mm steps (the field says it), every feed move's Y in the G-code inside it, still cutting, the camera unmoved, nothing in red`,
+        Array.isArray(r) && near(r[i], want2[i], 0.3) && r.every(tenth) && after.field === r.join(", ") && after.plans - prev.plans === 1 && after.feeds > 100 && after.ylo >= Math.min(...r) - 0.001 && after.yhi <= Math.max(...r) + 0.001 && JSON.stringify(after.cam) === JSON.stringify(prev.cam) && !after.error && !after.red.length,
+        JSON.stringify({ op: r, field: after.field, want: want2, feeds: after.feeds, y: [after.ylo, after.yhi], plans: after.plans - prev.plans, error: after.error, red: after.red }));
+      prev = after;
+    }
+    await shot("flowline_y_extents_set");
+    // dark: the same, drawn in the dark scheme
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+    await sleep(1500);
+    const dk = await look();
+    await shot("flowline_y_extents_dark");
+    check("flowline y extents: in the dark scheme the planes and both handles are shown, where they were, the range unchanged",
+      dk.dark && dk.shown && dk.planes && !!dk.at.y0 && !!dk.at.y1 && JSON.stringify(dk.op) === JSON.stringify(prev.op), JSON.stringify(dk));
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+    await sleep(800);
+    // double-clicked: Y to back to no limit
+    const z0 = await look();
+    const p = z0.at.y1;
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+    for (const c of [1, 2]) {
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: c });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: c });
+    }
+    await planned();
+    const z1 = await look();
+    await shot("flowline_y_extents_reset");
+    check("flowline y extents: a Y handle double-clicked: the range emptied (no limit), the passes go as far as before",
+      z1.op == null && z1.field === "" && z1.feeds > 200 && near(z1.yhi, y0.yhi, 0.01) && near(z1.ylo, y0.ylo, 0.01) && !z1.error, JSON.stringify({ op: z1.op, field: z1.field, y: [y0.ylo, y0.yhi, z1.ylo, z1.yhi] }));
+    await S("Emulation.setEmulatedMedia", { features: scheme0 ? [{ name: "prefers-color-scheme", value: scheme0 }] : [] });
+    await clean("flowline y extents");
   }
   if (want("every operation's limit handles")) {
     // (Mar: "consider checking for each op that they have the range handles that are available
@@ -12461,11 +15740,224 @@ try {
     await clean("the part scaled");
   }
 
+  // ---------------------------------------------------------------- a flipped setup's stock see-through
+  // (Mar, 2026-12-13: "when doing a flipped setup, the stock outline is rendering as solid. it should
+  // just be an outline") Mar's wood bin (a copy, where it is beside the checkout): setup 1 faces the
+  // block, setup 2 takes what it left turned over (x180). In light and dark: setup 2's stock drawn as
+  // setup 1's is (the see-through tint, its outline), and the part seen through it: the Part toggle
+  // clicked off and on changes the view where the part is, and nothing of the page is over it there
+  if (want("a flipped setup's stock see-through")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "wood-gridfinity-bin.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no wood-gridfinity-bin.marcam beside the checkout)");
+    else {
+      for (const theme of ["light", "dark"]) {
+        await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+        await S("Page.navigate", { url });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; return true; })()");
+        {
+          const doc = await S("DOM.getDocument");
+          const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+          await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        }
+        await waitFor(() => read("/wood-gridfinity-bin/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await settled();
+        // the stock as it is drawn: its see-through solids' look, whether its outline is drawn
+        const look = () => read(`(() => { const v = window.__marcam.state.three; const out = { solids: [], lines: 0, carried: v.groups.stock.children.some((c) => c.userData.carried), dark: matchMedia('(prefers-color-scheme: dark)').matches };
+          v.groups.stock.traverse((o) => { if (o.userData.guide) return; if (o.isLineSegments) out.lines++; else if (o.isMesh) out.solids.push({ transparent: o.material.transparent, opacity: +o.material.opacity.toFixed(3), color: o.material.color.getHexString(), depthWrite: o.material.depthWrite }); });
+          return out; })()`);
+        // the Part toggle clicked off, then on: how much of the view changed, and what is under the
+        // part's middle on the screen
+        const throughPart = async (name) => {
+          await read("window.__marcam.setView('iso', {})");
+          await sleep(1500);
+          const vr = await viewRect();
+          const mid = await read(`(() => { const v = window.__marcam.state.three; const b = new v.THREE.Box3().setFromObject(v.groups.part); if (b.isEmpty()) return null; const c = b.getCenter(new v.THREE.Vector3()).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const x = r.left + (c.x + 1) / 2 * r.width, y = r.top + (1 - c.y) / 2 * r.height; const e = document.elementFromPoint(x, y); return { at: [Math.round(x), Math.round(y)], view: e === v.renderer.domElement || !!e?.closest?.('#view3d') && e.tagName === 'CANVAS' }; })()`);
+          const on = await shot(`${name}_${theme}`);
+          await click("#viewToggles button[data-v=part]");
+          await sleep(1200);
+          const off = await shot(`${name}_${theme}_part_off`);
+          await click("#viewToggles button[data-v=part]");
+          await sleep(1200);
+          let changed = 0, near = 0;
+          for (let y = vr[1]; y < vr[1] + vr[3]; y += 3)
+            for (let x = vr[0]; x < vr[0] + vr[2]; x += 3) {
+              const p = on.at(x, y), q = off.at(x, y);
+              if (p && q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 30) changed++;
+            }
+          if (mid) for (let dy = -12; dy <= 12; dy += 2) for (let dx = -12; dx <= 12; dx += 2) { const p = on.at(mid.at[0] + dx, mid.at[1] + dy), q = off.at(mid.at[0] + dx, mid.at[1] + dy); if (p && q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 30) near++; }
+          return { changed, near, mid };
+        };
+        const l1 = await look();
+        const s1 = await throughPart("flipped_stock_setup1");
+        await click('#tree .tree-setup[data-setup="setup2"] [data-act=setup]');
+        await settled();
+        await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried) && !window.__marcam.state.three.drawing"), "the carried stock drawn", 120000 * SLACK).catch(() => {});
+        await settled();
+        const l2 = await look();
+        const s2 = await throughPart("flipped_stock_setup2");
+        const same = l1.solids.length > 0 && l2.solids.length > 0 && l2.solids.every((m) => m.transparent && !m.depthWrite && m.opacity < 1 && l1.solids.some((n) => n.opacity === m.opacity && n.color === m.color && n.transparent === m.transparent));
+        check(`(${theme}) the flipped setup 2's stock drawn as setup 1's: the see-through tint and its outline, not a solid`,
+          l2.carried && same && l2.lines > 0 && l1.lines > 0 && l2.dark === (theme === "dark"), JSON.stringify({ l1, l2 }));
+        check(`(${theme}) the part seen through the flipped setup's stock: the Part toggle changes the view where the part is (as in setup 1), nothing over it on the page`,
+          !!s2.mid && s2.mid.view && s2.near > 20 && s2.changed > 300 && s1.changed > 300, JSON.stringify({ s1, s2 }));
+        await clean(`a flipped setup's stock (${theme})`);
+      }
+      await S("Emulation.setEmulatedMedia", { features: [] });
+    }
+  }
+
   // ---------------------------------------------------------------- saved with its toolpaths
   // (Mar #29: Save and Save As with "Include toolpaths": opened again, the operations nothing
   // changed for show done at once, not planned again; the paused ones still paused; a file
   // saved without them plans as before) the plate example, op4 paused, saved with the box
   // ticked and again unticked, each opened again
+  // (Mar: "the fixed views (such as top) need to use the projection that doesn't show depth ...
+  // this should just be a wide rectangle with a square inside it") New project, a 3-axis setup,
+  // a square block imported into a wider stock; the view cube's Top face clicked: orthographic,
+  // the stock's top and bottom drawn as one rectangle; zoomed with the wheel and orbited with a
+  // drag: perspective again, framed as it was; a face picked by a click in the Top view. In the
+  // dark and the light page.
+  if (want("fixed views drawn flat")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-ortho-"));
+    const sq = join(dir, "square_block.stl");
+    {
+      // a 20 x 20 x 10 block, its top at Z0
+      const v = (i) => [i & 1 ? 20 : 0, i & 2 ? 20 : 0, i & 4 ? 0 : -10];
+      const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+      const tris = quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]);
+      const buf = Buffer.alloc(84 + 50 * tris.length);
+      buf.write("marcam test: a square block", 0);
+      buf.writeUInt32LE(tris.length, 80);
+      tris.forEach((t, k) => t.forEach((i, j) => v(i).forEach((x, q) => buf.writeFloatLE(x, 84 + 50 * k + 12 + 12 * j + 4 * q))));
+      writeFileSync(sq, buf);
+    }
+    const scheme0 = ["dark", "light"].find((x) => process.argv.includes(`--${x}`));
+    const cam = () => read("window.__marcam.state.three.camera.type");
+    /** The stock's top and bottom faces through the view's camera: two page rectangles; and its
+     *  outline at the orbit target's height (where the two cameras are framed the same). */
+    const faces = () => read(`(() => { const v = window.__marcam.state.three; const g = v.groups.stock; g.updateMatrixWorld(true); const b = new v.THREE.Box3().setFromObject(g); if (b.isEmpty()) return null; const rc = v.renderer.domElement.getBoundingClientRect(); const rect = (z) => { let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) { const p = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = rc.left + ((p.x + 1) / 2) * rc.width, sy = rc.top + ((1 - p.y) / 2) * rc.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return [...lo, ...hi].map((q) => +q.toFixed(1)); }; return JSON.stringify({ top: rect(b.max.z), bottom: rect(b.min.z), mid: rect(v.controls.target.z) }); })()`).then((t) => (t ? JSON.parse(t) : null));
+    const same = (a, b, tol) => a && b && a.every((q, i) => Math.abs(q - b[i]) <= tol);
+    const topFace = async () => {
+      const p = JSON.parse(await read("JSON.stringify(window.__marcam.viewCube.screenOf('top'))"));
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await sleep(200);
+      await waitFor(() => read("!window.__marcam.viewCube.busy()"), "the view turned to the top", 5000).catch(() => {});
+      await sleep(600);
+    };
+    for (const scheme of ["dark", "light"]) {
+      await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectNew");
+      await settled();
+      await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'vise'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAddSetup");
+      await settled();
+      await click("#tree .tree-setup.active [data-act=part]");
+      await sleep(800);
+      const chooser = new Promise((resolve) => {
+        const t0 = events.length;
+        const tick = setInterval(() => {
+          const e = events.slice(t0).find((x) => x.method === "Page.fileChooserOpened");
+          if (e) {
+            clearInterval(tick);
+            resolve(e.params);
+          }
+        }, 50);
+      });
+      await click("#ptReplace", "Import model");
+      const fc = await Promise.race([chooser, sleep(10000).then(() => null)]);
+      if (!fc) throw new Error("no file chooser opened by the Part line's Import model");
+      await S("DOM.setFileInputFiles", { files: [sq], backendNodeId: fc.backendNodeId });
+      await waitFor(() => read("/square_block/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the square block as the part", 60000);
+      await settled();
+      // the stock selected (drawn, no handles), wider than the part
+      await click("#tree [data-act=stock]");
+      await sleep(800);
+      const stock = await read("document.querySelector('#tree .tree-setup.active [data-act=stock]')?.textContent.trim() || ''");
+      await settled();
+      const iso = await cam();
+      await shot(`ortho_${scheme}_iso`);
+      await topFace();
+      const f = await faces();
+      const kind = await cam();
+      await shot(`ortho_${scheme}_top`);
+      check(`${scheme}: the view cube's Top clicked: orthographic, the stock's top and bottom drawn as one rectangle (no depth); the home view was perspective`,
+        iso === "PerspectiveCamera" && kind === "OrthographicCamera" && !!f && same(f.top, f.bottom, 0.6) && f.top[2] - f.top[0] > 40,
+        JSON.stringify({ stock, iso, kind, f }));
+      // zoomed in with the wheel: still orthographic, drawn bigger
+      const [x0, y0, w, h] = await viewRect();
+      const mid = [Math.round(x0 + w * 0.5), Math.round(y0 + h * 0.55)];
+      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid[0], y: mid[1], deltaX: 0, deltaY: -240 });
+      await sleep(600);
+      let fz = await faces();
+      for (let i = 0; i < 20; i++) {
+        await sleep(200);
+        const again = await faces();
+        if (same(again.top, fz.top, 0.1)) break;
+        fz = again;
+      }
+      const kz = await cam();
+      const wide = (r) => r[2] - r[0];
+      check(`${scheme}: zoomed in the Top view: still orthographic, the stock drawn bigger, still one rectangle`,
+        kz === "OrthographicCamera" && !!fz && wide(fz.top) > wide(f.top) * 1.05 && same(fz.top, fz.bottom, 0.6), JSON.stringify({ kz, before: f.top, after: fz?.top }));
+      // orbited by a small drag: perspective, framed as it was (no jump)
+      // (upward: from straight above, a drag down only pushes against the pole)
+      await drag([mid[0], mid[1]], [mid[0] + 4, mid[1] - 10], 5);
+      await sleep(600);
+      const fo = await faces();
+      const ko = await cam();
+      await shot(`ortho_${scheme}_orbited`);
+      const centre = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
+      // (at the target's height: the top face, nearer the camera, is drawn bigger in perspective)
+      const moved = fo ? Math.hypot(...centre(fo.mid).map((q, i) => q - centre(fz.mid)[i])) : Infinity;
+      const ratio = fo ? wide(fo.mid) / wide(fz.mid) : 0;
+      check(`${scheme}: orbited away by a drag: perspective again, the stock where it was and as big (no jump)`,
+        ko === "PerspectiveCamera" && moved < 0.06 * w && ratio > 0.92 && ratio < 1.08, JSON.stringify({ ko, moved: +moved.toFixed(1), ratio: +ratio.toFixed(3), top: fo?.top, mid: fo?.mid, was: fz.mid }));
+      // a facing on it, its faces picked by a click in the Top view
+      await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /^Facing/.test(o.textContent.trim())); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row");
+      await settled();
+      if (!(await read("!!window.__marcam.state.tree.pickMesh"))) await click("#tree .tree-op [data-act=select]");
+      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick"), "picking for the facing", 60000).catch(() => {});
+      await sleep(500);
+      await topFace();
+      const kp = await cam();
+      // (the block's top: the highest flat face)
+      const at = await read(faceAt("(x) => x.kind === 'flat_face' && x.data.z === Math.max(...t.pick.list.filter((y) => y.kind === 'flat_face').map((y) => y.data.z))"));
+      const kinds = await read("JSON.stringify((window.__marcam.state.tree.pick?.list || []).map((x) => x.kind + (x.data?.z != null ? '@' + (+x.data.z).toFixed(2) : '')))");
+      const n0 = await read("document.querySelectorAll('#pickChips .pick-chip').length");
+      if (at) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      }
+      await waitFor(() => read(`document.querySelectorAll('#pickChips .pick-chip').length !== ${n0}`), "the pick", 10000).catch(() => {});
+      await sleep(500);
+      const chips = await read("[...document.querySelectorAll('#pickChips .pick-chip')].map((c) => c.textContent.replace('×', '').trim())");
+      await shot(`ortho_${scheme}_picked`);
+      check(`${scheme}: in the Top view (orthographic) a click on the block's top face picks it`,
+        kp === "OrthographicCamera" && !!at && chips.length === n0 + 1 && chips.some((c) => /Flat face/i.test(c)), JSON.stringify({ kp, at, n0, chips, kinds }));
+      await key("Escape");
+      await settled();
+      await clean(`fixed views drawn flat (${scheme})`);
+    }
+    await S("Emulation.setEmulatedMedia", { features: scheme0 ? [{ name: "prefers-color-scheme", value: scheme0 }] : [] });
+    rmSync(dir, { recursive: true, force: true });
+    await S("Page.navigate", { url });
+    await appUp();
+  }
   if (want("saved with its toolpaths")) {
     await S("Page.navigate", { url });
     await appUp();
@@ -12509,7 +16001,7 @@ try {
       await S("Page.navigate", { url });
       await appUp();
       await sleep(1000);
-      await read("(() => { window.confirm = () => true; window.__marcam.__statuses = []; const st = document.getElementById('status'); new MutationObserver(() => window.__marcam.__statuses.push(st.textContent)).observe(st, { childList: true, characterData: true, subtree: true }); return true; })()");
+      await read("(() => { window.confirm = () => true; window.__marcam.__statuses = []; const st = document.getElementById('status'); new MutationObserver(() => window.__marcam.__statuses.push(st.textContent)).observe(st, { childList: true, characterData: true, subtree: true }); window.__marcam.__banner = null; new MutationObserver(() => { const e = document.getElementById('emptyState'); if (e && /Generate/.test(e.textContent)) window.__marcam.__banner ||= e.textContent.trim(); }).observe(document.body, { childList: true, subtree: true }); return true; })()");
       const t0 = Date.now();
       {
         const doc = await S("DOM.getDocument");
@@ -12521,12 +16013,16 @@ try {
       await waitFor(atRest, "opened and at rest", 240000 * SLACK);
       await settled();
       const ms = Date.now() - t0;
-      return { ms, states: await states(), box: await read("document.getElementById('saveToolpaths').checked"),
+      return { ms, states: await states(), box: await read("document.getElementById('saveToolpaths').checked"), banner: await read("window.__marcam.__banner"),
         said: (await read("JSON.stringify(window.__marcam.__statuses)").then(JSON.parse)).filter((s) => /planned/i.test(s)).slice(-3) };
     };
     const a = await reopen(withPaths);
     await shot("paths_reopened");
     const reused = a.said.some((s) => /planned 0 operations, \d+ unchanged/.test(s));
+    // (Mar, 2026-12-17: "this banner needs to go") no "Opened ... Generate to plan its toolpaths."
+    // card with a Generate button while it opens: it plans by itself
+    check("a project opened (Update automatically on): no \"Generate to plan\" card nor Generate button over the view at any time while it opens",
+      a.banner === null && (await read("!document.getElementById('emptyGenerate')")), JSON.stringify({ banner: a.banner }));
     check(`saved with "Include toolpaths", opened again: every operation shows as it was (planned, op4 paused, op5 held) without being planned again ("planned 0 operations"), in ${(a.ms / 1000).toFixed(1)} s, the box still ticked`,
       JSON.stringify(a.states) === JSON.stringify(before) && reused && a.box === true, JSON.stringify({ before, a }));
     // an edit after it: that operation planned again (the paths kept are no longer its own)
@@ -12537,10 +16033,209 @@ try {
     const b = await reopen(without);
     check(`saved without the box ticked, opened again: planned as before (every operation planned, nothing paused), the box unticked`,
       Object.values(b.states).every((v) => /^(planned|off|empty)$/.test(v)) && !b.said.some((s) => /planned 0 operations/.test(s)) && b.box === false, JSON.stringify(b));
+    // (Mar: "I saved a regenerated impeller-15 and included toolpaths but when I reloaded it it
+    // started regenerating the toolpaths again": its file held no toolpaths) the same project
+    // opened again in this page, its planning worker still keeping its operations (each reused,
+    // none planned), saved with the box ticked: the file holds every operation's toolpaths
+    {
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [without], nodeId });
+      await sleep(1500);
+      await waitFor(atRest, "opened again and at rest", 240000 * SLACK);
+      await settled();
+      await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+      const again = await saveAs("plate-again", true);
+      await B("Browser.setDownloadBehavior", { behavior: "default" });
+      // (the zip's toolpaths.json, read from its local header: stored or deflated)
+      const entry = (file, name) => {
+        const z = readFileSync(file);
+        for (let i = 0; i + 30 < z.length; i++) {
+          if (z.readUInt32LE(i) !== 0x04034b50) continue;
+          const method = z.readUInt16LE(i + 8), size = z.readUInt32LE(i + 18), n = z.readUInt16LE(i + 26), x = z.readUInt16LE(i + 28);
+          if (z.toString("utf8", i + 30, i + 30 + n) !== name) continue;
+          const data = z.subarray(i + 30 + n + x, i + 30 + n + x + size);
+          return (method === 8 ? inflateRawSync(data) : data).toString("utf8");
+        }
+        return null;
+      };
+      const kept = JSON.parse(entry(again, "toolpaths.json") || "{}").ops || [];
+      const ops = Object.values(await states()).filter((v) => v === "planned").length;
+      check("the project opened again in the same page (its operations reused by the planning worker, none planned), saved with \"Include toolpaths\": the file holds every planned operation's toolpaths (it held none)",
+        ops > 0 && kept.length >= ops, JSON.stringify({ kept: kept.length, planned: ops }));
+    }
     rmSync(dl, { recursive: true, force: true });
     await clean("saved with its toolpaths");
     await S("Page.navigate", { url });
     await appUp();
+  }
+  // ---------------------------------------------------------------- text size
+  // (Mar 2026-12-14: "add a way to scale the font size / UI. The text is all a little small")
+  // View > Text size found by its name as a person finds it, made larger: the menus, the tree and
+  // the fields' text grow together (measured on what is under the pointer), the 3D view still one
+  // view under the pointer; remembered after a reload; the keys Ctrl+Shift+= and Ctrl+Shift+0; at
+  // 150% and 90% nothing in the bar or the left pane runs out of its box.
+  if (want("text size")) {
+    const scheme = (await read("matchMedia('(prefers-color-scheme: dark)').matches")) ? "dark" : "light";
+    /** The font size of what is under the pointer at the middle of the visible `css` (its `text`). */
+    const fontAt = async (css, text) => {
+      const p = await where(css, text);
+      if (!p) return null;
+      return read(`(() => { const e = document.elementFromPoint(${p[0]}, ${p[1]}); return e ? parseFloat(getComputedStyle(e).fontSize) : null; })()`);
+    };
+    const sizes = async () => ({
+      menu: await fontAt("#projectBar details.menu > summary", "^View$"),
+      tree: await fontAt("#tree .tree-label"),
+      body: await read("parseFloat(getComputedStyle(document.body).fontSize)"),
+    });
+    const shownValue = () => read(`(() => { const vis = ${VISIBLE}; const g = [...document.querySelectorAll('[role=group]')].find((e) => /Text size/i.test(e.getAttribute('aria-label') || '') && vis(e)); return g ? g.querySelector('output')?.textContent.trim() ?? '' : null; })()`);
+    const viewMenuOpen = async () => {
+      if (!(await read("document.getElementById('menuView').open"))) await click("#projectBar details.menu > summary", "^View$");
+      await sleep(200);
+    };
+    const keys = async (code, key, vk) => {
+      await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, modifiers: 2 | 8, windowsVirtualKeyCode: vk });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers: 2 | 8, windowsVirtualKeyCode: vk });
+      await sleep(300);
+    };
+    /** What runs out of its box: bar items overlapping, the left pane wider than itself, labels cut. */
+    const overflow = () => read(`(() => { const vis = ${VISIBLE}; const out = []; const bar = [...document.getElementById('projectBar').children].filter((e) => vis(e) || e.tagName === 'DETAILS').map((e) => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width > 2);
+      for (let i = 0; i < bar.length; i++) for (let j = i + 1; j < bar.length; j++) { const [a, ra] = bar[i], [b, rb] = bar[j]; if (ra.left < rb.right - 1 && rb.left < ra.right - 1 && ra.top < rb.bottom - 1 && rb.top < ra.bottom - 1) out.push('bar: ' + (a.id || a.textContent.trim().slice(0, 20)) + ' over ' + (b.id || b.textContent.trim().slice(0, 20))); }
+      for (const e of document.querySelectorAll('#projectBar select')) if (vis(e) && e.getBoundingClientRect().width < 100) out.push('bar: ' + (e.id || 'a list') + ' squeezed to ' + Math.round(e.getBoundingClientRect().width) + ' px');
+      const left = document.getElementById('left'); if (left.scrollWidth > left.clientWidth + 1) out.push('left pane scrolls sideways: ' + left.scrollWidth + ' > ' + left.clientWidth);
+      for (const e of document.querySelectorAll('#left button, #left label, #left summary, #left .tree-label, #projectBar summary, #projectBar button')) { if (!vis(e)) continue; const s = getComputedStyle(e); if (s.overflow === 'visible' && s.overflowX === 'visible') continue; if (s.textOverflow === 'ellipsis') continue; if (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2) out.push('cut: ' + e.textContent.trim().slice(0, 30)); }
+      return out; })()`);
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const s0 = await sizes();
+    // found by its name: the View menu, its "Text size", the larger button
+    await viewMenuOpen();
+    const named = await shownValue();
+    check(`[${scheme}] View > Text size is there by its name, at 100% to begin with`, named === "100%", JSON.stringify({ named, s0 }));
+    await shot(`text_size_100_${scheme}`);
+    await click("[role=group][aria-label='Text size'] button[aria-label='Larger text']");
+    await click("[role=group][aria-label='Text size'] button[aria-label='Larger text']");
+    await sleep(300);
+    const v125 = await shownValue();
+    const s1 = await sizes();
+    await shot(`text_size_125_menu_${scheme}`);
+    const near = (a, b) => a != null && b != null && Math.abs(a - b) < 0.3;
+    check(`[${scheme}] two clicks on Larger: 125%, the menu still open, the menus' text, the tree's and the page's 1.25 times as big`,
+      v125 === "125%" && near(s1.menu, s0.menu * 1.25) && near(s1.tree, s0.tree * 1.25) && near(s1.body, s0.body * 1.25), JSON.stringify({ v125, s0, s1 }));
+    // remembered: a reload comes back at 125%, before anything is clicked
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const s2 = await sizes();
+    await shot(`text_size_125_${scheme}`);
+    const vw = await views();
+    check(`[${scheme}] reloaded: still 125% (the text as big as before the reload), the 3D view one view, under the pointer`,
+      near(s2.menu, s1.menu) && near(s2.tree, s1.tree) && vw.n === 1 && vw.top === "CANVAS", JSON.stringify({ s2, vw }));
+    // the keys: Ctrl+Shift+= twice, 150%
+    await keys("Equal", "+", 187);
+    await keys("Equal", "+", 187);
+    await viewMenuOpen();
+    const v150 = await shownValue();
+    const s3 = await sizes();
+    await click("#projectBar details.menu > summary", "^View$");
+    await sleep(200);
+    // the op tree usable at 150%: a click on an operation selects it, its fields at the bigger size
+    const op = await where("#tree .tree-op .tree-label");
+    if (op) await click("#tree .tree-op .tree-label");
+    await sleep(800);
+    const field = await fontAt("#treeDetails .scrub input[data-scrub]");
+    await shot(`text_size_150_${scheme}`);
+    const o150 = await overflow();
+    check(`[${scheme}] Ctrl+Shift+= twice: 150%, the text 1.5 times as big, an operation's fields too after a click on it`,
+      v150 === "150%" && near(s3.tree, s0.tree * 1.5) && (!op || (field != null && field > 12 * 1.4)), JSON.stringify({ v150, s3, field, op: !!op }));
+    check(`[${scheme}] at 150%: nothing in the bar over something else, nothing cut in the left pane`, o150.length === 0, JSON.stringify(o150));
+    // 90%: the Smaller button from 100%
+    await keys("Digit0", ")", 48);
+    await viewMenuOpen();
+    await click("[role=group][aria-label='Text size'] button[aria-label='Smaller text']");
+    await sleep(300);
+    const v90 = await shownValue();
+    const s4 = await sizes();
+    await click("#projectBar details.menu > summary", "^View$");
+    await sleep(200);
+    await shot(`text_size_90_${scheme}`);
+    const o90 = await overflow();
+    check(`[${scheme}] Ctrl+Shift+0 then Smaller: 90%, the text 0.9 times as big, nothing over something else or cut`,
+      v90 === "90%" && near(s4.tree, s0.tree * 0.9) && o90.length === 0, JSON.stringify({ v90, s4, o90 }));
+    // back to 100% by the key, and so after a reload (the sections after this one at 100%)
+    await keys("Digit0", ")", 48);
+    await S("Page.navigate", { url });
+    await appUp();
+    const s5 = await sizes();
+    check(`[${scheme}] Ctrl+Shift+0: back to 100%, and so after a reload`, near(s5.menu, s0.menu) && near(s5.body, s0.body), JSON.stringify({ s5, s0 }));
+    await clean("text size");
+  }
+  // ---------------------------------------------------------------- the tool list: remove, reorder
+  // (Mar, 2026-12-18: "the tool list needs a remove button per tool and drag-and-drop reordering;
+  // reordering renumbers the tool index, the operations and NC export follow") in the tree's Tools
+  // list: a tool no operation uses removed with its ✕; one an operation uses refused with a line
+  // that names the operations; a tool dragged above another by the pointer: the two swap T numbers
+  // and the operations that used them follow, in the project and in the tree
+  if (want("tool list")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await waitFor(() => where("#tree .tree-op .tree-label"), "the operations in the tree", 60000 * SLACK);
+    const job = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); return { tools: d.tools.map((t) => [t.number, t.kind]), ops: d.setups.flatMap((s) => s.operations.map((o) => [o.id, o.tool])) }; })()");
+    const rows = () => read("[...document.querySelectorAll('#tree .tree-tool')].map((e) => e.dataset.tool + ':' + e.querySelector('.tree-label').textContent.replace(/\\s+/g, ' ').trim())");
+    // a tool no operation uses: T3, from the library
+    await click("#treeAddTool");
+    await waitFor(() => where("dialog[open] #tpList .tp-row"), "the tool dialog", 15000);
+    await click("#tpList .tp-row");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-tool').length >= 3"), "the third tool in the tree", 30000);
+    const j0 = await job();
+    const rows0 = await rows();
+    const unused = j0.tools.map((t) => t[0]).find((n) => !j0.ops.some((o) => o[1] === n));
+    check("tool list: every tool row has a ✕ Remove button and can be dragged", await read("[...document.querySelectorAll('#tree .tree-tool')].every((e) => e.draggable && !!e.querySelector('button.tool-del'))"), JSON.stringify(rows0));
+    // a tool an operation uses: refused, and said why
+    const usedN = j0.ops[0][1];
+    await click(`#tree .tree-tool[data-tool="${usedN}"] .tool-del`);
+    await sleep(500);
+    const said = await read("document.getElementById('status').textContent");
+    const note = await read("(() => { const e = document.querySelector('#tree .tool-note'); return e ? e.textContent : ''; })()");
+    const j1 = await job();
+    check("tool list: ✕ on a tool an operation uses is refused, naming the operation, nothing removed", j1.tools.length === j0.tools.length && new RegExp(`T${usedN} is used by.*${j0.ops[0][0]}`).test(note), JSON.stringify({ note, said, j1 }));
+    await shot("tool_list_refused");
+    // reorder: the first used tool dragged below the last row: the tools take the numbers in the new order
+    const order0 = j0.tools.map((t) => t[0]);
+    const a = await where(`#tree .tree-tool[data-tool="${order0[0]}"] .tree-label`);
+    const lastRow = await read(`(() => { const e = document.querySelector('#tree .tree-tool[data-tool="${order0[order0.length - 1]}"]'); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.bottom - 2]; })()`);
+    const kindOf = (j, n) => j.tools.find((t) => t[0] === n)?.[1];
+    const firstKind = kindOf(j0, order0[0]);
+    await S("Input.setInterceptDrags", { enabled: true });
+    const seenAt = events.length;
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: a[0], y: a[1] });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: a[0], y: a[1], button: "left", clickCount: 1 });
+    for (let i = 1; i <= 10; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: a[0] + ((lastRow[0] - a[0]) * i) / 10, y: a[1] + ((lastRow[1] - a[1]) * i) / 10, button: "left", buttons: 1 });
+    const got = await waitFor(() => events.slice(seenAt).find((e) => e.method === "Input.dragIntercepted") || null, "the drag started", 5000);
+    const data = got.params.data;
+    for (const type of ["dragEnter", "dragOver", "drop"]) await S("Input.dispatchDragEvent", { type, x: lastRow[0], y: lastRow[1], data });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: lastRow[0], y: lastRow[1], button: "left", clickCount: 1 });
+    await S("Input.setInterceptDrags", { enabled: false });
+    await sleep(800);
+    const j2 = await job();
+    const rows2 = await rows();
+    const n = order0.length;
+    // (the dragged tool, first, now holds the last number; each other tool one number lower)
+    const followed = j0.ops.every(([id, tool]) => j2.ops.find((o) => o[0] === id)?.[1] === (tool === order0[0] ? order0[n - 1] : order0[order0.indexOf(tool) - 1]));
+    check("tool list: dragging the first tool to the bottom: it takes the last T number, the others move up, the operations follow", kindOf(j2, order0[n - 1]) === firstKind && followed, JSON.stringify({ j0, j2 }));
+    check("tool list: the tree lists them in the new order, numbered T1.. as the project has them", rows2.length === rows0.length && rows2.every((r, i) => r.startsWith(`${order0[i]}:T${order0[i]}`)) && rows2[n - 1] !== rows0[n - 1], JSON.stringify({ rows0, rows2 }));
+    await shot("tool_list_reordered");
+    // the unused one removed: it goes, the tools above it move down
+    const j3a = await job();
+    const unused2 = j3a.tools.map((t) => t[0]).find((x) => !j3a.ops.some((o) => o[1] === x));
+    await click(`#tree .tree-tool[data-tool="${unused2}"] .tool-del`);
+    await sleep(800);
+    const j3 = await job();
+    check("tool list: ✕ on a tool nothing uses removes it, the numbers have no gap, the operations are as they were", j3.tools.length === j3a.tools.length - 1 && j3.tools.map((t) => t[0]).sort((x, y) => x - y).every((x, i) => x === i + 1) && JSON.stringify(j3.ops) === JSON.stringify(j3a.ops.map(([id, t]) => [id, t > unused2 ? t - 1 : t])), JSON.stringify({ unused, unused2, j3a, j3 }));
+    await shot("tool_list_removed");
+    await clean("tool list");
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));

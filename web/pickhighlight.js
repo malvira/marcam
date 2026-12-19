@@ -3,12 +3,14 @@
 // whatever is in front of it. Nothing else in the view changes: no camera, no other colours.
 const AMBER = 0xf59e0b;
 /** The kinds that are an edge, not faces. */
-const EDGES = ["edge_loop", "circular_edge"];
+const EDGES = ["edge_loop", "circular_edge", "edge_chain"];
 
 /** An edge's points, closed, in the frame the features were found in (Z up, turned to the
  *  operation's index; rotary: X along the axis). */
 function edgePoints(x) {
   if (x.kind === "edge_loop") return x.data.path.map(([a, b]) => [a, b, x.data.z]);
+  // (an edge at any heights, open or round: its own points, closed when it goes round)
+  if (x.kind === "edge_chain") return x.data.closed ? [...x.data.path3, x.data.path3[0]] : x.data.path3;
   return Array.from({ length: 97 }, (_, k) => [x.data.x, x.data.r * Math.cos((k * Math.PI) / 48), x.data.r * Math.sin((k * Math.PI) / 48)]);
 }
 

@@ -72,7 +72,7 @@ assert.ok(lim.limits.some((i) => i.message.includes("5209 deg/min") && i.message
 console.log(`profiles: ${reg.machines.length} machines, ${reg.libraries[0].tools.length} starter tools, limits ${lim.limits.length}`);
 // operation registry and 0.2 projects
 const types = cam.opTypes();
-assert.deepEqual(types.map((t) => t.kind).sort(), ["adaptive_finish", "bore", "chamfer", "contour", "custom", "drill", "engrave", "face", "flank_chamfer", "helical_knurl", "parting", "pocket", "raster3d", "rotary_adaptive_finish", "rotary_deburr", "rotary_finish", "rotary_flowline", "rotary_parallel", "rotary_pocket", "rotary_rough", "rotary_thread", "rotary_turning", "rotary_wall", "rough3d", "thread_mill", "vcarve", "waterline"]);
+assert.deepEqual(types.map((t) => t.kind).sort(), ["adaptive_finish", "bore", "chamfer", "contour", "custom", "drill", "engrave", "face", "flank_chamfer", "helical_knurl", "outline", "parting", "pocket", "raster3d", "rotary_adaptive_finish", "rotary_deburr", "rotary_finish", "rotary_flowline", "rotary_parallel", "rotary_pocket", "rotary_rough", "rotary_thread", "rotary_turning", "rotary_wall", "rough3d", "thread_mill", "trace", "vcarve", "waterline"]);
 const chk = cam.checkProject(JSON.parse(readFileSync(join(root, "examples", "knob", "knob.job.json"), "utf8")));
 assert.equal(chk.upgraded, true);
 assert.deepEqual(chk.problems, []);
@@ -275,7 +275,10 @@ assert.ok(zeros.faces.some((p) => /^hole axis/.test(p.label)) && zeros.points.so
 }
 const holes = pk.pickables.filter((x) => x.kind === "hole");
 assert.equal(holes.length, 5);
-assert.deepEqual(pk.accepts.drill, ["hole"]);
+// (survey item 44m) a drill takes counterbores too: their narrow hole, from their floor
+assert.deepEqual(pk.accepts.drill, ["hole", "counterbore"]);
+// (features unset, the default) no counterbore is offered: the picks are as before 44m
+assert.ok(!pk.pickables.some((x) => x.kind === "counterbore"), "a counterbore with features unset");
 const through = holes.filter((h) => h.data.through).map((h) => h.id);
 const filled = cam.applyPicks(bracket, { type: "drill", ids: through, tool: 1 }, bstl);
 assert.ok(!filled.error, filled.error);

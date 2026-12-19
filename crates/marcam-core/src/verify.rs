@@ -99,7 +99,7 @@ pub(crate) fn words(line: &str) -> Vec<(char, f64)> {
 /// from. Other lines are as they are.
 pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>)> {
     use std::borrow::Cow;
-    if !text.contains("G81") && !text.contains("G83") {
+    if !text.contains("G81") && !text.contains("G82") && !text.contains("G83") {
         return text
             .lines()
             .enumerate()
@@ -108,8 +108,8 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
     }
     let f3 = |v: f64| format!("{v:.4}");
     let mut out = Vec::new();
-    // the cycle in force: (83 or 81, Z, R, Q, F), the return to the initial level (G98)
-    let mut cycle: Option<(u32, f64, f64, f64, f64)> = None;
+    // the cycle in force: (83, 82 or 81, Z, R, Q, F, P), the return to the initial level (G98)
+    let mut cycle: Option<(u32, f64, f64, f64, f64, f64)> = None;
     let mut initial_level = true;
     let mut z_now: Option<f64> = None;
     let mut initial: f64 = 0.0;
@@ -127,7 +127,10 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
         if g.contains(&990) {
             initial_level = false;
         }
-        let starts = g.iter().find(|&&x| x == 810 || x == 830).copied();
+        let starts = g
+            .iter()
+            .find(|&&x| x == 810 || x == 820 || x == 830)
+            .copied();
         if g.contains(&800) || g.iter().any(|&x| x <= 30) {
             cycle = None;
         }
@@ -135,13 +138,14 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
             if cycle.is_none() {
                 initial = z_now.unwrap_or(0.0);
             }
-            let prev = cycle.unwrap_or((s / 10, 0.0, 0.0, 0.0, 0.0));
+            let prev = cycle.unwrap_or((s / 10, 0.0, 0.0, 0.0, 0.0, 0.0));
             cycle = Some((
                 s / 10,
                 val('Z').unwrap_or(prev.1),
                 val('R').unwrap_or(prev.2),
                 val('Q').unwrap_or(prev.3),
                 val('F').unwrap_or(prev.4),
+                val('P').unwrap_or(prev.5),
             ));
         }
         let hole =
@@ -153,7 +157,7 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
             out.push((i, Cow::Borrowed(line)));
             continue;
         }
-        let (kind, bottom, r, q, f) = cycle.expect("in a cycle");
+        let (kind, bottom, r, q, f, p) = cycle.expect("in a cycle");
         let mut xy = String::new();
         if let Some(x) = val('X') {
             xy += &format!(" X{}", f3(x));
@@ -178,12 +182,23 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
             }
         } else {
             push(format!("G1 Z{} F{f}", f3(bottom)));
+            if kind == 82 && p > 0.0 {
+                push(format!("G4 P{}", f3(p)));
+            }
         }
         push(format!("G0 Z{}", f3(back)));
         z_now = Some(back);
     }
     out
 }
+
+/// (survey item 45) A comment opening descents fed at the cutting feed along the surface (the
+/// tool's tip in no more than a finishing allowance of stock, see `descents = "stock"`): until
+/// [`SOFT_END`], descents steeper than the ramp are not held to the plunge feed.
+pub const SOFT_BEGIN: &str = "descents along the surface: cutting feed";
+
+/// (survey item 45) The comment closing [`SOFT_BEGIN`].
+pub const SOFT_END: &str = "descents: plunge feed";
 
 /// Check G-code text; returns the issues found (empty means clean).
 pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
@@ -195,13 +210,21 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
     // F as the program reads it: the machine's way, or units per minute after G94 (canned
     // cycles), inverse time after G93
     let mut mode = limits.feed_mode;
+    let mut soft = false;
+    // (survey item 26) the arcs' plane: G17 (XY) or G18 (XZ, rotary arcs at one A)
+    let mut plane_xz = false;
     for (idx, line) in expand_cycles(text) {
+        if line.contains(SOFT_BEGIN) {
+            soft = true;
+        } else if line.contains(SOFT_END) {
+            soft = false;
+        }
         let w = words(&line);
         let mut nx = None;
         let mut ny = None;
         let mut nz = None;
         let mut na = None;
-        let (mut ni, mut nj) = (0.0f64, 0.0f64);
+        let (mut ni, mut nj, mut nk) = (0.0f64, 0.0f64, 0.0f64);
         let mut g92 = false;
         for &(c, v) in &w {
             match c {
@@ -210,6 +233,8 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
                     match g {
                         0..=3 => motion = Some(g),
                         92 => g92 = true,
+                        17 => plane_xz = false,
+                        18 => plane_xz = true,
                         93 => mode = FeedMode::InverseTime,
                         94 if limits.feed_mode == FeedMode::InverseTime => {
                             mode = FeedMode::DegreesAsLength
@@ -223,6 +248,7 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
                 'A' => na = Some(v),
                 'I' => ni = v,
                 'J' => nj = v,
+                'K' => nk = v,
                 'F' => feed = Some(v),
                 _ => {}
             }
@@ -266,7 +292,23 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
                     if dz < 0.0 && f > 0.0 {
                         let mut dx = tx.zip(x).map_or(0.0, |(p, q)| p - q);
                         let (y0, mut y1) = (y.unwrap_or(0.0), ny.or(y).unwrap_or(0.0));
-                        if m != 1 {
+                        if m != 1 && plane_xz {
+                            // an arc in XZ (G18): from the centre at I, K; counter-clockwise
+                            // in (X, Z) seen from the front is G2
+                            let (x0, x1) = (x.unwrap_or(0.0), tx.unwrap_or(0.0));
+                            let (cx, cz) = (x0 + ni, z0 + nk);
+                            let r = ni.dhypot(nk);
+                            let a0 = (z0 - cz).datan2(x0 - cx);
+                            let a1 = (z1 - cz).datan2(x1 - cx);
+                            let mut sweep = a1 - a0;
+                            if m == 2 && sweep <= 0.0 {
+                                sweep += std::f64::consts::TAU;
+                            } else if m == 3 && sweep >= 0.0 {
+                                sweep -= std::f64::consts::TAU;
+                            }
+                            let arc = r * sweep.abs();
+                            dx = (arc * arc - dz * dz).max(0.0).sqrt();
+                        } else if m != 1 {
                             // an arc in XY (G17): its length, from the centre at I, J
                             let (x0, x1) = (x.unwrap_or(0.0), tx.unwrap_or(0.0));
                             let (cx, cy) = (x0 + ni, y0 + nj);
@@ -306,7 +348,7 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
                         } else {
                             f64::INFINITY
                         };
-                        if !gentle && rate > limits.plunge_feed * SLACK {
+                        if !gentle && !soft && rate > limits.plunge_feed * SLACK {
                             issues.push(Issue {
                                 line: idx + 1,
                                 kind: IssueKind::FastDescent { rate },
@@ -345,6 +387,25 @@ mod tests {
     fn clean_program_passes() {
         let g = "G0 Z15.500\nG0 X-5.000 A10.000\nG1 Z10.000 F60\nG1 X-4.000 Z10.000 A20.000 F500\nG0 Z15.500\n";
         assert!(verify(g, &limits()).is_empty());
+    }
+
+    /// (survey item 45) a fast descent between the marks of descents fed by the stock is not
+    /// flagged; the same after them is.
+    #[test]
+    fn marked_descents_may_run_at_the_cutting_feed() {
+        let g = format!(
+            "G0 Z15.500
+G0 X0.000
+G1 Z10.000 F60
+({SOFT_BEGIN})
+G1 X0.5 Z9.000 F500
+({SOFT_END})
+G1 X1 Z8.000 F500
+"
+        );
+        let issues = verify(&g, &limits());
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].line, 7);
     }
 
     #[test]

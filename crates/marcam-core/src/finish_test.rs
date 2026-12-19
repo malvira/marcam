@@ -390,6 +390,7 @@ fn pockets_of(mesh: &Mesh) -> (Vec<String>, Vec<Value>) {
         crate::pickables::Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let mut faces: Vec<String> = Vec::new();
@@ -433,6 +434,7 @@ impl Cells {
             crate::pickables::Frame::Xyz {
                 index_a: 0.0,
                 sides: false,
+                more: false,
             },
         );
         // each pocket's middle and size, from its outline
@@ -594,6 +596,7 @@ impl FinishTestWizard {
             unindexed: Vec::new(),
             setups: Vec::new(),
             finish_test: None,
+            features: Vec::new(),
         };
         // the tools as they are cut with
         let shapes = p.tool_shapes(libraries)?;

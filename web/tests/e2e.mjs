@@ -332,7 +332,7 @@ try {
     const name = i ? "knob_2_knurl" : "knob_1_profile";
     const text = await js("window.__marcam.state.result.programs[window.__marcam.state.tab].gcode");
     check(`${name}: G-code view matches the golden file byte for byte`, text === golden(name), `${text.length} chars`);
-    const issues = await js("document.querySelector('#summary .issues').textContent");
+    const issues = await js("document.querySelector('#issuesList .issues').textContent");
     check(`${name}: verifier reports 0 issues`, issues.includes("0 issues"), issues.slice(0, 60));
     const holder = await js("document.getElementById('holderCheck')?.textContent || ''");
     check(`${name}: holder/shank check clear`, holder.includes("clear"), holder);
@@ -457,7 +457,8 @@ try {
   await waitDone("Carvera generation", 60000);
   const info = await js("document.getElementById('machineInfo').textContent");
   check("Carvera profile shows its limits", /X 360 mm/.test(info) && /ATC 6 slots/.test(info), info);
-  const lim = await js("document.getElementById('limits').innerText");
+  // (in the warnings and errors bar under the views: read unfolded, then left as it was)
+  const lim = await js("(() => { const d = document.getElementById('issues'); const was = d.open; d.open = true; const t = document.getElementById('limits').innerText; d.open = was; return t; })()");
   check("limit check flags the Carvera's 5 RPM rotary cap (5209 > 1800 deg/min)", /Carvera/.test(lim) && /5209 deg\/min/.test(lim) && /1800 deg\/min/.test(lim), lim.split("\n")[1] || lim);
 
   // 5c. tool library: import a Fusion 360 library by URL, edit a tool, use it as T1
@@ -475,7 +476,7 @@ try {
   await waitDone("generation with the library tool", 60000);
   await js("document.querySelectorAll('#tabs button')[0].click()");
   const head = await js("window.__marcam.state.result.programs[window.__marcam.state.tab].gcode.split('\\n').slice(0, 3).join(' | ')");
-  const issues0 = await js("document.querySelector('#summary .issues').textContent");
+  const issues0 = await js("document.querySelector('#issuesList .issues').textContent");
   check("generates with the edited tool", head.includes("(T1 Edited Flat 3.0)") && issues0.includes("0 issues"), head);
   // a tapered ball: edited in the form, then added to the job as a new tool number
   await js("document.querySelector('#toolTable button[data-edit=\"1\"]').click(); document.getElementById('tfKind').value = 'tapered_ball'; document.getElementById('tfDiameter').value = '3.175'; document.getElementById('tfTip').value = '1'; document.getElementById('tfTaper').value = '5'; document.getElementById('tfSave').click(); true");
@@ -594,7 +595,7 @@ try {
   // the types offered for this (rotary) setup: the 3-axis ones need a vise setup
   const typesAll = (await addTypes()).join(",");
   const allKinds = await js("window.__marcam.state.tree.types.map(t => t.kind).join(',')");
-  check("a rotary setup offers every operation type (3-axis ones indexed)", String(allKinds).split(",").length === 27 && String(typesAll).split(",").length === 27, `${typesAll}`);
+  check("a rotary setup offers every operation type (3-axis ones indexed)", String(allKinds).split(",").length === 29 && String(typesAll).split(",").length === 29, `${typesAll}`);
   const filled = [];
   const took = [];
   let autoSeen = null;
@@ -622,7 +623,7 @@ try {
     const blanks = await js(`(() => { const ty = window.__marcam.tree.state.types.find(x => x.kind === '${kind}'); const none = new Set(ty.params.filter(p => p.default === '' || (Array.isArray(p.default) && !p.default.length) || p.auto).map(p => p.name)); return [...document.getElementById('opForm').querySelectorAll('input, select')].filter(e => e.type !== 'checkbox' && e.type !== 'file' && !['__name', '__axial'].includes(e.name) && !none.has(e.name) && e.value.trim() === '').map(e => e.name).join(','); })()`);
     // (Mar's picking rule) the types whose geometry is a placeholder until a pick: not added,
     // the one-line prompt shown instead (the next Add replaces the draft)
-    if (["contour", "pocket", "drill", "chamfer", "thread_mill", "bore", "custom"].includes(kind)) {
+    if (["contour", "pocket", "drill", "chamfer", "thread_mill", "bore", "trace", "custom"].includes(kind)) {
       await js("document.getElementById('opForm').requestSubmit(); true");
       await sleep(800);
       const held = await js(`({ n: document.querySelectorAll('#tree .tree-op').length, prompt: document.getElementById('pickNone')?.textContent || '' })`);
@@ -647,7 +648,7 @@ try {
     }
     took.push(`${kind} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   }
-  check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === 27 && asked.join() === "rotary_adaptive_finish" && askedFor.join() === "ball" && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}; the library opened for ${asked.join()}: ${[...new Set(askedFor)].join()}`);
+  check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === 29 && asked.join() === "rotary_adaptive_finish" && askedFor.join() === "ball" && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}; the library opened for ${asked.join()}: ${[...new Set(askedFor)].join()}`);
   check("rotary roughing's max bite: marked auto, empty and folded under More in a new form (worked out when planned)", !!autoSeen && autoSeen.there && autoSeen.empty && autoSeen.folded && autoSeen.auto, JSON.stringify(autoSeen));
   // changing the tool refreshes defaults the user hasn't edited
   await js("document.getElementById('treeAddType').value = 'rotary_finish'; document.getElementById('treeAdd').click(); true");
@@ -783,7 +784,7 @@ try {
   await settle();
   const plateMachine = await js("document.getElementById('machine').value");
   const plateTypes = (await addTypes()).join(",");
-  check("vise setup: the setup's machine and only 3-axis operation types", plateMachine === "makera-carvera-4axis" && plateTypes === "face,pocket,drill,chamfer,thread_mill,bore,contour,raster3d,waterline,adaptive_finish,rough3d,engrave,vcarve,custom", `${plateMachine}; ${plateTypes}`);
+  check("vise setup: the setup's machine and only 3-axis operation types", plateMachine === "makera-carvera-4axis" && plateTypes === "face,pocket,drill,chamfer,thread_mill,bore,contour,outline,trace,raster3d,waterline,adaptive_finish,rough3d,engrave,vcarve,custom", `${plateMachine}; ${plateTypes}`);
   const plateOps = await js("document.querySelectorAll('#tree .tree-op').length");
   await js("document.getElementById('treeAddType').value = 'drill'; document.getElementById('treeAdd').click(); true");
   await waitFor(() => js(`${SEL}?.type === 'drill' && !!document.getElementById('opForm')`), "the drill form", 60000);
@@ -794,7 +795,8 @@ try {
   await js("(() => { const d = document.getElementById('opAdvanced'); if (d?.open) d.querySelector('summary').click(); return true; })()");
   await sleep(200);
   const folded = await js("(() => { const e = document.getElementById('opForm').elements.points; return { hidden: !e.checkVisibility(), inAdvanced: !!e.closest('#opAdvanced'), open: !!document.getElementById('opAdvanced')?.open, none: document.getElementById('pickNone')?.textContent || '' }; })()");
-  check("Advanced: the drill's typed points folded away under Advanced, the form saying what to pick", folded.hidden && folded.inAdvanced && !folded.open && /Pick a hole on the part/.test(folded.none), JSON.stringify(folded));
+  // (a drill takes a counterbore too since survey item 44: "Pick a hole or counterbore on the part")
+  check("Advanced: the drill's typed points folded away under Advanced, the form saying what to pick", folded.hidden && folded.inAdvanced && !folded.open && /Pick a hole (or counterbore )?on the part/.test(folded.none), JSON.stringify(folded));
   await js("document.querySelector('#opAdvanced > summary').click(); true");
   await js("const f = document.getElementById('opForm'); f.elements.points.value = '30 20; 33 20'; f.elements.points.dispatchEvent(new Event('input', { bubbles: true })); f.requestSubmit(); true");
   await waitFor(() => js(`document.querySelectorAll('#tree .tree-op').length === ${plateOps + 1}`), "the drill to be added", 60000);
@@ -1763,9 +1765,10 @@ try {
     check("indexed: picking the underside sets the facing's A index (180) and its depth from the bar (40 - 12 = 28)",
       side === "side_face" && Math.abs(Math.abs(face.index_a) - 180) < 1e-6 && Math.abs(face.depth - 28) < 1e-6, `${side}; index_a ${face.index_a}; depth ${face.depth}`);
     await shot("17e_indexed_side_face");
-    // every operation type offers picking
-    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom').map((t) => t.kind)");
-    check("every operation type takes picks (but a custom toolpath)", types.length === 0, types.join(", "));
+    // every operation type offers picking (but Outline: the part's walls at every level, nothing
+    // picked, as Kiri:Moto's; the engine's pickables test leaves it out too)
+    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom' && t.kind !== 'outline').map((t) => t.kind)");
+    check("every operation type takes picks (but a custom toolpath and Outline)", types.length === 0, types.join(", "));
   }
 
   // 8n. (Mar) removing every operation keeps the model: part and stock come from the project,
@@ -2630,6 +2633,10 @@ try {
     // (the background simulation after the plan stopped first: on a slow machine it takes minutes)
     await stopBackground();
     await js("document.getElementById('simOpen').click(); true");
+    // (full-31: Stock switched off while the playback was still being opened, with the stock
+    // simulated along, as the simulation's toggles have it: that playback came up with its
+    // stock all the same. Opened first, then Stock off: made again without it.)
+    await waitFor(() => js("window.__marcam.state.machining.open && !!window.__marcam.state.machining.session"), "the playback open", 240000);
     // (the simulation's own toggles: Stock off there, the playback made again without it)
     await js("const s = document.getElementById('simStock'); s.checked = false; s.dispatchEvent(new Event('change')); true");
     await waitFor(() => js("window.__marcam.state.machining.open && window.__marcam.state.machining.session?.path_only === true"), "the playback without stock", 60000);
@@ -3642,6 +3649,54 @@ try {
     const bad = fr.filter(([, top, rot, views]) => top > 0.05 || Math.abs(rot) > 1e-9 || views !== 1);
     check("a fast scrub on the knob standing in a vise (Mar's): every frame one 3D view, the work never turned, the stock no taller than its block",
       fr.length > 10 && !bad.length, `${fr.length} frames; bad ${JSON.stringify(bad.slice(0, 3))}`);
+  }
+
+  // (Mar) reordering setups by dragging their lines: each keeps its operations and stock; one that
+  // carried "the one before" keeps its source (named); refused where a setup would carry from one
+  // after it; undoable
+  {
+    await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");
+    await waitFor(() => js("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+    await settle();
+    for (const kind of ["carry", "own"]) {
+      // (added at once, no dialog)
+      const had = await js("document.querySelectorAll('#tree .tree-setup').length");
+      await js(`(() => { const e = document.getElementById('treeAddFrom'); e.value = '${kind}'; e.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('treeAddSetup').click(); return true; })()`);
+      await waitFor(() => js(`document.querySelectorAll('#tree .tree-setup').length > ${had}`), "the setup added", 60000);
+      await settle();
+    }
+    const jobSetups = () => js("JSON.parse(document.getElementById('job').value).setups.map((s) => ({ id: s.id, ops: s.operations.length, stock: s.stock && { shape: s.stock.shape, from: s.stock.from } }))");
+    const ids = (await jobSetups()).map((x) => x.id);
+    // (setup 2 continues from 1, setup 3 is independent)
+    const dragSetup = (src, dst, before) => js(`(() => { const a = document.querySelector('#tree .tree-setup[data-setup="${src}"] > .tree-setuphead'), b = document.querySelector('#tree .tree-setup[data-setup="${dst}"] > .tree-setuphead');
+      const dt = new DataTransfer(); const r = b.getBoundingClientRect(); const y = ${before} ? r.top + 2 : r.bottom - 2;
+      const draggable = a.draggable;
+      a.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      b.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+      const line = b.closest('.tree-setup').classList.contains(${before} ? 'setup-drop-before' : 'setup-drop-after');
+      b.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+      a.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+      return { line, draggable }; })()`);
+    const before = await jobSetups();
+    // 3 dropped on the upper half of 2: 1, 3, 2; 2 had "the one before" (1): now named
+    const d1 = await dragSetup(ids[2], ids[1], true);
+    await settle();
+    const moved = await jobSetups();
+    const treeOrder = await js("[...document.querySelectorAll('#tree .tree-setup')].map((e) => e.dataset.setup)");
+    // undone
+    await js("document.getElementById('menuUndo').click(); true");
+    await settle();
+    const undone = await jobSetups();
+    // 2 dropped above 1: it carries from 1, so refused
+    const d2 = await dragSetup(ids[1], ids[0], true);
+    await settle();
+    const refused = await jobSetups();
+    const msg = await js("document.getElementById('status')?.textContent || ''");
+    check("reordering setups by dragging: the drop line, the order, 'the one before' kept as its source (named), the same stock and operations each, Undo, a carried-from setup refused to move before its source",
+      d1.draggable && d1.line && moved.map((x) => x.id).join() === [ids[0], ids[2], ids[1]].join() && moved[2].stock.from === ids[0] && moved.every((x) => before.find((y) => y.id === x.id).ops === x.ops)
+        && treeOrder.join() === moved.map((x) => x.id).join() && undone.map((x) => x.id).join() === ids.join() && !undone[1].stock.from && JSON.stringify(undone) === JSON.stringify(before)
+        && d2.line && JSON.stringify(refused) === JSON.stringify(before) && /Not moved/.test(msg),
+      JSON.stringify({ d1, d2, moved, treeOrder, undone: undone.map((x) => x.id), refused: refused.map((x) => x.id), msg }));
   }
 
   }

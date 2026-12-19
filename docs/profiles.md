@@ -75,6 +75,7 @@ if a machine has none.
 | `surface_radius_pad` | `surface_speed` only: mm the controller adds to that distance (stock Carvera firmware: 15, i.e. 30 mm on the diameter; community firmware 2.1.0c: 0). |
 | `decimals` | Number of decimals in axis words. |
 | `origin_comment`, `preamble`, `reset_rotary`, `tool_change`, `spindle_on`, `dwell`, `postamble` | Lines of G-code. They may contain `{tool}`, `{rpm}` and `{safe}`. |
+| `pause` | The word that pauses the program for the operator (a tool swapped in by hand, a pose it cannot reach): `M0` when unset. The Makera profiles (Carvera, Carvera Air, Z1) say `M600`: Carvera firmware comments M0 out (it does nothing), and M600 is its pause. Not yet checked on a machine. |
 | `canned_cycles` | `true`: the controller runs G81/G83 drilling cycles (G80, G98), so a drill operation asking for one is written so (LinuxCNC's profile has it; the Makera ones do not). Default `false`. |
 
 **Validation.** A profile is checked when it loads. The error names the field, for example
@@ -87,7 +88,8 @@ toolpaths:
   - spindle rpm outside the range;
   - stock larger than the rotary envelope;
   - a tool wider than the spindle takes;
-  - a tool number outside the ATC slots;
+  - a tool number outside the ATC slots (unless the setup's G-code options fit the tools into
+    them, `changer_slots`, survey item 44), or `changer_slots` more than the changer has;
   - X or Z travel exceeded;
   - A outside its limits.
 - *Warnings*, which run but not as planned: feeds or A rates above the controller's caps. The
@@ -197,6 +199,12 @@ by reference:
 
 `number` sets the T number. An optional `description` replaces the library name in the G-code
 header.
+
+### Corner radius (survey item 41)
+
+A project's flat tool (library or inline) may give `corner_radius` (mm): a bull nose. The 3D
+finishes and roughing drop it as one and a scallop sets its stepover; nothing else changes (the
+simulation still draws it square). Without one, a flat tool is square-cornered, as before.
 
 ### Edge radius and runout (survey item 39)
 

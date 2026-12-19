@@ -1,0 +1,66 @@
+# marcam project (TOML). Lengths in mm, angles in degrees, feeds in mm/min unless a
+# key says otherwise. Comments are allowed and ignored. See docs/api.md.
+#
+# (Mar: "3axis facing or pocket ... recuts them") a pocket clears [8, 8, 32, 32] to -5 first,
+# then the facing takes the whole plate to -3: it cuts only round the pocket, not over it.
+# Opened by usereye's "facing after a deeper cut"; the engine's own check is
+# crates/marcam-core/tests/in_process.rs.
+
+schema_version = "0.2"
+name = "facing after a deeper cut"
+models = []
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[setups]]
+id = "vise1"
+name = "Vise, top side"
+machine = "makera-carvera-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "pocket1"
+name = "Deep pocket"
+enabled = true
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [8.0, 8.0, 32.0, 32.0]
+depth = 5.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "face1"
+name = "Face the plate"
+enabled = true
+type = "face"
+tool = 1
+index_a = 0.0
+depth = 3.0
+step_down = 1.0
+stepover = 0.6
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "rest_facing"
+title = "Pocket, then facing (T1 flat)"
+reset_a = false
+operations = ["pocket1", "face1"]

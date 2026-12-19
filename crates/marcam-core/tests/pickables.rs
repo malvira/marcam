@@ -40,6 +40,7 @@ fn the_brackets_holes() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let holes = of(&p, "hole");
@@ -75,6 +76,7 @@ fn the_brackets_pocket_faces_and_loops() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let pockets = of(&p, "pocket");
@@ -127,6 +129,7 @@ fn drilling_takes_holes_and_fills_points_depth_and_peck() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let holes = of(&p, "hole");
@@ -162,6 +165,7 @@ fn pocketing_contouring_and_facing() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let (v, _) = apply("pocket", &of(&p, "pocket"), &cx(3.175)).unwrap();
@@ -192,11 +196,12 @@ fn pocketing_contouring_and_facing() {
         "floor and walls: {v:?}"
     );
     // every operation type takes picks (Mar: picking on all operations), but a custom
-    // toolpath: its geometry is its program
+    // toolpath (its geometry is its program) and Outline (Kiri:Moto's: the whole part's
+    // walls, nothing to pick)
     let without: Vec<&str> = marcam::ops::registry()
         .iter()
         .map(|t| t.kind)
-        .filter(|k| accepts(k).is_empty() && *k != "custom")
+        .filter(|k| accepts(k).is_empty() && !["custom", "outline"].contains(k))
         .collect();
     assert!(without.is_empty(), "types without picking: {without:?}");
     assert!(accepts("no_such_type").is_empty());
@@ -210,6 +215,7 @@ fn indexed_the_part_turned_half_round_shows_its_underside() {
         Frame::Xyz {
             index_a: 180.0,
             sides: false,
+            more: false,
         },
     );
     assert_eq!(
@@ -233,6 +239,7 @@ fn indexed_the_part_turned_half_round_shows_its_underside() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let ids = |p: &[Pickable]| {
@@ -321,6 +328,7 @@ fn engraving_on_a_flat_face_is_centred_on_it() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let step = of(&p, "flat_face")
@@ -349,6 +357,7 @@ fn indexed_a_side_face_sets_the_index_that_turns_it_up() {
         Frame::Xyz {
             index_a: 0.0,
             sides: true,
+            more: false,
         },
     );
     let sides = of(&p, "side_face");
@@ -371,6 +380,7 @@ fn indexed_a_side_face_sets_the_index_that_turns_it_up() {
         Frame::Xyz {
             index_a: f(under, "index_a"),
             sides: false,
+            more: false,
         },
     );
     assert!(turned.iter().any(|x| x.kind == "flat_face"
@@ -384,6 +394,7 @@ fn indexed_a_side_face_sets_the_index_that_turns_it_up() {
             Frame::Xyz {
                 index_a: f(side, "index_a"),
                 sides: false,
+                more: false,
             },
         );
         assert!(
@@ -412,6 +423,7 @@ fn threads_and_chamfers_take_the_brackets_holes() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let through: Vec<&Pickable> = of(&p, "hole")
@@ -453,6 +465,7 @@ fn surfaces_alike_are_told_apart_by_where_they_are() {
         marcam::pickables::Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let surfaces: Vec<_> = list.iter().filter(|p| p.kind == "surface").collect();
@@ -494,6 +507,7 @@ fn round_bosses_are_found_with_their_shoulders_and_room() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let mut bosses = of(&p, "boss");
@@ -528,6 +542,7 @@ fn a_boss_picked_for_thread_milling_is_threaded_outside() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let m8 = of(&p, "boss")
@@ -583,6 +598,7 @@ fn the_brackets_island_is_a_boss_in_a_pocket() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let b = of(&p, "boss");
@@ -654,6 +670,7 @@ fn small_metric_threads_down_to_m1_are_told_from_their_size() {
     let xyz = Frame::Xyz {
         index_a: 0.0,
         sides: false,
+        more: false,
     };
     // holes at their tap drill (major less the pitch), bosses at their major diameter
     for (m, pitch) in [
@@ -742,6 +759,7 @@ fn facing_cuts_over_holes_and_keeps_off_what_stands_up() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let top = of(&p, "flat_face")

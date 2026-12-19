@@ -19,6 +19,8 @@ pub(super) type Pose4 = [f64; 4];
 pub(super) type Pt = ([f64; 3], Pose4);
 /// A pass's own feed move between two of its points (X, tip Z, A).
 pub(super) type Same<'a> = dyn Fn(&mut Vec<Move>, [f64; 3], [f64; 3]) + 'a;
+/// A pass's own Y at an X (one Y all along, or one for each stretch of X).
+pub(super) type YAt<'a> = dyn Fn(f64) -> f64 + 'a;
 
 /// The part, for the walls' normals, and what a pose must keep to.
 pub(super) struct Facing<'a> {
@@ -27,6 +29,9 @@ pub(super) struct Facing<'a> {
     pub ball: f64,
     /// The most Y may be (mm, either way).
     pub most: f64,
+    /// The Y a pose may be at, `[lo, hi]` (mm, machine Y; rotary flowline's `y_range`, Mar
+    /// 2026-12-17): turned no further than keeps it in; [`NO_Y_LIM`]: any.
+    pub y_lim: [f64; 2],
     /// The tip's height (machine Z) of the tool upright `y` off the axis at (`x`, `a`), dropped
     /// onto the part from above, never below `floor`: `(x, a, y, floor)`.
     pub tip: &'a (dyn Fn(f64, f64, f64, f64) -> f64 + Sync),
@@ -40,7 +45,12 @@ pub(super) struct Facing<'a> {
     /// Whether the shank and the holder stay clear of the part with the tip at a pose `(x, a, y,
     /// tip z)`: a pose turned only as far as they do. None: not checked.
     pub clear: Option<&'a (dyn Fn(f64, f64, f64, f64) -> bool + Sync)>,
+    /// The lean chosen along a whole pass ([`super::lean`], `Lean::Smooth`), not point by point.
+    pub smooth: bool,
 }
+
+/// No limit on a pose's Y but `most` ([`Facing::y_lim`]).
+pub const NO_Y_LIM: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
 
 /// `v` (radians) brought to -pi..pi.
 fn wrap(v: f64) -> f64 {
@@ -50,7 +60,7 @@ fn wrap(v: f64) -> f64 {
 
 impl Facing<'_> {
     /// The ball's centre in the part's frame (where it would be with no stock left).
-    fn centre(&self, p: Pose4) -> [f64; 3] {
+    pub(super) fn centre(&self, p: Pose4) -> [f64; 3] {
         crate::kinematics::to_part([p[0], p[1], p[2] - self.leave + self.ball], p[3])
     }
 
@@ -90,7 +100,11 @@ impl Facing<'_> {
             };
             let m = crate::kinematics::to_machine(c, a1);
             let z = m[2] - self.ball + self.leave;
-            if m[1].abs() > self.most || z - self.leave < self.floor {
+            if m[1].abs() > self.most
+                || m[1] < self.y_lim[0]
+                || m[1] > self.y_lim[1]
+                || z - self.leave < self.floor
+            {
                 continue;
             }
             // (the tip dropped there: no higher than the ball where it was, nothing above it)
@@ -111,20 +125,20 @@ impl Facing<'_> {
     /// A feed move from `a` to `b` of a pass at `y`: split where a straight move between their
     /// poses strays off the poses between (the ball's centre further than the tolerance from
     /// theirs: `between` the pass's point that far between two, and its pose, found as the pass's
-    /// own points' are), then [`Facing::feed`]; two points as they were (neither turned) by
-    /// `same`, the pass's own move.
+    /// own points' are: [`Facing::pose_between`]), then [`Facing::feed`]; two points as they were
+    /// (neither turned) by `same`, the pass's own move.
     #[allow(clippy::too_many_arguments)]
     pub fn follow(
         &self,
         out: &mut Vec<Move>,
         a: Pt,
         b: Pt,
-        y: f64,
-        between: &dyn Fn([f64; 3], [f64; 3], f64) -> Pt,
+        y: &YAt,
+        between: &dyn Fn(Pt, Pt, f64) -> Pt,
         same: &Same,
         depth: u32,
     ) {
-        let unturned = |p: &Pt| p.1 == [p.0[0], y, p.0[1], p.0[2]];
+        let unturned = |p: &Pt| p.1 == [p.0[0], y(p.0[0]), p.0[1], p.0[2]];
         if unturned(&a) && unturned(&b) {
             same(out, a.0, b.0);
             return;
@@ -132,7 +146,7 @@ impl Facing<'_> {
         // (no finer than a quarter of the passes' own points: they are no truer than that, a pass
         // on the part stepping where the drops it was found with do)
         if depth < 2 {
-            let (bm, pm) = between(a.0, b.0, 0.5);
+            let (bm, pm) = between(a, b, 0.5);
             // (between two poses the ball's centre goes straight: see `feed`)
             let (ca, cb) = (self.centre(a.1), self.centre(b.1));
             let (u, v) = (self.centre(pm), [0, 1, 2].map(|k| 0.5 * (ca[k] + cb[k])));
@@ -144,6 +158,38 @@ impl Facing<'_> {
             }
         }
         self.feed(out, a.1, b.1, 0);
+    }
+
+    /// The pose at `m`, the point of a pass at `y` that far (`t`) between the points posed `p0` and
+    /// `p1`: as [`Facing::pose`] turns it point by point, or with [`Facing::smooth`]'s lean, the
+    /// lean between theirs ([`Facing::lean_between`]).
+    pub fn pose_between(&self, y: f64, m: [f64; 3], p0: Pose4, p1: Pose4, t: f64) -> Pose4 {
+        if self.smooth {
+            self.lean_between(y, m, p0, p1, t)
+        } else {
+            self.pose(y, m)
+        }
+    }
+
+    /// The poses of a pass's points at `y` (X, tip Z, A): each as [`Facing::pose`] turns it, or
+    /// with `smooth`, the lean chosen along the whole pass ([`Facing::smooth`]); a point not
+    /// `free` as it is (upright at `y`). Also how many times the smooth lean split the pass.
+    pub fn poses(&self, y: &YAt, pts: &[[f64; 3]], free: &[bool]) -> (Vec<Pose4>, usize) {
+        if self.smooth {
+            return self.smooth(y, pts, free);
+        }
+        let v = pts
+            .iter()
+            .enumerate()
+            .map(|(i, &q)| {
+                if free.get(i).copied().unwrap_or(true) {
+                    self.pose(y(q[0]), q)
+                } else {
+                    [q[0], y(q[0]), q[1], q[2]]
+                }
+            })
+            .collect();
+        (v, 0)
     }
 
     /// A feed move between two poses: the ball's centre straight, the tool turning about it (round

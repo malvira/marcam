@@ -6,21 +6,38 @@
 //! the edges of the stretches round the axis that are clear at that radius
 //! ([`super::rotary_flowline::channels_at`]), both faces of every blade, top down.
 
-use super::facing::{Facing, Pt};
+use super::facing::{Facing, Pose4, Pt};
 use super::rotary_finish::{boundary, on_faces_only, refine};
-use super::rotary_flowline::{channels_at, SEARCH_DEG};
+use super::rotary_flowline::{channels_at, SideClear, SEARCH_DEG};
 use crate::dropcutter::DropCutter;
 use crate::job::RotaryWall;
 use crate::left3d::Near;
 use crate::toolpath::{Builder, Move};
 
-/// Plan the wall waterlines. Returns the lowest tip radius used. `sel`: the picked faces and the
-/// rest of the part beside them ([`crate::faces_and_beside`]): only the walls of the picks, where
-/// the tool rests on them alone ([`on_faces_only`]); None: every wall in the X range.
+/// The ball's radius at the tip, for [`SideClear`]: a ball's own radius, a tapered ball's tip
+/// radius, not its shank's. A flat, a bull nose or a cone has no ball to model and its side is
+/// not checked (as the flowline's): the picks themselves and `marcam check-picks` hold it.
+fn tip_ball(c: &crate::dropcutter::Cutter) -> Option<f64> {
+    match *c {
+        crate::dropcutter::Cutter::Ball { radius } => Some(radius),
+        crate::dropcutter::Cutter::TaperedBall { tip_radius, .. } => Some(tip_radius),
+        _ => None,
+    }
+}
+
+/// Plan the wall waterlines. Returns the lowest tip radius used. `sel`: the picked faces, the
+/// rest of the part beside them, and the beside-mesh to keep the ball's side clear of
+/// ([`crate::faces_and_beside`]): only the walls of the picks, where the tool rests on them alone
+/// ([`on_faces_only`]) and the ball's side stays [`SideClear`] of the part's other faces beside
+/// them, at the tip the move goes to; None: every wall in the X range.
 pub fn rotary_wall(
     b: &mut Builder,
     dc: &DropCutter,
-    sel: Option<(&DropCutter, &DropCutter)>,
+    sel: Option<(
+        &DropCutter,
+        &DropCutter,
+        &super::rotary_flowline::Beside<'_>,
+    )>,
     safe_r: f64,
     op: &RotaryWall,
 ) -> Result<f64, String> {
@@ -60,6 +77,7 @@ pub fn rotary_wall(
         rows[i][k]
     };
     let first = b.moves.len();
+    let start = (b.x, b.r, b.a);
     let tol = op.tolerance.max(1e-4);
     let feeds = (op.feed, op.plunge_feed);
     let mut levels = Vec::new();
@@ -71,18 +89,11 @@ pub fn rotary_wall(
     let mut any = false;
     // (Mar: "It doesn't look like wall stays on the picked surfaces": the picks were dropped and
     // every wall was cut) on the picks: the tool resting on them alone, not on their edge, which
-    // the face beside them shares (as the flowline and the adaptive finish)
+    // the face beside them shares (as the flowline and the adaptive finish), and the ball's side
+    // clear of the part's other faces beside them (the flowline's SideClear), with the tip
+    // where the move goes (`zf`: the part's, the finish left, or the level)
     type P = (f64, f64);
-    let on = |p: P| {
-        sel.is_none_or(|(s, by)| {
-            on_faces_only(
-                dc.radius_at(p.0, p.1, -1.0),
-                s.radius_at(p.0, p.1, -1.0),
-                by.radius_at(p.0, p.1, -1.0),
-                -1.0,
-            )
-        })
-    };
+    let walls = sel.and_then(|(_, _, m)| tip_ball(&dc.cutter()).map(|b| SideClear::new(m, b)));
     let lerp = |p: P, q: P, t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
     // (off the picks: up, where it left them, by LINK_LIFT, fed; back onto them near by, linked
     // that high over the surface, not up to the safe radius and down again)
@@ -98,7 +109,25 @@ pub fn rotary_wall(
         // found between samples)
         let zf = |x: f64, a: f64| cl(x, a).max(level);
         let zf_up = |x: f64, a: f64| zf(x, a) + LINK_LIFT;
+        let on = |p: P| {
+            sel.is_none_or(|(s, by, _)| {
+                on_faces_only(
+                    dc.radius_at(p.0, p.1, -1.0),
+                    s.radius_at(p.0, p.1, -1.0),
+                    by.radius_at(p.0, p.1, -1.0),
+                    -1.0,
+                ) && walls
+                    .as_ref()
+                    .is_none_or(|w| w.clear(p.0, 0.0, zf(p.0, p.1), p.1))
+            })
+        };
         let plain = |b: &mut Builder, x: f64, a: f64| {
+            // (a pass in the air over the picks, as over a hub, is no wall cut: it must touch the
+            // part's surface grown by the stock to leave, to within what the picked-faces check counts
+            // as on it)
+            if cl(x, a) >= level - ON_PART {
+                cut_any.set(true);
+            }
             let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(zf(x, a)), b.a];
             refine(b, &zf, p0, [x, zf(x, a), a], tol, 0, feeds);
         };
@@ -127,12 +156,18 @@ pub fn rotary_wall(
                 }
                 (true, true) => {
                     let e = prev.map_or(q, |p| edge(p, q, false));
-                    match left.take() {
+                    // (back onto the picks near where it left them: linked low over the surface,
+                    // if the ball's side stays clear of the part's other faces all along the
+                    // link, which follows the part between two points that are clear: at the
+                    // end of the walls, where the ball is tangent to a blade's end face, it did
+                    // not, and ran along it; else up to the safe radius and down again)
+                    let linked = match left.take() {
                         Some(l)
                             if (e.0 - l.0).abs()
                                 + level.max(0.5) * (e.1 - l.1).to_radians().abs()
                                 <= LINK_NEAR =>
                         {
+                            let (n0, was) = (b.moves.len(), (b.x, b.r, b.a));
                             refine(
                                 b,
                                 &zf_up,
@@ -142,15 +177,26 @@ pub fn rotary_wall(
                                 0,
                                 feeds,
                             );
+                            let clear = b.moves[n0..].iter().all(|m| match m {
+                                Move::Cut { x, r, a, .. } => {
+                                    walls.as_ref().is_none_or(|w| w.clear(*x, 0.0, *r, *a))
+                                }
+                                _ => true,
+                            });
+                            if !clear {
+                                b.moves.truncate(n0);
+                                (b.x, b.r, b.a) = was;
+                            }
+                            clear
                         }
-                        _ => {
-                            b.rapid_r(safe_r);
-                            b.rapid(Some(e.0), None, Some(e.1));
-                        }
+                        _ => false,
+                    };
+                    if !linked {
+                        b.rapid_r(safe_r);
+                        b.rapid(Some(e.0), None, Some(e.1));
                     }
                     b.plunge(zf(e.0, e.1), op.plunge_feed);
                     up.set(false);
-                    cut_any.set(true);
                     plain(b, x, a);
                 }
             }
@@ -287,6 +333,9 @@ pub fn rotary_wall(
     if sel.is_some() {
         b.rapid_r(safe_r);
         if !cut_any.get() {
+            // (the passes that stayed on the picks all ran in the air: none of them)
+            b.moves.truncate(first);
+            (b.x, b.r, b.a) = start;
             b.warnings.push(
                 "rotary wall finishing: no wall of the picked faces in its X range, nothing cut"
                     .into(),
@@ -314,6 +363,9 @@ pub fn rotary_wall(
 /// apart (mm, along X and round) the tool may leave them and come back for the link to stay low,
 /// over the surface (as the flowline's).
 const LINK_LIFT: f64 = 0.5;
+/// How far above the part (mm) a pose still counts as cutting it (a wall's line is found to
+/// within a few hundredths).
+const ON_PART: f64 = 0.05;
 const LINK_NEAR: f64 = 3.0;
 
 /// How far above its level (mm) the tip may be at a wall's line before the line is moved back
@@ -456,7 +508,11 @@ pub(super) fn upright(x: f64, y: f64, z: f64, a: f64, feed: Option<f64>) -> Move
 pub fn rotary_wall_offset(
     b: &mut Builder,
     dc: &DropCutter,
-    sel: Option<(&DropCutter, &DropCutter)>,
+    sel: Option<(
+        &DropCutter,
+        &DropCutter,
+        &super::rotary_flowline::Beside<'_>,
+    )>,
     safe_r: f64,
     op: &RotaryWall,
     far: Option<(&crate::mesh::Mesh, &crate::dropcutter::OffsetDrop)>,
@@ -514,6 +570,7 @@ pub fn rotary_wall_offset(
         ),
         ball,
         most,
+        y_lim: super::facing::NO_Y_LIM,
         tip: &tipf,
         leave: op.leave_radial,
         floor,
@@ -522,7 +579,11 @@ pub fn rotary_wall_offset(
         feeds,
         clear: (!far_body.is_empty())
             .then_some(&clearf as &(dyn Fn(f64, f64, f64, f64) -> bool + Sync)),
+        smooth: op.lean == crate::job::Lean::Smooth,
     });
+    // (on the picks, as over the axis: the ball's side clear of the part's other faces beside
+    // them, the flowline's SideClear, at the pose the move goes to)
+    let walls = sel.and_then(|(_, _, m)| ball.map(|b| SideClear::new(m, b)));
     // (each face with its own side's offset: + for the face at the stretch's higher A)
     for &(y, sign) in &[(op.y_offset.abs(), 1.0), (-op.y_offset.abs(), -1.0)] {
         // the tip's lowest height at each X and A, the tool this far off
@@ -536,7 +597,7 @@ pub fn rotary_wall_offset(
         // full-size impeller; elsewhere the part's top, a wall the passes stop at)
         let near_picks: Vec<bool> = match sel {
             None => vec![true; na],
-            Some((s, _)) => {
+            Some((s, _, _)) => {
                 let seen: Vec<bool> = (0..na / BODY_STEP)
                     .map(|j| {
                         let a = (j * BODY_STEP) as f64 * SEARCH_DEG;
@@ -674,17 +735,6 @@ pub fn rotary_wall_offset(
         levels.push(None);
         let br = dc.cutter().radius();
         let cell = [dxs, SEARCH_DEG / FINE as f64];
-        // (the picks, as over the axis: the tool this far off resting on them alone)
-        let on = |p: (f64, f64)| {
-            sel.is_none_or(|(s, by)| {
-                on_faces_only(
-                    dc.radius_at_offset(p.0, p.1, y, -1.0),
-                    s.radius_at_offset(p.0, p.1, y, -1.0),
-                    by.radius_at_offset(p.0, p.1, y, -1.0),
-                    -1.0,
-                )
-            })
-        };
         let lerp =
             |p: (f64, f64), q: (f64, f64), t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
         for level in levels {
@@ -745,23 +795,54 @@ pub fn rotary_wall_offset(
                     };
                     (c.hi[i] - c.lo[i]).to_radians() * (r + br) < 2.0 * br
                 };
+                // (the point posed from: the tip dropped exactly, at the level)
+                let exact = |q: [f64; 3]| {
+                    let on = drop(q[0], q[2]) + op.leave_radial;
+                    let z = match level {
+                        Some(l) => on.max(l),
+                        None => on,
+                    };
+                    [q[0], z, q[2]]
+                };
+                // (a pose not turned: as it was, at the grid's height)
+                let kept = |q: [f64; 3], e: [f64; 3], p: Pose4| {
+                    if p == [e[0], y, e[1], e[2]] {
+                        [q[0], y, q[1], q[2]]
+                    } else {
+                        p
+                    }
+                };
                 let face = |q: [f64; 3], i: usize| {
                     let base = [q[0], y, q[1], q[2]];
                     let Some(f) = &facing else { return base };
                     if spans(i) {
                         return base;
                     }
-                    let on = drop(q[0], q[2]) + op.leave_radial;
-                    let z = match level {
-                        Some(l) => on.max(l),
-                        None => on,
-                    };
-                    let p = f.pose(y, [q[0], z, q[2]]);
-                    if p == [q[0], y, z, q[2]] {
-                        base
-                    } else {
-                        p
-                    }
+                    let e = exact(q);
+                    kept(q, e, f.pose(y, e))
+                };
+                // (the picks, as over the axis: the tool this far off resting on them alone, and
+                // the ball's side clear of the faces beside them, at the pose the move goes to:
+                // turned to face the wall as the pass's points are, so the side that is checked
+                // is the side that cuts. With the smooth lean, the pose each point is given is
+                // smoothed from these; the unsmoothed turn is what is checked there)
+                let on = |p: (f64, f64)| {
+                    sel.is_none_or(|(s, by, _)| {
+                        on_faces_only(
+                            dc.radius_at_offset(p.0, p.1, y, -1.0),
+                            s.radius_at_offset(p.0, p.1, y, -1.0),
+                            by.radius_at_offset(p.0, p.1, y, -1.0),
+                            -1.0,
+                        ) && walls.as_ref().is_none_or(|w| {
+                            let i = (0..n)
+                                .min_by(|&i, &j| {
+                                    (c.xs[i] - p.0).abs().total_cmp(&(c.xs[j] - p.0).abs())
+                                })
+                                .unwrap_or(0);
+                            let q4 = face([p.0, zf(p.0, p.1), p.1], i);
+                            w.clear(q4[0], q4[1], q4[2], q4[3])
+                        })
+                    })
                 };
                 let z0 = zf(c.xs[0], a0);
                 let p0 = [c.xs[0], z0, a0];
@@ -799,13 +880,43 @@ pub fn rotary_wall_offset(
                     } else {
                         (0..n).rev().collect()
                     };
+                    // (with the smooth lean, the pass's points posed together)
+                    let smooth: Option<Vec<Pose4>> = match &facing {
+                        Some(f) if f.smooth => {
+                            let qs: Vec<[f64; 3]> = idx
+                                .iter()
+                                .map(|&i| {
+                                    let a = pass_a(i);
+                                    [c.xs[i], zf(c.xs[i], a), a]
+                                })
+                                .collect();
+                            let es: Vec<[f64; 3]> = qs.iter().map(|&q| exact(q)).collect();
+                            let free: Vec<bool> = idx.iter().map(|&i| !spans(i)).collect();
+                            let (ps, _) = f.poses(&|_| y, &es, &free);
+                            Some(
+                                (0..qs.len())
+                                    .map(|j| {
+                                        if free[j] {
+                                            kept(qs[j], es[j], ps[j])
+                                        } else {
+                                            [qs[j][0], y, qs[j][1], qs[j][2]]
+                                        }
+                                    })
+                                    .collect(),
+                            )
+                        }
+                        _ => None,
+                    };
                     for (j, &i) in idx.iter().enumerate() {
                         if k == 0 && j == 0 {
                             continue;
                         }
                         let a = pass_a(i);
                         let q = [c.xs[i], zf(c.xs[i], a), a];
-                        let q4 = face(q, i);
+                        let q4 = match &smooth {
+                            Some(ps) => ps[j],
+                            None => face(q, i),
+                        };
                         let same = |o: &mut Vec<Move>, p: [f64; 3], q: [f64; 3]| {
                             offset_refine(o, &zf, p, q, y, tol, 0, feeds, cell)
                         };
@@ -839,12 +950,16 @@ pub fn rotary_wall_offset(
                                 // posed off another face, turned some 30 degrees less than the
                                 // points either side, and each move swung there and back a
                                 // degree at a time: 27,000 moves a level on the four fins)
-                                let between = |p: [f64; 3], q: [f64; 3], t: f64| {
-                                    let m = [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
+                                let between = |p: Pt, q: Pt, t: f64| {
+                                    let m = [0, 1, 2].map(|k| p.0[k] + (q.0[k] - p.0[k]) * t);
                                     let m = [m[0], zf(m[0], m[2]), m[2]];
-                                    (m, face(m, i))
+                                    if !f.smooth || spans(i) {
+                                        return (m, face(m, i));
+                                    }
+                                    let e = exact(m);
+                                    (m, kept(m, e, f.lean_between(y, e, p.1, q.1, t)))
                                 };
-                                f.follow(&mut out, p, (q, q4), y, &between, &same, 0)
+                                f.follow(&mut out, p, (q, q4), &|_| y, &between, &same, 0)
                             }
                             None => same(&mut out, p.0, q),
                         }

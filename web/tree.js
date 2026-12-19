@@ -17,13 +17,14 @@ import { moveSetup, scaleSetup } from "./handles.js";
 import { lightUp } from "./pickhighlight.js";
 import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
+import { removeTool, reorderTools, setupToolNumbers } from "./toolorder.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 import { RANGE_KEYS } from "./rangegizmo.js";
 import { scrubbing, scrubWrap } from "./scrub.js";
 
 /** The types whose geometry is a placeholder until something is picked (a contour round the whole
  *  bar, a pocket's rectangle): a new one is not planned before a pick. */
-export const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore"]);
+export const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore", "trace"]);
 /** Every pick of it removed (`picks: []` in the project): not planned until picked again (Mar), its
  *  old coordinates or not; as the engine has it (ProjectOp::cleared). */
 export const cleared = (op) => Array.isArray(op?.picks) && !op.picks.length && NEEDS_PICK.has(op.type);
@@ -252,7 +253,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   const pointsText = (v) => v.map((q) => q.join(" ")).join("; ");
 
   /** Whether a slider of the operation's form is held, or a scrub field in the panel dragged. */
-  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]) || scrubbing($("tree"));
+  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]) || scrubbing($("tree")) || document.body.classList.contains("handle-dragging");
   // (Mar's spec) not scrub fields: positions and coordinates (where, not how much), the tool's
   // number, and lists
   const NOT_SCRUBBED = new Set(["x", "x_start", "x_end", "top", "floor", "index_a", "rest_tool", "tool"]);
@@ -260,6 +261,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   const scrubs = (p, v) => (p.kind === "number" || p.kind === "integer") && !NOT_SCRUBBED.has(p.name) && !TYPED_GEOMETRY.has(p.name) && !Array.isArray(v) && !Array.isArray(p.default);
   function render() {
     if (held()) return void (t.renderLater = true);
+    // (K8) the setup's tabs on the part: brighter while its Tabs pane is open
+    setTimeout(() => window.__marcam.refreshSetupTabs?.(), 0);
     const box = $("tree");
     // the form being edited is kept (what is typed in it, the focus, the caret), and the
     // panel's scroll: drawn again, the tree must not change what the person did not touch
@@ -280,7 +283,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (and the Fixture's: Mar, "why are the chuck parameters ghosted out ... I can't edit them":
     // 70 typed in Chuck Ø kept the 7, the pane drawn again after it and the 0 typed into nothing)
     let paneFocus = null;
-    if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#fixturePane") || fa?.closest?.("#wcsPane") || fa?.closest?.("#exportPane") || fa?.closest?.("#setupOptions")) && fa.id && (fa.tagName === "INPUT" || fa.tagName === "TEXTAREA") && fa.type !== "checkbox") {
+    if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#fixturePane") || fa?.closest?.("#tabsPane") || fa?.closest?.("#wcsPane") || fa?.closest?.("#exportPane") || fa?.closest?.("#setupOptions")) && fa.id && (fa.tagName === "INPUT" || fa.tagName === "TEXTAREA") && fa.type !== "checkbox") {
       paneFocus = { id: fa.id, v: fa.value, s: fa.selectionStart, e: fa.selectionEnd };
     }
     const scrolls = [];
@@ -341,7 +344,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     for (const out of s.outputs) {
       const ft = fileTime(out.name);
       const allHidden = out.operations.length && out.operations.every((id) => isHidden(id));
-      html += `<div class="tree-out" data-out="${esc(out.name)}"><div class="tree-outname"><button type="button" class="eye ${allHidden ? "off" : ""}" data-out-eye="${esc(out.name)}" aria-label="Show the toolpaths of ${esc(out.name)}" title="Show or hide every toolpath of this file (view only)">${allHidden ? "◌" : "◉"}</button> ${esc(out.name)}.nc <span class="muted">${esc(out.title)}</span>${ft != null ? ` <span class="tree-time" title="estimated machining time">${fmt(ft)}</span>` : ""}</div>`;
+      html += `<div class="tree-out" data-out="${esc(out.name)}"><div class="tree-outname"><button type="button" class="eye ${allHidden ? "off" : ""}" data-out-eye="${esc(out.name)}" aria-label="Show the toolpaths of ${esc(out.name)}" title="Show or hide every toolpath of this file (view only)">${allHidden ? "◌" : "◉"}</button> ${esc(out.name)}.nc <span class="muted">${esc(out.title)}</span>${`<span class="tree-time-slot">${ft != null ? ` <span class="tree-time" title="estimated machining time">${fmt(ft)}</span>` : ""}</span>`}</div>`;
       out.operations.forEach((id, k) => {
         const op = opById(id);
         if (!op) return;
@@ -353,7 +356,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           <input type="color" data-act="color" value="${colorOf(op, i)}" aria-label="Colour of ${esc(id)}">
           <button type="button" data-act="eye" class="eye ${isHidden(id) ? "off" : ""}" aria-pressed="${!isHidden(id)}" aria-label="Show the toolpath of ${esc(id)}" title="Show or hide this toolpath (view only; Alt-click: show only this)">${isHidden(id) ? "◌" : "◉"}</button>
           <span class="op-state" data-state-for="${esc(id)}" aria-live="polite"></span>
-          <span class="tree-label" data-act="select">${opProblem(op) ? `<span class="op-error" title="${esc(opProblem(op))}">⚠</span> ` : ""}${esc(op.name || typeOf(op.type)?.title || op.type)} <span class="muted">${esc(id)} · T${op.tool}${geo}${ot != null ? ` · <span class="tree-time">${fmt(ot)}</span>` : ""}</span></span>
+          <span class="tree-label" data-act="select">${opProblem(op) ? `<span class="op-error" title="${esc(opProblem(op))}">⚠</span> ` : ""}${esc(op.name || typeOf(op.type)?.title || op.type)} <span class="muted">${esc(id)} · T${op.tool}${geo}${`<span class="tree-time-slot">${ot != null ? ` · <span class="tree-time">${fmt(ot)}</span>` : ""}</span>`}</span></span>
           <button type="button" data-act="dup" class="op-dup" aria-label="Duplicate ${esc(id)}" title="Duplicate (Ctrl+D; Ctrl+drag onto another setup's operation: a copy there)">⧉</button>
           <button type="button" data-act="delete" aria-label="Delete ${esc(id)}">✕</button></div>`;
         n++;
@@ -395,6 +398,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       html += partPane(t.doc, s, esc, { handleMode: state.handleMode, scaleLock: state.scaleLock, moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), sc: scInfo(meshModelOf(t.doc, s)?.file), size: partSize(s), sizeMinH: sizeEl?.dataset.setup === s.id ? sizeEl.getBoundingClientRect().height : 0 });
     } else if (t.focus === "fixture" && !t.selected) {
       html += fixturePane(t.doc, s, esc);
+    } else if (t.focus === "tabs" && !t.selected && kindOfSetup(s) === "vise") {
+      html += tabsPane(s);
     } else if (!t.selected) {
       // (Mar) everything about the setup here: its stock, its
       // type, machine, holding, material, G-code options and work zero (applied as changed)
@@ -422,7 +427,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     window.__marcam.tools?.host?.($("libHost"));
     for (const [e, y] of scrolls) e.scrollTop = y;
     if (listTop && $("treeList")) $("treeList").scrollTop = listTop;
-    detectFeatures();
+    // (kept: a project opened says Opened once its Detected: line is in, so the tree is laid out)
+    t.detecting = detectFeatures().catch(() => {});
     if (paneFocus) {
       const el = document.getElementById(paneFocus.id);
       if (el) {
@@ -469,7 +475,34 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const part = from ? "with the stock" : m ? m.file : x.part?.length ? "revolved profile" : "no model";
     const row = (act, name, what, title) =>
       `<div class="tree-stock ${t.focus === act && !t.selected ? "sel" : ""}" data-node="${act}"><span class="tree-label" data-act="${act}" title="${esc(title)}">${name} <span class="muted">${esc(what)}</span></span></div>`;
-    return row("stock", "Stock", st, "The stock: its type and sizes") + row("part", "Part", part, "Where the part sits in the stock (handles in the 3D view)") + row("fixture", "Fixture", FIXTURES[fixtureOf(x)], "What holds the stock: its preset and sizes (drawn, and the tool checked against it)");
+    // (Kiri:Moto set K8, Mar 2026-12-14) a vise setup's Tabs: every cut-out in it leaves them unless it has its own
+    const tabs = kindOfSetup(x) === "vise" ? row("tabs", "Tabs", tabsSummary(x.tabs), "Tabs every cut-out in this setup leaves (an outline, an outside contour to the part's bottom) unless it has its own: a number evenly round the part, and ones clicked on its side") : "";
+    return row("stock", "Stock", st, "The stock: its type and sizes") + row("part", "Part", part, "Where the part sits in the stock (handles in the 3D view)") + row("fixture", "Fixture", FIXTURES[fixtureOf(x)], "What holds the stock: its preset and sizes (drawn, and the tool checked against it)") + tabs;
+  }
+
+  /** (K8) A setup's tabs in a few words, for its Tabs line. */
+  function tabsSummary(tb) {
+    const n = tb?.count || 0, k = tb?.at?.length || 0;
+    if (!n && !k) return "none";
+    const parts = [];
+    if (n) parts.push(`${n} round`);
+    if (k) parts.push(`${k} placed`);
+    return `${parts.join(", ")} · ${tb.width ?? 4} x ${tb.height ?? 1} mm`;
+  }
+
+  /** (K8) The setup's Tabs pane: how many evenly round the part, each one's width and height,
+   *  and the ones placed by a click on the part's side (while this pane is open). */
+  function tabsPane(s) {
+    const tb = s.tabs || {};
+    const k = tb.at?.length || 0;
+    const f = (id, label, v, ph, unit, title) => `<label title="${esc(title)}">${label} <input id="${id}" type="text" inputmode="decimal" value="${v ?? ""}" placeholder="${ph}"> <span class="u">${unit}</span></label>`;
+    return `<div id="tabsPane" class="stock-pane" data-setup="${esc(s.id)}"><div class="tree-outname">Tabs <span class="muted">${esc(tabsSummary(s.tabs))}</span></div>
+      ${f("tbCount", "Count", tb.count || "", "0", "", "How many tabs evenly round the part's outline at its bottom (0: none but those placed)")}
+      ${f("tbWidth", "Width", tb.width, "4", "mm", "Each tab's length along the part's side")}
+      ${f("tbHeight", "Height", tb.height, "1", "mm", "Each tab's height above the bottom of the cut")}
+      <div class="row small"><span id="tbInfo" class="muted">${k ? `${k} placed` : "none placed"} · click the part's side in the 3D view to add one there (on one: remove it)</span>
+      ${k ? '<button type="button" id="tbClear" title="Remove the tabs placed by clicking">Clear</button>' : ""}</div>
+      <div class="small muted">Every cut-out in this setup leaves them unless it has tabs of its own: an outline round the part, an outside contour down to its bottom.</div></div>`;
   }
 
   /** (Mar: "a way in 4th to center up a part") The part on the rotary axis placed in one edit:
@@ -644,10 +677,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         const e = t.doc.tools.find((y) => y.number === n);
         const i = e ? toolInfo(e) : null;
         const sel = t.focus === "tool" && t.tool === n && !t.selected;
-        return `<div class="tree-tool ${sel ? "sel" : ""}" data-tool="${n}"><span class="tree-label" data-act="tool">T${n} <span class="muted">${esc(i ? `${i.name || i.kind} · Ø${+(+i.diameter || 0).toFixed(3)}` : "not in the project")}</span></span></div>`;
+        return `<div class="tree-tool ${sel ? "sel" : ""}" data-tool="${n}" draggable="true" title="Drag to reorder: the tools take the T numbers in the new order, and their operations follow"><span class="tree-label" data-act="tool">T${n} <span class="muted">${esc(i ? `${i.name || i.kind} · Ø${+(+i.diameter || 0).toFixed(3)}` : "not in the project")}</span></span><button type="button" class="tool-del" data-act="tooldel" aria-label="Remove T${n} from this setup" title="Remove T${n} from this setup (refused while an operation uses it; the tools above it move down one number)">✕</button></div>`;
       })
       .join("");
-    return `<div class="tree-tools"><div class="tree-outname">Tools <button type="button" id="treeAddTool" class="small" title="A tool from the library for this setup (it gets the next tool number)">+ from library</button></div>${rows}</div>`;
+    return `<div class="tree-tools"><div class="tree-outname">Tools <button type="button" id="treeAddTool" class="small" title="A tool from the library for this setup (it gets the next tool number)">+ from library</button></div>${rows}${t.toolNote && t.toolNoteSetup === x.id ? `<div class="tool-note small" role="status">${esc(t.toolNote)}</div>` : ""}</div>`;
   }
   /** A tool's details: as the project has it (its number, what it is, its sizes). */
   function toolDetails(e, x) {
@@ -733,6 +766,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (t.expBusy.has(k) || states.includes("planning")) return ["generating", "⟳", "Generating: its G-code is being made from its operations' toolpaths"];
     const res = exportResult(s, e.name);
     if (!res || states.includes("pending")) return ["waiting", "◌", "Waiting on its operations' toolpaths"];
+    if (res.refused) return ["error", "⚠", res.refused];
     if (!res.fingerprint) return ["error", "⚠", "Nothing to write: none of its operations is planned (tick some, or enable them)"];
     if (states.includes("error")) return ["error", "⚠", `Ready without ${res.missing?.length || "some"} of its operations: they are not planned (see their messages)`];
     return ["ready", "●", `Ready: its G-code made from the toolpaths (${res.lines.toLocaleString("en")} lines)`];
@@ -874,7 +908,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   function setupHead(x, active) {
     const open = isOpen(x);
     return `<div class="tree-setup ${active ? "active" : ""} ${active && !t.selected && (!t.focus || t.focus === "setup") ? "sel" : ""}" data-setup="${esc(x.id)}">
-      <div class="tree-setuphead"><button type="button" class="twisty" data-act="fold" aria-expanded="${open}" aria-label="Show the operations of ${esc(x.name || x.id)}">${open ? "▾" : "▸"}</button>
+      <div class="tree-setuphead" draggable="true" title="Drag to reorder the setups"><button type="button" class="twisty" data-act="fold" aria-expanded="${open}" aria-label="Show the operations of ${esc(x.name || x.id)}">${open ? "▾" : "▸"}</button>
       <span class="tree-label" data-act="setup" title="This setup's details">${esc(x.name || x.id)}</span> <span class="muted">${esc(KIND_NAMES[kindOfSetup(x)])} · ${x.operations.length} op${x.operations.length === 1 ? "" : "s"}</span>
       <button type="button" class="setup-del" data-act="delsetup" aria-label="Delete the setup ${esc(x.name || x.id)}" title="Delete this setup (and its operations)">✕</button></div>`;
   }
@@ -952,6 +986,50 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     t.focus = "setup";
     t.selected = null;
     await commit({ label: `Deleted the setup "${name}".` });
+  }
+
+  /** Move setup `id` before or after setup `target` (Mar: drag and drop in the tree). Each setup
+   *  keeps its operations, stock, part and work zero; a setup that carried the stock of "the one
+   *  before" keeps carrying from the setup it did (named now, unless it is still just before).
+   *  Refused, nothing changed, when a setup would then carry from one after it (or the first
+   *  would carry). Undoable; operations are not touched (their setup is the same one). */
+  async function moveSetup(id, target, after) {
+    const doc = t.doc;
+    if (!doc || id === target) return false;
+    const from = doc.setups.findIndex((x) => x.id === id);
+    if (from < 0 || !doc.setups.some((x) => x.id === target)) return false;
+    const names = (x) => `"${x.name || x.id}"`;
+    // who each carrying setup takes its stock from, by id, as the order is now
+    const source = new Map();
+    doc.setups.forEach((x, i) => {
+      if (x.stock?.shape === "from_previous") source.set(x.id, x.stock.from || doc.setups[i - 1]?.id || null);
+    });
+    const moved = doc.setups[from];
+    const order = doc.setups.filter((x) => x.id !== id);
+    order.splice(order.findIndex((x) => x.id === target) + (after ? 1 : 0), 0, moved);
+    if (order.every((x, i) => x === doc.setups[i])) return false;
+    for (let i = 0; i < order.length; i++) {
+      const x = order[i];
+      if (!source.has(x.id)) continue;
+      const src = source.get(x.id);
+      const at = order.findIndex((y) => y.id === src);
+      if (!src || at < 0 || at >= i) {
+        const why = `${names(x)} takes its stock from ${at >= 0 ? names(order[at]) : "the setup before it"}, so it has to stay after it.`;
+        window.__marcam.setStatus?.(`Not moved: ${why}`, "ready");
+        return false;
+      }
+    }
+    if (t.picking) endPicking(false);
+    for (let i = 0; i < order.length; i++) {
+      const x = order[i];
+      if (!source.has(x.id)) continue;
+      // (named only where it is not the one just before: the default stays the default)
+      if (order[i - 1]?.id === source.get(x.id)) delete x.stock.from;
+      else x.stock.from = source.get(x.id);
+    }
+    doc.setups = order;
+    await commit({ label: `Moved the setup ${names(moved)}.` });
+    return true;
   }
 
   /** Another setup is worked on: what was being edited here is dropped. */
@@ -1137,12 +1215,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** (Mar: hovering a picked entry lights that geometry on the part) the chip of feature `id`
    *  hovered (null: none): lit in 3D until the pointer leaves it or it is no longer picked. */
   let lit = null;
-  function hoverChip(id) {
-    const x = (id != null && t.pick?.sel.has(id) && t.pick.list.find((y) => y.id === id)) || null;
+  function hoverChip(id, found = false) {
+    const x = (id != null && (found || t.pick?.sel.has(id)) && t.pick?.list.find((y) => y.id === id)) || null;
     if (lit && lit.x === x && lit.pick === t.pick) return;
     if (!lit && !x) return;
     lit?.out();
-    lit = x ? { x, pick: t.pick, out: lightUp(state.three, x, t.regions, t.pick.indexA) } : null;
+    lit = x ? { x, found, pick: t.pick, out: lightUp(state.three, x, t.regions, t.pick.indexA) } : null;
     window.__marcam.kickView?.();
   }
 
@@ -1312,7 +1390,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         html += `<label title="${esc(p.help)}">${label} <span class="muted">${n} line${n === 1 ? "" : "s"}</span><textarea name="${p.name}" rows="8" spellcheck="false" placeholder="Paste G-code here, or choose a file" class="gcode-text">${esc(text)}</textarea></label>
           <div class="row small"><label class="filebtn">Choose a G-code file<input type="file" accept=".nc,.gcode,.ngc,.tap,.cnc,.txt" data-gcode="${p.name}" hidden></label></div>
           <div id="gcodeLines" class="gcode-lines small">${gcodeLinesHtml(op)}</div>`;
-      } else if (p.kind === "moves") {
+      } else if (p.kind === "moves" || p.kind === "paths3") {
         html += `<label title="${esc(p.help)}">${label} <span class="muted">JSON</span><textarea name="${p.name}" rows="3" spellcheck="false">${esc(Array.isArray(v) && v.length ? JSON.stringify(v) : "")}</textarea></label>`;
       } else if (p.kind === "points") {
         html += `<label title="${esc(p.help)}">${label} <span class="muted">x y; x y; ...</span><input name="${p.name}" value="${esc(Array.isArray(v) ? pointsText(v) : "")}" placeholder="required"></label>`;
@@ -1389,6 +1467,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           .filter(Boolean)
           .map((x) => `<span class="pick-chip" data-chip="${esc(x.id)}">${esc(x.label)}<button type="button" data-unpick="${esc(x.id)}" aria-label="Remove ${esc(x.label)}">×</button></span>`)
           .join("")}</div>`;
+        // (Mar: "detect the edges / contours and add them to the pick list") the closed walls found
+        // on the part, not yet picked, listed ready to pick: outer ones first, longest first
+        if (mode.kinds.includes("wall")) {
+          const found = pk.list
+            .filter((x) => x.kind === "wall" && !pk.sel.has(x.id))
+            .sort((x, y) => (y.data?.side === "outside") - (x.data?.side === "outside") || (y.data?.length || 0) - (x.data?.length || 0));
+          if (found.length) html += `<div id="pickFound" class="pick-chips"><span class="muted">Found:</span>${found.map((x) => `<button type="button" class="pick-found" data-found="${esc(x.id)}" title="Pick this wall (hover to see it on the part)">+ ${esc(x.label)}</button>`).join("")}</div>`;
+        }
         if (pk.notes.length) html += `<div id="pickNotes" class="pick-notes small">${pk.notes.map(esc).join("<br>")}</div>`;
         if (op.type === "drill" && pk.notes.some((n) => /Bore/.test(n))) html += '<div class="row small"><button type="button" id="boreInstead" title="Bore the picked holes (the tool interpolates them)">Bore instead</button></div>';
       }
@@ -1565,7 +1651,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       else if (p.name === "tool" || p.kind === "integer") out[p.name] = el.value === "" || el.value === "__add" ? (p.name === "tool" ? op.tool : undefined) : parseInt(el.value, 10);
       else if (p.kind === "choice") out[p.name] = el.value;
       else if (p.kind === "string" || p.kind === "gcode") out[p.name] = el.value;
-      else if (p.kind === "moves") {
+      else if (p.kind === "moves" || p.kind === "paths3") {
         const v = el.value.trim();
         if (v) {
           try {
@@ -1767,7 +1853,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** An operation with nothing picked, in one line: what to pick on the part, and what it
    *  uses meanwhile (the coordinates typed under Advanced, the part's own defaults). */
   function nothingPicked(op, ty, mode) {
-    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
+    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", wall: "a wall", edge_chain: "an edge", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
     const list = [...new Set(mode.kinds.map((k) => names[k] || k.replace(/_/g, " ")))];
     const what = list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}` : list[0];
     const typed = ty.params.some((p) => TYPED_GEOMETRY.has(p.name) && (Array.isArray(op[p.name]) ? op[p.name].length : op[p.name] != null));
@@ -1878,6 +1964,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const b = g.boundingBox;
       const c = b.getCenter(new THREE.Vector3());
       const span = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+      v.toPerspective?.();
       v.camera.position.set(c.x - span * 0.3, c.y - span * 1.2, c.z + span * 0.9);
       v.controls.target.copy(c);
       v.controls.update();
@@ -2005,7 +2092,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     t.pickMesh.geometry.attributes.color.needsUpdate = true;
     if (surf.allowed(opById(t.selected))) surf.paint();
     // (the hovered one just removed: out)
-    if (lit) hoverChip(lit.x.id);
+    if (lit) hoverChip(lit.x.id, lit.found && !t.pick?.sel.has(lit.x.id));
   }
 
   /** The face region under a canvas point (CSS pixels relative to the canvas), or null. */
@@ -2116,6 +2203,23 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const pk = t.pick;
     const cands = featuresAt(region);
     const best = cands.filter((c) => c.kind === cands[0]?.kind);
+    // (edges round a face, Trace's: the one nearest the click)
+    if (best.length > 1 && best.every((c) => Array.isArray(c.data.path3))) {
+      const q = region.point;
+      const far = (c) => {
+        const l = c.data.closed ? [...c.data.path3, c.data.path3[0]] : c.data.path3;
+        let d = Infinity;
+        for (let k = 0; k + 1 < l.length; k++) {
+          const [a, b] = [l[k], l[k + 1]];
+          const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+          const ee = e[0] * e[0] + e[1] * e[1] + e[2] * e[2] || 1e-12;
+          const s = Math.max(0, Math.min(1, ((q.x - a[0]) * e[0] + (q.y - a[1]) * e[1] + (q.z - a[2]) * e[2]) / ee));
+          d = Math.min(d, Math.hypot(q.x - a[0] - s * e[0], q.y - a[1] - s * e[1], q.z - a[2] - s * e[2]));
+        }
+        return d;
+      };
+      return best.reduce((a, c) => (far(c) < far(a) ? c : a));
+    }
     if (best.length > 1 && best.every((c) => typeof c.data.x === "number")) return best.reduce((a, c) => (Math.abs(c.data.x - region.point.x) < Math.abs(a.data.x - region.point.x) ? c : a));
     const rims = best.filter((c) => c.data.floor_kind);
     if (rims.length > 1) {
@@ -2130,19 +2234,40 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     return best[0];
   }
 
+  /** On a pocket operation, a click on a pocket's floor: its floor face, and the pocket picked
+   *  there (by its rim) if one is. The pocket picked: a second click picks the floor instead. (By
+   *  the face's candidates, not by which one ranks first: that is not the same once one is picked.) */
+  function floorOf(region) {
+    if (opById(t.selected)?.type !== "pocket") return null;
+    const cands = featuresAt(region);
+    const floor = cands.find((c) => c.kind === "flat_face" || c.kind === "step");
+    if (!floor) return null;
+    return { floor, pocket: cands.find((c) => c.kind === "pocket" && t.pick.sel.has(c.id)) || null };
+  }
+
   /** Toggle the feature under a canvas point; returns the face region hit (with the feature
    *  picked as `.pickable`), or null. */
   async function pickAt(px, py) {
     const region = regionAt(px, py);
     if (!region) return null;
     const pk = t.pick;
-    const x = pickOf(region);
+    let x = pickOf(region);
     if (!x) {
       pk.notes = [`not a ${pk.mode.kinds.map((k) => k.replace(/_/g, " ")).join(" or ")}`];
       renderEditor();
       return { ...region, pickable: null };
     }
-    if (pk.mode.single) pk.sel = pk.sel.has(x.id) ? new Set() : new Set([x.id]);
+    // (Mar: "pocket can't pick only the bottom face") a pocket picked by its rim, its floor
+    // clicked again: its floor face alone in its place; that floor clicked again: unpicked
+    const f = floorOf(region);
+    if (f && pk.sel.has(f.floor.id)) {
+      pk.sel.delete(f.floor.id);
+      x = f.floor;
+    } else if (f?.pocket) {
+      pk.sel.delete(f.pocket.id);
+      pk.sel.add(f.floor.id);
+      x = f.floor;
+    } else if (pk.mode.single) pk.sel = pk.sel.has(x.id) ? new Set() : new Set([x.id]);
     else if (pk.sel.has(x.id)) pk.sel.delete(x.id);
     else pk.sel.add(x.id);
     await applySel();
@@ -2204,7 +2329,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (!t.pick) return;
       const r = regionAt(px, py);
       const first = r && featuresAt(r)[0];
-      const id = (first?.data.floor_kind ? pickOf(r) : first)?.id ?? null;
+      const x = first?.data.floor_kind ? pickOf(r) : first;
+      // (a picked pocket's floor, or its floor face picked: the floor face, what a click there takes)
+      const f = r && floorOf(r);
+      const id = (f && (f.pocket || t.pick.sel.has(f.floor.id)) ? f.floor : x)?.id ?? null;
       if (id === t.pick.hover) return;
       t.pick.hover = id;
       paintPicked();
@@ -2454,7 +2582,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       t.retype = null;
       return render();
     }
-    if (el.dataset?.act === "stock" || el.dataset?.act === "part" || el.dataset?.act === "fixture") {
+    if (el.dataset?.act === "stock" || el.dataset?.act === "part" || el.dataset?.act === "fixture" || el.dataset?.act === "tabs") {
       if (t.picking) endPicking(false);
       t.focus = el.dataset.act;
       t.selected = null;
@@ -2510,6 +2638,25 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         await commit({ label });
       }
       return;
+    }
+    if (el.dataset?.act === "tooldel") {
+      const s = setup();
+      const n = +el.closest(".tree-tool").dataset.tool;
+      if (!s) return;
+      const unapplied = [t.draft?.op, t.retype?.op].find((o) => o && (o.tool === n || o.rest_tool === n));
+      const r = unapplied ? { error: `T${n} is the tool of the operation being edited: apply or cancel it first.` } : removeTool(t.doc, s, n);
+      if (r.error) {
+        // (said in the list itself: the status line is rewritten by the plan under way)
+        t.toolNote = r.error;
+        t.toolNoteSetup = s.id;
+        window.__marcam.setStatus?.(r.error, "error");
+        return render();
+      }
+      t.toolNote = null;
+      if (t.focus === "tool" && t.tool === n) t.focus = "setup";
+      else if (r.map.has(t.tool)) t.tool = r.map.get(t.tool);
+      followDrafts(r.map);
+      return commit({ label: `Removed T${n} from ${s.name || s.id}.` });
     }
     if (el.dataset?.act === "tool") {
       if (t.picking) endPicking(false);
@@ -2654,6 +2801,17 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.id === "geomClear") return removeUse(null);
     if (el.dataset?.ungeom != null) return removeUse(Number(el.dataset.ungeom));
 
+    if (el.id === "tbClear") {
+      const s = setup();
+      if (s?.tabs?.at) {
+        const tb = { ...s.tabs };
+        delete tb.at;
+        if (Object.keys(tb).length) s.tabs = tb;
+        else delete s.tabs;
+        await commit({ label: "Removed the placed tabs." });
+      }
+      return;
+    }
     if (el.id === "placeTabs") {
       t.tabMode = !t.tabMode;
       return renderEditor();
@@ -2666,6 +2824,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (surf.onClick(el)) return;
     if (el.id === "pickSimilar") return pickSimilar();
     if (el.id === "boreInstead") return boreInstead();
+    if (el.dataset?.found && t.pick) {
+      t.pick.sel.add(el.dataset.found);
+      return applySel();
+    }
     if (el.dataset?.unpick && t.pick) {
       t.pick.sel.delete(el.dataset.unpick);
       return applySel();
@@ -2846,7 +3008,29 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   const tree = $("tree");
   let dragging = null;
   const clearMarks = () => tree.querySelectorAll(".drop-before, .drop-after").forEach((r) => r.classList.remove("drop-before", "drop-after"));
+  // (Mar) the setups' order: a setup's line dragged onto another setup, above or below its line
+  let draggingSetup = null;
+  const clearSetupMarks = () => tree.querySelectorAll(".setup-drop-before, .setup-drop-after, .setup-dragging").forEach((r) => r.classList.remove("setup-drop-before", "setup-drop-after", "setup-dragging"));
+  /** The setup under the pointer and which side: the line's upper half before, else after. */
+  function setupTarget(ev) {
+    const el = ev.target.closest?.(".tree-setup");
+    if (!el || el.dataset.setup === draggingSetup) return null;
+    const hr = el.querySelector(".tree-setuphead").getBoundingClientRect();
+    return { id: el.dataset.setup, el, after: ev.clientY >= hr.top + hr.height / 2 };
+  }
   tree.addEventListener("dragstart", (ev) => {
+    draggingSetup = null;
+    dragging = null;
+    const head = ev.target.closest?.(".tree-setuphead");
+    if (head && !ev.target.closest?.(".tree-op")) {
+      const el = head.closest(".tree-setup");
+      if (!el?.dataset.setup) return ev.preventDefault();
+      draggingSetup = el.dataset.setup;
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", draggingSetup);
+      el.classList.add("setup-dragging");
+      return;
+    }
     const row = ev.target.closest?.(".tree-op");
     if (!row) return;
     dragging = row.dataset.op;
@@ -2855,6 +3039,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     row.classList.add("dragging");
   });
   tree.addEventListener("dragover", (ev) => {
+    if (draggingSetup) {
+      const to = setupTarget(ev);
+      tree.querySelectorAll(".setup-drop-before, .setup-drop-after").forEach((r) => r.classList.remove("setup-drop-before", "setup-drop-after"));
+      if (!to) return;
+      ev.preventDefault();
+      to.el.classList.add(to.after ? "setup-drop-after" : "setup-drop-before");
+      return;
+    }
     const row = ev.target.closest?.(".tree-op");
     // (Ctrl over another setup's line: a copy goes there)
     if (dragging && !row && ev.ctrlKey && ev.target.closest?.(".tree-setuphead")) return ev.preventDefault();
@@ -2866,9 +3058,17 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     row.classList.add(ev.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after");
   });
   tree.addEventListener("dragleave", (ev) => {
-    if (!tree.contains(ev.relatedTarget)) clearMarks();
+    if (!tree.contains(ev.relatedTarget)) { clearMarks(); tree.querySelectorAll(".setup-drop-before, .setup-drop-after").forEach((r) => r.classList.remove("setup-drop-before", "setup-drop-after")); }
   });
   tree.addEventListener("drop", async (ev) => {
+    if (draggingSetup) {
+      const id = draggingSetup, to = setupTarget(ev);
+      draggingSetup = null;
+      clearSetupMarks();
+      if (!to) return;
+      ev.preventDefault();
+      return moveSetup(id, to.id, to.after);
+    }
     const row = ev.target.closest?.(".tree-op");
     const id = dragging || ev.dataTransfer.getData("text/plain");
     clearMarks();
@@ -2886,10 +3086,73 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const r = row.getBoundingClientRect();
     await moveOp(id, row.dataset.op, ev.clientY >= r.top + r.height / 2);
   });
-  tree.addEventListener("dragend", () => {
+  // (on the document, in the capture phase: a tree drawn again during the drag took the line's element away, and its dragend never reached the tree)
+  document.addEventListener("dragend", () => {
+    draggingSetup = null;
+    clearSetupMarks();
     clearMarks();
     tree.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging"));
     dragging = null;
+  }, true);
+  // (Mar: the tools in the setup's list dragged into a new order: they take the T numbers in
+  // that order and their operations follow; see toolorder.js)
+  let draggingTool = null;
+  /** The operation being added or retyped (not in the project yet) keeps its tool: renumbered too. */
+  const followDrafts = (map) => {
+    for (const o of [t.draft?.op, t.retype?.op, t.lastDraft?.draft?.op]) {
+      if (!o) continue;
+      if (map.has(o.tool)) o.tool = map.get(o.tool);
+      if (o.rest_tool && map.has(o.rest_tool)) o.rest_tool = map.get(o.rest_tool);
+    }
+  };
+  const toolRow = (ev) => ev.target.closest?.(".tree-tool");
+  tree.addEventListener("dragstart", (ev) => {
+    const row = toolRow(ev);
+    if (!row) return;
+    draggingTool = +row.dataset.tool;
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("application/x-marcam-tool", String(draggingTool));
+    row.classList.add("dragging");
+  });
+  tree.addEventListener("dragover", (ev) => {
+    const row = toolRow(ev);
+    if (draggingTool == null || !row) return;
+    ev.preventDefault();
+    const r = row.getBoundingClientRect();
+    clearMarks();
+    row.classList.add(ev.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after");
+  });
+  tree.addEventListener("drop", async (ev) => {
+    const row = toolRow(ev);
+    const n = draggingTool;
+    draggingTool = null;
+    clearMarks();
+    tree.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging"));
+    const s = setup();
+    if (n == null || !row || !s) return;
+    ev.preventDefault();
+    const over = +row.dataset.tool;
+    const held = setupToolNumbers(s);
+    if (over === n || !held.includes(n) || !held.includes(over)) return;
+    const r = row.getBoundingClientRect();
+    const after = ev.clientY >= r.top + r.height / 2;
+    const order = setupToolNumbers(s).filter((x) => x !== n);
+    order.splice(order.indexOf(over) + (after ? 1 : 0), 0, n);
+    let map;
+    try {
+      map = reorderTools(t.doc, s, order);
+    } catch {
+      return;
+    }
+    t.toolNote = null;
+    if (!map.size) return render();
+    if (map.has(t.tool)) t.tool = map.get(t.tool);
+    followDrafts(map);
+    await commit({ label: `Reordered the tools of ${s.name || s.id}.` });
+    window.__marcam.setStatus?.(`Tools reordered: ${[...map].map(([a, b]) => `T${a} is now T${b}`).join(", ")}`, "done");
+  });
+  tree.addEventListener("dragend", () => {
+    draggingTool = null;
   });
   tree.addEventListener("keydown", (ev) => {
     if (!ev.altKey || !(ev.key === "ArrowUp" || ev.key === "ArrowDown") || !t.selected) return;
@@ -2901,7 +3164,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   $("tree").addEventListener("mouseover", (ev) => {
     const row = ev.target.closest?.(".geom-row");
     hoverUse(row ? Number(row.dataset.geom) : null);
-    hoverChip(ev.target.closest?.(".pick-chip")?.dataset.chip ?? null);
+    const found = ev.target.closest?.(".pick-found")?.dataset.found;
+    hoverChip(found ?? ev.target.closest?.(".pick-chip")?.dataset.chip ?? null, found != null);
   });
   $("tree").addEventListener("mouseleave", () => {
     hoverUse(null);
@@ -3105,6 +3369,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.dataset?.scad) return applyScad(el);
     if (el.dataset?.sc) return applySc(el);
     if (el.id === "scConfig") return applyScConfig(el);
+    if (el.closest?.("#tabsPane")) {
+      clearTimeout(paneTimer);
+      const s = setup();
+      const label = s && applyTabsField(s, el.id, el.value);
+      if (label) await commit({ label });
+      return;
+    }
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
       // (applied now: not again a moment later, as typed; a scrub field let go sends both)
       if (el.tagName === "INPUT" && el.dataset?.scrub != null) clearTimeout(paneTimer);
@@ -3282,6 +3553,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.id === "stMargin") {
       if (el.value.trim() !== "" && Number.isFinite(+el.value)) t.stMargin = +el.value;
       return;
+    }
+    if (el.closest?.("#tabsPane") && el.tagName === "INPUT") {
+      return paneLater(el, 150, async (el) => {
+        const s = setup();
+        const label = s && applyTabsField(s, el.id, el.value);
+        if (label) await commit({ label, typing: true });
+      });
     }
     if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT") return;
     if (el.dataset?.scad) return paneLater(el, 400, (e) => applyScad(e));
@@ -3588,7 +3866,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     hoverAt(ev.clientX - r.left, ev.clientY - r.top);
   });
   host.addEventListener("click", (ev) => {
-    if (!t.picking && !t.tabMode) return;
+    if (!t.picking && !t.tabMode && !setupTabsOpen()) return;
     // (a click on the view's own buttons, its toolbar or playback controls over the 3D view, is
     // not a pick of what is under them: only a click on the view itself picks)
     if (ev.target !== state.three?.renderer?.domElement) return;
@@ -3597,6 +3875,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (down && Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
     const r = state.three.renderer.domElement.getBoundingClientRect();
     if (t.tabMode) return tabAt(ev.clientX - r.left, ev.clientY - r.top);
+    if (!t.picking && setupTabsOpen()) return setupTabAt(ev.clientX - r.left, ev.clientY - r.top);
     // (off the part: empty space, the operation deselected)
     if (!regionAt(ev.clientX - r.left, ev.clientY - r.top)) {
       if (ev.target === state.three.renderer.domElement) deselect();
@@ -3605,6 +3884,58 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (surf.click(ev, ev.clientX - r.left, ev.clientY - r.top)) return;
     pickAt(ev.clientX - r.left, ev.clientY - r.top);
   });
+
+  /** (K8) The setup's Tabs pane open: a click on the part places or removes one of its tabs. */
+  function setupTabsOpen() {
+    return t.focus === "tabs" && !t.selected && !t.draft && kindOfSetup(setup()) === "vise";
+  }
+
+  /** (K8) A click on the part with the setup's Tabs open: a tab where it hit the part (its X
+   *  and Y; the engine puts it on the part's outline at its bottom), or, within 3 mm of one
+   *  placed, that one removed. */
+  async function setupTabAt(px, py) {
+    const v = state.three, s = setup();
+    if (!v || v.failed || !s || !v.groups?.part) return null;
+    const el = v.renderer.domElement;
+    const ndc = new v.THREE.Vector2((px / el.clientWidth) * 2 - 1, -(py / el.clientHeight) * 2 + 1);
+    const ray = new v.THREE.Raycaster();
+    ray.setFromCamera(ndc, v.camera);
+    const hit = ray.intersectObject(v.groups.part, true)[0];
+    if (!hit) return { at: null };
+    const q = [Math.round(hit.point.x * 1000) / 1000, Math.round(hit.point.y * 1000) / 1000];
+    const tb = { ...(s.tabs || {}) };
+    const at = [...(tb.at || [])];
+    const near = at.findIndex((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 3);
+    if (near >= 0) at.splice(near, 1);
+    else at.push(q);
+    if (at.length) tb.at = at;
+    else delete tb.at;
+    if (Object.keys(tb).length) s.tabs = tb;
+    else delete s.tabs;
+    await commit({ label: near >= 0 ? "Removed a tab." : "Placed a tab." });
+    return { at: q, removed: near >= 0, n: at.length };
+  }
+
+  /** (K8) A field of the setup's Tabs pane applied: its label, or null (not a number). */
+  function applyTabsField(s, id, value) {
+    const key = { tbCount: "count", tbWidth: "width", tbHeight: "height" }[id];
+    if (!key) return null;
+    const tb = { ...(s.tabs || {}) };
+    const v = String(value).trim();
+    if (v === "") delete tb[key];
+    else {
+      const n = +v;
+      if (!Number.isFinite(n) || n < 0) return null;
+      if (key === "count") {
+        if (Math.round(n)) tb.count = Math.round(n);
+        else delete tb.count;
+      } else if (n > 0) tb[key] = n;
+      else return null;
+    }
+    if (Object.keys(tb).length) s.tabs = tb;
+    else delete s.tabs;
+    return "Changed the setup's tabs.";
+  }
 
   /** A closed outline's length, and the fraction of the way round it nearest `q` (and how
    *  far `q` is from it). */
@@ -3754,7 +4085,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const names = new Set(ty.params.map((p) => p.name));
     // (a depth is a limit below a top, or a face's below the stock's top; a deburr's is how far
     // below the edge its tip goes)
-    const keys = RANGE_KEYS.filter((k) => names.has(k) && (k !== "depth" || names.has("top") || op.type === "face") && (k !== "max_depth" || names.has("top")));
+    // (a facing of a picked face: its outline bounds it, no X and Y area to drag)
+    const picked = op.type === "face" && ((Array.isArray(op.paths) && op.paths.length) || (Array.isArray(op.regions) && op.regions.length));
+    const keys = RANGE_KEYS.filter((k) => names.has(k) && (k !== "depth" || names.has("top") || op.type === "face") && (k !== "max_depth" || names.has("top")) && !(picked && (k === "x_range" || k === "y_range")));
     if (!keys.length) return null;
     const box = isBox(s);
     const st = s.stock?.shape === "from_previous" ? null : s.stock;
@@ -3762,7 +4095,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const index = box ? 0 : Array.isArray(op.indexes) && op.indexes.length ? op.indexes[0] : op.index_a || 0;
     // (a limit reset to its full range: its default, else nothing typed where it may be left out)
     const params = Object.fromEntries(ty.params.filter((p) => keys.includes(p.name)).map((p) => [p.name, { default: p.default, required: !!p.required }]));
-    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params };
+    // (a facing's area unset is the stock's, not the part's)
+    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params, area: op.type === "face" ? "stock" : "part" };
   }
   /** An OpenSCAD part's text, variables and render, for its fields; null for another part. */
   function scadInfo(file) {
@@ -3826,5 +4160,5 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   // (a finish profile saved or removed: the app tells the tree here. It told an object without it,
   // and a slider whose profile was asked before the grades were saved kept the estimates)
-  return { profilesChanged: () => state.tree.profilesChanged(), scadState, scState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  return { profilesChanged: () => state.tree.profilesChanged(), detecting: () => t.detecting, scadState, scState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }

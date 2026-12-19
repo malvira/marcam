@@ -52,14 +52,23 @@ below; JSON reads too). It holds:
   it beside the project (or in its bundle).
 
   G-code options per setup: `"post": {"work_offset": "G55", "header": ["M8"], "footer":
-  ["M9"], "line_numbers": true, "no_comments": true}`. The work offset (`G54`..`G59`,
+  ["M9"], "line_numbers": true, "no_comments": true, "changer_slots": 6}`. The work offset (`G54`..`G59`,
   `G59.1`..`G59.3`, `G54.1 P<n>`) and the header lines come after the machine's preamble,
   the footer before its postamble (`{tool}`, `{rpm}`, `{safe}` filled in); line numbers are
-  `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. A drill operation with
+  `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. `changer_slots` (survey
+  item 44) fits the program's tools into a tool changer of that many slots: each tool change
+  written as its slot, the tools to load listed at the top, and a stop (the machine's pause: `M600` on the Makera machines,
+  `M0` elsewhere; its comment saying
+  which tool goes in which slot) before each tool swapped in by hand; the toolpath keeps the
+  tools' own numbers. A drill's `mark` (mm, 0 off) spots each hole that deep instead of its depth,
+  in one pass; its `dwell` (seconds, 0 off) holds at each hole's bottom: a `{"move": "dwell",
+  "s": ...}` in the toolpath, `G4 P<s>` in the program, or `G82 ... P<s>` in a canned cycle without
+  pecks (with pecks, the moves). A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
   `G81` when it does not peck: `peck = 0`, one pass to the depth; a negative peck, or one that takes
   over 10 000 pecks, is refused; then `G80`) on a machine whose post has
-  `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;
+  `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it,
+  written at the operation's first motion (after its own tool change, when it has one);
   elsewhere as its moves, with a comment saying so. The toolpath keeps the moves, so the
   simulation and the checks are the same; the verifier and the G-code time estimate read
   the cycles as the moves they make.
@@ -102,11 +111,23 @@ marcam writes projects as TOML and reads TOML or JSON (JSON forever: `.marcam.js
   values changed from the design's own, and its configuration row, in the model:
   `solidcraft = { file = "bracket.sc", values = { pocket_depth = "5 mm" }, configuration = "Standard" }`.
   Opened by a program that reads designs (`marcam-step`, the web app), the part is built at them.
+- A setup's `tabs` (Kiri:Moto set K8): `[setups.tabs]` with `count` (evenly round the part's
+  outline at its bottom), `at` (`[[x, y], ...]`, each moved onto the part's outline at its bottom, a tab where a cut passes nearest it; more than 10 mm off it: none),
+  `width` and `height` (mm, default 4 and 1; above 0, or the project is refused). Every cut-out
+  with no tabs of its own leaves them: an outside `contour` down to the part's bottom, an
+  `outline`'s outside walls down to it. A `rough3d` cut-out leaves none and its program says so.
 - **`name.marcam`**: the single-file form the web app saves: a zip of `project.toml` and the
   part files it names (and `view.json`, the web view: which toolpaths are hidden, and, saved
   with File > Include toolpaths, `toolpaths: true` and the operations paused; then
   `toolpaths.json` too: `{"engine": <SHA-256 of marcam.wasm>, "ops": [[key, op], ...]}`, the
   plan cache's entries as `seedPlanCache` takes them). Any zip tool opens it.
+
+Machining features (survey item 44, STEP-NC-style; optional): a top-level `[[features]]`
+table, each `id`, `name`, `kind` (the pickables' kind, or "mixed"), `setup`, `index_a` (when
+not 0), `signatures` (as an operation's `picks`) and `error` (when the model no longer has
+it); an operation names the one it cuts with `feature = "<id>"`. Its picks are then the
+feature's, found again once for all its operations when the model is replaced. A project
+without features is read and written exactly as before (neither key is written).
 
 A short one:
 
@@ -176,8 +197,11 @@ posted = "9f0c3a1b2d4e5f60"          # written by the app; optional
 posted_at = "2026-11-28T05:10:00Z"
 ```
 
-`plan_and_post` (WebAssembly) returns `exports: [{name, operations, missing, lines,
-fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint}`.
+`plan_and_post` (WebAssembly) returns `exports: [{name, operations, missing, refused, lines,
+fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint,
+left_out}`. `refused` (else null): why the export is not written, no G-code: it holds an operation
+planned on the stock earlier ones left (`Move::Operation`'s `on_stock_from`) without one of them,
+and no export before it (exports run in their order) holds it (`left_out`).
 An export's header carries the program's notes and the warnings of the operations in it only
 (`Toolpath::note_ops` says which operation each warning came from).
 
@@ -200,18 +224,23 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 | `profiles::check_limits` | Check a job against a machine profile's limits. |
 | `estimate::estimate_toolpath` / `estimate::estimate_gcode` | Machining time of a program (split by operation) or of any G-code text, for a machine profile. |
 | `gouge_check` | Check toolpaths against the part. |
+| `pick_check` | Whether an operation with picked faces stays on them: its poses on the part, the poses off the picks (touching a face not picked and none picked), the furthest's distance from the picks and the deepest cut under the stock to leave. |
 | `collision_check` | Tool shank and holder against the stock, per move with its G-code line (`collision::ToolBody` gives a tool's defaults). `simulate_job` reports the same per program, and `simulate_block_job` for a 3-axis (box stock) job: the block after each program, its material left, gouges and collisions, as the web app's simulation (it calls it). |
 | `ops::registry()` | Operation types and their parameters (each with its kind, unit, default, `min`/`max`, and for a number that is often 0 a `typical` size: a form's step at 0). |
 | `ops::check` | Validate an operation. |
 | `project::Project::op_defaults` / `ops::defaults` | A new operation with every field filled from the tool, spindle, machine limits and part faces. |
 | `geometry::face_regions` | Pickable faces with stable ids. A `faces` selection on `raster3d` or `rotary_finish` keeps the passes where the tool rests on those faces (`face_subset` gives their triangles; `faces_and_beside` them and the rest of the part beside them, for rotary adaptive finishing, which keeps off their edges). |
 | `wizards::KnurlWizard` | The knurl wizard. |
+| `wizards::FlipWizard` | (survey item 36) A vise setup's second side: its through cut-outs stop at the part's bottom (no tabs), and a setup after it faces the block turned over about X down to the part's old bottom. `register: "dowels"` (with `run_xy`) adds dowel holes on the flip axis and a check in the flipped setup. |
+
 | `suggest::suggest_stock` / `suggest::suggest_setups` | (survey item 35) The smallest block for a part mesh, laid flat and rounded up to stock sizes; the fewest 3-axis setups (of the six directions) that reach its faces within a tool's reach, and what none reaches. Advice only. |
 
 | `roughness::roughness` / `roughness::scallop_for_ra` | (survey item 40) A finish's estimated scallop, feed marks, Rz and Ra from its tool, stepover and feed per tooth; and the scallop for a target Ra. |
+| `surface_finish::measure` / `measure_scene` | (Mar, 2026-12-17) The finish the toolpaths leave, measured on the exact simulated stock (`exact::Scene`): sites about `Opts::spacing` mm apart on the part (or on the faces given, face ids or painted ids), at each the scallop of the stock left over the part within `Opts::window` mm along four lines 45 degrees apart (the greatest prominence of a sample over the higher of the lowest values either side of it, so a step to rest material beside a cut surface is not a scallop; uncut when the valley under the site has more than `UNCUT` left); `SurfaceFinish`: bins (`BINS`), percentiles, Ra from the median (`RA_PER_H`), uncut (`UNCUT`) and overcut sites, the roughest 20. `ball_scallop_flat` / `ball_scallop_cylinder`: the analytic scallops it is tested against. CLI: `marcam surface-finish`. |
 | `sim::Playback` | Material-removal playback (rotary). |
 | `sim3::Heightmap3` | Material removal for 3-axis programs (a Z heightmap of the block). |
 | `project::simulate_project` | Simulate all setups in order. |
+| `features::adopt` / `features::repick` / `features::listing` | Machining features (survey item 44, STEP-NC-style): operations with the same picks given one shared feature; a feature picked again; each feature with the operations that cut it (JSON, not ISO 14649 Part 21). `replace::resolve` finds each feature once and derives its operations from it (`OpReport::feature` names it). |
 
 ## WebAssembly (`web/pkg/marcam.js`)
 
@@ -230,7 +259,9 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     polyline's, `meta` `{program, done, ops: [{id, start}]}`); in Rust, `set_moves_hook` is told
     each program's moves (`MovesSoFar`) as they are planned, and `render::Polyline` turns moves
     fed in pieces into the same points. With `cache_out: true` each operation the plan cache keeps
-    is told to `load(..., { onCached(key, op) })` as it is kept (`key` hex, `op` JSON text), and the
+    is told to `load(..., { onCached(key, op) })` as it is kept (`key` hex, `op` JSON text), and with
+    `cache_known: [key, ...]` (the keys the host already holds) each one it reuses that is not among them
+    is told as well; the
     result's `plan_cache_keys` lists the keys the plan used; `seedPlanCache(json)` (the text
     `[[key, op], ...]`) gives them to another engine, whose plan then reuses them (in Rust:
     `PlanCache::export`, `set_cache_hook`, `PlanCache::seed`, `PlanCache::take_used`).
@@ -243,16 +274,25 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
   - `faceRegions(doc, model, mesh)` returns the model's faces with stable ids;
   - `pickables(doc, {setup, model, index_a}, mesh)` returns the features of a setup's part
     an operation can be pointed at (`hole`, `boss` (a round boss or pin: its centre, diameter, top, bottom,
-    height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `surface`
+    height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `edge_chain` (an edge between two faces at any heights, open or closed: `path3`, `closed`, `length`, `z`), `surface` (with the setup's
+
+    height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `wall` (a closed vertical wall, outer or inner:
+    its loop `path`, `side`, `top`, `bottom`, and `overhang` with the `reach` loop that far off it when the part
+    hangs over it), `surface` (with the setup's
+    `features = "more"`, survey item 44: also `slot`, `step`, `counterbore`, and in indexed
+    setups holes into the part's sides with their `index_a`)
     on a vise or an indexed setup turned to `index_a`; `cylindrical_band`,
     `revolved_band`, `surface` on a rotary one), each with an `id`, a `label`, the face ids
     it covers, a `similar` key ("select all similar") and its numbers (`data`), plus
     `accepts`: the kinds each operation type takes;
   - `applyPicks(doc, {type, ids, setup, tool, index_a}, mesh)` returns `{params, notes}`:
     the fields picked features set on an operation of that type (drill: points, top, depth,
-    peck; pocket: paths, top, depth, and `follow_floor` for one whose floor is not flat (its
+    peck; pocket: paths, top, depth (several picks at one top and depth: one area, their outlines' union; an edge loop: down to its height), and `follow_floor` for one whose floor is not flat (its
     `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", "through", or "flat" when it is open at the side: `open`, for each edge of
-    its outline); contour: path, side, top, depth; face: depth; finishing:
+    its outline); contour: path, side, top, depth; trace: paths (X Y Z) and follow, for a
+    sloped edge; face: depth; finishing:
+
+    its outline); contour: path, side, top, depth (a wall: spiral on too); face: depth; finishing:
     faces; rotary roughing: x_range), and notes such as "use Bore instead" for a hole the
     tool cannot drill. Python: `marcam.pickables(project, mesh, setup=...)` and
     `marcam.apply_picks(project, type, ids, mesh, ...)`; C: `marcam_pickables`,
@@ -312,6 +352,9 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     `planAndPost` results carry `time` per program (with `ops`) and `time_total_s`;
   - `svgPaths(svgText, {at, height, tolerance})` turns an SVG into polylines (mm, Y up) for
     `engrave`/`vcarve` paths;
+  - `fontPaths(fontBytes, {text, height, at, rotate, tolerance})` (survey item 44) turns a
+    line of text in a TrueType/OpenType font into closed outlines for `vcarve`/`engrave`
+    paths (Rust `engrave::font_text`; cap height `height`; `ttf-parser`);
   - `profileList()` lists the built-in machines and tool libraries;
   - `importProfile(bytes, name)` reads a marcam or Fusion 360 profile file.
 
@@ -356,6 +399,13 @@ The CLI covers the same features:
 - `ops list|show|check|defaults`;
 - `faces`;
 - `pickables` (`--type drill` lists only what drilling takes, `--json` for programs);
+- `check-picks <project>` (`--setup`, `--step` in mm, default 0.2, `--json`): whether each
+  operation with picked faces stays on them: its poses on the part, the poses off the picks
+  (touching a face not picked and none picked), the furthest's distance from the picks, the
+  deepest cut under the stock to leave into a face not picked; exits 1 when one is off, when one
+  gouges (except deburr and chamfer operations, which cut beside a picked edge), when an
+  operation with picks has no feed moves to check, or a setup with such operations has no mesh
+  (each said on stderr as "not checked"); `--step` must be above 0;
 - `work-zero <project>` (where a setup's work zero is and the points it can be put at; `--set`,
   `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);
@@ -364,9 +414,21 @@ The CLI covers the same features:
   those values are kept in the model and the picks follow its faces by name;
 - `marcam-step` reads a design wherever a part file goes (`mesh-info bracket.sc --param
   width=100`, a project whose model is a `.sc`), built at its saved values, then `--param`;
+- `features <project> adopt|list|repick <feature> <pickable>...` (machining features,
+  STEP-NC-style: `list --json` is the process listing);
 - `wizard knurl`;
+- `wizard tool-sequence <project> --setup <id> --op <id> --tools <n,n,..> [--out file]` (survey
+  item 26: which of the tools to rough a 3D roughing with, biggest first and the rest as rest
+  roughing; every sequence ending with the smallest planned, timed and simulated, the fastest
+  that leaves no more than the smallest alone written in the operation's place; Rust
+  `wizards::tool_sequence`);
+
+- `wizard knurl`, `wizard flip <project> --setup <id>`;
 - `profiles list|show|import|export`;
 - `mesh-info`;
+- `text-paths <font.ttf> --text <text> [--height] [--at x,y] [--rotate] [--tolerance]` (survey
+  item 44: a font's outlines of the text as JSON `paths`).
+
 - `suggest <mesh> [--margin] [--reach] [--json]` (the stock and setups `suggest::` finds).
 
 ## Adapters

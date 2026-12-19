@@ -9,6 +9,12 @@ use serde::{Deserialize, Serialize};
 pub enum Move {
     /// Operator-visible comment.
     Comment { text: String },
+    /// (survey item 44) A program stop for the operator (`M0`), `text` said in a comment
+    /// before it: a tool to swap into the changer by hand.
+    Stop { text: String },
+    /// (Kiri:Moto set, K7) The tool held where it is for `s` seconds (`G4`): a drill at the
+    /// bottom of a hole.
+    Dwell { s: f64 },
     /// Rapid in work XYZ (3-axis and later 5-axis); only the given axes move.
     Rapid3 {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -61,6 +67,11 @@ pub enum Move {
         /// is found on its own line of the file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         verbatim_at: Option<Box<Vec<u32>>>,
+        /// Planned on the stock the operations before it left (a 3-axis facing or pocket that
+        /// skips what they cleared): the first of them (by number). Posted without any of the
+        /// operations from that one up to it, it would cut stock it took for air.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_stock_from: Option<u32>,
     },
     /// Load a tool and start the spindle.
     ToolChange { tool: u32, rpm: u32 },
@@ -94,7 +105,8 @@ impl Move {
         let f = |v: f64| v.is_finite();
         let o = |v: Option<f64>| v.is_none_or(f64::is_finite);
         match self {
-            Move::Comment { .. } | Move::ToolChange { .. } => true,
+            Move::Comment { .. } | Move::Stop { .. } | Move::ToolChange { .. } => true,
+            Move::Dwell { s } => f(*s),
             Move::Operation { arcs, .. } => o(*arcs),
             Move::Rapid3 { x, y, z } => o(*x) && o(*y) && o(*z),
             Move::Line3 {
@@ -121,7 +133,7 @@ impl Move {
     }
 }
 
-/// Holes drilled as a canned cycle: G81 (no `peck`) or G83, from the R plane `r` to `bottom`
+/// Holes drilled as a canned cycle: G81 (no `peck`), G82 (a `dwell`) or G83, from the R plane `r` to `bottom`
 /// at `feed`, returning to the safe height between holes (G98).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DrillCycle {
@@ -132,6 +144,9 @@ pub struct DrillCycle {
     pub peck: Option<f64>,
     pub feed: f64,
     pub safe: f64,
+    /// (K7) Seconds at the bottom: G82 (never with `peck`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dwell: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -150,6 +165,10 @@ pub struct Toolpath {
     /// Safe radius (rotary) or safe Z (3-axis) for rapids.
     pub safe_r: f64,
     pub moves: Vec<Move>,
+    /// (survey item 49) Its corner reliefs (see [`Builder::reliefs`]): the block simulation
+    /// reports what they cut below the part apart from gouges.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reliefs: Vec<[f64; 5]>,
     /// Replaces the machine's origin comment (3-axis programs state their own zero).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_comment: Option<String>,
@@ -243,6 +262,14 @@ pub struct Builder {
     /// Moves being planned in another frame, to be rewritten (an indexed angle's, in the
     /// machine frame at A = index, turned into general moves once done): not told until then.
     pub hold: bool,
+    /// A link (survey item 27, [`crate::job::Link::StayDown`]) has left the tool over the next
+    /// entry, below the safe height: the entry goes straight down from there, not by the safe
+    /// height (taken by the entry).
+    pub linked: bool,
+    /// (survey item 49) The corner reliefs planned so far: [x, y] where each leaves the walls'
+    /// lap, [x, y] where it reaches, the tool's radius. They cut past the part's walls into its
+    /// sharp corners as asked: the gouge checks report them apart.
+    pub reliefs: Vec<[f64; 5]>,
 }
 
 impl Default for Builder {
@@ -264,6 +291,8 @@ impl Builder {
             stream: None,
             ticks: 0,
             hold: false,
+            linked: false,
+            reliefs: Vec::new(),
         }
     }
 
@@ -299,6 +328,11 @@ impl Builder {
         self.a = 0.0;
     }
 
+    /// (K7) Hold the tool where it is for `s` seconds.
+    pub fn dwell(&mut self, s: f64) {
+        self.moves.push(Move::Dwell { s });
+    }
+
     pub fn comment(&mut self, text: impl Into<String>) {
         self.moves.push(Move::Comment { text: text.into() });
     }
@@ -311,6 +345,7 @@ impl Builder {
             cycle: None,
             verbatim: None,
             verbatim_at: None,
+            on_stock_from: None,
         });
     }
 

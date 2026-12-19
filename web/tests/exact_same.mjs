@@ -13,6 +13,8 @@ const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.inde
 const project = arg("--project", "knob");
 const setup = arg("--setup", "");
 const T0 = new Date();
+// (`--resume-only`: done after the resumed rays' checks)
+const RESUME_ONLY = Symbol("resume only");
 const app = await startApp();
 const { js, S } = app;
 const fails = [];
@@ -121,7 +123,7 @@ try {
         if (!a && !bb) continue;
         r.stock++;
         if (A[1][k + 3] > 2.75 || B[1][k + 3] > 2.75) { r.left++; continue; }
-        if (a !== bb) { r.coverage++; continue; }
+        if (a !== bb) { r.coverage++; if (!r.at) { const W = ex().prev.rt.width, i = k / 4; r.at = [i % W, Math.floor(i / W), [0, 1, 2].map((t) => Array.from(A[t].slice(k, k + 4))), [0, 1, 2].map((t) => Array.from(B[t].slice(k, k + 4)))]; } continue; }
         if (A[2][k + 3] !== B[2][k + 3]) r.op++;
         let d = false;
         for (const t of [0, 1, 2]) for (let q = 0; q < 4; q++) if (A[t][k + q] !== B[t][k + q]) d = true;
@@ -163,15 +165,28 @@ try {
   // rays stopped at a small budget and resumed, against every ray to its end (`--resume-ref`, 0: no
   // budget; Mar's impeller uncapped holds the GPU near its driver's reset: its default budget instead)
   {
-    const b = Number(arg("--resume-budget", "3000")), ref = Number(arg("--resume-ref", "0"));
+    const ref = Number(arg("--resume-ref", "0"));
+    // (the work scale held at 1 meanwhile: the budget each ray is given the same on every GPU, the
+    // same rays stopped at the same places run after run; `--resume-budgets a,b,..` several,
+    // `--resume-rest <n>` the resumed draws' budget apart (0: none), and `--resume-only` none of the
+    // checks after)
+    await js("(window.__marcam.exactWorkScale = 1, true)");
+    if (arg("--resume-rest", null) != null) await js(`(window.__marcam.exactResumeWork = ${Number(arg("--resume-rest"))}, true)`);
+    for (const b of arg("--resume-budgets", arg("--resume-budget", "3000")).split(",").map(Number)) {
     // (Mar, 2026-12-10: "allow whole tiles") the GPU's cast of the knob takes one of two answers tile
     // by tile, whole 128 px tiles a ten-thousandth of a millimetre apart, the same with no budget at
     // all and on the shader before this one (v4.3.1): how many pixels differ is not held to the
     // allowance. Each the stock in both or neither, of the same operation, its colour as the
-    // allowance holds it and its point within 0.001 mm (the tiles differing printed)
+    // allowance holds it and its point within 0.002 mm (the tiles differing printed). (Mar,
+    // 2026-12-13: "allow 0.002mm") the RTX 5080's two answers reach 0.00118 mm on 11 whole tiles
+    // at budgets of 1,000 and more, with no budget too: 0.001 mm held this check red there
+    const TILE_MM = 0.002;
     const r = JSON.parse(await js(`await window.__resumed(${b}, ${ref})`));
-    check(`rays stopped at a budget of ${b} and resumed: as cast ${ref ? `at ${ref}` : "with no budget"}`, r.drawn && r.rounds >= 1 && r.stoppedFirst > 0 && r.left === 0 && r.coverage === 0 && r.op === 0 && r.colour <= ALLOWED * r.all && r.worstMm <= ALLOWED_MM, r);
+    check(`rays stopped at a budget of ${b} and resumed: as cast ${ref ? `at ${ref}` : "with no budget"}`, r.drawn && r.rounds >= 1 && r.stoppedFirst > 0 && r.left === 0 && r.coverage === 0 && r.op === 0 && r.colour <= ALLOWED * r.all && r.worstMm <= TILE_MM, r);
+    }
+    await js("(delete window.__marcam.exactWorkScale, delete window.__marcam.exactResumeWork, true)");
   }
+  if (process.argv.includes("--resume-only")) throw RESUME_ONLY;
   // material left on, its extents changed, and off: the same picture back
   const set = async (f) => {
     await js(`(() => { window.__marcam.${f}; return true; })()`);
@@ -252,8 +267,10 @@ try {
   }
   if (project !== "knob") check("played on with the part still: what was not cut copied, the rest cast", copies > 0, { copies, stills });
 } catch (e) {
-  fails.push(e.message);
-  console.log("FAIL ", e.message);
+  if (e !== RESUME_ONLY) {
+    fails.push(e.message);
+    console.log("FAIL ", e.message);
+  }
 } finally {
   const errs = app.pageErrors();
   if (errs.length) {

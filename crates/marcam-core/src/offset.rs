@@ -68,6 +68,68 @@ impl DistanceField {
         }
     }
 
+    /// (Kiri:Moto set, K4) Several regions (each even-odd: an outline and its islands) as one:
+    /// at each sample the largest of their signed distances (inside positive), so its zero
+    /// loops are the outlines of their union; `extra` mm of room round them for loops outside.
+    pub fn union(sets: &[Vec<Path2>], h: f64, extra: f64) -> DistanceField {
+        if sets.len() == 1 {
+            return DistanceField::padded(&sets[0], h, f64::INFINITY, extra);
+        }
+        let regions: Vec<Region> = sets.iter().map(|s| Region::new(s, f64::INFINITY)).collect();
+        let pad = 2.0 * h + extra.max(0.0);
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for r in regions.iter().filter(|r| !r.is_empty()) {
+            for k in 0..2 {
+                lo[k] = lo[k].min(r.lo[k]);
+                hi[k] = hi[k].max(r.hi[k]);
+            }
+        }
+        if lo[0] > hi[0] {
+            return DistanceField::padded(&[], h, f64::INFINITY, extra);
+        }
+        let c = (20.0 * h).max(0.25);
+        let index: Vec<Nearest> = regions
+            .iter()
+            .map(|r| {
+                Nearest::new(
+                    r,
+                    [lo[0] - pad - c, lo[1] - pad - c],
+                    [hi[0] + pad + c, hi[1] + pad + c],
+                    c,
+                )
+            })
+            .collect();
+        let (x0, y0) = (lo[0] - pad, lo[1] - pad);
+        let nx = (((hi[0] + pad - x0) / h).ceil() as usize + 1).max(2);
+        let ny = (((hi[1] + pad - y0) / h).ceil() as usize + 1).max(2);
+        let mut d = vec![f64::NEG_INFINITY; nx * ny];
+        for (r, ix) in regions.iter().zip(&index) {
+            if r.is_empty() {
+                continue;
+            }
+            for j in 0..ny {
+                let y = y0 + j as f64 * h;
+                let spans = r.spans(y);
+                for i in 0..nx {
+                    let x = x0 + i as f64 * h;
+                    let inside = spans.iter().any(|&(a, b)| x >= a && x < b);
+                    let dist = ix.distance([x, y]);
+                    let v = if inside { dist } else { -dist };
+                    let at = &mut d[j * nx + i];
+                    *at = at.max(v);
+                }
+            }
+        }
+        DistanceField {
+            x0,
+            y0,
+            h,
+            nx,
+            ny,
+            d,
+        }
+    }
+
     /// Polylines (open strokes) swept by a round pen of radius `r`: `r` minus the distance to
     /// the nearest stroke, sampled every `h` mm. Its zero loops are the outlines of the inked
     /// shape (outer ones counter-clockwise, round holes clockwise).
@@ -344,6 +406,73 @@ impl DistanceField {
 }
 
 /// Douglas-Peucker on a closed loop (first point repeated at the end).
+/// (Kiri:Moto set, K4) One area from several regions (each even-odd): their union, grown
+/// `offset` mm (shrunk when negative), its corners rounded to `smooth` mm (opened: shrunk that
+/// much more, then grown back, so a corner sharper than that radius is rounded and anything
+/// narrower than twice it goes), as closed outlines (even-odd) sampled every `h` mm. One region
+/// with nothing to change comes back as it is.
+pub fn area(sets: &[Vec<Path2>], offset: f64, smooth: f64, h: f64) -> Vec<Path2> {
+    let sets: Vec<Vec<Path2>> = sets
+        .iter()
+        .filter(|s| s.iter().any(|p| p.len() >= 3))
+        .cloned()
+        .collect();
+    if sets.len() == 1 && offset == 0.0 && smooth <= 0.0 {
+        return sets[0].clone();
+    }
+    if sets.is_empty() {
+        return Vec::new();
+    }
+    let smooth = smooth.max(0.0);
+    let close = |l: &Path2| {
+        let mut l = simplify(l, 0.002);
+        if l.len() > 1 && l.first() != l.last() {
+            l.push(l[0]);
+        }
+        l
+    };
+    // Several: the largest of their distances is 0 along a seam where two touch (each one's
+    // own edge), so their union is taken a hair (`seam`) out, over the seams, and its
+    // distances measured again from that outline, `seam` more than the union's own. (A corner
+    // of the material it rounds that little: a few microns.)
+    let (field, seam) = if sets.len() == 1 {
+        (
+            DistanceField::padded(&sets[0], h, f64::INFINITY, offset.max(0.0) + h),
+            0.0,
+        )
+    } else {
+        let seam = 0.005;
+        let joined: Vec<Path2> = DistanceField::union(&sets, h, seam + h)
+            .loops(-seam)
+            .iter()
+            .map(close)
+            .filter(|l| l.len() >= 4)
+            .collect();
+        (
+            DistanceField::padded(&joined, h, f64::INFINITY, offset.max(0.0) + h),
+            seam,
+        )
+    };
+    // (a level of 0 exactly: a hair inside, so the loops are the outlines themselves)
+    let level = smooth - offset + seam;
+    let level = if level == 0.0 { 1e-9 } else { level };
+    let inner: Vec<Path2> = field
+        .loops(level)
+        .iter()
+        .map(close)
+        .filter(|l| l.len() >= 4)
+        .collect();
+    if smooth <= 0.0 || inner.is_empty() {
+        return inner;
+    }
+    let back = DistanceField::padded(&inner, h, f64::INFINITY, smooth + h);
+    back.loops(-smooth)
+        .iter()
+        .map(close)
+        .filter(|l| l.len() >= 4)
+        .collect()
+}
+
 pub fn simplify(p: &[[f64; 2]], tol: f64) -> Vec<[f64; 2]> {
     fn rec(p: &[[f64; 2]], tol: f64, keep: &mut [bool], a: usize, b: usize) {
         if b <= a + 1 {

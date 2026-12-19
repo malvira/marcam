@@ -7,6 +7,8 @@ import { join } from "node:path";
 const T = {
   flat: "Spiral O Metal 3\\.175 x 12",
   flat2: "Spiral O Metal 2 x 8",
+  // (kiri_set's walls are 16 deep: a 25 mm flute)
+  flat25: "Spiral O 3\\.175 x 25",
   ball: "Ball nose metal 2 x 6",
   drill3: "Drill 3 x 12",
   thread6: "Thread mill M6",
@@ -89,6 +91,44 @@ export const RECIPES = {
     await op(app, "V-carve", T.engrave, [TOP], { paths: "", text: "OK", text_height: 3.5, text_at: "28, 22.5" });
     await op(app, "2D contour (3-axis)", T.flat, ["^Part outline"], { tabs: 4 });
     await finish(app, "op_block");
+  },
+
+  // The Kiri:Moto 3-axis set (K1-K8): each new operation beside the closest one marcam had
+  // before, on the same part (the before/after). Only the new operation is left on; the befores
+  // are paused (a click on their badge plans them).
+  async kiri_set(app, { here }) {
+    await app.newProject(join(here, "kiri_set.stl"));
+    await app.setupKind("vise");
+    await app.stock({ type: "block", margin: 12, fit: true });
+    app.note({ after_fit: (await app.job()).setups[0].stock, models: (await app.job()).models.map((m) => ({ translate: m.translate, rotate: m.rotate })) });
+    await app.shot("imported");
+    // K1 before: the part's outline as a 2D contour the bin's whole height (the draft and the
+    // foot are wider lower down), and a waterline with the flat tool round every wall
+    await op(app, "2D contour (3-axis)", T.flat25, ["^Part outline"], { depth: 16 });
+    await op(app, "3D waterline finishing", T.flat25, [], { min_slope: 0, step_down: 2 });
+    // K1 after: Outline, nothing picked
+    await op(app, "Outline (3-axis)", T.flat25, [], { step_down: 2 });
+    // K3 before: 3D roughing as it was; after: with its cut-out pass, the holes left
+    await op(app, "3D roughing", T.flat25, [], { step_down: 2 });
+    await op(app, "3D roughing", T.flat25, [], { step_down: 2, cut_out: true, omit_through: true });
+    // K2 (before: no operation could pick the sloped chamfer edge, nor follow it down)
+    // after: Trace along the chamfer's sloped edge, 0.3 under it along its heights; and inside a
+    // through-hole's rim from the pocket floor, 1 mm a pass
+    await op(app, "Trace (3-axis)", T.flat25, ["^Edge 13\\.5 mm at Z-(4\\.9|4\\.4)"], { depth: 0.3, step_down: 0.3 });
+    await op(app, "Trace (3-axis)", T.flat25, ["^Edge 12\\.6 mm at Z-(11\\.00|10\\.50) \\(closed\\)#0"], { side: "inside", depth: 6, step_down: 1 });
+    // K4 before: a pocket on the bin's top rim, every offset loop; after: the walls' lap only
+    // with a 0.2 mm finish cut, and the area shrunk 0.3 mm off the walls
+    await op(app, "Pocket (3-axis)", T.flat25, ["^Flat face at Z-(1\\.00|0\\.50),"], {});
+    await op(app, "Pocket (3-axis)", T.flat25, ["^Flat face at Z-(1\\.00|0\\.50),"], { walls_only: true, area_offset: -0.3 });
+    // K5 before: the pocket's surface finished in rows; after: in rings from its edge in
+    await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)"], { pattern: "zigzag" });
+    await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)"], { pattern: "rings" });
+    // K7 before: the two through-holes pecked; after: spotted (mark only, a dwell), then drilled
+    // with a dwell at the bottom
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 4\\.00", "^Hole 4\\.00"]);
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 4\\.00", "^Hole 4\\.00"], { mark: 0.5, dwell: 0.5 });
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 4\\.00", "^Hole 4\\.00"], { peck: 0, dwell: 1 });
+    await finish(app, "kiri_set");
   },
 
   async op_turned(app, { here }) {

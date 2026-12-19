@@ -234,6 +234,107 @@ fn both_blade_sides_with_a_1_mm_ball_plan() {
     );
 }
 
+/// (Mar: "'face the walls' doesn't seem to vary Y") Blade sides both with a typed Y offset and Face
+/// the walls on (the default): Y varies along the passes from each side's offset, not only the
+/// offset's two Ys (it did only with the offset worked out); clean of the part.
+#[test]
+fn facing_the_walls_varies_y_from_a_typed_offset() {
+    let mesh = finned();
+    let ys = |extra: Value| {
+        let j = job(extra.clone());
+        let tps =
+            marcam::plan_with_mesh(&j, Some(&mesh)).unwrap_or_else(|e| panic!("{extra}: {e}"));
+        let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+        assert!(deepest < 0.01, "{extra}: {deepest} mm into the part");
+        // (the tool upright in the machine: its Y the tip's distance off the axis's radial line)
+        let mut seen = std::collections::BTreeSet::new();
+        for m in &tps[0].moves {
+            if let Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } = *m
+            {
+                let y = tip[2] * axis[1] - tip[1] * axis[2];
+                seen.insert((y * 100.0).round() as i64);
+            }
+        }
+        seen.len()
+    };
+    let faced = ys(json!({"sides": "both", "y_offset": 2.0}));
+    let fixed = ys(json!({"sides": "both", "y_offset": 2.0, "follow_walls": false}));
+    eprintln!("typed offset: facing the walls {faced} Ys, not {fixed}");
+    assert!(fixed <= 2, "{fixed} Ys with Face the walls off");
+    assert!(faced > 20, "{faced} Ys facing the walls");
+}
+
+/// (Mar: "flowline finishing with both offsets looks pretty good but it leaves a gap in the
+/// middle") Blade sides both with a Y offset: the two sides' passes meet in the middle of each
+/// channel's floor. Each stopped halfway between its channel's edges in its own A, and off the axis
+/// the ball's centre is well round from the A it is under, the other way for the other side: a
+/// strip down the middle of every floor uncut. Clean of the part.
+#[test]
+fn both_blade_sides_meet_in_the_middle_of_the_floor() {
+    let mesh = finned();
+    // (4 mm off: halfway in each side's own A, 11 degrees of floor between the two sides' last
+    // passes, three stepovers)
+    let j = job(json!({"sides": "both", "y_offset": 4.0}));
+    let tps = marcam::plan_with_mesh(&j, Some(&mesh)).unwrap();
+    let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+    let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+    assert!(deepest < 0.01, "{deepest} mm into the part");
+    let ball = 3.175 / 2.0;
+    // the ball's centres on the floor (the hub, radius 6): X and part angle (the tool turned to
+    // face the walls turns about the ball's centre: it stays where it is)
+    let centres: Vec<(f64, f64)> = tps[0]
+        .moves
+        .iter()
+        .filter_map(|m| match *m {
+            Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } => {
+                let c = [0, 1, 2].map(|k| tip[k] + ball * axis[k]);
+                (c[1].hypot(c[2]) < 6.0 + ball + 0.2).then(|| (c[0], c[1].atan2(c[2]).to_degrees()))
+            }
+            _ => None,
+        })
+        .collect();
+    for want in [-22.0, -15.0, -8.0] {
+        // (the passes' X samples: the one nearest)
+        let x = centres
+            .iter()
+            .map(|c| c.0)
+            .min_by(|p, q| (p - want).abs().total_cmp(&(q - want).abs()))
+            .unwrap();
+        let mut at: Vec<f64> = centres
+            .iter()
+            .filter(|c| (c.0 - x).abs() < 1e-6)
+            .map(|c| c.1.rem_euclid(360.0))
+            .collect();
+        at.sort_by(f64::total_cmp);
+        // the gaps round the floor but those across a fin (2 mm thick, the ball's diameter more:
+        // over 30 degrees at the ball's centre)
+        let mut widest: f64 = 0.0;
+        for (k, p) in at.iter().enumerate() {
+            let q = at[(k + 1) % at.len()];
+            let d = (q - p).rem_euclid(360.0);
+            if d < 30.0 {
+                widest = widest.max(d);
+            }
+        }
+        // (a stepover round the floor, in degrees, and a little)
+        let step = (0.5 / (6.0 + ball)).to_degrees();
+        eprintln!("X {x:.2}: {} centres on the floor, the widest gap between passes {widest:.2} degrees (a stepover {step:.2})", at.len());
+        assert!(
+            widest < 1.5 * step,
+            "X {x:.2}: a gap of {widest:.2} degrees on the floor"
+        );
+    }
+}
+
 /// (Mar: "rotary rest finishing: after flowline, finish only what a bigger ball couldn't reach,
 /// with a smaller ball") the fins' channels finished by a 6 mm ball, then rest finished by the
 /// 3.175 mm one: it cuts only where it reaches deeper (along the fins' roots, where the 6 mm ball

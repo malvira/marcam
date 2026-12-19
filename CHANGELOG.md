@@ -2,6 +2,804 @@
 
 ## Unreleased
 
+### Surface finish: a step to rest material is not a scallop
+
+- Fixed: the Surface finish view (and `marcam surface-finish`) no longer counts the step to stock
+  the tool can't reach (a root fillet, the end of the op's range, roughing's leave) as a scallop.
+  Beside such a step every site within 1 mm read about 0.3 mm (on Mar's impeller 60% of sites read
+  over 0.1 mm for a true cusp near 0.008). The scallop is now a cusp's prominence between two
+  valleys; the step reads as Uncut, and the cut surface beside it shows its true cusp. A coarse
+  cusp over 0.1 mm is still measured.
+
+### Rotary parallel on picked faces: stay on them (2026-12-18)
+
+- A rotary parallel (or rotary finishing) on picked faces no longer reaches an unpicked face beside
+  them: on op_sculpt's revolved band, 9 of 9033 poses touched the shoulder beyond it, 2.65 mm onto it
+  at X -9 (a plunge at the band's end with the ball's side against the shoulder). It is 0 now. As the
+  flowline's, the ball (or a tapered ball's tip) is on the picks only where its side also stands clear
+  of the unpicked faces beside them; a point that would stand against a wall is held off it by a hair
+  along X where the pass still cuts what is up to the wall, and lifted only where no such point is
+  clear. A flat end mill or a bull nose is not checked, as there. The poses on the part: 8945 of 9242
+  (9033 of 9314 before; the band's end ring, 414 feed moves at X -10 on the picked band alone, is
+  cut held off the wall now: 64 at X -10, 157 just short of it, 20 before).
+  `rotary_parallel_strict.rs` (about 20 s, in `--fast`); usereye "rotary parallel stays on the
+  picks".
+
+### Rotary wall on picked faces: stay on them (2026-12-18)
+
+- The rotary wall finishing on picked faces no longer cuts outside the picks. With only the
+  impeller's hub picked, 56 of its poses touched the blades' end faces facing the walls and 2 off
+  the axis, and upright over the axis it ran along the blades' end faces only (1640 of its 9039
+  poses, none on the picks); with a blade's side and the hub picked, 49, 2 and 1214 poses. With a
+  blade's wall picked on Mar's own part and the tool 4 mm off the axis (the Y offset), 5 poses ran
+  1.41 mm off the picked wall at the blade's outer end. The ball's side is now kept clear of the
+  part's other faces beside the picks, as the flowline's is (no pose may touch an unpicked face; a
+  flat end mill or a cone is not checked, as there), at the tip each move goes to: over the axis,
+  off it and turned to face the wall, and the low links between passes, which ran along a blade's
+  end face, are dropped for a lift to the safe radius where they would touch it. What is cut on
+  the picks stays as it was (the poses on the part within 3% of before, as the ball's side is let
+  touch a convex edge of the picks, where the picks meet the part's top). The hub alone picked
+  still finishes its floor facing the walls and off the axis (within 2% of before, 6% off the axis facing
+  the walls, without the poses on the blades' end faces); upright over the axis it has no wall to follow, so it plans
+  nothing and warns. A wall and the hub beside it picked still cuts the hub's floor passes
+  facing the walls and off the axis (within 5% of before); upright over the axis it only ever cut
+  the walls, and still does. `rotary_wall_strict.rs` (the cases that failed before: the hub alone,
+  and a side with the hub, over the axis and facing the walls) and `rotary_wall_coverage.rs`
+  (the poses on the picks, a blade's side and all of them, over the axis, off it and facing the
+  walls, and a side with the hub off the axis), on the impeller (op_impeller).
+
+### Rotary flowline on picked faces: no rub at the picks' edge (2026-12-17)
+
+- The rotary flowline on picked faces no longer rubs an unpicked wall at the picks' edge (a
+  picked hub: the end shoulder and the blades' end faces). The picked-faces check confirms it:
+  `flowline_picked_strict.rs` (the impeller's hub face over the axis and with both blade sides,
+  a picked blade side, and the same part wound inside out; until 2026-12-17, 101 of 6916 poses
+  off-pick, 9 with both sides).
+- A pass point on the picks with the ball's side against such a wall (the last pass beside a
+  blade's root) is held off it, to 0.02 mm clear, not dropped (dropping it left the strip along
+  each blade root, 0.3-0.4 mm wide, with 0.05-0.16 mm on it); a pass end a ball's radius from a
+  wall facing along X (a blade's end, the shoulder) is held off it along X. A ball over the
+  convex edge where a picked blade side meets its unpicked top is not taken to stand against the
+  top. A part's mesh wound inside out is read outward for all of this (before, the check was off
+  on it); on one wound both ways no convex edge is let through (less of the picks may be
+  finished, nothing past them is cut), and the planner and `marcam check-picks` warn of an open, inconsistently wound or
+  inside-out mesh.
+- `marcam check-picks` also reads the stock to leave along an indexed operation's tool axis, not
+  the part's Z.
+
+### Test fix: live-picking colour check ignores path hidden behind the part (2026-12-18)
+
+- usereye's "live picking" check (each picked operation's new path drawn in its own colour) failed on
+  the pocket at 0.38 against 0.4. The app drew the pocket's path correctly, in the operation's colour;
+  from the iso view most of a 3 mm deep, 6 x 6 mm pocket's floor path sits behind the pocket's own
+  walls, so no one could see it. The check now samples only the points of the path that are in line of
+  sight (a ray from the camera to the point meets no part surface first). The 0.4 threshold is
+  unchanged. No change to the app.
+
+### The tool list: remove a tool, drag tools into a new order (2026-12-18)
+
+- Mar: the tool list needs a remove button per tool and drag-and-drop reordering, with the tool
+  index renumbered. In the tree's Tools list of a setup each tool has a ✕ and can be dragged.
+  Dragged into a new order, the tools take the T numbers the list held, in that order (the first
+  listed gets the lowest), and every operation of the project (its tool and its rest tool), each
+  setup's tool list and the "has no number" marks follow, so the NC files' T words follow too.
+  ✕ takes the tool out of the setup; it is refused, with the operations named in the list, while an
+  operation uses the tool. A tool no setup lists any more leaves the project and the tools
+  numbered above it move down one, so the numbers have no gap. The finish test's tool and an
+  operation being added or retyped follow a reorder too. Tools > Tool numbers is unchanged.
+
+### Setup tabs (Kiri:Moto set K8, 2026-12-18)
+
+- A setup can hold tabs for all its cut-outs: a number of them evenly round the part, and tabs
+  at points beside it, each with a width and a height. An outline round the part, or an outside
+  contour cut down to the part's bottom, leaves them unless it has tabs of its own. 3D roughing's
+  cut-out cannot (its passes clear beside the part), and its program says so. An outline that
+  stops above the part's bottom (on a block fitted tight, at the vise jaws' top) does not cut the
+  part free and leaves none: its program says so, and suggests a roomier block or its Bottom down
+  to the part's bottom. In the app: the
+  setup's Tabs line in the tree (vise setups), its count, width and height; while it is open a
+  click on the part's side places a tab there, a click on one removes it. The tabs are drawn on
+  the part as small magenta boxes (their width along the side, their height up from the part's
+  bottom) whenever the setup has them, brighter and seen through the part while the Tabs line is
+  open.
+
+### Surface finish view (2026-12-17)
+
+Mar: "add a surface roughness estimate similar to material left, so you can visualize the
+expected surface finish based on the actual tool paths".
+
+- A new view toggle, Surface finish (key F), beside Material left (one or the other): the
+  simulated stock coloured by the scallop (peak to valley) the planned toolpaths leave between
+  passes, with a legend: 0.005, 0.010, 0.020, 0.050, 0.100 mm and over (the finish test's grades
+  5, 4 and 3 are the first three), Uncut (more than 0.1 mm left all round) and Overcut (fuchsia,
+  as in Material left). It is measured on the exact stock, so it follows the real stepover, the
+  tool's shape and lean, the surface's slope and the 4th axis's wrap. Ra is about a quarter of
+  the scallop.
+- `marcam surface-finish <project> [--picks <ids>]` measures the same on the CPU: the spread over
+  those bins, percentiles, an Ra estimate, and the uncut and overcut share of the part (or of the
+  picked faces).
+
+### Reorder the setups by dragging their lines (2026-12-18)
+
+- Mar: drag and drop to reorder setups. A setup's line in the tree is dragged onto another's (a line
+  shows above or below it; the upper half of the line is "before"). Each setup keeps its operations,
+  stock, part and work zero; the order is the project's (so the NC exports', the plan's, the saved
+  file's) and Edit > Undo puts it back. Nothing is planned again.
+- A setup that continued from "the one before" keeps continuing from the setup it did (named now,
+  unless it is still just before). A move that would leave a setup continuing from one after it (or
+  the first setup continuing from anything) is refused: nothing moves and the status line says why.
+
+### Rotary flowline: Y extents, with handles in the view (2026-12-17)
+
+- Mar: "flowline should get definable Y extents using gizmo handles". Rotary flowline has a new
+  field, Y range [from, to]: the Y the tool's centre line may be at, off the axis. Each blade
+  side's Y and the turns that face the walls stay inside it, a side it leaves out of reach is
+  left out (said in the warnings), and any stretch still outside is left out, the tool lifted
+  over it: nothing is cut with the tool outside the range. Empty (the default): no limit, the
+  toolpaths as before. Over the axis the tool is at Y 0, so a range without 0 is refused there.
+- While the operation is selected, the range is drawn as two faint planes across the bar, with a
+  green handle each past the part's free end: drag them (0.1 mm steps, Shift for 0.01 mm), one
+  plan on release; double-click a handle for no limit.
+
+### Workholding test reads the warnings bar (2026-12-18)
+
+The workholding section was the one check still reading only the summary after the warnings moved to the bar under the views, so it no longer found the "free of what the jaws hold" sentence; it now reads the summary and the bar together as one text, as the other sections do. Tests only.
+
+### Several picked ovals in one face or pocket are two regions again (2026-12-17)
+
+The K4 set merge in `one_area()` swept every pick at one top and depth into one region even when their outlines stood apart, so two picked ovals 8 mm apart pocketed as a single area and the grip test saw none; picked regions now merge only when their outlines touch or overlap, keeping the K4 "one area" merges for faces that meet.
+
+### Every 3-axis op plans on a rotary setup again (Trace) (2026-12-17)
+
+The indexed test plans every 3-axis operation on the rotary knob setup; Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test gives Trace an edge to follow, as the SolidCraft adapter test does. Tests only.
+
+### SolidCraft adapter test gives Trace an edge (2026-12-17)
+
+The adapter test plans every offered operation on the knob; the new Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test now gives it one edge, as the registry's own test does. Tests only.
+
+### Outline keeps its holder out of the stock (2026-12-17)
+
+The nightly full run full-35 found Outline, with its Bottom left empty, cutting the knob on its bar down to the part's lowest point: 20 mm below the bar's top with a 3.175 mm flat whose holder starts 14.5 mm up, so the holder went up to 6 mm into the stock on 819 moves. With no Bottom set, Outline now goes no lower than its tool reaches before the holder (or a shank wider than the flutes) comes within 0.5 mm of the stock, and a warning says where it stopped and that a Bottom, or a longer stickout, takes it lower. A Bottom you set is kept as it is.
+
+### e2e knows Outline and Trace (2026-12-17)
+
+full-35's e2e went red twice on the new Kiri:Moto operations: a vise setup's 3-axis types now include Outline and Trace, and Outline takes no picks (the part's walls at every level, nothing picked), as the engine's own picking test already says. The checks say so now. Tests only.
+
+### The tests read the warnings and errors bar (2026-12-17)
+
+The nightly full run full-35 went red in usereye (six "... clean" checks: the pockets, the slot, the thread mill's boss, the finish test, a flowline on picked faces) and in e2e (the Carvera's rotary feed cap): since the warnings and errors moved to the bar under the views, the verifier's line, gouges, holder collisions and the machine limits are no longer in the summary those checks read. They now read the summary and the bar together, as a person sees them with the bar unfolded. The app is unchanged; the Carvera's warning reads as before ("A turns at up to 5209 deg/min; the axis tops out at 1800 deg/min"). Tests only.
+
+### Drilling: mark only and a dwell (Kiri:Moto set K7, 2026-12-17)
+
+- Drilling has two new fields. Mark only spots each hole to a set depth in one pass, for a spot
+  or centre drill before the drill, or holes to drill by hand. Dwell holds the drill at the
+  bottom of each hole for some seconds (G4, or G82 when written as a canned cycle).
+
+### Rotary flowline on both blade sides: no gap down the middle of the floor (2026-12-17)
+
+Mar: "flowline finishing with both offsets looks pretty good but it leaves a gap in the middle". Each side's passes ran from its wall's top to halfway between its channel's edges in its own A; off the axis the ball's centre is well round from the A it is under (more on the floor than at the blades' tops), the other way for the other side, and each side sees the blades a little differently. On Mar's impeller-15 (both sides, a Y offset of 2, a 2 mm ball) that left 8 to 17 degrees of every channel's floor between the two sides' last passes, 0.8 to 1.1 mm. Both sides now aim at one middle, the mean of the two sides' own, as the ball's centre is round the axis, each half a stepover past it: the widest gap left between passes there is a pass's own spacing (1.6 to 2.9 degrees), no cut into the part, planned in about 35 s (about 55 s before: each side's surface is sampled before any passes). No new setting. `tests/rotary_flowline.rs` (`both_blade_sides_meet_in_the_middle_of_the_floor`: the finned hub 4 mm off, an 11 degree gap before) and usereye's "flowline both blade sides meet in the middle".
+
+### Ring finishing (Kiri:Moto set K5, 2026-12-17)
+
+- 3D parallel finishing has a new pattern, rings: passes stepping in from the edge of the area
+  (the X and Y ranges, or the faces picked), each following the surface, the next reached
+  without lifting. A pocket's floor or a round area is finished with no row ends at its walls.
+
+### Pocket areas (Kiri:Moto set K4, 2026-12-17)
+
+- A pocket's picks at one top and depth are now one area, cleared as one, instead of each
+  cleared on its own: faces side by side too narrow for the tool alone are cleared together.
+- An edge loop can be picked for a pocket: the area inside it, down to its height.
+- New pocket fields: Expand area (grow or shrink the area), Smooth area (round its corners),
+  Walls only (the lap round the walls alone) and Finish cut (the lap before the walls' that far
+  in, so the last lap takes exactly that much).
+
+### Trace (Kiri:Moto set K2, 2026-12-17)
+
+- A new 3-axis operation, Trace: follow edges picked on the part, open or closed, at any
+  heights. The tool runs on the edge, beside it (inside or outside a closed edge, left or right
+  of an open one) or clears inside a closed edge. It goes down level by level from the edge's
+  top, or along the edge's own heights (a sloped chamfer's edge engraved or deburred). The
+  offset from the edge, an offset up or down, and a cut-through past the depth can be set.
+- Every edge between two faces of the part can now be picked, at any heights: a click near an
+  edge picks the nearest one, and it lights up when picked.
+
+### usereye's warnings bar: read off the fixture's own results (2026-12-17)
+
+Under load (another thread's fast gate) "the warnings and errors bar" once saw "1 warning" on its clean pocket. It was not the pocket's: the fixture is given while the page's startup knob still plans, and the knob's results (1 warning: its feeds over the controller's 4000 mm/min cap) landed while the file was being read, the page at rest, so the test read them before the pocket's own plan came. Made certain by holding the project's parse 8 s: the old wait read the knob's warning, the new one the pocket's "0 issues". The section now waits for the file to be the one opened and every program shown to be one of its outputs, and a failed badge check prints the bar's entries and whose results they are. Test only; the app is unchanged.
+
+### Outline (Kiri:Moto set K1, v9.2.0)
+
+- A new 3-axis operation, Outline: the part's walls cut with the side of the mill at every
+  step-down, with nothing to pick. Each level follows the part as it is at that height, so a
+  drafted wall or a foot fillet is followed down and never undercut. It cuts round the outside,
+  round the holes and pockets, or both, in one operation. Through-holes or pockets can be skipped.
+  A wide cut-out adds passes further out for deep cuts, the tool ramps in along the wall instead
+  of plunging (a small hole it plunges), and tabs can be left at the bottom. It comes down only
+  where it has already cut, so no rapid goes into the stock. On a vise, where the tool round the
+  part would pass the block's sides, it stops at the jaws' top unless set lower.
+- A new op test part, `tests/fixtures/op_tests/kiri_set.scad`: a small Gridfinity-style bin
+  (drafted wall, foot fillet, filleted pocket, dome, two through-holes, an open slot, a sloped
+  corner chamfer) for the Kiri:Moto set's operations, with its project beside it.
+
+### 3D roughing: cut-out pass, inside only, skip through-holes (Kiri:Moto set K3, 2026-12-17)
+
+- 3D roughing on a vise has three new options. Cut-out pass ends the roughing with a pass round the
+  outside of the part at every level, so the side walls come out clean without a separate contour.
+  Inside the part only clears just inside the part's outline seen from above, not the stock round
+  it. Skip through-holes leaves the part's through-holes uncut. They work with the zigzag and the
+  adaptive patterns.
+
+### Rotary flowline: Face the walls with a typed Y offset (2026-12-17)
+
+Mar: "'face the walls' doesn't seem to vary Y". On blade sides, Face the walls worked only with the Y offset worked out (0); with one typed it was silently off: Mar's impeller-15 flowline over both sides at a Y offset of 2 wrote only Y2.000 and Y-2.000. A typed offset is now each side's Y to start from, as rotary wall finishing takes it, and Y varies from there (that impeller: 11,416 different Y words, no cut into the part; it gets the larger planning budget facing the walls needs). Off, it is one Y for each side as before. `tests/rotary_flowline.rs` (`facing_the_walls_varies_y_from_a_typed_offset`) and usereye's "flowline facing the walls from a typed Y offset".
+
+### No "Generate to plan" card while an opened project plans (2026-12-17)
+
+Opening a project showed a dashed card over the 3D view, "Opened <name>. Generate to plan its toolpaths." with a Generate button, until the background plan finished (25 s on Mar's impeller-17), though the plan had already started by itself. With Update automatically on the card no longer shows; with it off the card stays, as the way to plan (usereye's "saved with its toolpaths": no such card at any time while the plate opens).
+
+### Warnings and errors in one bar under the views (2026-12-16)
+
+Mar asked for all the warning boxes to go somewhere else: at the bottom, under an accordion, its badges the number of warnings and errors, the list when it is opened. The coloured boxes of the results (the verifier's line, the machine limits, cuts into the part, the planner's warnings, the holder check's near miss or collision, overloaded bites, rapids that graze or go through the stock) are now in one bar under the 3D view. Folded it is one line: a red badge with the number of errors, an amber one with the number of warnings, or a green "0 issues". A click opens it to every box as before (their entries, their folds and their links into the playback); another folds it again. The plain lines (the program, its lines and tool, the estimated time, the gouge check's and the simulated stock's numbers, "Machine limits: OK", "Holder/shank check: clear") stay above the view. usereye's "the warnings and errors bar", in light and in dark, in the fast suite.
+
+### "Include toolpaths" saves them after a project is opened again (2026-12-16)
+
+Mar saved a regenerated impeller-15 with Include toolpaths and it planned everything again when reopened: the file held no toolpaths. A project opened again in the same page has its operations reused by the planning worker, which told the page only the ones it planned, so the page had none to save. The engine now also tells the page each operation it reuses that the page does not already hold (usereye's "saved with its toolpaths": the plate opened again in the same page and saved, 6 of 6 operations kept; 0 before).
+
+### No false "unknown parameter" for what the engine reads (2026-12-16)
+
+The operation check (the red lines under the tree, `marcam ops check`) said "unknown parameter \"faces\"" for picked faces on 3D raster finishing, rotary finishing and rotary flowline, "unknown parameter \"flat_levels\"" on 3D roughing, and that rotary finishing's pattern "line" should be one of along or around, though the engine reads all of them. It now takes what the operation's own engine struct reads, so it cannot drift again; a key nothing reads is still flagged.
+
+### The flip test part's pockets at a valid stepover (2026-12-16)
+
+The flip test projects (tests/fixtures/flip) gave their pockets a stepover of 1.2, which the pocket reads as a fraction of the tool's diameter (0.05 to 1): the app said so in red, and Material left showed three strips left 0.5 mm or more on the pocket's floor. Now 0.38 (about 1.2 mm with the 3.175 mm tool); usereye's "material left in the vise" checks the floor has no such strips. Test parts only.
+
+### A check of Material left on 3-axis vise setups (2026-12-16)
+
+Mar asked whether Material left works for 3-axis setups as well as the 4th axis: it does, and usereye's new "material left in the vise" now checks it (with the GPU) on the plate example's vise block and on a flipped setup whose stock is carried from the setup before: the colours on the machined faces, the uncut stock's colour elsewhere, no overcut, the earlier setup's cuts shown, and the view settling. Tests only.
+
+### The roughing-to-the-block-edge tests leave the workholding check's warnings to it (2026-12-16)
+
+GitHub's full run full-33 went red in rough_edge.rs: since the workholding check (survey item 31) joined the jaw check, its warning that roughing a part only 2 mm smaller than its block leaves the gripped faces 0.2 to 0.41 mm thick below the jaws' top made the tests' "no cut into the jaws" fail. The plan is unchanged and the warning is right; the tests check cuts into the jaws alone. Tests only.
+
+### V-carve offset loops and male inlay plugs (survey item 32, branch feature/survey-32-vcarve)
+
+- A V-carve takes a Pattern (advanced): "raster", the default, rows across as before, or
+  "offset", loops round the outline with each sharp corner traced down its bisector. On the test
+  arrow (90 degree bit, 1.2 mm deep at most) the walls come out within 0.005 mm of the V's
+  instead of 0.114 mm, in 4:43 against 6:58 on the Z1. Inlay "male" cuts the plug of the same
+  outline, mirrored, to fit its pocket with a glue gap; a plug deeper than the bit's V is
+  warned of when it is planned (its shank would rub the plug's walls).
+
+### Dogbones and T-bones (survey item 49, branch feature/survey-49-dogbones)
+
+- Shaped pockets and contours take Corner relief (advanced): None (the default, as before),
+  Dogbone or T-bone. The tool cuts into each sharp inside corner its radius would leave round,
+  so a square-cornered part fits: on the test plate with a 6 mm tool the corners left go from
+  1.27 mm to 0.03 mm. The gouge checks leave the reliefs out: the simulation reports them
+  apart ("corner relief, as requested: N cells"), and still calls any other cut into the part
+  a gouge.
+
+### Bull-nose cutters (survey item 41, branch feature/survey-41-bullnose)
+
+- A flat tool takes a corner radius in the project (`corner_radius`, mm): the 3D finishes and
+  roughing drop it as a bull nose, a scallop sets its stepover by dropping it on the part, and the
+  simulation and gouge checks cut with it. Without one, as before. On the test plate with a dish
+  (a 6 mm cutter, 1 mm corners, 0.01 scallop asked): as a square flat it leaves up to 0.38 mm in
+  3:12 on the Z1; as a bull nose 0.056 (0.05 of it the dish's hollow, which the 4 mm flat cannot
+  reach at any stepover) in 9:25. The stepover is measured only where the part is no steeper
+  than 45 degrees and, faces picked, on them: walls and a part's sides in the range once made it
+  about 0.02 mm (`op_block`'s dome finish over its whole range: 3.7 hours, now 15 minutes).
+
+### Spiral, radial and morphed-spiral finishing (survey item 37, branch feature/survey-37-spiral)
+
+- A 3D finish's Pattern takes "spiral", "radial" and "morph" besides the rows ("zigzag", the
+  default, and "one_way", as before). On the test dome (3.175 ball, 0.3 mm apart) on the Z1:
+  rows 11:39 (most left 0.018 mm), spiral 4:30 (0.020 mm; it stops at the largest circle in the
+  range), morph 9:28 (0.010 mm), radial 36:01 (0.004 mm; rows as fine, 0.15 apart, take 22:01).
+
+### Machining features (survey item 44, branch feature/survey-44-feature-layer)
+
+- Projects may name machining features (STEP-NC-style, `[[features]]`) that several operations
+  cut: when the model is replaced each feature is found again once, and picking it again
+  updates every operation on it. `marcam features adopt|list|repick`. Engine and CLI only;
+  projects without features are unchanged.
+
+### Trochoidal slots in adaptive pockets (survey item 18, branch feature/survey-18-adaptive)
+
+- An adaptive pocket takes Slots (advanced): Straight (the default, as before) or Trochoidal:
+  where it must slot, trochoidal loops where there is room, half a stepover on a loop, at the full
+  feed. On the test pockets full slots go from 123 to 5 mm and 41 to 5 mm, and cutting over twice
+  the stepover from 161 to 25 mm and 50 to 24 mm, for 44% and 11% more time.
+
+### Engraving onto curved faces (survey item 44, branch feature/survey-44-projected-engrave)
+
+- Engrave and V-carve take "Project onto the part" (advanced, off by default): on a vise, the
+  text or paths are cut their depth below the part's own face wherever it is (domes, arches,
+  slopes), not below a flat top.
+
+### Hole order and chip breaking (survey item 34, branch feature/survey-34-holes)
+
+- A Drill takes an Order ("shortest": nearest first, then 2-opt; "as given", the default, as
+  before) and a Chip break (mm; 0, the default, out of the hole after every peck as before): each
+  peck backs off that much in the hole instead. On the test plate's 30 holes, 6 deep, 1 mm
+  pecks: 4:47 becomes 4:04 on the Z1 (rapids 1:20 to 0:27).
+
+### A stray copy of a test project gone from the repository's top (2026-12-15)
+
+A 1 KB copy of survey item 21's project (`steep_before_after.marcam`, its settings only, an older one, with no part) came in at the repository's top with v7.25.0. Nothing reads it: the tests open `tests/fixtures/steep/steep_before_after.marcam`. Removed.
+
+### A project says Opened once its tree is laid out (2026-12-15)
+
+An opened project's setup showed its "Detected:" line (the holes and pockets found on the part) about 50 ms after the page said Opened, moving the setups below about 21 px under a click. Opening a project now waits for that line before it says Opened, so the tree no longer moves then (Mar: the tree steady). usereye's "the tree steady as times come in" measures from Opened again.
+
+### 2D rest machining (survey item 43, branch feature/survey-43-rest2d)
+
+- A Pocket takes a Rest tool (advanced; 0, the default, clears the whole pocket as before): it
+  then cuts only what that larger tool could not reach (corners, narrow slots). On the test
+  plate, a 2 mm cutter after a 6 mm one: 2:17 becomes 2:09 on the Z1 (the whole pocket already
+  skips the stock the 6 mm cleared), nothing more left; on the op test block, 3:54 becomes 1:54.
+
+### usereye's steady-tree check measures from the first plan (2026-12-15)
+
+"the tree steady as times come in" measured from the moment the page said Opened, and on :8000 it once caught the setup's Detected: line arriving 50 ms later (21 px), before any plan had begun. It measures from the first plan's start to its times, which is what it checks. Tests only.
+
+### The project tree no longer jumps as a plan's times come in (2026-12-15)
+
+When an opened project's first plan landed, each operation's line grew to fit its time and wrapped onto a second line, so the setups below moved about 30 px half a second after Opened. A click aimed at a setup's name then took whatever had moved under it. Each line now keeps room for its time from the start, so nothing below it moves when the time comes in (Mar). usereye's "the tree steady as times come in" checks it.
+
+### Contour walls (survey item 28)
+
+(The toolpath survey's item 28) The 2D contour has new settings, each off by default (the contour as before): Ramp (down to each level along the contour itself, not plunged), XY passes side by side with their XY stepover, a Finishing pass (the levels leave that much on the wall, taken off in one pass at the full depth), a Spring pass, an Overlap past the start, a Tab ramp (tabs wider at the foot) and Open path (an open path traced on it). With them and no Ramp, Spiral takes each level down along the contour a lap from the level above; with both, the Ramp wins. On the survey's 40 x 20 block cut out on the Z1's vise: straight-down feeds into the stock 10 to none (the two left come down in the slot already cut), the wall finished by one 0.2 mm pass at the full depth, the tabs half as much again at the foot and as high, the groove on top traced as an open path; 2 min 16 s to 4 min 24 s for the extra passes.
+
+### Corner rest finishing (survey item 33, branch feature/survey-33-corner)
+
+- A 3D finish with a rest tool takes a Rest pattern (advanced): "parallel", the default, rows as
+  before, or "corner": loops along the region the earlier tool could not reach, half a stepover
+  apart, the last a pencil pass. On the test pocket (fillets 0.6 mm, a 1 mm ball after a 3.175
+  ball) the rest finish takes 11:16 on the Z1 instead of 2 h 29 min and leaves 0.011 mm instead of
+  0.022.
+
+### Slot feed (survey item 48)
+
+- Shaped pockets and contours take Slot feed (advanced): the feed's share on passes cut full
+  width (a pocket's first loops at each level, a contour's laps, a Spiral's too), 1 as before.
+  On the test plate, with the contour in a Spiral, full-width passes held at 600 with the rest
+  at 1000 take 5:46 against 6:10 for everything at 600, with no plunges. (The survey's contour
+  Ramp was left out: Spiral is the contour's way down, Mar 2026-12-15.)
+
+### Workholding check and automatic tabs (survey item 31, branch feature/survey-31-holding)
+
+- The jaw check also says when a cut leaves the part loose (cut right through with no tabs), when
+  the vise grips only a thin band of the stock, and when a carried stock is gripped on a face the
+  setup before cut away. A contour's Tab placement (advanced) "auto" moves its tabs clear of the
+  corners and the start ("even", the default, as before): on the test L plate the tab that
+  landed 2.0 mm from a corner is 4.0 mm from it.
+
+### usereye lets an opened project's first plan land before it clicks the tree (2026-12-15)
+
+usereye's sections that open a before/after project clicked a setup's name as soon as the page said Opened. Half a second later the first plan landed and each operation's line grew with its time, moving the setups below about 30 px, so a click aimed before that could land on what had moved there. The setup was never switched and the section waited out its 5-minute limit ("flip register" on the PC's full run, "feed guard" on GitHub's). They wait for that plan now. Tests only.
+
+### usereye waits for File > New to finish (2026-12-15)
+
+usereye read a new project's "No setups yet" 1.2 s after File > New, before the page had always finished it: at a retry's start under the PC's full load it was not there yet. It waits for it now (it shows in 1.3 to 1.7 s under load). Tests only.
+
+### Thin walls cut on both sides a level at a time (survey item 44, branch feature/survey-44-thin-walls)
+
+- A contour of several regions takes Order (advanced): Region, the default, cuts each to its full
+  depth in turn, as before; Level cuts every region's level before any goes deeper. A thin wall
+  between two regions (a tube's outside and its bore) is then never cut on one side more than a
+  level deeper than the other: on a tube with 2 mm walls 12 mm deep, 1.5 mm instead of 12, for
+  9 s more (4:31 to 4:40 on the Z1: each level comes in from above twice). With tabs, by region.
+
+### Contour corners as arcs (survey item 26, branch feature/survey-26-corner-arcs)
+
+- A contour takes Corners (advanced): Sharp, the default, as before, runs out to where the
+  offsets meet at each corner it goes round and back; Round goes round them on an arc at the
+  tool's radius, written as G2/G3: the same cut, a shorter path and no sharp turn there (no
+  stop to change direction on a light machine). On a star with an L-shaped hole: the contour
+  429 mm to 389 mm, 28 sharp turns to 16, 41 s to 38 s on the Z1.
+
+### Links that stay down (2026-12-10, branch feature/survey-27-linking)
+
+(The toolpath survey's item 27) Pocket, facing, contour, engrave and V-carve have a new setting, Links (`link`): `retract`, the default, goes up to the safe height between every loop, level, span and path as before; `stay_down` goes along the floor where the way is already cleared, comes down from where the last level ended, cuts an open engraving back along its groove, and elsewhere hops just over the cleared stock (up and down in rapid Z, across at the air feed), up to the safe height only where neither is sure or quicker. The same cut, clean NC. On the survey's 60 x 40 plate on the Z1's vise (`tests/fixtures/link_plate`), the whole job 30 min 41 s to 22 min 39 s: facing to the stock's edges round a boss 14 min 38 s to 7 min 50 s, a pocket round two islands 4 min 14 s to 3 min 54 s, engraved text 2 min 03 s to 1 min 42 s, V-carved text 6 min 03 s to 5 min 36 s, the outline with tabs 3 min 43 s to 3 min 38 s.
+
+### usereye's continuing setup gets a facing with work to play (2026-12-15)
+
+usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it so with a facing skipping what is already cut (3-axis rest-aware facing, 2026-12-13) it planned no moves, every time, nothing to play, and the playback check failed on every full run since. (Corrected: first written as sometimes.) The check sets that facing 2 mm deep first. Tests only.
+
+### No red error when a new project is made while the view is still starting (2026-12-15)
+
+File > New on a page just opened, the 3D view still being set up and the first plan's playback being drawn, showed "Cannot read properties of null (reading 'path')": the playback was dropped with the old project while its drawing waited for the view, and the drawing went on without it. It stops now (a full run's retry, on a busy machine).
+
+### Coastline links (survey item 47, branch feature/survey-47-coast)
+
+- 3D parallel finishing on picked faces takes Links (advanced): Lift (the default, as before) or
+  Coast: from where a pass leaves the faces to where the next comes back, along their edge at
+  depth where that is quicker than lifting. On the horseshoe test part 16:33 becomes 14:07, 900
+  rapid lines 498.
+
+(The toolpath survey's item 29, from Kiri:Moto) 3D parallel finishing has Skip flats (advanced, off by default: as before): its passes leave out the flats a flat finish already did (the waterline's Flat finish). On the test part with a hump and three flats the ball's finish takes 7:09 instead of 8:44, the block the same.
+
+### Flat areas in 3D roughing and waterline (2026-12-10, branch feature/survey-29-flats)
+
+(The toolpath survey's item 29) The waterline has Flat levels (off by default: as before): a level at the height of each flat area of the part too, so a flat between two levels is no longer left in a step. Its Flat finish finishes the flats too, at their height, in passes across them; the parallel finish can Skip flats, leaving them to it. (The adaptive 3D roughing already has a level at each flat, so the survey's roughing Flat levels was left out.) On the op test part's round pocket after the roughing: the waterline with both leaves 0.023 mm on its floor instead of 0.20; skipping the flats the parallel finish takes 815 s instead of 892 s, the floor the same.
+
+### Waterline levels from a scallop (survey item 30, branch feature/survey-30-cusp)
+
+- A waterline takes a Scallop (advanced; 0, the default, keeps its levels a step-down apart):
+  each level as far below the last as the shallowest wall between them allows for that scallop.
+  On the test dome and boss (3.175 ball, 0.004 mm) 63 levels in 22:46 on the Z1, against 86
+  levels in 26:39 for levels 0.12 apart (the same worst scallop) and 103 in 32:52 at 0.1.
+
+### Play pressed as the playback opens plays from its start (2026-12-15)
+
+The small play button with the stock on opens the playback with its stock and plays it. Pressed while that playback was still being made (on a busy machine), Play took its clock from where the playback before had been headed, the end of the job: the playhead jumped to the end and stopped at once. And after a play had run out at the end, Play again went straight back to the end, the playhead never moving. A new playback now starts headed for its own start, and Play takes its clock from the place it starts at (full-31's rerun, the playback checks under load).
+
+### Steep/shallow split for the 3D finish (survey item 21, branch feature/survey-21-steep)
+
+- A 3D finish (`raster3d`) takes a Max slope (advanced; 0, the default, runs everywhere as
+  before): it finishes only where the surface is at most that steep, and a waterline from a few
+  degrees less finishes the steep sides. On the test dome (sides to 53 degrees, roughed the same
+  in both, 3.175 ball, 0.01 mm scallop) the most left on the steep sides halves, 0.030 to
+  0.015 mm, for 8 minutes more (31:24 to 39:48 on the Z1, the waterline 8:28). The parallel
+  finish alone at a 0.0045 mm scallop reaches the same (0.014 mm) in 34:28, so on this dome the
+  split is the dearer way to that finish. On a mould core with near-vertical walls (82 degrees)
+  the split wins: 0.085 mm left (across the surface) in 45:42, against 0.21 mm in 42:16 for
+  the parallel finish and 0.091 mm in 59:39 for the parallel finish tightened to match.
+
+### The viewer monkey lets a carried setup close the playback (2026-12-15)
+
+A carried setup with nothing planned in it closes the setup before's playback when its plan lands, by design, and the view's toggles go back to planning's. Landing late under the next action (seed 4 #34, an apply), the viewer monkey took it for that action changing the toggles (full-31 and its rerun, under load). The carry may now change the toggles and the playback. Tests only.
+
+### usereye types rotary adaptive finishing's X range into the field itself (2026-12-15)
+
+The usereye check that an X range typed for rotary adaptive finishing sticks opened Advanced only when the field read as hidden; below the form's fold it read as shown, Advanced stayed folded and the typing went to its title (full-31's rerun). It now opens Advanced and brings the field into view first. Tests only.
+
+### Rest levels in adaptive 3D roughing (survey item 26, branch feature/survey-26-rest-levels)
+
+- An adaptive 3D roughing takes Rest levels (advanced, 0: none, the default, as before): after
+  its levels, more this far apart between them, each cutting only the terraces the levels left
+  where the part rises above them (shallow slopes keep up to a step-down). On a low dome and a
+  ramp roughed 3 mm a level, rest levels 0.5 mm apart take the cells left more than 0.5 mm from
+  127,018 to 68,720 and the mean left from 0.94 to 0.37 mm, for 16:23 to 31:38 on the Z1; a
+  0.5 mm step-down everywhere leaves the same (69,262, 0.37 mm) in 1 h 50 min.
+
+### Short links in 3D roughing (survey item 16, branch feature/survey-16-links)
+
+- 3D roughing on a vise takes Short links (advanced; off, the default, as before): a link to a
+  cut under three tool diameters away rises only 1 mm over the stock left between them and goes
+  across at the air feed (five times the cutting feed, at most 2000), not up to the safe height.
+  On the test plate with 12 pins: 313 links to the safe height become 9; 9:54 becomes 9:14 on
+  the Z1.
+
+### Feed from engagement for 3D roughing (survey item 15, branch feature/survey-15-feedsched)
+
+- A 3D roughing on a vise takes a Removal rate cap (`mrr_cap`, mm3/s, advanced; 0, the default,
+  keeps the feed as given): each cut's feed is set from the stock it really takes, heavy cuts
+  slowed to the cap, light cuts and air sped up to twice the feed. On the test dome (6 mm flat,
+  F1500, heaviest cuts 212 mm3/s) a 120 mm3/s cap takes 4:36 on the Z1 against 3:41 as given
+  and 5:02 for the whole operation slowed to F850 (the same peak load).
+
+### Flank cutting of ruled walls (survey item 26, branch feature/survey-26-flank)
+
+- Rotary wall finishing takes "Flank cut" (advanced, off by default): with a flat end mill,
+  each blade face that is straight from hub to tip at every X is cut by the side of the tool in
+  one pass along X, instead of waterlines with a ball. On the test part: 2 min 20 s instead of
+  54 min 41 s, 0.015 mm left on the faces instead of 0.005.
+- Fix (12-12): a flank pass that starts inside the part (not at its free end) comes down from
+  the safe height at the plunge feed; it fed its first 3 mm at the cutting feed, over the
+  machine's plunge limit (8 NC checker issues on the op test part `op_impeller`).
+- Fix (12-12): no flank pass runs the tool into the part beyond the wall it cuts. On
+  `op_impeller` the flat's side went 3.03 mm into the back disc at the blades' ends; each pose
+  is now dropped on along the tool's axis and the pass cut short where the tool would hit (there:
+  8 walls, up to 0.9 mm along X left uncut, with a warning); a wall it cannot reach at all is
+  left out with a warning.
+
+### Play starts where the playhead was put after Stock is turned off (2026-12-14)
+
+With the playback opened with its stock, then Stock turned off and the playhead put back to the start, Play went straight to the end of the job instead of playing from the start (full-31's e2e). Play now starts from where the playhead was put.
+
+### e2e turns the playback's stock off once it is open (2026-12-14)
+
+The e2e playback check switched Stock off while the playback was still being opened with its stock, and the playback came up with the stock all the same (full-31, a timeout). It now waits for the playback, then switches Stock off. Tests only; the app showing Stock off over a playback opened with it, when switched that early, is noted as its own glitch.
+
+### e2e expects the drill's counterbore wording (2026-12-14)
+
+The e2e drill check expected "Pick a hole on the part"; since survey item 44 a drill takes a counterbore too and says "Pick a hole or counterbore on the part" (full-31). Tests only.
+
+### usereye counts rotary deburr's plunges straight down only (2026-12-14)
+
+Rotary deburr's Order check counted every move down at one X as a plunge: in a tour a run cut the other way goes down the fin's edge as A turns, and 26 plunges read as 4,967 (full-31). A plunge is now straight down, X and A still. Tests only.
+
+### usereye reads the operation form as the UI overhaul draws it (2026-12-14)
+
+Three usereye checks read the form as it was before the UI overhaul (full-31): rotary deburr's Order (under More, a segmented control, below the form's fold), a roughing's X range typed off the part (under Advanced, still folded: nothing was typed) and a parting's tool side (a segmented control, its select hidden). They now open the section, bring the field into view and read the control shown. Tests only.
+
+### Descents fed by the stock (survey item 45, branch feature/survey-45-descent)
+
+- 3D finishing, waterline, adaptive finishing, rotary wall finishing, rotary flowline and rotary
+  adaptive finishing take Descents (advanced): Plunge feed (the default, as before) or By the
+  stock: descents along the surface at the cutting feed, unless the tool's bottom goes into more
+  than a finishing allowance of the stock as cut so far; those keep the plunge feed. The same
+  moves. Item 33's pocket: 2 h 56 → 1 h 09; item 38's ridge, up and down the flanks: 20:38 →
+  14:16, adaptive finish 25:16 → 20:06; item 3's blades: wall finishing 20:11 → 15:15, rotary
+  adaptive finish 3 h 05 → 1 h 19.
+
+### An NC export without the cut a facing or pocket skips is not written (2026-12-14)
+
+- Since v7.14.2 a 3-axis facing or pocket skips what earlier operations cleared. A named NC export
+  posts the operations as they were planned, so an export of such a facing without the pocket it
+  skips (and with no export before it holding that pocket) would have rapided or fed through stock
+  it took for air. Such an export is now not written: its row shows "⚠ not written" and says which
+  operation to tick ("Tick pocket1 in this export or in one before it"). Exports run in their
+  order, so splitting by tool (the pocket's export, then the facing's) still writes both. The
+  setup's own NC files were safe: each holds its operations in the order they were planned.
+
+### Rotary flowline passes on the picked faces themselves (2026-12-10, branch feature/survey-5-field)
+
+(The toolpath survey's items 5 and 6) Rotary flowline with picked faces has a new field, **Passes**. `angle` is as it was: passes along the channels, stepped across them by a share of their angle, kept to where the tool rests on the picks. `morph` lays the passes on the picks themselves: a smooth field between the picks' two sides (their edge cut at its front and back, or their two edges), its level curves the passes, as many as the widest place needs for the stepover, so they run from one side to the other, cannot leave the picks and never cross. `geodesic` lays rings a stepover apart in from the picks' edge. The tool is turned to face the part as Lean says (smooth: the whole pass at once). On a twisted, leaning blade's side with root fillets (a 2 mm ball, stepover 0.4 mm): 1,461 moves with morph and the smooth lean against 2,636 by angle, at most 0.21 mm left against 0.31, 9.2% of the side with over 0.05 mm left against 9.9%, planned in 0.23 s against 1.5 s; nothing gouged. `angle` stays the default.
+
+### A pocket can pick a pocket's floor alone: click the floor again (2026-12-14)
+
+- On a pocket operation, a click on a pocket's floor picks the whole pocket, as before; a second
+  click there now picks its floor face alone in its place ("Flat face at Z..."): the pocket is
+  bounded by the floor's outline and cut down to it, not cleared as the whole cavity to its walls.
+  A third click unpicks it. Hovering shows which one a click would take. (Mar picked this
+  behaviour.)
+
+### Adaptive 3D roughing over a flat plans again where it did before (2026-12-14)
+
+Since adaptive roughing cuts a level at each flat floor (v7.15.1), a flat just under a step-down added a whole level more of clearing, and a roughing that planned before was refused as too fine (survey item 45's 45° ridge on its base). The step-downs are now spread evenly from the top to each flat and on down to the floor: each flat is still cut to its height, with no more levels than the step-down asks for.
+
+### The gouge check between turned poses (2026-12-09, branch feature/survey-3-lean)
+
+(The toolpath survey's item 10) Rotary flowline, rotary wall finishing and rotary adaptive finishing have a new field, **Pose check**. `ends` is as it was: the gouge check takes each turned pose where it ends, so a move between two clear poses that swings the tool through the part went unseen. `between` also checks the moves between: where the tool turns over 1 degree from one pose to the next, the move is cut into 1 degree steps, the tip and A going straight as the machine takes them, and each step is checked. On a square bar, a move from the middle of one flat to the next (A turning 90 degrees) shows 2.07 mm into the corner, where the check at the ends showed 0. On the twisted-blade test part, flowline on both blade sides with the per-point lean: 0.004 mm between its poses, unseen before; with the smooth lean nothing. `ends` stays the default.
+
+### Side Y for each stretch of X on rotary flowline's blade sides (2026-12-09, branch feature/survey-3-lean)
+
+(The toolpath survey's item 4) Rotary flowline on blade sides, its Y offset worked out, has a new field, **Side Y**. `one` is as it was: one Y for each side, the least that reaches what can be of the whole X range. `per_x` works it out for each 2 mm of X from that stretch's own walls, changing no faster than 0.5 mm a mm, the whole op's Y where a stretch has none. It is the Y the passes' points are found at, and the seed the turned poses start from (with Face the walls, Y already varies along the passes as the lean does). On blades leaning from 0 at one end to 28 degrees at the other, the tool upright: 16,799 → 15,471 moves and A's travel 9,570 → 7,848 degrees, no more left on the blades' sides. `one` stays the default.
+
+### A smooth lean for the passes that face the walls (2026-12-09, branch feature/survey-3-lean)
+
+(The toolpath literature survey's item 3) Rotary flowline on blade sides, rotary wall finishing and rotary adaptive finishing have a new field, **Lean**, next to Face the walls. `per_point` is the lean as it was: each point turned toward the wall on its own, as far as the part lets it, so on twisted blades with tight fillets A and Y could rock from one point to the next. `smooth` chooses the lean along the whole pass at once: near the wall's, changing as little as it can, A's turn capped, split only where nothing smooth goes on. On the twisted-blade test part (four blades twisting 2 degrees a mm, leaning 12 degrees, 0.5 mm root fillets, a 2 mm ball): flowline on both blade sides 15,727 → 12,516 moves, A turning back 304 → 184 times, the tool's rocking about its ball 5,619 → 1,104 degrees; wall finishing 1,674 → 465 degrees of rocking; adaptive finishing 109,694 → 86,481 moves, every wall faced. `per_point` stays the default until Mar picks.
+
+
+### Fixed: a drill's canned cycle after its own tool change
+
+- A drill operation set to write a canned cycle (on a machine that has them) that changed the tool
+  first, as the first operation of a program does, wrote its holes as moves instead. It is now
+  written as the cycle, after the tool change.
+
+### Tests: scad_eye's light screenshot of a CRLF .scad is the light look (2026-12-14)
+
+scad_eye's "a CRLF .scad" section took its light screenshot before it set the light scheme, and the test browser starts dark: scad_crlf_light.png and scad_crlf_dark.png were the same dark picture. It now sets light before the light shot, and checks that the two looks differ. Nothing in the app changes.
+
+
+### A part's whole side clicked for a contour cuts the part out again (2026-12-14)
+
+Since walls became picks for a contour, a click on the side of a part whose side runs its whole height (the oval grip block) picked a wall traced to its foot instead of the part's outline, and the cut-out no longer cut the part free (full-31's e2e). An outer wall over the part's whole height is now its outline again, cut out through. A wall that stops short of the part's top or bottom (Mar's Gridfinity bins, under their base's band) and every inner wall stay walls.
+
+### usereye's path colours are looked at again until drawn (2026-12-14)
+
+The three swatch-colour checks in "the view's paths and setups" went red under load (full-31's ubuntu usereye-4, and twice in another thread's runs) and passed when run again by themselves: 7 runs alone on the PC, light and dark, all green. They took one screenshot 1.5 s after the view turned. Each now looks again every second, up to 10 s, until every operation's colour is seen where its path is. Nothing in the app changes.
+
+### 3D chamfer on a vise (survey item 42, branch feature/survey-42-deburr3d)
+
+- A Chamfer with Edges "part" chamfers the part's own sharp edges that face up, at whatever
+  height they are, with the V-bit's axis through each edge. The default (the outline at one
+  height) is as before. On the test block (its top sloping 6 mm along X), a 0.5 mm chamfer: at
+  one height the tip runs 0.5 deep at the high end and 5 mm in the air at the low end; on the
+  part's edges it is 0.5 all along. Same time (1:19 on the Z1).
+
+### Text size (View > Text size)
+
+- View > Text size makes the whole interface larger or smaller: 90%, 100%, 110%, 125%, 140%, 150%.
+  The menus, panes, tree, fields, dialogs and hints grow together; the 3D view keeps its own size.
+  Keys: Ctrl+Shift+= larger, Ctrl+Shift+- smaller, Ctrl+Shift+0 back to 100% (plain Ctrl+= is still
+  the browser's zoom). Remembered in this browser, not in the project; 100% looks as before.
+
+### Two engine tests read the machine's own pause (2026-12-14)
+
+full-31's engine-2 was red on both systems: `kinematics.rs` (the stop before a move that needs a second rotary axis) and `op_parts_survey44c.rs` (the hand tool swap on the Carvera) still looked for `M0`. Since v7.5.2 the Makera profiles pause with `M600`, which is what the programs write. Both now look for the machine's own pause. Nothing in the app changes.
+
+### Adaptive 3D roughing takes a pocket's flat floor to its height (2026-12-14)
+
+- Adaptive 3D roughing adds a level at each flat floor of the part that falls between two
+  step-downs, so the floor is cut to its height plus the floors' stock to leave (Floors (Z), 0:
+  to size), not left as much as a step-down high. On the wood Gridfinity bin the cavity's floor
+  at Z-19.75 was left 0.625 mm high (the last step-down over it at Z-19.125); it is now cut at
+  Z-19.75. Parts with no flat between step-downs plan as before.
+
+### An OpenSCAD part with Windows line ends lists all its variables (2026-12-14)
+
+A .scad saved with Windows (CRLF) line ends showed a wrong Variables list (Mar: "the scoop options are not showing up correctly"). On UltraLightGridfinityBins.scad, captions and group headings were a line or more off from their variables, and only 14 of its 22 variables were listed: Dividers_Y, the Labels group and both Scoop variables were missing. OpenSCAD's WebAssembly build reads the file's bytes as they are, and it lists a CRLF file wrong; the desktop OpenSCAD on Windows reads CRLF as LF. marcam now gives OpenSCAD the file with LF line ends, so the list is the desktop Customizer's: every variable before [Hidden], in its group, the comment above it as its caption. The .scad kept in a project is unchanged. A project saved before this fix with a CRLF .scad gets its list read again when it opens, and its values are kept.
+
+
+### Facing (3-axis): handles for its area and its depth (2026-12-14)
+
+- (Mar: "3axis facing should have handles to set full boundary as well as depth") With a Facing
+  (3-axis) selected, the area it faces is drawn as a box in the view with a handle on each side
+  (X start and end, Y start and end) and one at the bottom of the cut for the depth. Drag one: the
+  box and the field under "Advanced: coordinates typed by hand" follow as you drag, and it plans
+  once when you let go. Double-click an X or Y handle to go back to the whole stock.
+- The facing has two new fields, X range and Y range. Left empty (the default, and every project
+  saved before), it faces the whole stock top as before. Not used when a face is picked (its
+  outline bounds it, and those handles aren't shown).
+- Every operation's limit handles now snap like the stock's: 0.1 mm, and with Shift held 0.01 mm,
+  moving a tenth as far for the same pointer travel, with no jump when Shift goes down or up. While
+  a handle is held, nothing is applied or planned under it, even if you pause mid-drag.
+
+### 3-axis facing and pockets no longer recut what earlier operations cleared (2026-12-14)
+
+- A facing or a pocket after other cuts in the setup (in-process stock on, the default) only cuts
+  where material is left at each of its levels: over an area an earlier operation already cleared
+  deeper it goes up and over, or feeds straight through a short gap, instead of cutting air pass
+  after pass. Each stretch comes down in the air beside the material. On the wood Gridfinity bin
+  with its facing after the 3D roughing, the facing's moves at depth go from 992 mm to 308 mm and
+  its plunges from 12 to 2 (4:44 to 2:08); the block left is the same. A facing or pocket with
+  nothing cut before it plans exactly as before.
+
+### A contour spirals down a wall (2026-12-14)
+
+Mar: "have the end mill circle around the wall in a spiral". A contour takes Spiral: one continuous ramp down round its outline (at most the step down a lap, the same each lap) and then a lap at the bottom, instead of a lap at each level with a step down between. With tabs it ramps down to their top so, then goes level by level over them. Picking a wall turns it on; other contours keep their levels unless it is ticked.
+
+### Walls found listed to pick for a contour (2026-12-14)
+
+Mar: "I would want marcam to detect the edges / contours and add them to the pick list". Picking for a contour, the closed walls found on the part that are not picked yet are listed under the picked ones (Found:, outer walls first, longest first). A click on one picks it, as a click on the wall in the view does; hovering one lights the wall on the part.
+
+### Walls picked for a contour (2026-12-14)
+
+Mar's Gridfinity bin: "there is no way to mill these walls". A contour took only the edge loops of flat faces and the part's outline (cut it out), so a click on a wall picked nothing: the bin's outer walls between its chamfered foot and stepped lip (picked only as the outline, to below the part's bottom), the outer walls of the bin turned over and the walls of its pocket (a surface, or the pocket's). Now a closed vertical wall, outer or inner, is a pick for a contour: a click on it picks it (an entry "Wall Z.. (outer|inner, .. mm round)"), and the contour traces it with the side of the mill, from the stock's top down to the wall's foot. Several walls are worked in turn. Where the part hangs over the wall above its foot (the stacking lip's ledge over the bin's pocket walls, 1.6 mm), no straight cutter from above reaches under it: the contour keeps that far off the wall, as close as it gets without cutting the part, and says so. `tests/contour_walls.rs`, usereye's "walls picked for a contour".
+
+### A contour keeps a radius off corners tighter than the tool (2026-12-14)
+
+A contour's path was its outline's every edge moved over by the tool's radius and joined where they cross. Round a corner made of many short edges and rounder than the tool by less than that (a pocket's 1.1 mm corners for a 3.175 mm cutter), the moved edges crossed the wrong way and the path looped back out into the part: 0.35 mm into the corners of Mar's Gridfinity bin's pocket. Where the moved edges cross, the path is now the loop a radius from the outline, traced on a 0.02 mm grid: into such a corner only as far as the tool fits. Every other contour is as it was. `tests/contour_corners.rs`.
+
+### Order: pieces cut in a short tour (2026-12-10, branch feature/survey-7-order)
+
+(The toolpath survey's item 7) Rotary deburr, adaptive finishing and rotary adaptive finishing have a new field, **Order**. `nearest` is as it was: rotary deburr cuts its edges in the order it finds them, and the adaptive finishes go to the nearest chain of levels on the steep walls next, one at a time. `tour` plans the order as a whole: nearest next first, then runs of one to three pieces moved to where they add least travel, for as long as that shortens the tour. Rotary deburr's edges are also cut from whichever end is nearer, and A starts from the turn nearest where it is. On a bar studded with 48 small bosses (`tests/fixtures/studded_bar`), deburring their edges took 9 min 05 s (5 min 55 s of rapids); in a tour, the same cuts take 4 min 14 s (1 min 04 s of rapids). On the finned hub, the fins' edges take 1 s less, and the adaptive finish of its fins about the same (its chains were already well ordered).
+
+### Fillet pencil pass: the rolling ball (2026-12-10, branch feature/survey-8-fillet)
+
+(The toolpath survey's item 8) Rotary flowline on blade sides has a new field, **Fillet pencil finds**. `foot` is as it was: at each X the pencil pass goes to the first point past the wall no steeper than 45 degrees, one of the profile's points, and with picked faces there is no pencil pass. `rolling_ball` takes, at each X, where the tip's line down the wall and its line over the floor meet (the ball touching both), between the profile's points, the one nearest the X before; a jump over a ball's radius lifts the tool. With picked faces it runs where the ball touches them. On a hub with twisted blades and a 1.5 mm fillet at their roots (`tests/fixtures/filleted_hub`), a 2 mm ball leaves over 0.05 mm on 4.0% of the fillets instead of 11.9% (worst 0.069 mm instead of 0.080); with the fillets alone picked, 4.2% instead of 38.3%.
+
+### The stock's size handles snap: 0.1 mm, Shift for fine (2026-12-14)
+
+- Dragging a stock size handle in the view (a block's sides and bottom, a bar's length and
+  section, a bar in a vise) snaps the size to 0.1 mm: the field and the readout show clean
+  values. Hold Shift for fine adjust: 0.01 mm steps, and the handle moves a tenth as far for the
+  same pointer travel. Pressing or letting go of Shift mid-drag doesn't make the size jump. As
+  before, the stock is planned once, on release.
+
+### Picked faces by contact in rotary finishing (survey item 2, branch feature/survey-2-contact)
+
+- Rotary finishing and rotary parallel take On faces by (advanced; height: as before). By contact the tool counts as on the picked faces only where it rests on one of their triangles and on no other as high, so a ball no longer rolls on over a picked face's edge down a tangent fillet (as flowline and adaptive finishing already do, since v4.7.7-v4.7.10), and the moves between two points are tested along their length too. On the test pad (its flat top picked, 3 mm fillets round it) the finish stops at 13.40 degrees either side, the top's edge, not 13.86 (0.1 mm onto the fillet each side); 15:23 becomes 15:00.
+
+### Rotary pocket seam (survey item 17, branch feature/survey-17-rotary-rough)
+
+- Rotary pocket roughing takes Seam (advanced): over a full turn, where its levels join round
+  the axis: at the A range's start (the default, as before) or on the part, where it stands
+  highest. On the test bar (four pockets round it), 7:44 becomes 6:35 and 19 entries 14; a
+  little more is left beside the rib the seam is on (points over 0.5 mm: 23,743 to 26,657).
+- (follow-up) On a rib narrower than the tool the seam goes to the rib's middle, and a pass along
+  each of its walls takes what the clearing left there: on the test bar 7:44 becomes 7:36, the
+  clearing's entries 19 become 16 (plus 8 short wall passes), points over 0.5 mm 24,777 (over
+  0.05 mm fewer than before: 55,062 against 55,663). With ribs wider than the tool (5 mm) it is
+  5 s slower (5:50 against 5:45) and leaves less (27,640 against 29,696).
+- (fix, 12-12) The passes along the walls beside a seam on the part no longer cut into a blade
+  where the wall turns sharply round (op_impeller: 0.1 mm into a blade, now 0.0055 mm): they go
+  cell by cell through what the level cleared.
+
+### Fixed: a flipped setup's stock hid the part (2026-12-14)
+
+A setup that starts with what the setup before left (turned over, or carried onto the 4th axis) drew
+that piece as an opaque solid, so the part inside it could not be seen. It is drawn as any stock a
+setup starts with: the light see-through tint and its outline (Mar: "it should just be an outline").
+Its outline is the edges on its outside (the block's edges, a pocket's rim on its top, a bar's ends),
+not the steps of the cut inside it.
+
+### usereye's NC exports writes its file again into a folder of its own (2026-12-14)
+
+Once in a survey ship's gate, "NC exports: written again from its line" found no new file within a minute, though the export's line said in sync (the page had written it). Chrome writes a download of the same name over the file by replacing it, and on Windows that fails when something still holds the old file. The second write now goes to an empty folder of its own, so nothing has to be replaced. If the file still doesn't come, the check reports what Chrome said of the download. The cause wasn't reproduced: a page download started 0, 7 or 12 s after its click always arrived (headless Chrome, CDP). Nothing in the app changes.
+
+### G-code operation (survey item 50, branch feature/survey-50-gcode-op)
+
+- A custom toolpath posted verbatim may be lines alone, with no moves: an M0 to stop and check
+  a pocket before the cut-out, a coolant switch. They are written between the operations around
+  it, in one program (it was refused: "no feed moves"). On the test plate one program takes
+  4:19 against 5:21 for the two it took before.
+
+### The stall watch also stops a grandchild started after its first look (2026-12-14)
+
+`web/tests/stallwatch.test.mjs` failed again under load after v6.6.1: the frozen command's grandchild was still alive after the stop. v6.6.1 looked at the tree once and then kept stopping only what that look found; a child still starting when the stall was called started its own child after it (and past taskkill's own walk), so the grandchild was never looked for. The stall watch (`scripts/stall-watch.mjs`, the PC full run's) now looks at the tree again each round, by the parent links of every process it ever held (Windows keeps a dead parent's id on its children), until a fresh look finds none of it left (15 s at most). Nothing in the app changes.
+
+### Arcs at one A in rotary finishing (survey item 26, branch feature/survey-26-arcs)
+
+- Rotary finishing and rotary parallel take Arc fit (advanced, off by default: as before): runs of moves at one A that lie on a circle along the bar (a bead, a cove) are written as G2/G3 arcs in G18. On the test bar the program is 1,815 lines instead of 5,534, the same path and time (4:05). The checks and the time estimate read G18 arcs. Not yet run on a Z1.
+
+### Tests: the resumed rays' check allows 0.002 mm across a tile (2026-12-13)
+
+exact_same's check of rays stopped at a budget and resumed allowed whole 128 px tiles of the knob to take
+the GPU's other answer within 0.001 mm; on the RTX 5080 they reach 0.00118 mm at budgets of 1,000 and
+more, with or without a budget. Now within 0.002 mm (Mar, 2026-12-13: "allow 0.002mm"). The other checks
+keep 0.001 mm.
+
+### Fixed: a hand tool swap stops a Makera machine
+
+- The stop before a tool swapped in by hand (a setup's `changer_slots`) was written as `M0`,
+  which Carvera firmware ignores (it is commented out in its source): the program would not
+  have stopped for the swap. Each machine profile now says its pause (`pause`): `M600` on the
+  Carvera, Carvera Air and Z1, `M0` elsewhere; the "Swap slot" comment before it is as it was.
+  The pause is not yet checked on a machine.
+
+### Material left: no stray pixel of stock past the bar's edge (2026-12-13)
+
+A ray of the sharp picture stopped at its budget and resumed could end, on its last stretch, both past its
+budget and out of the bar. It was kept as stopped, resumed from beyond the bar where nothing holds its
+point, and drawn as the stock there: now and then a pixel or a few on the stock's outline shown as stock
+where the picture cast with no budget shows the background. A ray out of the bar is done, whatever its
+work. exact_same holds the work scale at 1 for its resumed-rays check (the same rays stopped at the same
+places every run) and takes several budgets (`--resume-budgets`).
+
+### A job's tools fitted into a 6-slot tool changer (survey item 44, branch feature/survey-44-changer-fit)
+
+- A setup's G-code options take `changer_slots` (set in the project file; no field in the app's
+  setup form yet). With it a program using more tools than the changer holds (or numbers past
+  its slots) is written for it: each tool change as its slot, the tools to load listed at the
+  top, and a stop (M0) before each tool swapped in by hand, saying which tool comes out and
+  which goes in. The tool wanted furthest ahead gives up its slot, never the one in the spindle.
+  On a plate cut with eight tools on a Carvera: before, the machine check refuses T7 and T8;
+  after, 2 hand swaps (3 for first in first out), the same toolpaths and time.
+
+### More mesh features for picking (survey item 44, branch feature/survey-44-more-features)
+
+- A setup's `features = "more"` (set in the project file; no field in the app yet) also
+  recognises slots, steps and counterbores, and in indexed setups holes into the part's sides
+  with the A index that turns each up. A counterbore picked fills both its bore and the drill
+  from its floor; a side hole picked fills the drill's points and index. Without it, as before.
+
+### Rotary wall finishing off the axis keeps its shank clear of the stock left on the part (2026-12-13)
+
+Off the axis, the wall pass kept its shank and holder clear of the part, but not of the stock the operations before left on it. On the full-size test impeller its shank went through the 0.3 and 0.6 mm the roughings left on the blades beside the face it cut: 234 holder/shank collisions, up to 5.6 mm by the radial check. They now keep that much farther off: no collision there, the wall pass 18 min to 22 min, and a little less of the blades reached (points left over 0.5 mm: 922,100 to 951,429).
+
+### The sharp picture's programs build quicker: a shorter hold at load (2026-12-13)
+
+The first draws of the sharp picture's programs hold the GPU while Windows' shader compiler (FXC) builds
+them: on Mar's impeller about 6.4 s in all as a new browser opens a project. Their arrays indexed by a
+variable are gone (the extent's quadric and lines and the tool's profile as vectors, the part's walks by
+skip links instead of a stack): the same sums in the same order, the same picture. On the RTX 5080 the
+hold is now 5.7 to 6.0 s, the draws no slower.
+
+### Text in a TrueType font (survey item 44, branch feature/survey-44-truetype)
+
+- `marcam text-paths <font.ttf> --text "..."` (and `fontPaths` in the engine) turns text in
+  any TrueType/OpenType font into outlines for a V-carve's or an engraving's paths: lower
+  case, accents and every sign the font has, at a set cap height. marcam's own font is as it
+  was.
+
+### Choosing the roughing tools (survey item 26, branch feature/survey-26-tool-sequence)
+
+- `marcam wizard tool-sequence` (CLI): given a setup's 3D roughing and the tools to choose
+  from, tries every sequence (biggest first, the rest as rest roughing, ending with the
+  smallest), times and simulates each, and writes the fastest that leaves no more than the
+  smallest tool alone in the operation's place. Nothing changes unless it is run.
+
+### Rotary wall off the axis no longer comes down by rapid into stock left by the operations before (2026-12-13)
+
+The full-size impeller (stepped roughing, then rotary wall on the picked blade sides 15.7 mm off the axis) simulated with 15 rapids through the stock: each descent to a level came down by rapid to 0.5 mm over where the level starts, but the roughing could not reach under the blades' lean and left 0.15 to 4 mm there. Off the axis, the wall pass's descents now stop 0.5 mm over the stock as the operations before (and its own levels so far) left it, read on the radial stock map (what stands over a place along its ray counted as there, so on the safe side under an overhang), and feed the rest of the way at the plunge feed. On the impeller: 15 rapids through the stock and 2 grazes, now none; the wall pass 15 min 10 s, now 18 min. The pass is planned again when an operation before it changes. A test plans it on the bar as it comes (12 rapids through the stock before).
+
+### Flip wizard (survey item 36, branch feature/survey-36-flip)
+
+- `marcam wizard flip <project> --setup <id>` (and `marcam::wizards::FlipWizard`): a vise
+  setup's cut-outs stop at the part's bottom, so the block below holds the part (no tabs), and a
+  new setup takes the block turned over about X and faces it down to the part's old bottom. On
+  the test block: the before cuts right through with 4 tabs (6:04, then the tabs cut off and filed
+  by hand); the after is 4:13 plus 7:05 facing the turned-over block, no tabs, no hand work.
+- Register (Kiri:Moto; `register = "dowels"`, off by default): two dowel holes through the block
+  on the flip axis, beside the part, drilled in the first side (+0:45), and a check 1 mm into them
+  as the flipped side's first program (1:09 with its tool change; it cuts air when the block is
+  back where it was). Pins in them put the turned block back without relying on the vise stop.
 ### STEP import on SolidCraft's kernel of 2026-12-13 (branch feature/solidcraft-parts)
 
 - The STEP reader's SolidCraft pin moves from `31a14ba` to `60935004` (SolidCraft main, 2026-12-13).

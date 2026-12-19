@@ -16,6 +16,27 @@ import { overcut } from "../colors.js";
 
 const W = 2048; // data textures' width (texels)
 
+/** The part's hierarchy's skip links (exPartSkip): for each node (8 floats: its box's low corner and
+ *  first child or triangle, its high corner and triangle count, 0 for two children at first and
+ *  first + 1), the node after its subtree in the walk's order, its second child's subtree before its
+ *  first's (as the stack the walks had took them); -1 after the last. One texel a node, in x. */
+export function partSkips(nodes) {
+  const n = Math.floor(nodes.length / 8);
+  const out = new Float32Array(Math.max(1, n) * 4).fill(-1);
+  // (from the root down: a node's children's skips from its own)
+  const stack = n > 0 ? [0] : [];
+  while (stack.length) {
+    const i = stack.pop();
+    const first = nodes[8 * i + 3];
+    // (a leaf; or no part, its one node all zeros: its children are always after it)
+    if (nodes[8 * i + 7] !== 0 || !(first > i) || first + 1 >= n) continue;
+    out[4 * (first + 1)] = first;
+    out[4 * first] = out[4 * i];
+    stack.push(first, first + 1);
+  }
+  return out;
+}
+
 /** A typed array's floats into an RGBA float texture `W` wide (`per` texels an item). */
 function dataTexture(THREE, floats) {
   const texels = Math.max(1, Math.ceil(floats.length / 4));
@@ -99,6 +120,10 @@ uniform float exLeftR;
 uniform float exOvercut;
 uniform highp sampler2D exPartNodes;
 uniform highp sampler2D exPartTris;
+// (each node's skip link, x: the node after its subtree in the walk's order, -1 the end: the
+// part's walks with no stack, the same nodes in the same order; an array indexed by a variable
+// took FXC seconds at load)
+uniform highp sampler2D exPartSkip;
 uniform vec2 exPartX;
 uniform float exPartSign;
 uniform int exPartCount;
@@ -108,6 +133,8 @@ uniform vec3 exRayF;
 uniform vec3 exRayX;
 uniform vec3 exRayY;
 uniform float exNear;
+// (1: an orthographic view, its rays parallel, each from its own point across the view)
+uniform float exOrtho;
 uniform int exReuse;
 // (the view the same: the near plane's cap moved with the camera, its points valid now)
 uniform int exIdentity;
@@ -173,8 +200,10 @@ float exPrim(int k) {
   return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
 }
 
-float exQuadAt(float q[6], float t, float s) {
-  return q[0] * t * t + 2.0 * q[1] * t * s + q[2] * s * s + 2.0 * q[3] * t + 2.0 * q[4] * s + q[5];
+// (the quadric's six numbers as two vectors, qa = q[0..2], qb = q[3..5], and its lines as four:
+// no array indexed by a variable, which FXC keeps in indexable memory and is slow to compile over)
+float exQuadAt(vec3 qa, vec3 qb, float t, float s) {
+  return qa.x * t * t + 2.0 * qa.y * t * s + qa.z * s * s + 2.0 * qb.x * t + 2.0 * qb.y * s + qb.z;
 }
 
 int exRoots(float a, float b, float c, out float r0, out float r1) {
@@ -196,16 +225,19 @@ int exRoots(float a, float b, float c, out float r0, out float r1) {
   return 1;
 }
 
-bool exOk(float q[6], vec3 L[4], int nl, float t, float s, int skipA, int skipB, bool quadOn, float scale) {
-  for (int i = 0; i < 4; i++) {
-    if (i >= nl) break;
-    if (i + 1 == skipA || i + 1 == skipB) continue;
-    vec3 l = L[i];
-    float v = l.x * t + l.y * s + l.z;
-    float m = max(abs(l.x), max(abs(l.y), abs(l.z))) * 2e-6 + 1e-7;
-    if (v < -m) return false;
+bool exLineOk(vec3 l, float t, float s) {
+  float v = l.x * t + l.y * s + l.z;
+  float m = max(abs(l.x), max(abs(l.y), abs(l.z))) * 2e-6 + 1e-7;
+  return !(v < -m);
+}
+bool exOk(vec3 qa, vec3 qb, vec3 L0, vec3 L1, vec3 L2, vec3 L3, int nl, float t, float s, int skipA, int skipB, bool quadOn, float scale) {
+  if (!(skipA == 1 || skipB == 1) && !exLineOk(L0, t, s)) return false;
+  if (!(skipA == 2 || skipB == 2) && !exLineOk(L1, t, s)) return false;
+  if (nl > 2) {
+    if (!(skipA == 3 || skipB == 3) && !exLineOk(L2, t, s)) return false;
+    if (!(skipA == 4 || skipB == 4) && !exLineOk(L3, t, s)) return false;
   }
-  return quadOn || exQuadAt(q, t, s) <= 1e-5 * scale;
+  return quadOn || exQuadAt(qa, qb, t, s) <= 1e-5 * scale;
 }
 
 struct ExExt { bool ok; float t0; float t1; float s1; int tag1; };
@@ -219,11 +251,11 @@ void exTake(inout ExExt e, float t, float s, int tag) {
 // The extremes in t of { F <= 0, every line l.x t + l.y s + l.z >= 0 } (extent in exact.rs).
 // One loop over the candidates (the quadric's own extremes, each line's crossings with it, the
 // corners): each call site is inlined by the GPU's compiler, so there is one of each.
-ExExt exExtent(float q[6], vec3 L[4], int nl) {
+ExExt exExtent(vec3 qa, vec3 qb, vec3 L0, vec3 L1, vec3 L2, vec3 L3, int nl) {
   ExExt e;
   e.ok = false; e.t0 = 0.0; e.t1 = 0.0; e.s1 = 0.0; e.tag1 = 0;
-  float scale = max(1e-30, max(max(abs(q[0]), abs(q[1])), max(max(abs(q[2]), abs(q[3])), max(abs(q[4]), abs(q[5])))));
-  float a = q[0], b = q[1], c = q[2], d = q[3], ee = q[4], f = q[5];
+  float scale = max(1e-30, max(max(abs(qa.x), abs(qa.y)), max(max(abs(qa.z), abs(qb.x)), max(abs(qb.y), abs(qb.z)))));
+  float a = qa.x, b = qa.y, c = qa.z, d = qb.x, ee = qb.y, f = qb.z;
   // c 0: the quadric's extremes (dF/ds = 0); 1..4: line c-1; 5..10: the corners. Each candidate's
   // points looked at in the same loop, one a turn (it: 2 ci + k), so that the test of a point and its
   // taking are each in one place for FXC (two loops, one inside the other, had them twice: 2.2 s
@@ -243,11 +275,11 @@ ExExt exExtent(float q[6], vec3 L[4], int nl) {
         vec3 l;
         bool none = false;
         if (ci == 0) {
-          none = q[1] == 0.0 && q[2] == 0.0;
-          l = vec3(q[1], q[2], q[4]);
+          none = b == 0.0 && c == 0.0;
+          l = vec3(b, c, ee);
         } else {
           none = ci > nl;
-          l = L[min(ci - 1, 3)];
+          l = ci == 1 ? L0 : ci == 2 ? L1 : ci == 3 ? L2 : L3;
           tag = ci - 1 < 2 ? 0 : ci;
           skipA = ci;
         }
@@ -270,7 +302,7 @@ ExExt exExtent(float q[6], vec3 L[4], int nl) {
         int i = pk < 3 ? 0 : pk < 5 ? 1 : 2;
         int j = pk < 3 ? pk + 1 : pk < 5 ? pk - 1 : 3;
         if (j < nl) {
-          vec3 l1 = L[i], l2 = L[j];
+          vec3 l1 = i == 0 ? L0 : i == 1 ? L1 : L2, l2 = j == 1 ? L1 : j == 2 ? L2 : L3;
           float det = l1.x * l2.y - l1.y * l2.x;
           if (!(abs(det) < 1e-6 * (abs(l1.x) + abs(l1.y)) * (abs(l2.x) + abs(l2.y)))) {
             ct0 = (-l1.z * l2.y + l1.y * l2.z) / det;
@@ -286,7 +318,7 @@ ExExt exExtent(float q[6], vec3 L[4], int nl) {
     }
     if (k >= cn) continue;
     float t = k == 0 ? ct0 : ct1, s = k == 0 ? cs0 : cs1;
-    if (exOk(q, L, nl, t, s, skipA, skipB, quadOn, scale)) exTake(e, t, s, tag);
+    if (exOk(qa, qb, L0, L1, L2, L3, nl, t, s, skipA, skipB, quadOn, scale)) exTake(e, t, s, tag);
   }
   return e;
 }
@@ -346,27 +378,28 @@ ExSpan exSpanStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 o, vec3
         floorReal = false;
       } else if (pk > 0) break;
     }
-    float q[6];
-    vec3 L[4];
+    vec3 qa, qb, L2, L3;
     int nl = 4;
-    L[0] = S0; L[1] = S1;
     if (kind == 0) {
-      q = float[6](dot(dp, dp), -dot(dp, vp), dot(vp, vp), dot(dp, wp), -dot(vp, wp), dot(wp, wp) - r * r);
-      L[2] = vec3(dz, -vz, wz - zlo);
-      L[3] = vec3(-dz, vz, zhi - wz);
+      qa = vec3(dot(dp, dp), -dot(dp, vp), dot(vp, vp));
+      qb = vec3(dot(dp, wp), -dot(vp, wp), dot(wp, wp) - r * r);
+      L2 = vec3(dz, -vz, wz - zlo);
+      L3 = vec3(-dz, vz, zhi - wz);
     } else if (kind == 1) {
       vec3 wc = w - A * br;
-      q = float[6](1.0, -dot(d, V), dot(V, V), dot(d, wc), -dot(V, wc), dot(wc, wc) - br * br);
+      qa = vec3(1.0, -dot(d, V), dot(V, V));
+      qb = vec3(dot(d, wc), -dot(V, wc), dot(wc, wc) - br * br);
       nl = 2;
-      L[2] = vec3(0.0); L[3] = vec3(0.0);
+      L2 = vec3(0.0); L3 = vec3(0.0);
     } else {
       float k2 = cone * cone;
       float cz = wz - cn.x;
-      q = float[6](dot(dp, dp) - k2 * dz * dz, -dot(dp, vp) + k2 * dz * vz, dot(vp, vp) - k2 * vz * vz, dot(dp, wp) - k2 * dz * cz, -dot(vp, wp) + k2 * vz * cz, dot(wp, wp) - k2 * cz * cz);
-      L[2] = vec3(dz, -vz, wz - zlo);
-      L[3] = vec3(-dz, vz, zhi - wz);
+      qa = vec3(dot(dp, dp) - k2 * dz * dz, -dot(dp, vp) + k2 * dz * vz, dot(vp, vp) - k2 * vz * vz);
+      qb = vec3(dot(dp, wp) - k2 * dz * cz, -dot(vp, wp) + k2 * vz * cz, dot(wp, wp) - k2 * cz * cz);
+      L2 = vec3(dz, -vz, wz - zlo);
+      L3 = vec3(-dz, vz, zhi - wz);
     }
-    ExExt e = exExtent(q, L, nl);
+    ExExt e = exExtent(qa, qb, S0, S1, L2, L3, nl);
     if (!e.ok) continue;
     lo = min(lo, e.t0);
     vec3 qp = w + d * e.t1 - V * e.s1;
@@ -407,17 +440,24 @@ float exSdBox(vec2 p, vec2 c, vec2 h) {
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
 }
 
-float exSdPoly(vec2 p, vec2 v[6], int n) {
+// (an edge of a polygon, a to b: the distance to it taken into d, inside cleared where p is
+// outside it)
+void exSdEdge(vec2 p, vec2 a, vec2 b, inout float d, inout bool inside) {
+  vec2 e = b - a, w = p - a;
+  float h = clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+  d = min(d, length(w - e * h));
+  if (e.x * w.y - e.y * w.x < 0.0) inside = false;
+}
+// (its n corners (3 to 6) as six vectors, the edges in order: no array indexed by a variable)
+float exSdPoly(vec2 p, vec2 v0, vec2 v1, vec2 v2, vec2 v3, vec2 v4, vec2 v5, int n) {
   float d = EX_INF;
   bool inside = true;
-  for (int i = 0; i < 6; i++) {
-    if (i >= n) break;
-    vec2 a = v[i], b = v[i + 1 < n ? i + 1 : 0];
-    vec2 e = b - a, w = p - a;
-    float h = clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
-    d = min(d, length(w - e * h));
-    if (e.x * w.y - e.y * w.x < 0.0) inside = false;
-  }
+  exSdEdge(p, v0, v1, d, inside);
+  exSdEdge(p, v1, v2, d, inside);
+  exSdEdge(p, v2, n > 3 ? v3 : v0, d, inside);
+  if (n > 3) exSdEdge(p, v3, n > 4 ? v4 : v0, d, inside);
+  if (n > 4) exSdEdge(p, v4, n > 5 ? v5 : v0, d, inside);
+  if (n > 5) exSdEdge(p, v5, v0, d, inside);
   return inside ? -d : d;
 }
 
@@ -431,8 +471,7 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
   // (the profile: a disc (a ball's), and a polygon of n corners or a box; each measured in one place,
   // the GPU's compiler inlining every call)
   float disc = EX_INF;
-  vec2 v[6];
-  for (int i = 0; i < 6; i++) v[i] = vec2(0.0);
+  vec2 v0 = vec2(0.0), v1 = vec2(0.0), v2 = vec2(0.0), v3 = vec2(0.0), v4 = vec2(0.0), v5 = vec2(0.0);
   int n = 0;
   vec2 bc = vec2(0.0, 0.5 * len), bh = vec2(R, 0.5 * len);
   if (tool.w > 0.0) {
@@ -440,12 +479,12 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
     vec3 c = exConeAt(tool);
     if (len <= c.y) return disc;
     float w0 = tool.z * (c.y - c.x), top = min(c.z, len), w1 = tool.z * (top - c.x);
-    v[0] = vec2(-w0, c.y); v[1] = vec2(w0, c.y); v[2] = vec2(w1, top);
+    v0 = vec2(-w0, c.y); v1 = vec2(w0, c.y); v2 = vec2(w1, top);
     if (len > c.z) {
-      v[3] = vec2(R, len); v[4] = vec2(-R, len); v[5] = vec2(-w1, top);
+      v3 = vec2(R, len); v4 = vec2(-R, len); v5 = vec2(-w1, top);
       n = 6;
     } else {
-      v[3] = vec2(-w1, top);
+      v3 = vec2(-w1, top);
       n = 4;
     }
   } else if (tool.y > 0.5) {
@@ -457,14 +496,14 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
     float zc = R / tool.z;
     if (len <= zc) {
       float w = tool.z * len;
-      v[1] = vec2(w, len); v[2] = vec2(-w, len);
+      v1 = vec2(w, len); v2 = vec2(-w, len);
       n = 3;
     } else {
-      v[1] = vec2(R, zc); v[2] = vec2(R, len); v[3] = vec2(-R, len); v[4] = vec2(-R, zc);
+      v1 = vec2(R, zc); v2 = vec2(R, len); v3 = vec2(-R, len); v4 = vec2(-R, zc);
       n = 5;
     }
   }
-  return min(disc, n > 0 ? exSdPoly(vec2(r, z), v, n) : exSdBox(vec2(r, z), bc, bh));
+  return min(disc, n > 0 ? exSdPoly(vec2(r, z), v0, v1, v2, v3, v4, v5, n) : exSdBox(vec2(r, z), bc, bh));
 }
 
 // Whether a s² + b s + c <= 0 somewhere in [lo, hi].
@@ -750,22 +789,19 @@ float exLeftAt(vec3 p) {
   // (the nearest point, and its triangles' normals' sum: one triangle's, on a sharp edge, said a
   // point outside was inside)
   vec3 at = vec3(0.0), sum = vec3(0.0);
-  int stack[48];
-  int sp = 0;
-  stack[sp++] = 0;
+  int ni = 0;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0) break;
-    int ni = stack[--sp];
+    if (ni < 0) break;
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
+    int skip = int(exFetch(exPartSkip, ni).x);
     vec3 q = clamp(p, N0.xyz, N1.xyz);
     float same = 4e-6 + 2e-6 * best;
-    if (length(q - p) > best + same) continue;
+    if (length(q - p) > best + same) { ni = skip; continue; }
     int first = int(N0.w), count = int(N1.w);
-    if (count == 0) {
-      if (sp < 46) { stack[sp++] = first; stack[sp++] = first + 1; }
-      continue;
-    }
+    // (the second child's subtree first, then the first's)
+    if (count == 0) { ni = first + 1; continue; }
+    ni = skip;
     for (int k = 0; k < 4; k++) {
       if (k >= count) break;
       int ti = first + k;
@@ -795,20 +831,16 @@ float exLeftAt(vec3 p) {
 
 // Whether the part is under or over p (its outline from above holds it).
 bool exOverPart(vec2 p) {
-  int stack[48];
-  int sp = 0;
-  stack[sp++] = 0;
+  int ni = 0;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0) break;
-    int ni = stack[--sp];
+    if (ni < 0) break;
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
-    if (any(lessThan(p, N0.xy)) || any(greaterThan(p, N1.xy))) continue;
+    int skip = int(exFetch(exPartSkip, ni).x);
+    if (any(lessThan(p, N0.xy)) || any(greaterThan(p, N1.xy))) { ni = skip; continue; }
     int first = int(N0.w), count = int(N1.w);
-    if (count == 0) {
-      if (sp < 46) { stack[sp++] = first; stack[sp++] = first + 1; }
-      continue;
-    }
+    if (count == 0) { ni = first + 1; continue; }
+    ni = skip;
     for (int k = 0; k < 4; k++) {
       if (k >= count) break;
       int ti = first + k;
@@ -978,6 +1010,10 @@ void exactCast() {
   // (by the camera's axes in the stock's frame, worked out in double precision on the page: an
   // inverse matrix in 32 bits here moved the ray some thousandths of a pixel)
   vec3 d = normalize(exRayF + ndc.x * exRayX + ndc.y * exRayY);
+  if (exOrtho > 0.5) {
+    o = exCam + ndc.x * exRayX + ndc.y * exRayY;
+    d = normalize(exRayF);
+  }
   // (counted from the ray's point nearest the stock's middle: small numbers)
   float tb = dot(exMid - o, d);
   o = o + d * tb;
@@ -1164,7 +1200,11 @@ void exactCast() {
     lk = first;
     lend = first + count;
   }
-  exOver = exWork > exWorkEnd;
+  // (out of the bar is the ray's end, whatever its work: a ray whose last stretch took it past
+  // its budget and out of the bar kept as stopped was resumed from beyond the bar, where nothing
+  // holds its point, and drawn as the stock there: a silhouette's pixel the stock in one cast and
+  // the background in the same cast with no budget)
+  exOver = exWork > exWorkEnd && !gone;
 #else
   for (int it = 0; it < exMaxSteps + 1; it++) {
     if (!mid) {
@@ -1306,6 +1346,134 @@ void exactCast() {
  *  frame. `data`: simExact's result. `opColor(tag)`: an operation's [r, g, b] (0: uncut). */
 /** A target the cast draws into: its colour, its hit points, their normals and colours before
  *  lighting (all float), and its depth. */
+/** (Mar, 2026-12-17: "a surface roughness estimate similar to material left") The surface finish
+ *  view's bins (mm, the scallop's upper ends; the finish test's grades 5, 4 and 3 are the first
+ *  three) and colours, smooth to rough; past the last, red; uncut (more than FINISH_UNCUT left in the
+ *  valley under it), dark grey. The engine's `surface_finish` measures the same. */
+export const FINISH_BINS = [0.005, 0.01, 0.02, 0.05, 0.1];
+export const FINISH_COLORS = ["#2b6cb0", "#14a3c7", "#4caf50", "#e5c22e", "#f08a24", "#d0312d"];
+export const FINISH_UNCUT_COLOR = "#5a5f68";
+export const FINISH_UNCUT = 0.1;
+/** How far round a point its scallop is looked for (mm): at least half a stepover. */
+export const FINISH_WINDOW = 1.0;
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+function finishUniforms(THREE) {
+  return {
+    uFinish: { value: 0 },
+    uFinR: { value: FINISH_WINDOW },
+    uFinN: { value: 12 },
+    uFinUncut: { value: FINISH_UNCUT },
+    uFinBins: { value: [...FINISH_BINS] },
+    uFinCols: { value: FINISH_COLORS.map((c) => new THREE.Vector3(...hexRgb(c))) },
+    uFinUncutCol: { value: new THREE.Vector3(...hexRgb(FINISH_UNCUT_COLOR)) },
+    uLeftLo: { value: 0 },
+    uLeftHi: { value: 0.5 },
+  };
+}
+// The surface finish of a shown pixel (the quad's): its material left (kept in its point's w)
+// goes from about 0 in a pass's valley to the cusp between two passes. Along four lines through it
+// 45 degrees apart on the screen (at least uFinN samples each way, one every 4 pixels, up to 48,
+// out to uFinR mm however close the view, 512 pixels at most), on its own surface (normals within
+// 60 degrees), a sample's prominence is its left less the higher of the lowest values before and
+// after it; the scallop is the greatest. A step to rest material the tool could not reach (a
+// fillet, the end of the op) is monotone: no scallop. Samples with more than 0.5 mm left are
+// plateaus, never valleys. Uncut: the valley under the pixel has more than uFinUncut left. Lit as
+// the cast lit its material-left colour. The same as surface_finish.rs measure_site.
+const FINISH_GLSL = `uniform highp sampler2D tNrm;
+uniform int uFinish;
+uniform float uFinR;
+uniform int uFinN;
+uniform float uFinUncut;
+uniform float uFinBins[5];
+uniform vec3 uFinCols[6];
+uniform vec3 uFinUncutCol;
+uniform float uLeftLo;
+uniform float uLeftHi;
+float exFinLeft(float w) {
+  float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2.0;
+  return (w - base) * 512.0;
+}
+vec3 exFinRamp(float t) {
+  t = clamp(t, 0.0, 1.0);
+  vec3 s0 = vec3(40.0, 60.0, 200.0) / 255.0, s1 = vec3(30.0, 190.0, 210.0) / 255.0, s2 = vec3(240.0, 210.0, 40.0) / 255.0, s3 = vec3(210.0, 40.0, 40.0) / 255.0;
+  float f = t * 3.0;
+  if (f < 1.0) return mix(s0, s1, f);
+  if (f < 2.0) return mix(s1, s2, f - 1.0);
+  return mix(s2, s3, f - 2.0);
+}
+vec2 exFinScreen(vec3 x) {
+  vec4 c = uMVP * vec4(x, 1.0);
+  return (c.xy / c.w * 0.5 + 0.5) * vec2(textureSize(tPos, 0));
+}
+// (-1: not on the part, its own colour kept; else the scallop, mm; 1e3: uncut)
+float exFinishAt(ivec2 src, vec4 at) {
+  float d0 = exFinLeft(at.w);
+  if (d0 >= 14.125) return -1.0;
+  vec3 n0 = texelFetch(tNrm, src, 0).xyz;
+  vec2 s0 = exFinScreen(at.xyz);
+  float rpx = max(max(length(exFinScreen(at.xyz + vec3(uFinR, 0.0, 0.0)) - s0), length(exFinScreen(at.xyz + vec3(0.0, uFinR, 0.0)) - s0)), length(exFinScreen(at.xyz + vec3(0.0, 0.0, uFinR)) - s0));
+  rpx = clamp(rpx, 1.0, 512.0);
+  int nS = int(clamp(ceil(rpx / 4.0), float(uFinN), 48.0));
+  ivec2 lim = textureSize(tPos, 0) - 1;
+  // (the site itself sits at its place in each line; more than 0.5 mm left is a plateau, never a
+  // valley; -0.02: the simulation's tolerance, an overcut's depth is not a scallop)
+  float dc = clamp(d0, -0.02, 0.5);
+  float scallop = 0.0, base = 1e9;
+  float ln[97];
+  float sf[97];
+  for (int k = 0; k < 4; k++) {
+    vec2 dir = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(0.0, 1.0) : k == 2 ? vec2(0.70710678, 0.70710678) : vec2(0.70710678, -0.70710678);
+    int cnt = 0, ci = 0;
+    // (bounds the compiler cannot know: not unrolled)
+    for (int j = -nS; j <= nS; j++) {
+      if (j == 0) {
+        ci = cnt;
+        ln[cnt++] = dc;
+        continue;
+      }
+      ivec2 q = src + ivec2(round(dir * rpx * float(j) / float(nS)));
+      if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, lim))) continue;
+      vec4 pn = texelFetch(tPos, q, 0);
+      if (pn.w < 0.5 || pn.w > 2.5 || distance(pn.xyz, at.xyz) > uFinR) continue;
+      // (another face's: across an edge)
+      if (dot(texelFetch(tNrm, q, 0).xyz, n0) < 0.5) continue;
+      float dn = exFinLeft(pn.w);
+      // (14.5 and up: not measured, skipped as on the CPU; 14.25: an overcut, a valley at -0.02 as the
+      // CPU's -tol; else more than 0.5 mm left is a plateau. The centre pixel: overcut or unmeasured
+      // is already returned -1 above, its own colour kept)
+      if (dn >= 14.5) continue;
+      ln[cnt++] = dn >= 14.125 ? -0.02 : clamp(dn, -0.02, 0.5);
+    }
+    // (a sample's prominence: its height over the higher of the lowest values before and after it;
+    // a cusp between two valleys has its height over the higher valley, a step to rest material none)
+    float m = 1e9;
+    for (int i = cnt - 1; i >= 0; i--) {
+      m = min(m, ln[i]);
+      sf[i] = m;
+    }
+    m = 1e9;
+    for (int i = 0; i < cnt; i++) {
+      m = min(m, ln[i]);
+      float fl = max(m, sf[i]);
+      scallop = max(scallop, ln[i] - fl);
+      if (i == ci) base = min(base, fl);
+    }
+  }
+  // (the valley under the site higher than uFinUncut: rest material or all stock, uncut)
+  return base > uFinUncut ? 1e3 : scallop;
+}
+vec3 exFinishColor(ivec2 src, vec4 at, vec3 lit) {
+  float h = exFinishAt(src, at);
+  if (h < 0.0) return lit;
+  vec3 c = uFinCols[5];
+  if (h >= 999.0) c = uFinUncutCol;
+  else for (int i = 4; i >= 0; i--) if (h <= uFinBins[i]) c = uFinCols[i];
+  // (lit as the cast lit the material-left colour it drew here)
+  vec3 L = vec3(0.2126, 0.7152, 0.0722);
+  float shade = clamp(dot(lit, L) / max(1e-3, dot(exFinRamp((exFinLeft(at.w) - uLeftLo) / max(1e-6, uLeftHi - uLeftLo)), L)), 0.1, 1.6);
+  return c * shade;
+}`;
+
 export function castTarget(THREE, w, h) {
   const rt = new THREE.WebGLMultipleRenderTargets(w, h, 3, { type: THREE.FloatType, depthTexture: new THREE.DepthTexture(w, h) });
   for (const t of rt.texture) t.type = THREE.FloatType;
@@ -1393,7 +1561,7 @@ export class ExactStock {
     // (the part, for material left: its triangles and the hierarchy over them)
     const pn = data.part_nodes ? floats(data.part_nodes) : new Float32Array(8);
     const pt = data.part_tris ? floats(data.part_tris) : new Float32Array(12);
-    this.partTextures = [dataTexture(THREE, pn), dataTexture(THREE, pt)];
+    this.partTextures = [dataTexture(THREE, pn), dataTexture(THREE, pt), dataTexture(THREE, partSkips(pn))];
     const partCount = pt.length / 12;
     const u = (this.uniforms = {
       exLeftMode: { value: 0 },
@@ -1404,6 +1572,7 @@ export class ExactStock {
       exOvercut: { value: overcut.mm },
       exPartNodes: { value: this.partTextures[0] },
       exPartTris: { value: this.partTextures[1] },
+      exPartSkip: { value: this.partTextures[2] },
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
       exPartSign: { value: data.part_sign ?? 1 },
       exPartCount: { value: data.part_x ? partCount : 0 },
@@ -1411,6 +1580,7 @@ export class ExactStock {
       exRayX: { value: new THREE.Vector3(1, 0, 0) },
       exRayY: { value: new THREE.Vector3(0, 1, 0) },
       exNear: { value: 0.1 },
+      exOrtho: { value: 0 },
       exReuse: { value: 0 },
       exIdentity: { value: 0 },
       exBgMask: { value: null },
@@ -1583,7 +1753,7 @@ void main() {
     // the exact view, once drawn whole, in the main scene: its colour and depth as drawn
     this.quadMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      uniforms: { tColor: { value: null }, tPos: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uFill: { value: 4 } },
+      uniforms: { tColor: { value: null }, tPos: { value: null }, tNrm: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uFill: { value: 4 }, ...finishUniforms(THREE) },
       vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
       // (its depth where its points are in the view it was drawn for)
       fragmentShader: `uniform sampler2D tColor;
@@ -1592,6 +1762,7 @@ uniform mat4 uMVP;
 uniform vec2 uScale;
 uniform vec2 uSize;
 uniform int uFill;
+${FINISH_GLSL}
 layout(location = 0) out highp vec4 pcOut;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy * uScale);
@@ -1618,6 +1789,7 @@ void main() {
   vec4 clip = uMVP * vec4(at.xyz, 1.0);
   float z = clamp(0.5 * clip.z / clip.w + 0.5, 0.0, 0.999999);
   vec4 c = texelFetch(tColor, src, 0);
+  if (uFinish == 1) c.rgb = exFinishColor(src, at, c.rgb);
   pcOut = linearToOutputTexel(vec4(c.rgb, 1.0));
   gl_FragDepth = z;
 }`,
@@ -1643,6 +1815,7 @@ void main() {
         u.exRayY.value.set(ay[0], ay[1], ay[2]).multiplyScalar(1 / pm[5]);
         u.exRayF.value.set(-az[0] + (pm[8] / pm[0]) * ax[0] + (pm[9] / pm[5]) * ay[0], -az[1] + (pm[8] / pm[0]) * ax[1] + (pm[9] / pm[5]) * ay[1], -az[2] + (pm[8] / pm[0]) * ax[2] + (pm[9] / pm[5]) * ay[2]);
         u.exNear.value = camera.near;
+        u.exOrtho.value = camera.isOrthographicCamera ? 1 : 0;
       }
       u.exCam.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inv.copy(mesh.matrixWorld).invert());
       inv.copy(mvp).invert();
@@ -2192,6 +2365,9 @@ void main() {
       u.exGridOn.value = 0;
       u.exIdentity.value = 0;
       u.exResume.value = 1;
+      // (globalThis.__marcam.exactResumeWork, for the tests: the resumed draws' budget apart, 0 none)
+      const wmWas = u.exWorkMax.value;
+      if (globalThis.__marcam?.exactResumeWork != null) u.exWorkMax.value = globalThis.__marcam.exactResumeWork;
       u.exResumeState.value = this.resumeSrc.texture[0];
       u.exResumeNrm.value = this.resumeSrc.texture[2];
       u.exResumePos.value = this.resumeSrc.texture[1];
@@ -2217,6 +2393,7 @@ void main() {
       r.at = r.tiles.length;
       rt.scissorTest = false;
       u.exResume.value = 0;
+      u.exWorkMax.value = wmWas;
       [u.exReuse.value, u.exGridOn.value, u.exIdentity.value] = was;
       // (the next round looked for in the same batch)
       r.phase = "start";
@@ -2285,7 +2462,10 @@ void main() {
 
   /** A draw's work for each ray (`base`, 0: no end) as the GPU bears it now: see DRAW_HI. */
   scaled(base) {
-    return base > 0 ? Math.max(1, Math.round(base * (this.workScale ?? WORK_START))) : base;
+    // (globalThis.__marcam.exactWorkScale, for the tests: the scale held, the same rays stopped at the
+    // same places whatever the GPU's speed)
+    const k = globalThis.__marcam?.exactWorkScale ?? this.workScale ?? WORK_START;
+    return base > 0 ? Math.max(1, Math.round(base * k)) : base;
   }
 
   /** Whether the GPU is done with the last batch put on it (polled, never waited for). There is
@@ -2888,6 +3068,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.prev = { rt, cut, pose, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
     u.tColor.value = colorOf(rt);
     u.tPos.value = rt.texture[1];
+    u.tNrm.value = rt.texture[2];
     u.uMVP.value.copy(this.prev.mvp);
     u.uScale.value.set(rt.width / size.x, rt.height / size.y);
     u.uSize.value.set(size.x, size.y);
@@ -2932,8 +3113,21 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     }
   }
 
+  /** (Mar, 2026-12-17) Coloured by the surface finish (true): the scallop the toolpaths leave,
+   *  worked out as the picture is shown from the material left its pixels carry (see
+   *  FINISH_GLSL); the cast itself as for material left (setLeft(true) with it). */
+  setFinish(on) {
+    const u = this.quadMat.uniforms;
+    u.uFinish.value = on ? 1 : 0;
+    u.uLeftLo.value = this.uniforms.exLeftLo.value;
+    u.uLeftHi.value = this.uniforms.exLeftHi.value;
+  }
+
   /** The material-left ramp's extents (mm): blue at `lo`, red at `hi`. */
   setLeftRange(lo, hi) {
+    // (the surface finish lights its colours as the cast lit these)
+    this.quadMat.uniforms.uLeftLo.value = lo;
+    this.quadMat.uniforms.uLeftHi.value = hi;
     const u = this.uniforms;
     if (u.exOvercut.value !== overcut.mm) {
       u.exOvercut.value = overcut.mm;

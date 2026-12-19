@@ -377,10 +377,44 @@ pub fn rotary_pocket(
         ae: (op.stepover * d).clamp(0.02 * d, d),
         climb,
         helix: if op.helix { 0.75 * r_tool } else { 0.0 },
+        trochoidal: false,
     };
     let first = b.moves.len();
     let mut report = PocketReport::default();
-    let a_mid = a0 + 0.5 * a_span;
+    // (survey item 17) the seam, a full turn's join, where the part stands highest: half a turn
+    // from the middle of the unrolled level
+    let a_mid = if full && op.seam == "part" {
+        let ins: Vec<usize> = (0..nx)
+            .filter(|&i| {
+                let x = xa(i, 0).0;
+                x >= x0 - 1e-9 && x <= x1 + 1e-9
+            })
+            .collect();
+        // each angle's part, its lowest over the cells a tool's width round it
+        let w = ((r_tool / (espan.to_radians() * r_max) * (na - 1) as f64).ceil() as usize).max(1);
+        let col = |j: usize| -> f64 { ins.iter().map(|&i| part[j * nx + i]).sum::<f64>() };
+        let sums: Vec<f64> = (0..na - 1).map(col).collect();
+        let n = sums.len();
+        // (a rib narrower than the tool: every window then has the same lowest, the pockets'
+        // floor beside it; the ties go to the rib's middle, the most part over three tools'
+        // widths round it, so the band the seam leaves sits on the rib, not on a pocket's side)
+        let score = |j: usize| {
+            let low = (0..=2 * w)
+                .map(|k| sums[(j + n + k - w) % n])
+                .fold(f64::INFINITY, f64::min);
+            let wide: f64 = (0..=6 * w).map(|k| sums[(j + 2 * n + k - 3 * w) % n]).sum();
+            (low, wide)
+        };
+        let best = (0..n)
+            .max_by(|&p, &q| {
+                let (sp, sq) = (score(p), score(q));
+                sp.0.total_cmp(&sq.0).then(sp.1.total_cmp(&sq.1))
+            })
+            .unwrap_or(0);
+        xa(0, best).1 + 180.0
+    } else {
+        a0 + 0.5 * a_span
+    };
     b.comment("--- rotary pocket (adaptive, 4-axis simultaneous) ---");
     let lv = levels(r_max, floor, op.step_down);
     let mut above = r_max;

@@ -66,6 +66,32 @@ pub struct MeshCheck {
 }
 
 impl MeshCheck {
+    /// The sign that turns the faces' winding normals outward (-1: the mesh is wound inside out).
+    pub fn out_sign(&self) -> f64 {
+        if self.volume < 0.0 {
+            -1.0
+        } else {
+            1.0
+        }
+    }
+
+    /// [`Self::out_sign`] where every face is wound the same way, else 0: a face's normal says
+    /// nothing of its side then (a reversed patch reads inside out), so nothing may be let
+    /// through on it ([`crate::strategy::Beside::out`]).
+    pub fn faces_out(&self) -> f64 {
+        if self.flipped_edges > 0 {
+            0.0
+        } else {
+            self.out_sign()
+        }
+    }
+
+    /// Whether the mesh is inside out, open or inconsistently wound: what to warn of before
+    /// reading "outside" by a face's normal (a planned pick, `check-picks`).
+    pub fn unsound(&self) -> bool {
+        !self.sound() || self.volume < 0.0
+    }
+
     /// Whether "outside" can be told by the nearest face's normal.
     pub fn sound(&self) -> bool {
         self.open_edges == 0 && self.flipped_edges == 0 && self.volume != 0.0
