@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fix: a rotary flowline's progress wheel no longer goes back at its shank check (2026-12-19)
+
+- Since the shank reach check (2026-12-18) the wheel of a rotary flowline filled to nearly full over
+  its passes and then began again from empty for the check ("shank reach" was told from 0 to 1000 of the
+  operation), so `long_steps_of_a_plan_tell_how_far_they_have_got` failed with "back from 976 to 0".
+  The flowline's own work now stands for the first 800 per mille of the operation (its surface to 280,
+  its passes to 800; over both sides, all the sides' surfaces first, then all their passes) and the check for the last 200 (the stock cut to 830, its moves tested to 900, the
+  path made again to 1000), so a step never goes back. The plan, its toolpaths and the page are
+  unchanged.
+
 ### Fix: the Part pane's turn buttons turn the part again (2026-12-19)
 
 - X, Y and Z -90° and +90° in the Part pane did nothing since v9.12.0, when the setups could be dragged

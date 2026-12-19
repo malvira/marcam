@@ -80,11 +80,26 @@ min_radius = 0.0
 feed = 500.0
 plunge_feed = 60.0
 
+[[setups.operations]]
+id = "op3"
+type = "rotary_flowline"
+tool = 1
+x_range = [-30.0, 0.0]
+sides = "both"
+stepover_mm = 1.0
+sample_mm = 0.5
+wall_height = 1.0
+span = "floor"
+tolerance = 0.01
+min_radius = 0.0
+feed = 500.0
+plunge_feed = 60.0
+
 [[setups.outputs]]
 name = "hub"
 title = "hub"
 reset_a = false
-operations = ["op1", "op2"]
+operations = ["op1", "op2", "op3"]
 "#;
 
 static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -151,8 +166,17 @@ fn long_steps_of_a_plan_tell_how_far_they_have_got() {
         .map(|s| s.2)
         .collect::<Vec<_>>();
     assert!(
-        surface.first() == Some(&0) && surface.len() >= 10 && surface.iter().all(|&a| a <= 350),
+        surface.first() == Some(&0) && surface.len() >= 10 && surface.iter().all(|&a| a <= 280),
         "the flowline's surface sampled, within its share: {surface:?}"
+    );
+    // (the flowline over both sides: its surfaces, then its passes, from the start, never back)
+    let both: Vec<_> = steps.iter().filter(|s| s.0.contains("[op 3/3]")).collect();
+    for name in ["surface", "passes"] {
+        assert!(both.iter().any(|s| s.1 == name), "{name} told over both sides");
+    }
+    assert!(
+        both.iter().filter(|s| s.1 == "surface").all(|s| s.2 <= 280),
+        "both sides' surfaces within their share: {both:?}"
     );
     // (once the plan is over: its steps no more, a simulation's work only)
     marcam::simulate_job(&job, &tps, mesh.as_ref(), 0.4, 90, 0.1).unwrap();

@@ -268,7 +268,7 @@ pub fn keep_shank_clear(
     };
     // (in batches, so that the plan's progress is told between them)
     let mut flagged: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    crate::step_span(Some((100, 300)));
+    crate::step_span(Some((830, 900)));
     let batch = (todo.len() / 20).max(512);
     for (bi, chunk) in todo.chunks(batch).enumerate() {
         crate::phase_step("shank reach", bi * batch, todo.len());
@@ -304,7 +304,7 @@ pub fn keep_shank_clear(
         t: [p.t[0], p.t[1], safe_r],
         a: p.a,
     };
-    crate::step_span(Some((300, 1000)));
+    crate::step_span(Some((900, 1000)));
     for (k, m) in moves.iter().enumerate() {
         crate::phase_step("shank reach", k, moves.len());
         let after_left_out = left_out_end.take();

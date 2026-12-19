@@ -21,6 +21,13 @@ pub const SEARCH_DEG: f64 = 0.5;
 /// The most a channel's middle moves round from one X sample to the next (degrees).
 const MAX_SHIFT: f64 = 15.0;
 
+/// Where the flowline's own planning ends in the operation's progress (per mille): the shank
+/// reach check that follows (`flowline_reach`, `lib.rs`) tells the last fifth, so the wheel never
+/// goes back.
+const PLAN_END: usize = 800;
+/// Where its surface sampling ends (per mille), all sides' together.
+const SURFACE_END: usize = 280;
+
 /// One channel: at each X sample it is in, its angular extent `[lo, hi]` (degrees,
 /// unwrapped so that hi > lo and successive samples join up).
 #[derive(Debug, Clone)]
@@ -225,8 +232,8 @@ pub fn rotary_flowline(
         sampled.set(k + 1);
         cl(x, a)
     };
-    // (about a third of the operation on the small impeller)
-    crate::step_span(Some((0, 350)));
+    // (about a third of the flowline's own share on the small impeller)
+    crate::step_span(Some((0, SURFACE_END)));
     // (on every core: the rows asked ahead, see crate::prefetch)
     let rows = crate::prefetch::ahead(&xs, |&x| {
         (0..per_row).for_each(|k| {
@@ -421,7 +428,7 @@ pub fn rotary_flowline(
         Default::default()
     };
     // (the passes, the rest of it: told channel by channel, pass by pass)
-    crate::step_span(Some((350, 1000)));
+    crate::step_span(Some((SURFACE_END, PLAN_END)));
     crate::prefetch::using(ahead, || {
         for (ci, c) in chans.iter().enumerate() {
             if crate::budget::over() {
@@ -480,6 +487,7 @@ pub fn rotary_flowline(
             b.rapid_r(safe_r);
         }
     });
+    crate::step_span(None);
     if (sel.is_some() || rest.is_some()) && b.moves.len() == first && !crate::budget::over() {
         b.warnings.push(if sel.is_some() {
             NOT_ON_PICKS.into()
@@ -1449,10 +1457,11 @@ pub fn rotary_flowline_sides(
     // find where their passes meet
     let mut scans: Vec<(Vec<Vec<f64>>, Vec<Channel>)> = Vec::with_capacity(sides);
     for i in 0..ys.len() {
-        let (share, base) = (1000 / sides, 1000 * i / sides);
+        // (all the sides' surfaces first, to 280, each its share)
+        let (share, base) = (SURFACE_END / sides, SURFACE_END * i / sides);
         let side = side_of(i);
         // (the search's drops, once; between two about as high, between them)
-        crate::step_span(Some((base, base + share / 6)));
+        crate::step_span(Some((base, base + share)));
         let rows: Vec<Vec<f64>> = xs
             .iter()
             .enumerate()
@@ -1558,9 +1567,11 @@ pub fn rotary_flowline_sides(
         })
         .collect();
     for (si, (&sign, (_, chans))) in signs.iter().zip(&scans).enumerate() {
-        let (share, base) = (1000 / sides, 1000 * si / sides);
+        // (then all the sides' passes, 280 to PLAN_END, each its share)
+        let share = (PLAN_END - SURFACE_END) / sides;
+        let base = SURFACE_END + (PLAN_END - SURFACE_END) * si / sides;
         let side = side_of(si);
-        crate::step_span(Some((base + share / 6, base + share)));
+        crate::step_span(Some((base, base + share)));
         for (ci, c) in chans.iter().enumerate() {
             if crate::budget::over() {
                 break;

@@ -537,7 +537,7 @@ fn flowline_shank_clear(
             return;
         }
     }
-    step_span(Some((0, 100)));
+    step_span(Some((800, 830)));
     let mut stock = check_stock(job, prior, &b.moves[..first], grid);
     let bar = (job.stock.radius, -len, 0.0);
     let mk = |moves: Vec<Move>| bar_toolpath(job, &moves);
