@@ -75,8 +75,8 @@ sh scripts/check.sh --fast
 - the web app's JS unit tests (with SolidCraft parts' `solidcraft.test.mjs`, its module half skipped
   where `web/pkg/marcam_sc.wasm` is not built);
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
-- `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both
-  ways, File > Save and an operation's picking started while a plan holds its worker:
+- `usereye.mjs --fast` (the core path as a person drives it, with a Z +90° turn of the part, and a
+  tool added from the library both ways, File > Save and an operation's picking started while a plan holds its worker:
   `?testPlanBusyMs=N` makes each plan hold it N ms longer), and the sections in its `IN_FAST`: "the
   warnings and errors bar" (`tests/fixtures/near_miss.marcam.toml` clean, "0 issues";
   `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a

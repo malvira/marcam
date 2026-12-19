@@ -785,6 +785,22 @@ try {
   res = await typed("partPane", "#ptRZ", "90");
   check("setup 1: an angle typed (Z 90) stays and turns the part", res.ok, res.why);
   await clean("setup 1 placed");
+  // (the fast gate too: the Part pane's turn buttons did nothing for a day, the setups' reorder function took the name of the one that turns the part, and only the full run saw it)
+  {
+    const sizeNow = () => read(`(async () => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); const [lo, hi] = (await M.engine('meshTriangles', d, { setup: M.state.tree.setup }, M.state.mesh)).result.bounds; return [0, 1].map((i) => hi[i] - lo[i]); })()`);
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    const w0 = await sizeNow();
+    await click(".part-presets button", "^Z \\+90°$");
+    await settled();
+    const w1 = await sizeNow();
+    check("the part pane's Z +90° turns the part (its X and Y sizes swap)", Math.abs(w1[0] - w0[1]) < 0.05 && Math.abs(w1[1] - w0[0]) < 0.05 && Math.abs(w0[0] - w0[1]) > 0.05, `${w0.map((v) => v.toFixed(2))} -> ${w1.map((v) => v.toFixed(2))}`);
+    await read("document.activeElement?.blur?.(); true");
+    await key("z", 2);
+    await settled();
+    const w2 = await sizeNow();
+    check("the part pane's Z +90° turn: Ctrl+Z takes the turn back", Math.abs(w2[0] - w0[0]) < 0.05 && Math.abs(w2[1] - w0[1]) < 0.05, `${w2.map((v) => v.toFixed(2))} vs ${w0.map((v) => v.toFixed(2))}`);
+  }
   if (!FAST) {
   // ---------------------------------------------------------------- the part's presets (vise)
   // (Mar: preset buttons) the knob in the vise: Center XY puts its middle at the block's, Top

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fix: the Part pane's turn buttons turn the part again (2026-12-19)
+
+- X, Y and Z -90° and +90° in the Part pane did nothing since v9.12.0, when the setups could be dragged
+  into a new order (67400904): the function that moves a setup in the tree took the name of the one
+  that turns the part about an axis, so the buttons called the reorder with the wrong arguments and
+  nothing changed. It returned a Promise, which is truthy, so each press also committed an unchanged
+  project: an empty undo entry. The reorder is now `reorderSetup`, and the turn works as before. The
+  core path of usereye (the fast gate too) now turns the part with Z +90° and checks that its X and Y
+  sizes swap and that Ctrl+Z takes the turn back.
+
 ### Fixed: 4-axis feeds never pass the machine's cap (2026-12-19)
 
 - On a Makera Z1 (controller cap F4000) Mar's impeller, a rotary parallel finish with the circular pattern,

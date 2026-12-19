@@ -993,7 +993,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  before" keeps carrying from the setup it did (named now, unless it is still just before).
    *  Refused, nothing changed, when a setup would then carry from one after it (or the first
    *  would carry). Undoable; operations are not touched (their setup is the same one). */
-  async function moveSetup(id, target, after) {
+  async function reorderSetup(id, target, after) {
     const doc = t.doc;
     if (!doc || id === target) return false;
     const from = doc.setups.findIndex((x) => x.id === id);
@@ -3067,7 +3067,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       clearSetupMarks();
       if (!to) return;
       ev.preventDefault();
-      return moveSetup(id, to.id, to.after);
+      return reorderSetup(id, to.id, to.after);
     }
     const row = ev.target.closest?.(".tree-op");
     const id = dragging || ev.dataTransfer.getData("text/plain");
