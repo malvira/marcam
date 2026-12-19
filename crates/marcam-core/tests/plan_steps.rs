@@ -172,7 +172,10 @@ fn long_steps_of_a_plan_tell_how_far_they_have_got() {
     // (the flowline over both sides: its surfaces, then its passes, from the start, never back)
     let both: Vec<_> = steps.iter().filter(|s| s.0.contains("[op 3/3]")).collect();
     for name in ["surface", "passes"] {
-        assert!(both.iter().any(|s| s.1 == name), "{name} told over both sides");
+        assert!(
+            both.iter().any(|s| s.1 == name),
+            "{name} told over both sides"
+        );
     }
     assert!(
         both.iter().filter(|s| s.1 == "surface").all(|s| s.2 <= 280),

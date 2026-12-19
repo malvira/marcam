@@ -83,25 +83,46 @@ fn root_points(mesh: &marcam::Mesh) -> Vec<[f64; 3]> {
 }
 
 /// Feed moves whose tip goes more than `r`, and the mean and worst left on `pts` (the distance
-/// to the nearest ball, capped at 1 mm).
+/// to the nearest ball, capped at 1 mm). A way in is not counted: a feed move straight along
+/// the tool's axis towards the part (against `axis`, which points to the spindle) that starts
+/// where a rapid ended, as a pass comes in from above since 2026-12-18.
 fn measure(tps: &[Toolpath], pts: &[[f64; 3]], r: f64) -> (usize, f64, f64) {
     let mut jumps = 0;
     let mut prev: Option<[f64; 3]> = None;
+    let mut after_rapid = false;
     for mv in tps.iter().flat_map(|t| &t.moves) {
         match mv {
             Move::Pose {
-                tip, feed: Some(_), ..
+                tip,
+                axis,
+                feed: Some(_),
             } => {
                 if let Some(p) = prev {
                     let d = (0..3).map(|i| (tip[i] - p[i]).powi(2)).sum::<f64>().sqrt();
-                    if d > r {
+                    // (the way in: straight into the part along the axis, from a rapid's end)
+                    let dv = [0, 1, 2].map(|i| tip[i] - p[i]);
+                    let cross = [
+                        dv[1] * axis[2] - dv[2] * axis[1],
+                        dv[2] * axis[0] - dv[0] * axis[2],
+                        dv[0] * axis[1] - dv[1] * axis[0],
+                    ];
+                    let straight = cross.iter().map(|c| c * c).sum::<f64>().sqrt() < 1e-6 * d;
+                    let into = (0..3).map(|i| dv[i] * axis[i]).sum::<f64>() < 0.0;
+                    if d > r && !(after_rapid && straight && into) {
                         jumps += 1;
                     }
                 }
                 prev = Some(*tip);
+                after_rapid = false;
             }
-            Move::Pose { tip, .. } => prev = Some(*tip),
-            _ => prev = None,
+            Move::Pose { tip, .. } => {
+                prev = Some(*tip);
+                after_rapid = true;
+            }
+            _ => {
+                prev = None;
+                after_rapid = false;
+            }
         }
     }
     let cs = centres(tps, r, 0.05);
@@ -199,6 +220,10 @@ fn op_impeller_rolling_ball_pencil_along_the_roots() {
     // and 11,030 lines; picked, 0.2252 with no pencil at the foot, 0.2084 with the rolling ball's,
     // 785 and 829 lines)
     assert!(bj <= fj && pbj <= pfj, "jumps {bj} {fj} {pbj} {pfj}");
+    assert!(
+        fj == 0 && bj == 0 && pfj == 0 && pbj == 0,
+        "jumps {fj} {bj} {pfj} {pbj}"
+    );
     assert!(bm <= fm && bw <= fw + 0.002, "{bm} {bw} against {fm} {fw}");
     assert!(
         pbm < pfm && pbw <= pfw + 0.002,

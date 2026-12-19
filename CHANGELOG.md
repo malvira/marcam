@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Test fix: the rolling-ball pencil check no longer counts a pass's way in as a jump (2026-12-19)
+
+- `op_impeller_rolling_ball_pencil_along_the_roots` failed with "jumps 6 6 34 24" since c71b69e8
+  (a rapid down into stock is left out and the pass comes in from the safe radius at the plunge feed).
+  Its "jumps" are feed moves whose tip goes more than 1 mm, meant to catch a pencil that jumps between
+  roots; the ways in are such moves now (24 and 34 of them on the picked blade sides, 6 of 1 mm each
+  unpicked, all straight down the tool's axis at the plunge feed; none before c71b69e8). They are no
+  longer counted; moves that are not along the tool's axis still are, and the other checks (lines,
+  left on the roots, gouge) are as they were. No change to the app. Its side effect, found here: the
+  picked flowline's machining time went from 134 s to 252 s (foot) and 148 s to 319 s (rolling ball),
+  the ways in at 60 mm/min from the safe radius.
+
 ### Fix: a rotary flowline's progress wheel no longer goes back at its shank check (2026-12-19)
 
 - Since the shank reach check (2026-12-18) the wheel of a rotary flowline filled to nearly full over
