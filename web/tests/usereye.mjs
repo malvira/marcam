@@ -14382,7 +14382,10 @@ try {
     await key(" ");
     await sleep(500);
     const p2 = await playing();
-    check("playback operation marks: Space plays and pauses with the pointer off the view (the bar focused)", p1 && !p2, JSON.stringify({ p1, p2 }));
+    // (what the playback was when it failed, for the next full run: full runs of b79392a and e4534b5 had p1 false, p2 true,
+    // passed on its own, with four sections at once, beside twenty busy loops, after its neighbours in the shard and with the speed at x1000)
+    const state = await read("(() => { const m = window.__marcam.machining.state; return { session: !!m.session, expanded: m.expanded, open: m.open, busy: m.busy, swapping: m.swapping, playing: m.playing, pos: m.pos, segments: m.session?.segments, speed: document.getElementById('simSpeed')?.value, stock: !!m.stock, resim: window.__marcam.resimPending(), idle: window.__marcam.planIdle(), focus: document.activeElement?.id || document.activeElement?.tagName }; })()");
+    check("playback operation marks: Space plays and pauses with the pointer off the view (the bar focused)", p1 && !p2, JSON.stringify({ p1, p2, state }));
     const bad = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return e && vis(e) ? e.textContent.trim() : ''; })()`);
     check("playback operation marks: no red error", !bad, bad);
   }

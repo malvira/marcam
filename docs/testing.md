@@ -341,6 +341,9 @@ for the sections after it.)
 The "a tapered ball on the 4th axis" section turns the stock on in the playback by the same helper (the
 section before it in the shard, "the cut piece carried on", ends with it off, so the playback opened
 with no stock and the check's wait for it ran to the 5-minute cap).
+Open: the "playback operation marks" Space check (p1 false, p2 true in two full runs) passed on its own, at four
+sections at once, beside twenty busy loops, after its neighbours in the shard and with the speed at x1000, so
+its cause is not known; its message carries the playback's state for the next failure.
 
 **Timings.** Every run of `scripts/check.sh` keeps each check's and each test's time under
 `timings/` (`MARCAM_TIMINGS_DIR`): the node harnesses' PASS/FAIL lines through

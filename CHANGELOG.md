@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Test: usereye's Space check says what the playback was when it fails (2026-12-18)
+
+- usereye's "playback operation marks" check that Space plays and pauses failed in the full runs of
+  b79392a and e4534b5 (`{"p1":false,"p2":true}`: the first press did not leave the playback playing,
+  the second did) and passed on its own, with four sections at once, with twenty busy loops beside them,
+  after the sections that come before it in the shard, and with the playback's speed left at x1000. Its
+  cause was not found, so nothing in it is changed; its message now carries the playback's state (session,
+  expanded, open, busy, swapping, playing, place, segments, speed, stock, resim, idle, focus), so the next failure shows it. No change to
+  the app.
+
 ### Test fix: usereye's 4th-axis tapered groove check turns the playback's stock on (2026-12-18)
 
 - usereye's "a groove by a tapered ball on the 4th axis, played" failed in the full runs of b79392a and
