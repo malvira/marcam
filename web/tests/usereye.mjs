@@ -3043,7 +3043,9 @@ try {
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
     await click(".view-toggles button[title^='Play']");
-    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy; })()"), "the playback with its stock", 240000 * SLACK).catch(() => {});
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.expanded && !m.busy; })()"), "the playback", 240000 * SLACK).catch(() => {});
+    await stockToggleOn();
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy && !m.swapping && m.open; })()"), "the playback with its stock", 240000 * SLACK).catch(() => {});
     if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
     await click("#simEnd");
     await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 120000 * SLACK).catch(() => {});

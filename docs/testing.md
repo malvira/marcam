@@ -338,6 +338,9 @@ them (`Simulated stock: material left max <number>`), not for the playback's end
 narrow channels" check read it still saying "not simulated yet": reproduced with four sections and
 twenty busy loops at once. The section now leaves the playback's stock toggle on, the playback's default,
 for the sections after it.)
+The "a tapered ball on the 4th axis" section turns the stock on in the playback by the same helper (the
+section before it in the shard, "the cut piece carried on", ends with it off, so the playback opened
+with no stock and the check's wait for it ran to the 5-minute cap).
 
 **Timings.** Every run of `scripts/check.sh` keeps each check's and each test's time under
 `timings/` (`MARCAM_TIMINGS_DIR`): the node harnesses' PASS/FAIL lines through

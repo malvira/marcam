@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Test fix: usereye's 4th-axis tapered groove check turns the playback's stock on (2026-12-18)
+
+- usereye's "a groove by a tapered ball on the 4th axis, played" failed in the full runs of b79392a and
+  e4534b5 with `solid: false`, no tiles, and its wait for the playback with its stock giving up at the
+  5-minute cap. Not a load failure, and not the software GL it reported (that only says the exact stock
+  view is skipped, as it is in a run that passes): the playback keeps view toggles of its own, remembered
+  in the browser (Mar, 2026-12-11), and "the cut piece carried on", the section before it in the shard,
+  ends with the playback's Simulated stock toggle pressed off. The check pressed the toggle in the
+  planning view, which the playback does not take from, so the playback opened without a stock. Run
+  after that section it failed the same way with no load at all; on its own, with no toggle left behind,
+  it passed. The check now turns the toggle on in the playback once it is open. What it checks (walls,
+  foot) is unchanged. No change to the app.
+
 ### Test fix: usereye's tapered-ball channels check waits for the stock's numbers (2026-12-18)
 
 - usereye's "tapered ball in narrow channels" read the results' "Simulated stock" line at the end of the
