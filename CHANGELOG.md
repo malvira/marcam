@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: usereye's dense-model check opens the Advanced fold when it is shut (2026-12-19)
+
+- "a dense model, typed in" failed in every full run since 12-17 (and alone) with the X range still "-30, 0" after "-12 0" was typed: the keys went to the page, not the field. The section opened the "Advanced: coordinates typed by hand" fold only when the field was not "visible", but `VISIBLE` accepts an ancestor under its point (clamped to the screen), so a field in a shut fold, its box below the screen, counted as visible and `where()` returned its off-screen centre: the fold stayed shut and the click landed on nothing. (What changed around 12-17 to expose it is not known: the clamp has been there since d8fa4b53.) It now asks the fold whether it is open, waits for it to open after the click, and the "moved, the stock changed" section does the same instead of forcing the fold open by script. The check's conditions are unchanged; no app change (the app typed and planned the range correctly: "-12, 0", planned, cuts on the screen, once the field was clicked).
+
 ### Fix: the STEP build is clippy-clean again (2026-12-19)
 
 - Fixed: the browser (wasm) build of the pick check had a redundant closure that failed the STEP build's lints; it now passes the function directly. No change in behaviour.

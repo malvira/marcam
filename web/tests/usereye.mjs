@@ -4484,8 +4484,11 @@ try {
     await read("(() => { window.__denseSeen = []; const grab = () => { const t = [document.getElementById('error')?.textContent || '', document.getElementById('opErrors')?.textContent || '', [...document.querySelectorAll('#tree .op-error')].map((e) => e.title).join(' ')].map((x) => x.trim()).filter(Boolean).join(' | '); if (t && window.__denseSeen.at(-1) !== t) window.__denseSeen.push(t); }; window.__denseWatch = setInterval(grab, 100); return true; })()");
     // (the X range under the form's "Advanced: coordinates typed by hand": opened as a person
     // opens it)
-    if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) {
+    // (asked of the fold itself: VISIBLE accepts an ancestor under its clamped point, so a field in a shut fold,
+    // its box below the screen, counted as visible and the fold stayed shut)
+    if (!(await read("!!document.getElementById('opAdvanced')?.open")) && (await where("#opAdvanced > summary"))) {
       await click("#opAdvanced > summary");
+      await waitFor(() => read("!!document.getElementById('opAdvanced')?.open"), "the Advanced fold open", 10000);
       await sleep(300);
     }
     await read("document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }), true");
@@ -4611,14 +4614,15 @@ try {
     check("and they are planned there, nothing in red", !onIt.error && !onIt.red.length && /OK|issue/.test(onIt.tab), JSON.stringify(onIt));
     await click("#tree .tree-op");
     await settled();
-    if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) {
+    if (!(await read("!!document.getElementById('opAdvanced')?.open")) && (await where("#opAdvanced > summary"))) {
       await click("#opAdvanced > summary");
+      await waitFor(() => read("!!document.getElementById('opAdvanced')?.open"), "the Advanced fold open", 10000);
       await sleep(300);
     }
     const keep = await read("document.querySelector('#opForm [name=x_range]').value");
     // (full-31: Advanced still folded, the field below the form's fold: the click landed on
-    // Advanced's title and nothing was typed) Advanced open, the field brought into view
-    await read("(() => { const d = document.getElementById('opAdvanced'); if (d) d.open = true; document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }); return true; })()");
+    // Advanced's title and nothing was typed) the field brought into view (Advanced opened by the click above)
+    await read("(() => { document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }); return true; })()");
     await sleep(300);
     await typeInto("#opForm [name=x_range]", "59.6 69.6");
     const offPart = await waitFor(() => read(`(() => { const vis = ${VISIBLE}; for (const e of document.querySelectorAll('body *')) if (!e.children.length && vis(e) && /is off the part, at/.test(e.textContent)) return e.textContent.trim(); return null; })()`), "said to be off the part", 60000).catch(() => null);
