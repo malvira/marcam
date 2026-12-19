@@ -4011,6 +4011,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             None,
                             seld.as_deref(),
                             None,
+                            job::JawOrient::default(),
                             None,
                         )
                         .map_err(err)?;
@@ -4806,7 +4807,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 .flatten()
                                 .and_then(|part| {
                                     let jaws = job.jaws.map(|g| sb.min[2] + g);
-                                    t3::ToBlock::of(o, part, sb, jaws)
+                                    t3::ToBlock::of(o, part, sb, jaws, job.jaw_orient())
                                 });
                             // (Kiri:Moto set, K3) the stock outside the part's outline, or over its
                             // through-holes, left as it is
@@ -4887,6 +4888,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     wide.as_ref(),
                                     picked.as_deref(),
                                     job.jaws.filter(|_| three).map(|g| sb.min[2] + g),
+                                    job.jaw_orient(),
                                     keep.as_ref(),
                                 )
                                 .map_err(err)?
@@ -6549,7 +6551,8 @@ fn rough_cut_out_bottom(
     if let Some(grip) = job.jaws {
         let d = 2.0 * tool.radius();
         let jaw_top = sb.min[2] + grip;
-        if part.0[1] - d < sb.min[1] || part.1[1] + d > sb.max[1] {
+        let c = job.jaw_orient().clamp_axis();
+        if part.0[c] - d < sb.min[c] || part.1[c] + d > sb.max[c] {
             bottom = bottom.max(jaw_top);
         }
     }
@@ -6557,7 +6560,7 @@ fn rough_cut_out_bottom(
 }
 
 /// Cuts that reach the vise's jaws: a tool below the jaws' top with its edge past the stock's
-/// Y faces, where the jaws stand. One warning per operation, with where. Then the workholding
+/// faces where the jaws stand (the Y faces, or the X faces: [`job::JawOrient`]). One warning per operation, with where. Then the workholding
 /// check's ([`holding::holding_check`]: the grip, the carried stock's faces, cuts thinning them,
 /// a part cut loose).
 pub fn jaw_check(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
@@ -6571,6 +6574,7 @@ fn jaw_cuts(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
         return Vec::new();
     };
     let top = sb.min[2] + grip;
+    let (c, a) = (job.jaw_orient().clamp_axis(), job.jaw_orient().along_axis());
     let mut out = Vec::new();
     for tp in tps {
         let mut tool = None;
@@ -6585,10 +6589,11 @@ fn jaw_cuts(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
                         .and_then(|t| job.tool(t))
                         .and_then(|d| cutter_for(0, d.shape).ok())
                         .map_or(0.0, |c| c.radius());
-                    if *x + r < sb.min[0] || *x - r > sb.max[0] {
+                    let p = [*x, *y];
+                    if p[a] + r < sb.min[a] || p[a] - r > sb.max[a] {
                         continue;
                     }
-                    let into_jaw = *y - r < sb.min[1] - 1e-6 || *y + r > sb.max[1] + 1e-6;
+                    let into_jaw = p[c] - r < sb.min[c] - 1e-6 || p[c] + r > sb.max[c] + 1e-6;
                     if into_jaw && seen.insert(op.clone()) {
                         out.push((
                             tp.name.clone(),

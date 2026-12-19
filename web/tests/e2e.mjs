@@ -2985,6 +2985,12 @@ try {
     await sleep(500);
     const after = { look: await jawsLook(), warnings: await js("window.__marcam.state.result.programs.flatMap((p) => p.warnings || [])"), grip: await js("JSON.parse(document.getElementById('job').value).setups[0].holding.jaws"), shown: await js("document.getElementById('toolWarnings')?.textContent || ''") };
     await shot("31_vise_jaws");
+    // (the Z1's vise: new setups clamp left to right; a project saved before that, with no orientation
+    // written, keeps its jaws at the Y faces: the plate's block is X 0..60, Y 0..40)
+    const oldJaws = await js("JSON.stringify({ o: JSON.parse(document.getElementById('job').value).setups[0].holding?.orientation ?? null, at: window.__marcam.state.three.groups.jaws.children.filter((c) => c.userData.jaw).map((c) => [+c.position.x.toFixed(2), +c.position.y.toFixed(2)]) })").then(JSON.parse);
+    check("an older project's vise (no orientation written): its jaws stay at the Y faces, one in front of the block and one behind, at its middle in X",
+      oldJaws.o === null && oldJaws.at.length === 2 && oldJaws.at.every((q) => Math.abs(q[0] - 30) < 0.02) && Math.min(...oldJaws.at.map((q) => q[1])) < 0 && Math.max(...oldJaws.at.map((q) => q[1])) > 40,
+      JSON.stringify(oldJaws));
     // hidden with the part and the stock
     // (the view's letters: pressed over the view)
     const key = (k) => js(`document.querySelector('#view3d canvas').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true })); true`);

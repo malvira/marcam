@@ -2950,7 +2950,9 @@ async function drawModel(opts) {
       }
     })();
   }
-  // a vise's jaws: beside the stock's Y faces, up to what they grip
+  // a vise's jaws: beside the stock's faces on the axis they clamp along (the Y faces for a setup
+  // saved before orientations, the X faces for the Z1's vise: holding.orientation), up to what
+  // they grip
   if (!groups.jaws) {
     groups.jaws = new THREE.Group();
     v.scene.add(groups.jaws);
@@ -2963,15 +2965,18 @@ async function drawModel(opts) {
     const hd = setup?.holding || {};
     const low = sb.min[2] - 4;
     const top = hd.jaw_height > 0 ? low + hd.jaw_height : sb.min[2] + grip;
-    const len = hd.jaw_width > 0 ? hd.jaw_width : sb.max[0] - sb.min[0] + 20, thick = 8;
-    const cy = (sb.min[1] + sb.max[1]) / 2, half = hd.opening > 0 ? hd.opening / 2 : (sb.max[1] - sb.min[1]) / 2;
-    for (const y of [cy - half - thick / 2, cy + half + thick / 2]) {
+    // (c: the axis they clamp along, a: the way they are long)
+    const c = String(hd.orientation || "y_front").startsWith("x") ? 0 : 1, a = 1 - c;
+    const len = hd.jaw_width > 0 ? hd.jaw_width : sb.max[a] - sb.min[a] + 20, thick = 8;
+    const mid = (k) => (sb.min[k] + sb.max[k]) / 2;
+    const half = hd.opening > 0 ? hd.opening / 2 : (sb.max[c] - sb.min[c]) / 2;
+    for (const at of [mid(c) - half - thick / 2, mid(c) + half + thick / 2]) {
       // (steel, not the stock's colour: Mar)
-      const geo = new THREE.BoxGeometry(len, thick, top - low);
+      const geo = new THREE.BoxGeometry(c === 1 ? len : thick, c === 1 ? thick : len, top - low);
       const jaw = new THREE.Group();
       jaw.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colorNum("fixture"), metalness: 0.55, roughness: 0.5 })));
       jaw.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: colorNum("fixtureEdge") })));
-      jaw.position.set((sb.min[0] + sb.max[0]) / 2, y, (top + low) / 2);
+      jaw.position.set(c === 1 ? mid(0) : at, c === 1 ? at : mid(1), (top + low) / 2);
       jaw.userData.jaw = true;
       groups.jaws.add(jaw);
     }

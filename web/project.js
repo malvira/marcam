@@ -1345,7 +1345,11 @@ export function setupProject(ctx) {
       if (kind === "vise") s.post = { ...s.post, zero: structuredClone(VISE_ZERO) };
     }
     const held = s.holding;
-    s.holding = { kind: kind === "vise" ? "vise" : "rotary_chuck", tailstock: kind !== "vise" && !!cfg.tailstock };
+    // (a new vise: the Z1's, its jaws clamping left to right, the fixed one on the left; one that
+    // was a vise keeps how its jaws stand: a setup saved before orientations has none written and
+    // keeps them at the Y faces)
+    const orientation = held?.kind === "vise" ? held.orientation : "x_left";
+    s.holding = { kind: kind === "vise" ? "vise" : "rotary_chuck", tailstock: kind !== "vise" && !!cfg.tailstock, ...(kind === "vise" && orientation ? { orientation } : {}) };
     // (Mar: fixture defaults) a new setup, or one made another type: its fixture's default preset
     // (kept in this browser), when there is one
     if (!held || (held.kind === "vise") !== (kind === "vise")) applyDefault(kind === "vise" ? "vise" : s.holding.tailstock ? "chuck_tailstock" : "chuck", s.holding);

@@ -2137,12 +2137,16 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                     v.insert("wide_stepover".into(), json!(nice(0.5 * d, 0.05)));
                     // (Mar's gridfinity bin: its outside within a tool of the block's Y faces,
                     // the loop round it ran into the vise's jaws below their top) on a vise,
-                    // when the tool round the part would reach past the block's Y faces, down
-                    // to the jaws' top only
-                    if let (Some(grip), Some((_, yr)), Some(pz)) = (job.jaws, cx.part_xy, cx.part_z)
+                    // when the tool round the part would reach past the block's faces where
+                    // the jaws stand (the Y faces, or the X faces: the fixture's
+                    // orientation), down to the jaws' top only
+                    if let (Some(grip), Some((xr, yr)), Some(pz)) =
+                        (job.jaws, cx.part_xy, cx.part_z)
                     {
                         let jaw_top = sb.min[2] + grip;
-                        if (yr[0] - d < sb.min[1] || yr[1] + d > sb.max[1]) && pz[0] < jaw_top {
+                        let c = job.jaw_orient().clamp_axis();
+                        let pr = if c == 1 { yr } else { xr };
+                        if (pr[0] - d < sb.min[c] || pr[1] + d > sb.max[c]) && pz[0] < jaw_top {
                             v.insert("bottom".into(), json!(nice(jaw_top, 0.01)));
                         }
                     }

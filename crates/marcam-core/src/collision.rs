@@ -510,23 +510,30 @@ pub fn contact_block(
 /// How far beyond the stock's X ends the vise's jaws reach (mm; as drawn).
 pub const JAW_X: f64 = 10.0;
 
-/// Where a vise's jaws stand: their X span and the Y of their inner faces, from the block
-/// `sb` and the fixture's sizes (None: 10 mm past the block's ends, against its Y faces).
+/// Where a vise's jaws stand, as the X span and the Y span of the space they enclose (the jaws
+/// themselves are beyond the inner faces on the clamping axis): from the block `sb` and the
+/// fixture's sizes (None: 10 mm past the block's ends along them, against its faces across
+/// them). The axis they clamp along is the fixture's ([`crate::job::JawOrient`]; the Y faces
+/// without one): there the span is the opening, on the other the jaws' length.
 pub fn jaw_span(
     sb: &crate::job::StockBox,
     fx: Option<&crate::job::Fixture>,
 ) -> ([f64; 2], [f64; 2]) {
-    let cx = 0.5 * (sb.min[0] + sb.max[0]);
-    let cy = 0.5 * (sb.min[1] + sb.max[1]);
-    let x = match fx.and_then(|f| f.jaw_width) {
-        Some(w) => [cx - w / 2.0, cx + w / 2.0],
-        None => [sb.min[0] - JAW_X, sb.max[0] + JAW_X],
+    let o = fx.map_or(crate::job::JawOrient::YFront, |f| f.jaw_orient);
+    let (c, a) = (o.clamp_axis(), o.along_axis());
+    let mid = |k: usize| 0.5 * (sb.min[k] + sb.max[k]);
+    let along = match fx.and_then(|f| f.jaw_width) {
+        Some(w) => [mid(a) - w / 2.0, mid(a) + w / 2.0],
+        None => [sb.min[a] - JAW_X, sb.max[a] + JAW_X],
     };
-    let y = match fx.and_then(|f| f.opening) {
-        Some(o) => [cy - o / 2.0, cy + o / 2.0],
-        None => [sb.min[1], sb.max[1]],
+    let across = match fx.and_then(|f| f.opening) {
+        Some(w) => [mid(c) - w / 2.0, mid(c) + w / 2.0],
+        None => [sb.min[c], sb.max[c]],
     };
-    (x, y)
+    let mut out = [[0.0; 2]; 2];
+    out[a] = along;
+    out[c] = across;
+    (out[0], out[1])
 }
 
 /// Deepest contact of the shank or holder with the vise's jaws (beside the stock's Y faces
@@ -537,17 +544,27 @@ pub fn contact_jaws(
     tip: [f64; 3],
     body: &ToolBody,
 ) -> Option<(Contact, f64)> {
-    contact_jaws_at(jaw_span(sb, None), jaw_top, tip, body)
+    contact_jaws_at(
+        jaw_span(sb, None),
+        crate::job::JawOrient::YFront,
+        jaw_top,
+        tip,
+        body,
+    )
 }
 
-/// [`contact_jaws`] with the jaws where `span` (see [`jaw_span`]) puts them.
+/// [`contact_jaws`] with the jaws where `span` (see [`jaw_span`]) puts them, clamping along
+/// `orient`'s axis.
 pub fn contact_jaws_at(
     span: ([f64; 2], [f64; 2]),
+    orient: crate::job::JawOrient,
     jaw_top: f64,
     tip: [f64; 3],
     body: &ToolBody,
 ) -> Option<(Contact, f64)> {
-    let (jx, jy) = span;
+    let (c, a) = (orient.clamp_axis(), orient.along_axis());
+    let spans = [span.0, span.1];
+    let (jx, jy) = (spans[a], spans[c]);
     let mut best: Option<(Contact, f64)> = None;
     for (which, lo, hi, rad) in body.zones() {
         if rad <= 0.0 || hi <= lo {
@@ -557,8 +574,8 @@ pub fn contact_jaws_at(
         if z_lo >= jaw_top {
             continue;
         }
-        let in_x = tip[0] + rad >= jx[0] && tip[0] - rad <= jx[1];
-        let past_y = tip[1] - rad < jy[0] - 1e-9 || tip[1] + rad > jy[1] + 1e-9;
+        let in_x = tip[a] + rad >= jx[0] && tip[a] - rad <= jx[1];
+        let past_y = tip[c] - rad < jy[0] - 1e-9 || tip[c] + rad > jy[1] + 1e-9;
         if !(in_x && past_y) {
             continue;
         }
@@ -1088,8 +1105,10 @@ pub(crate) fn simulate_block_keyed(
             Some((t, b)) if !rep.full() => {
                 let contact = |tip: [f64; 3], _a: f64| {
                     let stock = contact_block(hm, top, tip, &b);
-                    let jaw = jaws
-                        .and_then(|(sb, jt)| contact_jaws_at(jaw_span(&sb, fixture), jt, tip, &b));
+                    let jaw = jaws.and_then(|(sb, jt)| {
+                        let o = fixture.map_or(crate::job::JawOrient::YFront, |f| f.jaw_orient);
+                        contact_jaws_at(jaw_span(&sb, fixture), o, jt, tip, &b)
+                    });
                     match (stock, jaw) {
                         (Some(s), Some(j)) => Some(if j.1 > s.1 { j } else { s }),
                         (s, j) => s.or(j),

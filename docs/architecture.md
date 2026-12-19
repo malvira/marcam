@@ -441,6 +441,8 @@ and one at its widest (the pencil pass), the innermost first, dropped onto the p
 as the rows are (`line_refined`: a steep descent at the plunge feed); each loop comes down to
 1 mm over the highest the earlier tool left round its start (`RestFinish::left_near`).
 
+Vise jaw orientation (`job::JawOrient`, `Fixture.jaw_orient`, project `holding.orientation`): `x_left`/`x_right` jaws grip the stock's X faces, `y_front`/`y_back` its Y faces. New vise setups write `x_left`; a project without the field is `y_front` (the old hard-wired behaviour, so its NC is unchanged) and is never rewritten with it. Collision, `jaw_cuts`, `ToBlock`, adaptive/raster jaw floors, outline's default bottom and the holding check all use the clamp axis (`JawOrient::clamp_axis`).
+
 Workholding check (survey item 31): `holding::holding_check` runs inside `jaw_check` (so its
 warnings reach the CLI and the app where the jaws' do): the grip's depth, a carried block's Y
 faces in the jaws' band (`Carried::bottoms`), cuts within `FACE_KEEP` of a gripped face below

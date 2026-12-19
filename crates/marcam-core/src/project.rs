@@ -139,6 +139,11 @@ pub struct Holding {
     pub jaw_height: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opening: Option<f64>,
+    /// A vise: which way the jaws clamp and which is the fixed one (`y_front`, `y_back`,
+    /// `x_left`, `x_right`). None: at the Y faces, as every setup saved before this had them;
+    /// the app writes `x_left` (the Z1's vise) into the setups it makes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<job::JawOrient>,
     /// The chuck: its diameter and its body's length behind the bar (mm; None: not checked).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chuck_diameter: Option<f64>,
@@ -167,6 +172,7 @@ impl Default for Holding {
             jaw_width: None,
             jaw_height: None,
             opening: None,
+            orientation: None,
             chuck_diameter: None,
             chuck_length: None,
             tailstock_x: None,
@@ -1657,6 +1663,11 @@ impl Project {
             job::Fixture::default()
         } else {
             job::Fixture {
+                jaw_orient: if v.get("stock_box").is_some() {
+                    hd.orientation.unwrap_or_default()
+                } else {
+                    job::JawOrient::default()
+                },
                 jaw_width: hd.jaw_width,
                 jaw_height: hd.jaw_height,
                 opening: hd.opening,

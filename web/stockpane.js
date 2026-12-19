@@ -362,9 +362,9 @@ export function fixturePane(doc, s, esc) {
   if (which === "none") {
     // (nothing to size: the sizes typed before are kept for when one is picked again)
   } else if (which === "vise") {
-    html += f("fxJawW", "Jaw width", h.jaw_width, "block + 20", "The jaws' length along X");
+    html += f("fxJawW", "Jaw width", h.jaw_width, "block + 20", "The jaws' length along their faces (X for jaws at the Y faces, Y for jaws at the X faces)");
     html += f("fxJawH", "Jaw height", h.jaw_height, "to the grip", "The jaws' own height (drawn)");
-    html += f("fxOpen", "Opening", h.opening, "the block's width", "Between the jaws (Y); empty: gripping the block");
+    html += f("fxOpen", "Opening", h.opening, "the block's width", "Between the jaws (across them: X for jaws at the X faces, Y for jaws at the Y faces); empty: gripping the block");
     html += f("fxGrip", "Grip depth", h.jaws, "default", "How deep the jaws grip the stock, up from its bottom");
   } else {
     html += f("fxChuckD", "Chuck Ø", h.chuck_diameter, String(CHUCK_D), "The chuck's diameter: the tool is checked against it");
@@ -388,7 +388,12 @@ export function applyFixtureField(doc, s, id, val) {
     else delete h.none;
     if (val === "none") {
       // (held by nothing: the kind and sizes kept, for when one is picked again)
-    } else if (val === "vise") Object.assign(h, { kind: "vise", tailstock: false });
+    } else if (val === "vise") {
+      // (a vise newly picked: the Z1's, jaws clamping left to right, the fixed one on the left; one
+      // that was a vise keeps how its jaws stand)
+      if (h.kind !== "vise") h.orientation = "x_left";
+      Object.assign(h, { kind: "vise", tailstock: false });
+    }
     else {
       Object.assign(h, { kind: "rotary_chuck", tailstock: val === "chuck_tailstock" });
       // (picked: its chuck checked, at the usual size unless one is given)

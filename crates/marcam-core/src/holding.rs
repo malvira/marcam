@@ -33,6 +33,8 @@ pub fn holding_check(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
         ));
     }
     let jaw_top = sb.min[2] + grip;
+    let orient = job.jaw_orient();
+    let (c, a) = (orient.clamp_axis(), orient.along_axis());
     let cell = cell_for(&sb);
     if let Some(Carried::Block { .. }) = job.carried.as_deref() {
         let hm = Heightmap3::of_job(job, &sb, cell);
@@ -41,19 +43,26 @@ pub fn holding_check(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
             .as_ref()
             .map(|c| c.bottoms(&hm))
             .unwrap_or_default();
-        for (j, face) in [(0, sb.min[1]), (hm.ny - 1, sb.max[1])] {
-            let held = (0..hm.nx)
+        // (each face's row of cells: a Y face's along X, an X face's along Y)
+        let (n_along, n_across) = if c == 1 {
+            (hm.nx, hm.ny)
+        } else {
+            (hm.ny, hm.nx)
+        };
+        for (k, face) in [(0, sb.min[c]), (n_across - 1, sb.max[c])] {
+            let held = (0..n_along)
                 .filter(|&i| {
-                    let c = j * hm.nx + i;
-                    bot[c] <= sb.min[2] + 0.25 * grip && hm.z[c] >= jaw_top - 0.05
+                    let cell_at = if c == 1 { k * hm.nx + i } else { i * hm.nx + k };
+                    bot[cell_at] <= sb.min[2] + 0.25 * grip && hm.z[cell_at] >= jaw_top - 0.05
                 })
                 .count();
-            let share = held as f64 / hm.nx as f64;
+            let share = held as f64 / n_along as f64;
             if share < MIN_TOUCH {
                 out.push((
                     first.clone(),
                     format!(
-                        "the jaws touch the carried stock's face at Y{face:.3} along only {:.0}% of it (the setup before cut it away there): turn it so they grip whole faces, or face them first",
+                        "the jaws touch the carried stock's face at {}{face:.3} along only {:.0}% of it (the setup before cut it away there): turn it so they grip whole faces, or face them first",
+                        orient.clamp_letter(),
                         100.0 * share
                     ),
                 ));
@@ -74,18 +83,19 @@ pub fn holding_check(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
                         .and_then(|t| job.tool(t))
                         .and_then(|d| cutter_for(0, d.shape).ok())
                         .map_or(0.0, |c| c.radius());
-                    if *x + r < sb.min[0] || *x - r > sb.max[0] {
+                    let p = [*x, *y];
+                    if p[a] + r < sb.min[a] || p[a] - r > sb.max[a] {
                         continue;
                     }
-                    let inside = *y - r >= sb.min[1] - 1e-6 && *y + r <= sb.max[1] + 1e-6;
-                    let near = *y - r < sb.min[1] + FACE_KEEP || *y + r > sb.max[1] - FACE_KEEP;
+                    let inside = p[c] - r >= sb.min[c] - 1e-6 && p[c] + r <= sb.max[c] + 1e-6;
+                    let near = p[c] - r < sb.min[c] + FACE_KEEP || p[c] + r > sb.max[c] - FACE_KEEP;
                     if *z < jaw_top - 1e-6 && inside && near && seen.insert(op.clone()) {
                         out.push((
                             tp.name.clone(),
                             format!("{op} cuts within {FACE_KEEP} mm of a gripped face below the jaws' top (Z{jaw_top:.3}), at X{x:.3} Y{y:.3} Z{z:.3}: it thins what they hold"),
                         ));
                     }
-                    let in_y = *y > sb.min[1] - r && *y < sb.max[1] + r;
+                    let in_y = p[c] > sb.min[c] - r && p[c] < sb.max[c] + r;
                     if through.is_none() && in_y && *z <= sb.min[2] + 0.05 {
                         through = Some(op.clone());
                     }
@@ -109,7 +119,7 @@ pub fn holding_check(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
                 break;
             }
         }
-        let loose = loose_area(&hm, &bot);
+        let loose = loose_area(&hm, &bot, c);
         if loose > LOOSE_AREA {
             out.push((
                 tp.name.clone(),
@@ -130,14 +140,23 @@ fn cell_for(sb: &StockBox) -> f64 {
 }
 
 /// The material (cells standing above their bottom) not joined, side by side, to the rows at
-/// the block's Y faces where the jaws hold it: its area seen from above (mm2).
-pub fn loose_area(hm: &Heightmap3, bot: &[f64]) -> f64 {
+/// the block's faces on the clamping axis `clamp` (1: the Y faces, 0: the X faces) where the
+/// jaws hold it: its area seen from above (mm2).
+pub fn loose_area(hm: &Heightmap3, bot: &[f64], clamp: usize) -> f64 {
     let (nx, ny) = (hm.nx, hm.ny);
     let solid = |c: usize| hm.z[c] > bot[c] + 0.01;
     let mut reached = vec![false; nx * ny];
     let mut stack: Vec<usize> = Vec::new();
     for i in 0..nx {
-        for j in [0, ny - 1] {
+        for j in 0..ny {
+            let held_face = if clamp == 1 {
+                j == 0 || j == ny - 1
+            } else {
+                i == 0 || i == nx - 1
+            };
+            if !held_face {
+                continue;
+            }
             let c = j * nx + i;
             if solid(c) && !reached[c] {
                 reached[c] = true;

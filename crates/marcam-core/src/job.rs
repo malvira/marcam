@@ -26,7 +26,8 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stock_along: Option<String>,
     /// A vise: the depth of the stock its jaws grip (mm up from the bottom of `stock_box`); the
-    /// jaws stand beside its Y faces up to there.
+    /// jaws stand beside its faces on the clamping axis ([`JawOrient`]: the Y faces unless the
+    /// fixture says otherwise) up to there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jaws: Option<f64>,
     /// What holds the stock, as drawn and as the tool bodies are checked against (Mar's
@@ -165,16 +166,64 @@ fn default_clearance() -> f64 {
     3.0
 }
 
+/// Which way a vise's jaws clamp, and which of them is the fixed one. Seen from the front of
+/// the machine (X to the right, Y to the back). `YFront` is the default and what a setup saved
+/// before orientations had: jaws at the block's Y faces. A project written by the app says its own.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JawOrient {
+    /// Jaws at the block's Y faces (clamping front to back), the fixed one at the front (low Y).
+    #[default]
+    YFront,
+    /// Jaws at the Y faces, the fixed one at the back.
+    YBack,
+    /// Jaws at the block's X faces (clamping left to right), the fixed one on the left (low X):
+    /// the Makera Z1's vise.
+    XLeft,
+    /// Jaws at the X faces, the fixed one on the right.
+    XRight,
+}
+
+impl JawOrient {
+    /// The axis the jaws clamp along (0 X, 1 Y): their inner faces stand at the block's faces
+    /// on it.
+    pub fn clamp_axis(self) -> usize {
+        match self {
+            JawOrient::XLeft | JawOrient::XRight => 0,
+            JawOrient::YFront | JawOrient::YBack => 1,
+        }
+    }
+    /// The other horizontal axis: the way the jaws are long.
+    pub fn along_axis(self) -> usize {
+        1 - self.clamp_axis()
+    }
+    /// Whether the fixed jaw is at the high end of the clamping axis.
+    pub fn fixed_high(self) -> bool {
+        matches!(self, JawOrient::XRight | JawOrient::YBack)
+    }
+    pub fn is_default(&self) -> bool {
+        *self == JawOrient::YFront
+    }
+    /// The clamping axis' letter, for messages.
+    pub fn clamp_letter(self) -> char {
+        ['X', 'Y'][self.clamp_axis()]
+    }
+}
+
 /// What holds the stock (see [`Job::fixture`]); every size optional (None: the usual).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Fixture {
-    /// A vise: its jaws' length along X (mm; None: the block's and 10 mm past each end).
+    /// A vise: which way its jaws clamp (default: at the Y faces, as before orientations).
+    #[serde(default, skip_serializing_if = "JawOrient::is_default")]
+    pub jaw_orient: JawOrient,
+    /// A vise: its jaws' length along their faces (X for jaws at the Y faces, Y for jaws at the
+    /// X faces; mm; None: the block's and 10 mm past each end).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jaw_width: Option<f64>,
     /// A vise: the jaws' own height (mm, drawn).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jaw_height: Option<f64>,
-    /// A vise: between the jaws (mm; None: the block's width, gripped).
+    /// A vise: between the jaws (mm; None: the block's size across them, gripped).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opening: Option<f64>,
     /// The 4th axis: the chuck's diameter (mm; present: checked against the tool) and its
@@ -233,6 +282,13 @@ impl Job {
         // rounded up to the G-code's micron: a bar's corner radius (a hex's, 12.1243...) would
         // otherwise be written a hair below the safe radius itself
         ((self.stock.radius + self.clearance) * 1000.0 - 1e-6).ceil() / 1000.0
+    }
+
+    /// How the vise's jaws stand (the Y faces unless the fixture says otherwise).
+    pub fn jaw_orient(&self) -> JawOrient {
+        self.fixture
+            .as_ref()
+            .map_or(JawOrient::YFront, |f| f.jaw_orient)
     }
 
     /// Look up a tool by number.

@@ -4276,9 +4276,11 @@ pub struct ToBlock {
     /// The tool centre's extent, low to high, at least the operation's own.
     pub x: [f64; 2],
     pub y: [f64; 2],
-    /// Past the operation's own Y range the tip goes no lower than this: the vise's jaws stand
-    /// there (minus infinity: none).
+    /// Past the operation's own range on the axis the jaws clamp along (`clamp`: 1 for the Y
+    /// faces, 0 for the X faces) the tip goes no lower than this: the vise's jaws stand there
+    /// (minus infinity: none).
     pub jaws: f64,
+    pub clamp: usize,
 }
 
 impl ToBlock {
@@ -4290,6 +4292,7 @@ impl ToBlock {
         part: ([f64; 3], [f64; 3]),
         stock: &StockBox,
         jaw_top: Option<f64>,
+        orient: crate::job::JawOrient,
     ) -> Option<ToBlock> {
         // (the default is the part's bounds to 0.01 mm)
         const AT_PART: f64 = 0.011;
@@ -4314,6 +4317,7 @@ impl ToBlock {
             x,
             y,
             jaws: jaw_top.map_or(f64::NEG_INFINITY, |t| t + JAW_CLEAR),
+            clamp: orient.clamp_axis(),
         })
     }
 }
@@ -4340,8 +4344,10 @@ pub fn raster3d_on(
     }
     let [x0, x1] = op.x_range;
     let [y0, y1] = op.y_range;
-    // the operation's own Y extent; past it (`wide`) the tip stays above the jaws
+    // the operation's own extent on the axis the jaws clamp along (Y unless the vise's fixture
+    // says otherwise); past it (`wide`) the tip stays above the jaws
     let own_y = [y0.min(y1), y0.max(y1)];
+    let own_x = [x0.min(x1), x0.max(x1)];
     let floor = op.floor;
     let d = 2.0 * dc.cutter.radius();
     let step = raster_stepover(op, &dc.cutter);
@@ -4445,7 +4451,8 @@ pub fn raster3d_on(
         }
         let mut z = dc.z_at(x, y, floor) + op.leave_z;
         if let Some(t) = wide {
-            if y < own_y[0] - 1e-9 || y > own_y[1] + 1e-9 {
+            let (v, own) = if t.clamp == 1 { (y, own_y) } else { (x, own_x) };
+            if v < own[0] - 1e-9 || v > own[1] + 1e-9 {
                 z = z.max(t.jaws);
             }
         }
@@ -6337,8 +6344,9 @@ pub fn adaptive_rough(
     op: &Raster3d,
     wide: Option<&ToBlock>,
     sel: Option<&DropCutter3>,
-    // the top of the vise's jaws, beside the block's Y faces
+    // the top of the vise's jaws, beside the block's faces on the axis they clamp along
     jaw_top: Option<f64>,
+    orient: crate::job::JawOrient,
     keep: Option<&Keep>,
 ) -> Result<(), String> {
     use crate::strategy::adaptive::{clear_level, Grid, Params};
@@ -6356,13 +6364,15 @@ pub fn adaptive_rough(
     // into the jaws) where the tool's edge would pass the block's Y faces, or come within
     // JAW_SIDE of them, it stays above the jaws
     let real_r = r - op.leave_xy.max(0.0);
+    let cax = orient.clamp_axis();
     let clear_y = [
-        stock.min[1] + real_r + JAW_SIDE,
-        stock.max[1] - real_r - JAW_SIDE,
+        stock.min[cax] + real_r + JAW_SIDE,
+        stock.max[cax] - real_r - JAW_SIDE,
     ];
+    let (c0, c1) = if cax == 1 { (y0, y1) } else { (x0, x1) };
     let jaws = jaw_top.map(|t| t + JAW_CLEAR);
     if let Some(j) = jaws {
-        if op.floor + op.leave_z < j - 1e-6 && (y0 < clear_y[0] - 1e-6 || y1 > clear_y[1] + 1e-6) {
+        if op.floor + op.leave_z < j - 1e-6 && (c0 < clear_y[0] - 1e-6 || c1 > clear_y[1] + 1e-6) {
             b.warnings.push(format!(
                 "adaptive roughing: the stock beside the vise jaws is left below Z{j:.3} (they stand up to Z{:.3}); grip less of the block, or a wider block clears it",
                 j - JAW_CLEAR
@@ -6412,7 +6422,7 @@ pub fn adaptive_rough(
         if (in_range || near_range) && sel.is_none_or(|s| on_sel(dc, s, p[0], p[1])) {
             surf[c] = dc.z_at(p[0], p[1], op.floor) + op.leave_z;
             if let Some(j) = jaws {
-                if p[1] < clear_y[0] - 1e-9 || p[1] > clear_y[1] + 1e-9 {
+                if p[cax] < clear_y[0] - 1e-9 || p[cax] > clear_y[1] + 1e-9 {
                     surf[c] = surf[c].max(j);
                 }
             }

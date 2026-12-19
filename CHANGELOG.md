@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Vise jaws clamp left to right
+
+- Fixed: a new vise setup draws and checks its jaws at the block's X faces, fixed jaw on the left, as a real vise sits on the Z1. Saved projects without a jaw orientation keep the old front/back jaws, so their G-code and warnings do not change. The jaw orientation is a field of the setup's holding (`orientation`: `x_left`, `x_right`, `y_front`, `y_back`).
+
 ### Test fix: the rolling-ball pencil check no longer counts a pass's way in as a jump (2026-12-19)
 
 - `op_impeller_rolling_ball_pencil_along_the_roots` failed with "jumps 6 6 34 24" since c71b69e8

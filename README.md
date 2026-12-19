@@ -425,7 +425,7 @@ The other commands:
     `--sim-res`), each program on what the one before left, with the jaws; it writes
     `<program>_stock.png`, the block from above coloured by the material left on the part.
 - `marcam run` also gouge-checks each turning, roughing and finishing program against the part.
-  On a block in a vise it checks the jaws (a cut below their top past the stock's Y faces,
+  On a block in a vise it checks the jaws (a cut below their top past the clamped faces of the stock,
   `JAWS:`) and simulates the block as `simulate` does, at the normal cell, for gouges below the
   part (`GOUGE:`); either makes it exit 1.
 - `marcam toolpath job.json` prints the machine-neutral toolpath as JSON.

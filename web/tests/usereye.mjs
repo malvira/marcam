@@ -611,6 +611,11 @@ try {
     await sleep(2500);
   }
   await clean("switched to a vise");
+  // (Mar, the Z1's vise: the jaws clamp left to right, the fixed one on the left) a new vise's jaws
+  // stand one at each X face of its block, both at the block's middle in Y
+  const jawBoxes = await read("(() => { const st = window.__marcam.state; const g = st.three.groups.jaws; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); return JSON.stringify({ o: s?.holding?.orientation, jaws: g.children.filter((c) => c.userData.jaw).map((c) => [+c.position.x.toFixed(2), +c.position.y.toFixed(2)]), stock: s?.stock }); })()").then(JSON.parse);
+  const sbx = jawBoxes.stock?.shape === "box" ? jawBoxes.stock : null;
+  check("a new vise's jaws clamp left to right: one beside each X face of the block, both at its middle in Y", jawBoxes.o === "x_left" && !!sbx && jawBoxes.jaws.length === 2 && jawBoxes.jaws[0][0] < sbx.min[0] && jawBoxes.jaws[1][0] > sbx.max[0] && Math.abs(jawBoxes.jaws[0][1] - jawBoxes.jaws[1][1]) < 0.02 && Math.abs(jawBoxes.jaws[0][1] - (sbx.min[1] + sbx.max[1]) / 2) < 0.02, JSON.stringify(jawBoxes));
   const r = await viewRect();
   let img = await shot("vise_setup_selected");
   let v = await views();
@@ -1425,7 +1430,8 @@ try {
   await settled();
   const fxOpts = await read("[...(document.getElementById('fxPreset')?.options || [])].map((o) => o.textContent).join(',')");
   check("its Fixture line: a Vise, or None (the presets that fit a 3-axis setup)", fxOpts === "Vise,None", fxOpts);
-  const jawsAt = () => read("(() => { const g = window.__marcam.state.three.groups.jaws; return g ? g.children.filter((c) => c.userData.jaw).map((c) => +c.position.y.toFixed(2)) : []; })()");
+  // (where each jaw stands on the axis they clamp along: X for a new vise's jaws, Y for one saved before orientations)
+  const jawsAt = () => read("(() => { const st = window.__marcam.state; const g = st.three.groups.jaws; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const ax = String(s?.holding?.orientation || 'y_front').startsWith('x') ? 'x' : 'y'; return g ? g.children.filter((c) => c.userData.jaw).map((c) => +c.position[ax].toFixed(2)) : []; })()");
   const vrF = await viewRect();
   const j0 = await jawsAt();
   const iJ0 = await shot("fixture_jaws_before");
