@@ -375,6 +375,76 @@ fn cuts_key(prior: &[Vec<Move>], before: &[Move]) -> u64 {
     h.finish()
 }
 
+/// Where the moves before cut and with which tools, for the key of a path cleared of the stock
+/// they left ([`flowline_shank_clear`]): every move's numbers hashed as they are (not written
+/// out as JSON, which made each plan of each flowline serialise the whole path before it), and
+/// the shapes of the tools they change to.
+fn left_stock_key(job: &Job, prior: &[Vec<Move>], before: &[Move]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let bits = |v: Option<f64>| v.map(f64::to_bits);
+    let mut tools = std::collections::BTreeSet::new();
+    for m in prior.iter().flatten().chain(before) {
+        match m {
+            Move::Rapid3 { x, y, z } => (0u8, bits(*x), bits(*y), bits(*z)).hash(&mut h),
+            Move::Line3 {
+                x,
+                y,
+                z,
+                axis,
+                feed,
+            } => (
+                1u8,
+                x.to_bits(),
+                y.to_bits(),
+                z.to_bits(),
+                axis.map(f64::to_bits),
+                feed.to_bits(),
+            )
+                .hash(&mut h),
+            Move::Pose { tip, axis, feed } => (
+                2u8,
+                tip.map(f64::to_bits),
+                axis.map(f64::to_bits),
+                bits(*feed),
+            )
+                .hash(&mut h),
+            Move::YOffset { y, ball_r } => (3u8, y.to_bits(), ball_r.to_bits()).hash(&mut h),
+            Move::ToolChange { tool, .. } => {
+                tools.insert(*tool);
+                (4u8, *tool).hash(&mut h)
+            }
+            Move::Rapid { x, r, a } => (5u8, bits(*x), bits(*r), bits(*a)).hash(&mut h),
+            Move::Plunge { r, feed } => (6u8, r.to_bits(), feed.to_bits()).hash(&mut h),
+            Move::Cut {
+                x,
+                r,
+                a,
+                feed,
+                plunge_cap,
+            } => (
+                7u8,
+                x.to_bits(),
+                r.to_bits(),
+                a.to_bits(),
+                feed.to_bits(),
+                plunge_cap.to_bits(),
+            )
+                .hash(&mut h),
+            Move::Comment { .. }
+            | Move::Stop { .. }
+            | Move::Dwell { .. }
+            | Move::Operation { .. } => {}
+        }
+    }
+    // (the stock the check cuts is cut with each tool's shape)
+    for t in tools {
+        t.hash(&mut h);
+        format!("{:?}", tool_cutter(job, t)).hash(&mut h);
+    }
+    h.finish()
+}
+
 /// The block left by the moves before a rest roughing (the programs before it and its own
 /// program so far), widened by its tool: see [`strategy::three_axis::RestMap`]. Its work
 /// counts against the operation's budget.
@@ -406,6 +476,145 @@ fn rest_heightmap(
     // cells an eighth of the tool's radius (between 0.02 and 0.25 mm)
     let cell = (c.radius() / 8.0).clamp(0.02, 0.25);
     cut_heightmap(job, prior, before, sb, cell, c.radius(), "rest roughing")
+}
+
+/// Rotary flowline's moves from `first` on, with the cutting moves left out where the tool's
+/// body would go into the stock the moves before left ([`strategy::flowline_reach`]), tested
+/// on that stock as the holder and shank check builds it (0.4 mm stamps, the same grid, the
+/// tool offset in Y where the moves have it). A warning says how many were left out, and the
+/// flutes or stickout that would reach. `start`: where the tool stood before them (X, radius, A).
+///
+/// The result is kept in the plan cache (`cache`, under `raw_key`, the flowline as planned, and
+/// the moves before it): the clearing runs again only when those change.
+///
+/// It is not the 3D confirmation the check ends with (`confirm_in_3d`, a tri-dexel of the whole
+/// bar): too slow to plan with. The radial map reads a pocket cut from the side as solid, so a
+/// move the check would pass should not be left out here, but may be.
+#[allow(clippy::too_many_arguments)]
+fn flowline_shank_clear(
+    job: &Job,
+    prior: &[Vec<Move>],
+    b: &mut Builder,
+    first: usize,
+    start: (Option<f64>, Option<f64>, f64),
+    number: u32,
+    tool: &job::Tool,
+    safe_r: f64,
+    plunge_feed: f64,
+    mut cache: Option<&mut PlanCache>,
+    raw_key: Option<u64>,
+) {
+    let body = collision::ToolBody::of(tool);
+    let (Some(cutter), true) = (tool_cutter(job, number), job.stock_box.is_none()) else {
+        return;
+    };
+    if b.moves.len() <= first + 1 {
+        return;
+    }
+    // (the bar as the check has it: 0.3 mm by 2 degrees)
+    let len = job.stock.length.max(1.0);
+    let grid = sim::Grid::new(-len - 1.0, 3.0, 0.3, 180);
+    if grid.len() > sim::MAX_CELLS {
+        return;
+    }
+    // (kept under the flowline as planned and what the moves before it are: the clearing is
+    // made again when they change, not on each plan)
+    let cleared_key = raw_key
+        .filter(|_| cache.is_some())
+        .map(|k| hash_of(&(k, "cleared", left_stock_key(job, prior, &b.moves[..first]))));
+    if let (Some(c), Some(k)) = (cache.as_deref_mut(), cleared_key) {
+        if let Some(hit) = c.map.get(&k).cloned() {
+            c.reused(k);
+            if !hit.moves.is_empty() {
+                // (with this plan's own marker: its number)
+                let marker = b.moves[first].clone();
+                b.moves.truncate(first);
+                b.tell(None, false);
+                b.moves.push(marker);
+                b.moves.extend(hit.moves.into_iter().skip(1));
+            }
+            b.warnings.extend(hit.warnings);
+            return;
+        }
+    }
+    step_span(Some((0, 100)));
+    let mut stock = check_stock(job, prior, &b.moves[..first], grid);
+    let bar = (job.stock.radius, -len, 0.0);
+    let mk = |moves: Vec<Move>| bar_toolpath(job, &moves);
+    let start = start.0.zip(start.1).map(|(x, r)| (x, r, start.2));
+    // (tested with the flutes a whisker shorter and the shank, neck and holder a whisker
+    // fatter: the check's own stamps and tool positions are not these, and a move that grazes
+    // it by a hundredth is one it counts)
+    let mut tested = body;
+    tested.flute_length = (tested.flute_length - 0.05).max(0.0);
+    tested.neck_length = (tested.neck_length - 0.05).max(0.0);
+    tested.shank_radius += 0.02;
+    tested.neck_radius += 0.02;
+    tested.holder_radius += 0.02;
+    let (moves, rep) = strategy::flowline_reach::keep_shank_clear(
+        &b.moves[first..],
+        start,
+        &mut stock,
+        bar,
+        number,
+        &cutter,
+        &tested,
+        safe_r,
+        plunge_feed,
+        &mk,
+    );
+    step_span(None);
+    if rep.changed {
+        // (the page, told the moves again from the first of them: it follows what stands)
+        b.moves.truncate(first);
+        b.tell(None, false);
+        // (the builder's exit state stands: the path's last move is a rapid at the safe radius,
+        // which is never left out)
+        b.moves.extend(moves);
+    }
+    let warns = strategy::flowline_reach::warnings(&rep, &body, number);
+    b.warnings.extend(warns.iter().cloned());
+    if let (Some(c), Some(k)) = (cache, cleared_key) {
+        c.keep(
+            k,
+            CachedOp {
+                moves: if rep.changed {
+                    b.moves[first..].to_vec()
+                } else {
+                    Vec::new()
+                },
+                exit: (None, None, 0.0, None),
+                warnings: warns,
+                refused: None,
+                kept: true,
+                reliefs: Vec::new(),
+            },
+        );
+    }
+}
+
+/// The bar as the moves before left it, cut as the holder and shank check cuts it: every move
+/// (rapids too) stamped 0.4 mm apart, the tool offset in Y where the moves have it.
+fn check_stock(job: &Job, prior: &[Vec<Move>], before: &[Move], grid: sim::Grid) -> sim::RadialMap {
+    let mut st = sim::RadialMap::of_job(grid, job);
+    let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
+    let moves = if moves.iter().any(|m| matches!(m, Move::YOffset { .. })) {
+        post::offset_poses(&moves, None)
+    } else {
+        moves
+    };
+    let segs = sim::segments(&[bar_toolpath(job, &moves)]);
+    let cutters: Vec<Option<Cutter>> = segs
+        .iter()
+        .map(|s| s.tool.and_then(|t| tool_cutter(job, t)))
+        .collect();
+    let threads = sim::sim_threads(grid.nx);
+    let n = segs.len().div_ceil(4096);
+    for (i, (ss, cc)) in segs.chunks(4096).zip(cutters.chunks(4096)).enumerate() {
+        phase_step("shank reach", i, n);
+        sim::apply_banded(&mut st, ss, cc, 0.4, threads);
+    }
+    st
 }
 
 /// The most stock the operations before the `n`th (counted across the job's programs, from 0)
@@ -2504,16 +2713,37 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     *id = *next_op;
                     *from = on_stock_from;
                 }
+                let first = b.moves.len();
+                let start = (b.x, b.r, b.a);
                 b.moves.extend(moves);
+                // (what the planning warned about comes first, as on a plan with no cache)
+                b.warnings.extend(hit.warnings.iter().cloned());
+                let (exit, kept, reliefs) = (hit.exit, hit.kept, hit.reliefs.clone());
+                // (its path is kept as it was planned, not as it clears the stock the moves
+                // before left: that is kept for those moves, or made again)
+                if let (Operation::RotaryFlowline(o), true) = (op, kept) {
+                    flowline_shank_clear(
+                        job,
+                        &ctx.prior,
+                        &mut b,
+                        first,
+                        start,
+                        number,
+                        tool,
+                        safe_r,
+                        o.plunge_feed,
+                        Some(&mut *cache),
+                        Some(key),
+                    );
+                }
                 // (Mar, 2026-12-09: a replan clears the toolpaths and draws them again as they are
                 // planned) told as one just planned, at once: the page draws it again
                 b.tell(Some(op_id), true);
-                (b.x, b.r, b.a, b.p3) = hit.exit;
-                b.warnings.extend(hit.warnings.iter().cloned());
-                b.reliefs.extend(hit.reliefs.iter().copied());
+                (b.x, b.r, b.a, b.p3) = exit;
+                b.reliefs.extend(reliefs.iter().copied());
                 warn_ops.push((op_id, op_warn_start, b.warnings.len()));
                 *next_op += 1;
-                if hit.kept && current != Some(number) {
+                if kept && current != Some(number) {
                     current = Some(number);
                     first_tool.get_or_insert((number, tool.description.clone()));
                 }
@@ -2525,6 +2755,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         let warn_from = b.warnings.len();
         // (where it starts: an operation that cuts nothing is taken back out to here, see below)
         let before_op = (b.x, b.r, b.a, b.p3, current, first_tool.clone());
+        let op_start_at = (b.x, b.r, b.a);
         b.warnings.extend(x_warning);
         let op_number = *next_op;
         b.operation(*next_op, op_name(op));
@@ -4985,6 +5216,23 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     kept,
                     reliefs: b.reliefs[relief_from..].to_vec(),
                 },
+            );
+        }
+        // (rotary flowline: its path kept as planned above, cleared of the stock the moves before
+        // left on its way here, and again on each plan that takes it from the cache)
+        if let (Operation::RotaryFlowline(o), true) = (op, kept) {
+            flowline_shank_clear(
+                job,
+                &ctx.prior,
+                &mut b,
+                cache_from,
+                op_start_at,
+                number,
+                tool,
+                safe_r,
+                o.plunge_feed,
+                ctx.cache.as_deref_mut(),
+                key,
             );
         }
         b.hold = false;

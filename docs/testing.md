@@ -339,6 +339,23 @@ scaled (`MARCAM_PERF_SLACK` on CI): `waitFor` (`web/tests/harness.mjs`, and its 
 after how long, and a wait asked for longer says that it gave up at the cap. A check whose result needs longer
 than that on a runner is a check to make faster, not a wait to raise.
 
+**Sections share one browser (2026-12-18).** The sections of one user-eye run share a browser profile, so
+what the app remembers in it (`marcam.view.plan` and `marcam.view.sim`, the playback's own toggles, and
+`marcam.playSpeed`) carries from one section to the next. A check that needs one of them reads or sets it
+in the view it is about (`stockToggleOn` turns the Simulated stock toggle on in the view as it is, the
+playback's once it is open), never in the planning view for the playback's sake. The stock simulation's
+numbers come after the plan, in the background, so a check of its summary waits for the line to have
+them (`Simulated stock: material left max <number>`), not for the playback's end. (The "tapered ball in
+narrow channels" check read it still saying "not simulated yet": reproduced with four sections and
+twenty busy loops at once. The section now leaves the playback's stock toggle on, the playback's default,
+for the sections after it.)
+The "a tapered ball on the 4th axis" section turns the stock on in the playback by the same helper (the
+section before it in the shard, "the cut piece carried on", ends with it off, so the playback opened
+with no stock and the check's wait for it ran to the 5-minute cap).
+Open: the "playback operation marks" Space check (p1 false, p2 true in two full runs) passed on its own, at four
+sections at once, beside twenty busy loops, after its neighbours in the shard and with the speed at x1000, so
+its cause is not known; its message carries the playback's state for the next failure.
+
 **Timings.** Every run of `scripts/check.sh` keeps each check's and each test's time under
 `timings/` (`MARCAM_TIMINGS_DIR`): the node harnesses' PASS/FAIL lines through
 `web/tests/timings.mjs` (loaded into every node run by `NODE_OPTIONS`; user-eye's sections by their
@@ -564,7 +581,7 @@ A rotary pocket on picked faces (dropped the same way): `tests/rotary_pocket_pic
 Rotary wall finishing under a blade leaning over its channel (Mar's impeller, the upper wall): `tests/rotary_wall_leaning.rs`, a hub with twisted blades with a lip over one side; along both walls the tip stays within 0.045 mm of its level (before: up the lip and down again), and no gouge.
 
 Rotary wall finishing on a picked wall (Mar: "It doesn't look like wall stays on the picked surfaces"; the operation had no `faces`, so the picks were dropped): `tests/rotary_wall_picked.rs`, one side of one fin of `picked_strip/mod.rs`'s hub picked, over the axis and facing the walls: every cut point touches that side alone, none the other fins, the hub or the side's edges (before: 30,570 of 36,639 points over the axis on the rest), no gouge; in the fast gate (3 s).
-Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
+Rotary flowline's shank kept out of the stock the roughing left (a 2 mm ball with 3 mm of flutes on a four-blade hub after a rotary parallel leaving 0.3 mm, on blade sides and over the axis: the holder and shank check finds nothing; nothing is left out with long flutes; a warning says what was; the passes kept are a share of those with long flutes; a rapid after moves left out comes straight down; a 6 mm ball's rapid is tested as far as it reaches; the cleared path is cached for the moves before it and equals a plan from scratch after every edit; a rapid down that takes stock at a pass's start is left out with or without a move left out for the shank, and the pass comes in from above at the plunge feed, no feed move ending in the air, with a comment between the rapid and the plunge too): `tests/flowline_reach.rs`. Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).

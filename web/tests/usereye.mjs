@@ -428,6 +428,12 @@ const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
 /** Why the sharp (exact) stock is not drawn here: "" where it is. Told by what draws: the app says it skipped it only
  *  once it has been asked for, and read before that it was waited for and judged where there is none. */
 const softDrawn = () => read("window.__marcam.machining.state.exactSkipped || (() => { const gl = window.__marcam.state.three?.renderer.getContext(); if (!gl) return ''; const e = gl.getExtension('WEBGL_debug_renderer_info'); return /swiftshader|llvmpipe|softpipe|basic render/i.test(String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) ? 'software GL' : ''; })()");
+// (the playback keeps its own view toggles, remembered in this browser, Mar 2026-12-11: the Simulated stock one
+// pressed in the planning view says nothing of the playback's, which an earlier section may have left off) the
+// stock on in the view as it is now, the playback's once it is open: the playback then simulates the stock along
+const stockToggleOn = async () => {
+  if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+};
 const { S, B, read, events, url } = await start();
 /** The app up after a navigation (its engine answered: version, profiles, the knob loaded);
  *  if not in 2 minutes, what it was waiting on said before failing: its engine calls not
@@ -3057,7 +3063,9 @@ try {
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
     await click(".view-toggles button[title^='Play']");
-    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy; })()"), "the playback with its stock", 240000 * SLACK).catch(() => {});
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.expanded && !m.busy; })()"), "the playback", 240000 * SLACK).catch(() => {});
+    await stockToggleOn();
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy && !m.swapping && m.open; })()"), "the playback with its stock", 240000 * SLACK).catch(() => {});
     if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
     await click("#simEnd");
     await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 120000 * SLACK).catch(() => {});
@@ -13093,10 +13101,15 @@ try {
     await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
     await click(".view-toggles button[title^='Play']");
     await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.expanded && !m.busy; })()"), "the playback", 240000 * SLACK).catch(() => {});
+    await stockToggleOn();
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy && !m.swapping && m.open; })()"), "the playback with its stock", 240000 * SLACK).catch(() => {});
     await waitFor(() => where("#simEnd"), "the playback's controls", 60000 * SLACK).catch(() => {});
     if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
     await click("#simEnd");
     await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 600000 * SLACK).catch(() => {});
+    // (the batch simulation's summary comes after the plan on its own, in the background: read once
+    // it is in, not while the line still says "not simulated yet")
+    await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "the stock simulated", 600000 * SLACK).catch(() => {});
     await sleep(2500);
     await shot("tapered_narrow_channels_stock");
     const simText = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /rapid|collision|gouge/i.test(l)).slice(0, 12)");
@@ -14584,7 +14597,10 @@ try {
     await key(" ");
     await sleep(500);
     const p2 = await playing();
-    check("playback operation marks: Space plays and pauses with the pointer off the view (the bar focused)", p1 && !p2, JSON.stringify({ p1, p2 }));
+    // (what the playback was when it failed, for the next full run: full runs of b79392a and e4534b5 had p1 false, p2 true,
+    // passed on its own, with four sections at once, beside twenty busy loops, after its neighbours in the shard and with the speed at x1000)
+    const state = await read("(() => { const m = window.__marcam.machining.state; return { session: !!m.session, expanded: m.expanded, open: m.open, busy: m.busy, swapping: m.swapping, playing: m.playing, pos: m.pos, segments: m.session?.segments, speed: document.getElementById('simSpeed')?.value, stock: !!m.stock, resim: window.__marcam.resimPending(), idle: window.__marcam.planIdle(), focus: document.activeElement?.id || document.activeElement?.tagName }; })()");
+    check("playback operation marks: Space plays and pauses with the pointer off the view (the bar focused)", p1 && !p2, JSON.stringify({ p1, p2, state }));
     const bad = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return e && vis(e) ? e.textContent.trim() : ''; })()`);
     check("playback operation marks: no red error", !bad, bad);
   }

@@ -1,0 +1,751 @@
+//! Rotary flowline keeps its tool's shank out of the stock (Mar's impeller: a 2 mm ball with
+//! 6 mm of flutes finishing the blade sides went 0.36 mm into the 0.3 mm the roughing left
+//! beside them: "HOLDER/SHANK COLLISION: 55 move(s)"). Its passes are broken where the flutes
+//! cannot reach, the tool goes up and comes down again, and that stock is left uncut.
+
+use marcam::{
+    collision_check, plan_with_mesh, plan_with_mesh_cached, profiles::builtin_machine, Job, Mesh,
+    Move, PlanCache,
+};
+use serde_json::{json, Value};
+
+/// A hub (radius 4) with four blades to radius 10, upright.
+fn bladed() -> Mesh {
+    let hub = marcam::job::Profile {
+        points: vec![[-26.0, 4.0], [0.0, 4.0]],
+        beyond_front: None,
+    };
+    let mut t = Mesh::revolve(&hub, 120).triangles;
+    for k in 0..4 {
+        let (s, c) = (k as f64 * 90.0).to_radians().sin_cos();
+        let p = |x: f64, y: f64, z: f64| [x, y * c - z * s, y * s + z * c];
+        let ring = |x: f64| {
+            [
+                p(x, -0.6, 0.0),
+                p(x, 0.6, 0.0),
+                p(x, 0.6, 10.0),
+                p(x, -0.6, 10.0),
+            ]
+        };
+        let (a, b) = (ring(-18.0), ring(-8.0));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            t.push([a[i], a[j], b[j]]);
+            t.push([a[i], b[j], b[i]]);
+        }
+        t.push([a[0], a[2], a[1]]);
+        t.push([a[0], a[3], a[2]]);
+        t.push([b[0], b[1], b[2]]);
+        t.push([b[0], b[2], b[3]]);
+    }
+    Mesh {
+        triangles: t,
+        faces: Vec::new(),
+    }
+}
+
+/// (as `rotary_wall_leaning.rs`'s) A hub (radius 4) with four blades 1.2 mm thick out to radius 10, each with a lip 2 mm high
+/// at its top reaching `lip` mm over the channel on one side, turning `twist` degrees a mm
+/// along X, from X -18 to -8.
+fn lipped(lip: f64, twist: f64) -> Mesh {
+    let hub = marcam::job::Profile {
+        points: vec![[-26.0, 4.0], [0.0, 4.0]],
+        beyond_front: None,
+    };
+    let mut t = Mesh::revolve(&hub, 120).triangles;
+    let (x0, x1, n) = (-18.0, -8.0, 40);
+    // (its section, the root inside the hub; the lip's underside at radius 8)
+    let sec = [
+        (-0.6, 0.0),
+        (0.6, 0.0),
+        (0.6, 8.0),
+        (0.6 + lip, 8.0),
+        (0.6 + lip, 10.0),
+        (-0.6, 10.0),
+    ];
+    let m = sec.len();
+    for k in 0..4 {
+        let ring = |x: f64| -> Vec<[f64; 3]> {
+            let (s, c) = (k as f64 * 90.0 + twist * (x - x0)).to_radians().sin_cos();
+            sec.iter()
+                .map(|&(y, z)| [x, y * c - z * s, y * s + z * c])
+                .collect()
+        };
+        let rings: Vec<Vec<[f64; 3]>> = (0..=n)
+            .map(|i| ring(x0 + (x1 - x0) * i as f64 / n as f64))
+            .collect();
+        for w in rings.windows(2) {
+            let (a, b) = (&w[0], &w[1]);
+            for i in 0..m {
+                let j = (i + 1) % m;
+                t.push([a[i], a[j], b[j]]);
+                t.push([a[i], b[j], b[i]]);
+            }
+        }
+        // (the ends: fanned from the lip's inner corner, inside the section)
+        for (r, flip) in [(&rings[0], true), (&rings[n], false)] {
+            for i in [3, 4, 5, 0] {
+                let j = (i + 1) % m;
+                t.push(if flip {
+                    [r[2], r[j], r[i]]
+                } else {
+                    [r[2], r[i], r[j]]
+                });
+            }
+        }
+    }
+    Mesh {
+        triangles: t,
+        faces: Vec::new(),
+    }
+}
+
+/// A rough finish with a long-fluted ball (T1, leaving 0.3 mm), then the flowline with a ball
+/// whose flutes are `flutes` long (T2).
+fn job(flutes: f64, extra: Value) -> Job {
+    build(flutes, extra, 0.3, true)
+}
+
+/// [`job`] with the roughing leaving `leave` mm (`with_rough` false: no roughing at all).
+fn build(flutes: f64, extra: Value, leave: f64, with_rough: bool) -> Job {
+    let mut flow = json!({"type": "rotary_flowline", "tool": 2, "x_range": [-17.0, -9.0],
+        "stepover_mm": 0.25, "sample_mm": 0.25, "wall_height": 1.0, "span": "sector",
+        "tolerance": 0.005, "feed": 375.0, "plunge_feed": 60.0, "sides": "both"});
+    flow.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    let rough = json!({"type": "rotary_parallel", "tool": 1, "x_range": [-17.0, -9.0],
+        "a_range": [0.0, 360.0], "pattern": "circular", "stepover_mm": 0.5, "sample_mm": 0.25,
+        "sample_deg": 2.0, "leave_axial": leave, "leave_radial": leave, "finish": 0.7,
+        "tolerance": 0.01, "feed": 375.0, "plunge_feed": 60.0});
+    let rough_op = with_rough;
+    Job::from_json(
+        &json!({"schema_version": "0.1", "name": "t", "stock": {"radius": 11.0, "length": 40.0},
+            "clearance": 3.0, "spindle_rpm": 12000, "part": {"mesh": {"file": "p.stl"}},
+            "tools": [
+                {"number": 1, "description": "rough", "kind": "ball", "diameter": 2.0, "flute_length": 30.0},
+                {"number": 2, "description": "finish", "kind": "ball", "diameter": 2.0, "flute_length": flutes}],
+            "programs": [{"name": "p", "title": "p",
+                "operations": if rough_op { vec![rough, flow] } else { vec![flow] }}]})
+        .to_string(),
+    )
+    .unwrap()
+}
+
+/// The collisions the holder and shank check finds in each program: (moves, deepest).
+fn hits(j: &Job, mesh: &Mesh) -> (Vec<marcam::Toolpath>, usize, f64) {
+    let tps = plan_with_mesh(j, Some(mesh)).unwrap();
+    let m = builtin_machine("makera-z1-4axis").unwrap();
+    let reps = collision_check(j, &tps, &m.post).unwrap();
+    let n = reps.iter().map(|r| r.count).sum();
+    let d = reps.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+    (tps, n, d)
+}
+
+/// The posted program verifies, nothing is cut into the part, and no rapid goes through the
+/// stock.
+fn clean(j: &Job, tps: &[marcam::Toolpath], mesh: &Mesh) {
+    let m = builtin_machine("makera-z1-4axis").unwrap();
+    for tp in tps {
+        let issues =
+            marcam::verify_gcode(&marcam::post(tp, &m.post), &marcam::limits_for(tp, &m.post));
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+    for g in marcam::gouge_check(j, tps, Some(mesh)).unwrap() {
+        assert!(g.max_depth < 0.01 && g.ops.is_empty(), "{g:?}");
+    }
+    let sim = marcam::simulate_job(j, tps, Some(mesh), 0.2, 180, 0.05).unwrap();
+    for (name, st, _) in &sim.programs {
+        assert!(
+            st.rapid_hits.is_empty(),
+            "{name}: rapids {:?}",
+            st.rapid_hits
+        );
+    }
+}
+
+/// The flowline's cutting moves (the ones after the last operation's marker that feed).
+fn cutting(tps: &[marcam::Toolpath]) -> usize {
+    let m = &tps[0].moves;
+    let from = m
+        .iter()
+        .rposition(|x| matches!(x, Move::Operation { .. }))
+        .unwrap();
+    m[from..]
+        .iter()
+        .filter(|x| {
+            matches!(
+                x,
+                Move::Cut { .. } | Move::Plunge { .. } | Move::Pose { feed: Some(_), .. }
+            )
+        })
+        .count()
+}
+
+/// The flowline kept a share of the cutting moves it plans with flutes that reach (`min` per
+/// cent): moves left out are the exception, not the rule.
+fn covered(tps: &[marcam::Toolpath], mesh: &Mesh, extra: Value, leave: f64, min: usize) {
+    let full = plan_with_mesh(&build(30.0, extra, leave, true), Some(mesh)).unwrap();
+    let (kept, all) = (cutting(tps), cutting(&full));
+    assert!(
+        kept * 100 >= all * min,
+        "{kept} of {all} cutting moves kept"
+    );
+}
+
+fn left_out(tps: &[marcam::Toolpath]) -> Option<&String> {
+    tps[0]
+        .notes
+        .iter()
+        .find(|n| n.contains("rotary flowline") && n.contains("left out"))
+}
+
+/// Flutes too short to reach the blades' roots: the passes there are left out, the shank is
+/// clear everywhere else, nothing is cut that should not be, and a warning says so.
+#[test]
+fn the_shank_stays_out_of_the_stock_left_by_the_roughing() {
+    let mesh = bladed();
+    let j = job(3.0, json!({}));
+    let (tps, n, d) = hits(&j, &mesh);
+    assert_eq!(
+        n, 0,
+        "{n} move(s) with the shank in the stock, up to {d} mm"
+    );
+    let note = left_out(&tps).unwrap_or_else(|| panic!("no warning: {:?}", tps[0].notes));
+    assert!(
+        note.contains("needs") && note.contains("mm of flutes"),
+        "{note}"
+    );
+    covered(&tps, &mesh, json!({}), 0.3, 35);
+    clean(&j, &tps, &mesh);
+}
+
+/// Flutes that reach: nothing left out, and the flowline's cutting moves are those it plans
+/// alone (with no roughing before it, the stock it is planned on is the bar).
+#[test]
+fn long_flutes_lose_nothing() {
+    let mesh = bladed();
+    let (tps, n, _) = hits(&job(30.0, json!({})), &mesh);
+    assert_eq!(n, 0);
+    assert!(left_out(&tps).is_none(), "{:?}", tps[0].notes);
+    let alone = plan_with_mesh(&build(30.0, json!({}), 0.3, false), Some(&mesh)).unwrap();
+    assert!(cutting(&alone) > 1000, "{}", cutting(&alone));
+    assert_eq!(cutting(&tps), cutting(&alone));
+}
+
+/// The same over the axis (no blade sides): the shank stays out, with the passes kept where it
+/// is clear.
+#[test]
+fn over_the_axis_too() {
+    let mesh = bladed();
+    let j = job(3.0, json!({"sides": "over_axis"}));
+    let (tps, n, d) = hits(&j, &mesh);
+    assert_eq!(
+        n, 0,
+        "{n} move(s) with the shank in the stock, up to {d} mm"
+    );
+    assert!(left_out(&tps).is_some(), "{:?}", tps[0].notes);
+    covered(&tps, &mesh, json!({"sides": "over_axis"}), 0.3, 20);
+    clean(&j, &tps, &mesh);
+}
+
+/// Blades with a lip over their channels, twisting along X (the impeller's): the stock beside
+/// a lip stands where the tool comes down. Moves are left out where the shank would go in, the
+/// rest kept; nothing is cut that should not be, nothing collides, no rapid goes through stock.
+#[test]
+fn a_lip_over_the_channel_keeps_the_shank_out_of_the_stock() {
+    for twist in [3.0, -3.0] {
+        let mesh = lipped(2.0, twist);
+        let j = job(3.0, json!({}));
+        let (tps, n, d) = hits(&j, &mesh);
+        assert_eq!(n, 0, "twist {twist}: {n} move(s), up to {d} mm");
+        assert!(left_out(&tps).is_some(), "{:?}", tps[0].notes);
+        covered(&tps, &mesh, json!({}), 0.3, 20);
+        clean(&j, &tps, &mesh);
+    }
+}
+
+/// The stock all round the bar: 3 mm from the axis before X -5, `deep` mm after it.
+fn stepped(deep: f32) -> marcam::sim::RadialMap {
+    use marcam::job::Stock;
+    use marcam::sim::{Grid, RadialMap};
+    let grid = Grid::new(-13.0, 2.0, 0.3, 180);
+    let mut map = RadialMap::of_stock(
+        grid,
+        &Stock {
+            radius: 30.0,
+            length: 12.0,
+            section: None,
+        },
+    );
+    for i in 0..grid.nx {
+        let floor = if grid.x(i) < -5.0 { 3.0 } else { deep };
+        for j in 0..grid.na {
+            map.r[i * grid.na + j] = floor;
+        }
+    }
+    map
+}
+
+fn bar_path(moves: Vec<Move>) -> marcam::Toolpath {
+    marcam::Toolpath {
+        name: String::new(),
+        title: String::new(),
+        tool: None,
+        notes: Vec::new(),
+        note_ops: Vec::new(),
+        reset_a: false,
+        safe_r: 32.0,
+        reliefs: Vec::new(),
+        moves,
+        origin_comment: None,
+        plunge_limit: None,
+        ramp_angle: None,
+        post: None,
+    }
+}
+
+/// Where the shank would go into the stock all along a pass (the stock 25 mm from the axis
+/// where the tool is 3 mm from it, its flutes 18 mm), the pass is left out whole: nothing plunges
+/// or cuts there, and the tool stays up.
+#[test]
+fn a_pass_the_shank_cannot_reach_is_left_out_whole() {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Tool, ToolShape};
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    let mut map = stepped(25.0);
+    let tool = Tool {
+        flute_length: Some(18.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let cut = |x: f64| Move::Cut {
+        x,
+        r: 3.0,
+        a: 0.0,
+        feed: 300.0,
+        plunge_cap: 60.0,
+    };
+    let moves = vec![
+        Move::Rapid {
+            x: Some(-4.5),
+            r: Some(32.0),
+            a: Some(0.0),
+        },
+        Move::Plunge { r: 3.0, feed: 60.0 },
+        cut(-3.0),
+        cut(-2.0),
+        Move::Rapid {
+            x: None,
+            r: Some(32.0),
+            a: None,
+        },
+    ];
+    let (out, rep) = keep_shank_clear(
+        &moves,
+        Some((-4.5, 32.0, 0.0)),
+        &mut map,
+        (30.0, -12.0, 0.0),
+        2,
+        &Cutter::Ball { radius: 1.0 },
+        &body,
+        32.0,
+        60.0,
+        &bar_path,
+    );
+    assert_eq!((rep.dropped, rep.no_way_in), (3, 0), "{rep:?}");
+    let cuts: Vec<_> = out
+        .iter()
+        .filter(|m| matches!(m, Move::Plunge { .. } | Move::Cut { .. }))
+        .collect();
+    assert!(cuts.is_empty(), "{cuts:?} (all of {out:?})");
+}
+
+/// A rapid down that follows moves left out is left out too (planned from where the tool was
+/// planned to be, it would be a partial move that, from where the tool is, cuts across the
+/// stock): the tool stays where it is, and the cuts after it come in by the way in to their
+/// start: across at the safe radius and straight down, never across below it.
+#[test]
+fn a_rapid_down_after_moves_left_out_comes_straight_down() {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Tool, ToolShape};
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    let mut map = stepped(25.0);
+    let tool = Tool {
+        flute_length: Some(18.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let cut = |x: f64, r: f64| Move::Cut {
+        x,
+        r,
+        a: 0.0,
+        feed: 300.0,
+        plunge_cap: 60.0,
+    };
+    let rapid = |x: Option<f64>, r: Option<f64>| Move::Rapid { x, r, a: Some(0.0) };
+    let moves = vec![
+        rapid(Some(-4.5), Some(32.0)),
+        // (22 mm down in the stock: left out)
+        cut(-4.5, 3.0),
+        // (planned from there: down and across, to where the stock is shallow)
+        rapid(Some(-8.0), Some(5.0)),
+        cut(-8.5, 5.0),
+        cut(-9.0, 5.0),
+        rapid(None, Some(32.0)),
+    ];
+    let (out, rep) = keep_shank_clear(
+        &moves,
+        Some((-4.5, 32.0, 0.0)),
+        &mut map,
+        (30.0, -12.0, 0.0),
+        2,
+        &Cutter::Ball { radius: 1.0 },
+        &body,
+        32.0,
+        60.0,
+        &bar_path,
+    );
+    assert_eq!(rep.dropped, 1, "{rep:?}");
+    assert_eq!(rep.no_way_in, 0, "{rep:?}");
+    // (the cuts after it are kept)
+    let kept = out.iter().filter(|m| matches!(m, Move::Cut { .. })).count();
+    assert_eq!(kept, 2, "{out:?}");
+    // (and where the tool is, move by move: no move goes down and across at once below the
+    // safe radius)
+    let (mut x, mut r) = (-4.5, 32.0);
+    for m in &out {
+        let (nx, nr) = match *m {
+            Move::Rapid { x: nx, r: nr, .. } => (nx.unwrap_or(x), nr.unwrap_or(r)),
+            Move::Plunge { r: nr, .. } => (x, nr),
+            Move::Cut { x: nx, r: nr, .. } => (nx, nr),
+            _ => (x, r),
+        };
+        if matches!(m, Move::Rapid { .. }) {
+            assert!(
+                (nx - x).abs() < 1e-9 || nr > 31.99,
+                "{m:?} goes across from {x}, {r} to {nx}, {nr}: {out:?}"
+            );
+        }
+        (x, r) = (nx, nr);
+    }
+}
+
+/// The flowline as it clears the stock the moves before it left is kept in the plan cache for
+/// those moves: planning with the cache gives what planning from scratch gives after every edit
+/// (the roughing's leave, back again, a later operation added), the flowline's own plan reused
+/// all the while.
+#[test]
+fn the_cleared_path_is_cached_for_the_moves_before_it() {
+    let mesh = bladed();
+    let (a, b) = (job(3.0, json!({})), build(3.0, json!({}), 0.6, true));
+    let mut cache = PlanCache::new();
+    let plan = |j: &Job, c: &mut PlanCache| plan_with_mesh_cached(j, Some(&mesh), c).unwrap();
+    let first = plan(&a, &mut cache);
+    assert_eq!(first, plan_with_mesh(&a, Some(&mesh)).unwrap());
+    assert!(left_out(&first).is_some(), "{:?}", first[0].notes);
+    // (the two operations, and the flowline cleared)
+    assert_eq!(cache.len(), 3);
+    // (nothing changed: all of it reused)
+    assert_eq!(plan(&a, &mut cache), first);
+    assert_eq!(cache.take_counts(), (2, 2));
+    assert_eq!(cache.len(), 3);
+    // (the roughing leaves more: the flowline as planned is reused, cleared of other stock)
+    let second = plan(&b, &mut cache);
+    assert_eq!(second, plan_with_mesh(&b, Some(&mesh)).unwrap());
+    assert_ne!(second, first);
+    assert_eq!(cache.len(), 5);
+    // (and back: the clearing kept for those moves)
+    assert_eq!(plan(&a, &mut cache), first);
+    assert_eq!(cache.len(), 5);
+}
+
+/// A big ball (6 mm): the test of a rapid's way in, with the ball 0.5 mm wider, reaches 3.5 mm
+/// either side, so the columns of the stock it copies for the test must too. A wall of stock 3.2
+/// mm from the tool (12 mm high) is touched by the wide ball at every height up to 8 mm: the way
+/// in must come down no lower than 9 mm, not to 6 mm where the columns the first tests cut would
+/// read as already cut.
+#[test]
+fn a_big_ball_is_tested_against_the_stock_as_far_as_it_reaches() {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Tool, ToolShape};
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    let mut map = stepped(12.0);
+    let tool = Tool {
+        flute_length: Some(8.0),
+        shank_diameter: Some(8.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 6.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let rapid = |x: Option<f64>, r: Option<f64>| Move::Rapid { x, r, a: Some(0.0) };
+    let moves = vec![
+        rapid(Some(-4.5), Some(32.0)),
+        // (9 mm down in the stock, its 8 mm shank in it from 8 mm up: left out)
+        Move::Cut {
+            x: -4.5,
+            r: 3.0,
+            a: 0.0,
+            feed: 300.0,
+            plunge_cap: 60.0,
+        },
+        // (a rapid planned from there, over where the tool is not: the way in to it)
+        rapid(Some(-8.2), Some(5.0)),
+        Move::Cut {
+            x: -9.0,
+            r: 5.0,
+            a: 0.0,
+            feed: 300.0,
+            plunge_cap: 60.0,
+        },
+        rapid(None, Some(32.0)),
+    ];
+    let (out, rep) = keep_shank_clear(
+        &moves,
+        Some((-4.5, 32.0, 0.0)),
+        &mut map,
+        (30.0, -12.0, 0.0),
+        2,
+        &Cutter::Ball { radius: 3.0 },
+        &body,
+        32.0,
+        60.0,
+        &bar_path,
+    );
+    assert_eq!(rep.dropped, 1, "{rep:?}");
+    assert_eq!(rep.no_way_in, 0, "{rep:?}");
+    let low = out
+        .iter()
+        .filter_map(|m| match m {
+            Move::Rapid {
+                x: Some(x),
+                r: Some(r),
+                ..
+            } if *r < 31.9 && (*x + 8.2).abs() < 1e-9 => Some(*r),
+            _ => None,
+        })
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        low >= 9.0 - 1e-9,
+        "comes down to {low} mm by rapid: {out:?}"
+    );
+}
+
+/// What the plan says: the moves left out for the shank or holder with the flutes or stickout
+/// that would reach, and the ones with no way in on their own line (no "needs" with nothing to
+/// need).
+#[test]
+fn the_warnings_say_why_moves_were_left_out() {
+    use marcam::collision::ToolBody;
+    use marcam::job::{Tool, ToolShape};
+    use marcam::strategy::flowline_reach::{warnings, Reach};
+    let tool = Tool {
+        flute_length: Some(6.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let shank = Reach {
+        dropped: 3,
+        shank: 0.4,
+        changed: true,
+        ..Reach::default()
+    };
+    let w = warnings(&shank, &body, 2);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        w[0].contains("3 move(s) left out")
+            && w[0].contains("shank would go up to 0.40 mm")
+            && w[0].contains("T2 needs")
+            && w[0].contains("mm of flutes (it has 6.0 mm)"),
+        "{}",
+        w[0]
+    );
+    let none = Reach {
+        no_way_in: 2,
+        changed: true,
+        ..Reach::default()
+    };
+    let w = warnings(&none, &body, 2);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        w[0].contains("2 move(s) left out: no way down") && !w[0].contains("needs"),
+        "{}",
+        w[0]
+    );
+    let both = Reach {
+        dropped: 1,
+        holder: 0.2,
+        no_way_in: 1,
+        ..none
+    };
+    let w = warnings(&both, &body, 2);
+    assert_eq!(w.len(), 2, "{w:?}");
+    assert!(
+        w[0].contains("holder") && w[0].contains("of stickout"),
+        "{}",
+        w[0]
+    );
+    assert!(warnings(&Reach::default(), &body, 2).is_empty());
+}
+
+/// A rapid down to a pass's start whose ball takes the stock there (the stock 3 mm from the axis
+/// where the tool comes down to 2.9) is not made, whatever the shank does, with the cut after it
+/// kept.
+fn rapid_into_stock(deep: f32, shank_flagged: bool) {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Tool, ToolShape};
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    let mut map = stepped(deep);
+    let tool = Tool {
+        flute_length: Some(18.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let rapid = |x: Option<f64>, r: Option<f64>| Move::Rapid { x, r, a: Some(0.0) };
+    let moves = vec![
+        rapid(Some(-8.0), Some(32.0)),
+        rapid(None, Some(2.9)),
+        rapid(None, Some(32.0)),
+        rapid(Some(-4.5), None),
+        Move::Cut {
+            x: -4.5,
+            r: 3.0,
+            a: 0.0,
+            feed: 300.0,
+            plunge_cap: 60.0,
+        },
+        rapid(None, Some(32.0)),
+    ];
+    let (out, rep) = keep_shank_clear(
+        &moves,
+        Some((-8.0, 32.0, 0.0)),
+        &mut map,
+        (30.0, -12.0, 0.0),
+        2,
+        &Cutter::Ball { radius: 1.0 },
+        &body,
+        32.0,
+        60.0,
+        &bar_path,
+    );
+    assert!(rep.changed, "{rep:?}");
+    // (the cut 22 mm down in the stock goes into it by the shank, the one 7 mm down does not)
+    assert_eq!(rep.dropped, usize::from(shank_flagged), "{rep:?}");
+    let low: Vec<_> = out
+        .iter()
+        .filter(|m| matches!(m, Move::Rapid { r: Some(r), .. } if *r < 30.0))
+        .collect();
+    assert!(low.is_empty(), "{low:?} (all of {out:?})");
+    let cuts = out.iter().filter(|m| matches!(m, Move::Cut { .. })).count();
+    assert_eq!(cuts, usize::from(!shank_flagged), "{out:?}");
+}
+
+#[test]
+fn a_rapid_down_through_the_stock_is_left_out() {
+    rapid_into_stock(25.0, true);
+}
+
+/// The same where no move reaches the shank into the stock: the rapid is tested all the same.
+#[test]
+fn a_rapid_down_through_the_stock_is_left_out_with_no_shank_problem() {
+    rapid_into_stock(10.0, false);
+}
+
+/// The shape of a flowline pass's entry on a wall of stock beside the pass (the passes beside
+/// it left it): a pose rapid to 0.5 mm over the start, then the plunge and the cuts. The ball
+/// 0.5 mm wider takes the wall at every height down to the wall's top (20 mm up), the real ball
+/// and the shank do not: the rapid is left out, the tool comes down from the safe radius at the
+/// plunge feed, and the plunge and the cuts are kept (not the pass left out for want of a way).
+fn entry_beside_a_wall(comment: bool) {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Tool, ToolShape};
+    use marcam::strategy::flowline_reach::{keep_shank_clear, warnings};
+    let mut map = stepped(20.0);
+    let tool = Tool {
+        flute_length: Some(18.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let pose = |x: f64, r: f64, feed: Option<f64>| Move::Pose {
+        tip: marcam::kinematics::to_part([x, 0.0, r], 0.0),
+        axis: marcam::kinematics::to_part([0.0, 0.0, 1.0], 0.0),
+        feed,
+    };
+    // (the wall at X -5, the pass 1.1 mm from it: its ball 1 mm wide clears it, 1.5 does not)
+    let mut moves = vec![
+        pose(-6.1, 32.0, None),
+        pose(-6.1, 3.6, None),
+        pose(-6.1, 3.1, Some(60.0)),
+        pose(-7.0, 3.1, Some(375.0)),
+        pose(-8.0, 3.1, Some(375.0)),
+        pose(-8.0, 32.0, None),
+    ];
+    if comment {
+        // (a move with no position between the rapid left out and the plunge)
+        moves.insert(
+            2,
+            Move::Comment {
+                text: "between".into(),
+            },
+        );
+    }
+    let (out, rep) = keep_shank_clear(
+        &moves,
+        Some((-6.1, 32.0, 0.0)),
+        &mut map,
+        (30.0, -12.0, 0.0),
+        2,
+        &Cutter::Ball { radius: 1.0 },
+        &body,
+        32.0,
+        60.0,
+        &bar_path,
+    );
+    assert_eq!((rep.dropped, rep.no_way_in), (0, 0), "{rep:?}");
+    assert!(rep.changed, "{rep:?}");
+    assert!(warnings(&rep, &body, 2).is_empty());
+    let z = |m: &Move| match m {
+        Move::Pose { tip, .. } => tip[2],
+        _ => f64::NAN,
+    };
+    // (no rapid below the wall's top, 20 mm up: the way in is by rapid to just over it and
+    // from there at the feed)
+    let low_rapids: Vec<_> = out
+        .iter()
+        .filter(|m| matches!(m, Move::Pose { feed: None, .. }) && z(m) < 20.0)
+        .collect();
+    assert!(low_rapids.is_empty(), "{low_rapids:?} (all of {out:?})");
+    // (the plunge and both cuts kept: the dive from the safe radius comes down to the plunge's
+    // end, 3.1, and no feed move ends anywhere the planned path did not feed to: not at the
+    // rapid's end, 3.6, in the air)
+    let feed = |m: &&Move| matches!(m, Move::Pose { feed: Some(_), .. });
+    let fed: Vec<_> = out.iter().filter(feed).collect();
+    assert_eq!(fed.len(), 3, "{out:?}");
+    let planned: Vec<_> = moves.iter().filter(feed).collect();
+    for m in &fed {
+        let Move::Pose { tip, .. } = m else {
+            unreachable!()
+        };
+        assert!(
+            planned
+                .iter()
+                .any(|q| matches!(q, Move::Pose { tip: t, .. } if t == tip)),
+            "a feed move ends at {tip:?}, where the planned path fed to no point: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn an_entry_rapid_beside_a_wall_comes_in_from_above_at_the_plunge_feed() {
+    entry_beside_a_wall(false);
+}
+
+/// The same with a comment between the rapid and the plunge: it changes nothing.
+#[test]
+fn a_comment_between_the_rapid_and_the_plunge_changes_nothing() {
+    entry_beside_a_wall(true);
+}

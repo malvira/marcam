@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+### Test: usereye's Space check says what the playback was when it fails (2026-12-18)
+
+- usereye's "playback operation marks" check that Space plays and pauses failed in the full runs of
+  b79392a and e4534b5 (`{"p1":false,"p2":true}`: the first press did not leave the playback playing,
+  the second did) and passed on its own, with four sections at once, with twenty busy loops beside them,
+  after the sections that come before it in the shard, and with the playback's speed left at x1000. Its
+  cause was not found, so nothing in it is changed; its message now carries the playback's state (session,
+  expanded, open, busy, swapping, playing, place, segments, speed, stock, resim, idle, focus), so the next failure shows it. No change to
+  the app.
+
+### Test fix: usereye's 4th-axis tapered groove check turns the playback's stock on (2026-12-18)
+
+- usereye's "a groove by a tapered ball on the 4th axis, played" failed in the full runs of b79392a and
+  e4534b5 with `solid: false`, no tiles, and its wait for the playback with its stock giving up at the
+  5-minute cap. Not a load failure, and not the software GL it reported (that only says the exact stock
+  view is skipped, as it is in a run that passes): the playback keeps view toggles of its own, remembered
+  in the browser (Mar, 2026-12-11), and "the cut piece carried on", the section before it in the shard,
+  ends with the playback's Simulated stock toggle pressed off. The check pressed the toggle in the
+  planning view, which the playback does not take from, so the playback opened without a stock. Run
+  after that section it failed the same way with no load at all; on its own, with no toggle left behind,
+  it passed. The check now turns the toggle on in the playback once it is open. What it checks (walls,
+  foot) is unchanged. No change to the app.
+
+### Test fix: usereye's tapered-ball channels check waits for the stock's numbers (2026-12-18)
+
+- usereye's "tapered ball in narrow channels" read the results' "Simulated stock" line at the end of the
+  playback while it still said "(not simulated yet)" (the full runs of b79392a and e4534b5). The app was
+  right: the batch simulation of the stock runs on its own after the plan, in the background, and the
+  line fills in when it is done; with twenty busy loops beside four sections (reproduced) it was not done
+  2.5 s after the playback ended. The check now waits until the line has its numbers before it reads it,
+  and turns the Simulated stock toggle on in the playback's own view (the playback keeps toggles of its
+  own, remembered in the browser, so one an earlier section left off can stay off there). What the check
+  looks for is unchanged. No change to the app.
+
 ### Surface finish: a step to rest material is not a scallop
 
 - Fixed: the Surface finish view (and `marcam surface-finish`) no longer counts the step to stock
@@ -66,6 +100,36 @@
   inside-out mesh.
 - `marcam check-picks` also reads the stock to leave along an indexed operation's tool axis, not
   the part's Z.
+
+### Rotary flowline no longer rapids down into stock at a pass's start (2026-12-18)
+
+- Mar's impeller: the same flowline (before and after its shank was kept out of the stock) began its passes
+  with a rapid to 0.5 mm over the start whose ball took stock the passes beside it, or before it, left
+  (5 "RAPIDS THROUGH THE STOCK" in `marcam run`). Each rapid down to below the safe radius is now tested
+  on the stock as the moves before it leave it, with the ball 0.5 mm wider for the simulations' own cells,
+  whether or not any move is left out for the shank. One that takes stock is left out, the tool stays up,
+  and the move after it comes in as a move after moves left out does: from the safe radius by rapid to the
+  lowest height clear of the stock, then at the plunge feed with the shank and holder clear (the ball may
+  cut on the way down). A flowline with no rapid down is as planned.
+
+### Rotary flowline no longer drives its shank into stock (2026-12-18)
+
+- Mar's impeller: a rotary flowline with a 2 mm ball (6 mm of flutes) on the blade sides planned 55 moves
+  whose 3.2 mm shank went up to 0.36 mm into the stock the roughing left beside the blades ("HOLDER/SHANK
+  COLLISION", "T2 needs 6.4 mm of flutes"). Flowline now tests each cutting move against the stock the
+  operations before it left, as the other finishes do, and leaves out the moves its flutes cannot clear:
+  the pass is broken there, the tool goes up, and a warning gives the number of moves left out and the
+  flutes that would reach them. That stock stays uncut (a longer tool reaches it). The tool comes down
+  again over the next move it keeps by a rapid to the lowest height (over the start, or just over the stock beside it) where the ball (0.5 mm wider, for the
+  simulations' own cells) takes no stock and the shank and holder are clear, then at the plunge feed with
+  the shank and holder clear all the way (the ball may cut on the way down, as the passes' own entries
+  do); where there is none the move is left out too and a warning says so. A rapid down that comes after
+  moves left out is left out too, with the tool where it is: the move after it comes in by the way in to
+  its own start (a plunge from the rapid's end, to the plunge's end), so no feed move ends in the air. A lift that takes stock goes up the length of the flutes at the plunge feed. The passes,
+  picks, Y extents and sides are as planned; a flowline whose shank is clear of that stock everywhere is
+  unchanged. The flowline is planned as before and the clearing is kept in the plan cache for the
+  moves before it: an edit of an earlier operation clears the flowline again, the flowline itself is
+  not planned again.
 
 ### Test fix: live-picking colour check ignores path hidden behind the part (2026-12-18)
 
