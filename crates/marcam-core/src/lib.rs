@@ -54,6 +54,7 @@ pub mod pvec;
 pub mod relief;
 pub mod render;
 pub mod replace;
+pub mod rest_check;
 pub mod roughness;
 pub mod sim;
 pub mod sim3;
@@ -1980,6 +1981,15 @@ pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
 
 /// Which triangles of `mesh` are in its face regions `ids` (see [`face_subset`]).
 pub(crate) fn face_mask(mesh: &Mesh, ids: &[String]) -> Result<Vec<bool>, String> {
+    face_mask_with(mesh, ids, None)
+}
+
+/// [`face_mask`] with the mesh's face regions at 30 degrees given (computed when None).
+pub(crate) fn face_mask_with(
+    mesh: &Mesh,
+    ids: &[String],
+    regions: Option<&(Vec<geometry::FaceRegion>, Vec<usize>)>,
+) -> Result<Vec<bool>, String> {
     // painted triangles, and whole faces
     let mut on = vec![false; mesh.triangles.len()];
     let mut named: Vec<&String> = Vec::new();
@@ -1994,7 +2004,14 @@ pub(crate) fn face_mask(mesh: &Mesh, ids: &[String]) -> Result<Vec<bool>, String
         }
     }
     if !named.is_empty() {
-        let (regions, label) = geometry::face_regions(mesh, 30.0);
+        let own;
+        let (regions, label) = match regions {
+            Some(r) => r,
+            None => {
+                own = geometry::face_regions(mesh, 30.0);
+                &own
+            }
+        };
         let want: Vec<usize> = named
             .iter()
             .map(|id| {

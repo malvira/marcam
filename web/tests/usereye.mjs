@@ -16644,6 +16644,115 @@ try {
     check(`[${scheme}] Ctrl+Shift+0: back to 100%, and so after a reload`, near(s5.menu, s0.menu) && near(s5.body, s0.body), JSON.stringify({ s5, s0 }));
     await clean("text size");
   }
+  // ---------------------------------------------------------------- rest material warning
+  // (Mar's impeller finish comparison, refinement 6) tests/fixtures/rest_material: the knob's 5 mm
+  // step finished by a 3.175 ball, its corners out of reach: "REST: ..." in the Warnings and errors
+  // bar a moment after "Updated"; kept (the same toolpaths: nothing asked again) and shown without a
+  // flicker through a feed edit, through an edit of the toolpaths (the warning of the plan before
+  // stays until the new answer lands) and an output's rename; the playback opens without waiting for
+  // it (it is measured by a worker of its own, never the simulating one); not in the NC
+  if (want("rest material warning")) {
+    // the project with its mesh in one .marcam, as File > Save writes it (a bare .toml has no mesh)
+    const fx = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-rest-")), "rest_material.marcam");
+    writeFileSync(file, storedZip([
+      ["project.toml", readFileSync(join(fx, "tests", "fixtures", "rest_material.marcam.toml"))],
+      ["rest_material.stl", readFileSync(join(fx, "examples", "knob", "knob.stl"))],
+    ]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    const restText = () => read("(() => { const st = window.__marcam.state; return (st.result?.programs || []).flatMap((p) => (p.warnings || []).filter((w) => /^REST: /.test(w))); })()");
+    const badge = () => read("document.getElementById('issuesWarnings')?.textContent.trim() || ''");
+    const listed = () => read("(() => { const l = document.getElementById('issuesList'); return l ? l.textContent : ''; })()");
+    const planned = () => read("(() => { const st = window.__marcam.state; return window.__marcam.project?.state?.fileName === 'rest_material.marcam' && !!st.result?.programs?.length && window.__marcam.planIdle() && document.body.dataset.state !== 'busy'; })()");
+    // the answer of the engine for the results shown: the page's stored key for the setup is theirs
+    const answered = () => read("(() => { const st = window.__marcam.state; const r = st.result; const k = window.__marcam.restPage.get(r?.setupId ?? '')?.key; return !!r && !!r.rest_key && k === r.rest_key && !r.rest_pending; })()");
+    await waitFor(planned, "rest_material planned", 240000 * SLACK);
+    // after "Updated": the warning, in the bar's list and its badge
+    await waitFor(async () => (await restText()).length > 0, "the REST warning", 120000 * SLACK).catch(() => {});
+    await waitFor(answered, "the answer for the plan", 120000 * SLACK).catch(() => {});
+    await settled();
+    const first = await restText();
+    await click("#issues > summary");
+    await sleep(300);
+    const text0 = await listed();
+    await click("#issues > summary");
+    check("rest material: the warning is in Warnings and errors after Updated: one REST line, naming the operation by its project id, the badge counting it, not marked as updating",
+      first.length === 1 && /leaves \d+% of its picked faces uncut/.test(first[0]) && /op1/.test(first[0]) && /REST: /.test(text0) && !/updating/.test(text0) && /warning/.test(await badge()), JSON.stringify({ first, badge: await badge() }));
+    // samples of the badge while a replan runs: it is there at every one, never gone and back
+    const watch = (ms) => read(`(async () => { const out = []; const t0 = performance.now(); while (performance.now() - t0 < ${ms}) { const st = window.__marcam.state; out.push({ badge: !!document.getElementById('issuesWarnings'), rest: (st.result?.programs || []).some((p) => (p.warnings || []).some((w) => /^REST: /.test(w))), busy: document.body.dataset.state === 'busy' }); await new Promise((r) => setTimeout(r, 40)); } return out; })()`);
+    const edit = (fn) => read(`(() => { const t = document.getElementById('job'); const j = JSON.parse(t.value); (${fn})(j); t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    const flicker = (samples) => samples.filter((x) => !x.badge || !x.rest).length;
+    // a feed edit: no new answer asked for, no flicker
+    let sampling = watch(8000);
+    await edit("(j) => { j.setups[0].operations[0].feed += 25; }");
+    let samples = await sampling;
+    await waitFor(planned, "the replan after a feed edit", 240000 * SLACK);
+    const afterFeed = await restText();
+    check("rest material: a feed edit keeps the warning, at every sample of the replan (no flicker)",
+      afterFeed.length === 1 && flicker(samples) === 0, JSON.stringify({ n: samples.length, gone: flicker(samples), afterFeed }));
+    // the toolpaths edited (a finer stepover): the warning of the plan before stays, marked as
+    // updating, until the new answer lands; the playback opens meanwhile, the check being a call of
+    // its own worker alone
+    const before = await read("(() => { const st = window.__marcam.state; window.__marcam.sessionWas = window.__marcam.machining?.state?.session || null; return { key: st.result.rest_key }; })()");
+    const poll = read(`(async () => {
+      const t0 = performance.now(); const o = { restOnRest: 0, restElsewhere: 0, newKeyAt: null, sessionAt: null, answerAt: null, updatingSeen: false, sessionWhileCheck: false };
+      while (performance.now() - t0 < ${180000 * SLACK} && o.answerAt === null) {
+        const st = window.__marcam.state; const now = Math.round(performance.now() - t0);
+        const flight = window.__marcam.inFlight().filter((c) => c.cmd === 'restCheck');
+        o.restOnRest += flight.filter((c) => c.worker === 'rest').length ? 1 : 0;
+        o.restElsewhere += flight.filter((c) => c.worker !== 'rest').length;
+        const fresh = st.result?.rest_key && st.result.rest_key !== ${JSON.stringify(before.key)};
+        if (fresh && o.newKeyAt === null) o.newKeyAt = now;
+        if (fresh && /updating/.test(document.getElementById('issuesList')?.textContent || '')) o.updatingSeen = true;
+        const sess = window.__marcam.machining?.state?.session;
+        if (fresh && sess && sess !== window.__marcam.sessionWas && o.sessionAt === null) { o.sessionAt = now; o.sessionWhileCheck = flight.length > 0; }
+        if (fresh && window.__marcam.restPage.get(st.result.setupId ?? '')?.key === st.result.rest_key && !st.result.rest_pending) o.answerAt = now;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return o;
+    })()`);
+    sampling = watch(15000);
+    await edit("(j) => { j.setups[0].operations[0].stepover_deg = 2.5; }");
+    samples = await sampling;
+    const o = await poll;
+    await waitFor(planned, "the replan after a stepover edit", 240000 * SLACK);
+    const after = await restText();
+    check("rest material: an edit of the toolpaths keeps the warning of the plan before, marked updating, no flicker, and the new answer lands (the page's stored key is the new results')",
+      after.length === 1 && flicker(samples) === 0 && o.answerAt !== null && o.updatingSeen, JSON.stringify({ n: samples.length, gone: flicker(samples), after, o }));
+    check("rest material: the check is only ever a call of the rest worker (seen there, never on another), and the new plan's key was seen",
+      o.restOnRest > 0 && o.restElsewhere === 0 && o.newKeyAt !== null, JSON.stringify(o));
+    await waitFor(() => read("!!window.__marcam.machining?.state?.session && window.__marcam.machining.state.session !== window.__marcam.sessionWas"), "the new playback session", 120000 * SLACK).catch(() => {});
+    check("rest material: the playback session of the new plan is open", await read("!!window.__marcam.machining?.state?.session && window.__marcam.machining.state.session !== window.__marcam.sessionWas"), JSON.stringify(o));
+    // an output renamed: the same warning on the program under its new name
+    sampling = watch(6000);
+    await edit("(j) => { j.setups[0].outputs[0].name = 'renamed_finish'; }");
+    samples = await sampling;
+    await waitFor(planned, "the replan after a rename", 240000 * SLACK);
+    const named = await read("window.__marcam.state.result.programs.map((p) => p.name)");
+    check("rest material: an output's rename keeps its warning, on the program under the new name, no flicker",
+      named.includes("renamed_finish") && (await restText()).length === 1 && flicker(samples) === 0, JSON.stringify({ named, n: samples.length, gone: flicker(samples) }));
+    // the NC: no REST text (the warning's words; the program's own name, "Rest material: ...", is in its header)
+    const nc = await read("document.getElementById('gcode').value");
+    check("rest material: the NC has no REST text", nc.length > 1000 && !/REST:|uncut|nothing cuts here/i.test(nc), JSON.stringify({ len: nc.length }));
+    // the condition removed (a 0.5 mm ball reaches the corners): the warning goes, and nothing says updating
+    await edit("(j) => { const t = j.tools.find((x) => x.number === 3); t.diameter = 0.5; }");
+    await waitFor(planned, "the replan with a 0.5 mm ball", 240000 * SLACK);
+    await waitFor(answered, "the answer for the 0.5 mm ball", 120000 * SLACK).catch(() => {});
+    await settled();
+    const gone = await restText();
+    const left = await listed();
+    check("rest material: a 0.5 mm ball clears the warning: no REST line, none in the bar, nothing marked updating, the new answer stored",
+      gone.length === 0 && !/REST: |updating/.test(left) && (await answered()), JSON.stringify({ gone, left: left.slice(0, 200) }));
+    await clean("rest material warning");
+  }
   // ---------------------------------------------------------------- the tool list: remove, reorder
   // (Mar, 2026-12-18: "the tool list needs a remove button per tool and drag-and-drop reordering;
   // reordering renumbers the tool index, the operations and NC export follow") in the tree's Tools

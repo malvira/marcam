@@ -202,6 +202,35 @@ fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fin
 left_out}`. `refused` (else null): why the export is not written, no G-code: it holds an operation
 planned on the stock earlier ones left (`Move::Operation`'s `on_stock_from`) without one of them,
 and no export before it (exports run in their order) holds it (`left_out`).
+Rest material (`rest_check.rs`, a check of its own beside the gouge and collision checks, never run by
+planning): `rest_check::check(job, tps, mesh)` (Rust) lists the rotary finishing operations (finish,
+parallel, flowline, adaptive finish) with picked faces that leave more than 10% of them uncut, as "REST:
+<kind> [op#k] leaves P% of its picked faces uncut (up to X mm): ..." (`[op#k]` is the operation's number
+in the plan, which the page swaps for its project id; `rest_check::plain` writes "op k+1"; "nothing cuts
+here: widen the range, or rough it first" when most uncut sites have 0.5 mm or more left: the range or
+reach, or no roughing). Uncut is Surface finish's
+(`surface_finish::UNCUT`: more than 0.1 mm left), measured on the exact stock after every operation of the
+job (a setup: its programs are outputs, so a later finish in another output that reaches the rest clears
+it; a later setup does not), at up to 200 sites of the picks (80 in the browser's single thread, so its percentage can differ a few
+points from the CLI's; at least 30 seen). Operations with no picks, roughing, wall and deburr operations, and operations leaving stock on
+purpose (`leave_axial` or `leave_radial` of 0.05 mm or more) are not checked. Its warnings are not notes
+of the toolpaths: they are in `marcam run` ("warning:") and the MCP `plan`'s `warnings` (not when only some
+operations are planned), and in the page, never in the NC header (so G-code stays the same on every host).
+It never changes a move. WebAssembly: `plan_and_post` only reads the answer kept for the setup
+(`rest_check::cached`, `CheckCache`; the key hashes the job but its programs, the part, the checked
+operations' picks and leaves and the toolpaths' move positions, not feeds, names, cycles, arcs or
+verbatim lines, which the exact stock does not cut with) and returns `rest_key` (what an answer is for)
+and `rest_pending: true` while it has none. `restCheck(job, {setup, plan_key, only_seeded}, mesh)`
+(`rest_check`) measures and keeps it: `{warnings: {program: [...]}, by_program: [[...], ...], key,
+kept}`, the operations by their project ids; the warnings are kept by the program's place in the setup
+and named as the job names it now (an output renamed keeps its). With `only_seeded` a worker that has not
+been handed the plan's toolpaths (`seedPlan`: it was restarted) answers `{skipped: true}` and plans nothing, nor carries earlier setups (asked before the job is read); it takes the seed rather than copying it.
+In the page a worker of its own, `rest`, is seeded with a plan's toolpaths only when a check is asked, and
+measures there: never on the simulating worker, so the playback and Material left never wait for it, and
+a worker kept while idle (15 s: its cache, and the part's face regions in it, serve a later check of the same part; one measuring an older plan is ended). The check is asked at once after the plan's toolpaths are seeded, before the tree is refreshed. The page keeps each setup's answer
+(`restPage`, by `rest_key`): a plan whose key it has shows it in the first render; a plan whose key
+differs shows the setup's previous warnings until the new answer lands (or is dropped as superseded or
+skipped, failed or without a key, when the carried warnings are taken off), so the bar never flickers (the carried lines say "(updating...)"); a setup with no checked operation forgets it.
 An export's header carries the program's notes and the warnings of the operations in it only
 (`Toolpath::note_ops` says which operation each warning came from).
 

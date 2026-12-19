@@ -101,6 +101,9 @@ pub(crate) struct ConfirmMark {
     pub(crate) clear: std::collections::HashSet<(usize, usize)>,
 }
 
+/// A setup's rest material answer: its id, what it was for, and the warnings (program index, text).
+pub(crate) type RestAnswer = (String, u64, Vec<(usize, String)>);
+
 /// Checks' marks kept between runs (one per host session, as [`crate::PlanCache`]).
 pub struct CheckCache {
     pub(crate) gouge: Marks<GougeMark>,
@@ -108,6 +111,11 @@ pub struct CheckCache {
     pub(crate) rotary: [Marks<crate::collision::RotaryMark>; 2],
     pub(crate) block: [Marks<crate::collision::BlockMark>; 2],
     pub(crate) confirm: [Marks<ConfirmMark>; 2],
+    /// The rest material check's answers (see [`crate::rest_check`]): a setup's id, what it was for
+    /// (its key) and the answer; the last few setups'.
+    pub(crate) rest: Vec<RestAnswer>,
+    /// The part's face regions (what the rest check's picks name) for a part's key (its mesh only).
+    pub(crate) regions: Option<(u64, std::sync::Arc<crate::rest_check::Regions>)>,
 }
 
 impl Default for CheckCache {
@@ -124,6 +132,8 @@ impl CheckCache {
             block: [Marks::new(64), Marks::new(64)],
             // (a bar in 3D: megabytes each)
             confirm: [Marks::new(8), Marks::new(8)],
+            rest: Vec::new(),
+            regions: None,
         }
     }
 

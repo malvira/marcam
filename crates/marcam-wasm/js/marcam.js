@@ -97,6 +97,10 @@ export async function load(source, opts = {}) {
     // planned): { exports: [{ name, operations, missing, lines, fingerprint, gcode }] }
     postExports: (job, opts) => call("post_exports", job, opts || {}),
     simulate: (job, opts, meshBytes) => call("simulate", job, opts || {}, meshBytes),
+    // rest material on picked faces (planAndPost says rest_pending: true until it is known):
+    // opts {setup?, plan_key?} -> {warnings: {program: ["REST: ...", ...]}, kept}; kept per setup,
+    // a repeat for the same toolpaths answers at once
+    restCheck: (job, opts, meshBytes) => call("rest_check", job, opts || {}, meshBytes),
     simSurface: (job, opts, meshBytes) => call("sim_surface", job, opts || {}, meshBytes),
     simHeavy: (job, opts, meshBytes) => call("sim_heavy", job, opts || {}, meshBytes),
     // built-in machine profiles and tool libraries

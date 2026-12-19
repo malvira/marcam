@@ -1260,6 +1260,7 @@ fn run_setup(
     // (a block in a vise, as the web app checks it: cuts into the jaws, and the part against the
     // simulated block: the gouge check above is the rotary operations')
     let jaws = marcam::jaw_check(&job, &tps);
+    let rest = marcam::rest_check::check(&job, &tps, mesh.as_ref());
     let block = match (job.stock_box, mesh.as_ref()) {
         (Some(sb), Some(m)) => {
             let cell = sim::Resolution::preset("normal")
@@ -1400,6 +1401,10 @@ fn run_setup(
                 );
                 bad += 1;
             }
+        }
+        // (rest material on picked faces: a warning, not a failure)
+        for f in rest.iter().filter(|f| f.program == tp.name) {
+            println!("  warning: {}", marcam::rest_check::plain(&f.said()));
         }
         for (_, w) in jaws.iter().filter(|(p, _)| *p == tp.name) {
             println!("  JAWS: {w}");

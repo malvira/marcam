@@ -138,6 +138,8 @@ function startWorker(which = "main") {
   w.onerror = (ev) => {
     // (kept for diagnostics: a worker that dies leaves its calls unanswered)
     (window.__marcam.workerErrors ||= []).push(`${which}: ${ev.message || "error"}`);
+    // (the rest material check's: its call fails, the warning of the plan before is taken off)
+    if (which === "rest") return void dropRest("the rest material worker failed");
     setStatus(`Engine failed to start: ${ev.message || "see console"}`, "error");
   };
   workers[which] = w;
@@ -150,7 +152,7 @@ const IDLE_MS = 15000;
  *  in step for the next edit's plan. */
 const STEP_IDLE_MS = 10 * 60000;
 function endWhenIdle(which, w) {
-  if (!/^pool\d+$|^edit$/.test(which)) return;
+  if (!/^pool\d+$|^edit$|^rest$/.test(which)) return;
   clearTimeout(w.idleTimer);
   w.idleTimer = setTimeout(() => {
     if (workers[which] !== w || [...pending.values()].some((p) => p.worker === which)) return;
@@ -189,6 +191,10 @@ function dropStats(why = "superseded") {
  *  engine keeps them): those of the last plan done, and any planned since. A planning worker
  *  started in its place (see dropPlan) is given them first, so it plans none of them again. */
 const planKept = new Map();
+/** The rest material warnings by setup, and the check being made by setup (the key it is for):
+ *  see applyRest and restCheckFor. */
+const restPage = new Map();
+const restFlight = new Map();
 /** Each setup's operations as last planned: their keys (planKept has them). */
 const planKeptBy = new Map();
 /** After a plan of setup `setup`: its operations kept (`keys`, its result's plan_cache_keys), in
@@ -378,7 +384,7 @@ const SIMULATING = new Set(["sim", "stats"]);
 let stepCall = null;
 
 /** The engine calls that plan the project they are given. */
-const PLANS = new Set(["exactJob", "simulate", "simSurface", "simHeavy", "simOpen", "simGrid", "gpuOpen", "carriedMesh", "planAndPost"]);
+const PLANS = new Set(["exactJob", "simulate", "simSurface", "simHeavy", "simOpen", "simGrid", "gpuOpen", "carriedMesh", "planAndPost", "restCheck"]);
 /** An engine call on worker `which` ("main", "sim", or one of the pool's, see [`pool`]). */
 function engineOn(which, cmd, ...args) {
   calls[cmd] = (calls[cmd] || 0) + 1;
@@ -395,7 +401,7 @@ function engineOn(which, cmd, ...args) {
     if (!o.libraries) args[1] = JSON.stringify({ ...o, libraries: libraries() });
   }
   // (a simulating worker: told which toolpaths it was handed, the planner's for this project)
-  if (SIMULATING.has(which) && PLANS.has(cmd) && args[0] && args[1] && typeof args[1] === "object") args[1] = { ...args[1], plan_key: planKey(args[0], args[1].setup, args[1].libraries) };
+  if ((SIMULATING.has(which) || which === "rest") && PLANS.has(cmd) && args[0] && args[1] && typeof args[1] === "object") args[1] = { ...args[1], plan_key: planKey(args[0], args[1].setup, args[1].libraries) };
   const id = nextId++;
   simCallStart(cmd);
   if (!workers[which]) startWorker(which);
@@ -422,7 +428,7 @@ const state = {
 };
 /** The engine calls not answered yet: command, worker and seconds waited (for diagnostics). */
 const inFlight = () => [...pending.values()].map((p) => ({ cmd: p.cmd, worker: p.worker, s: Math.round((performance.now() - p.t0) / 100) / 10, ...(p.phase ? { phase: p.phase, phaseS: Math.round((performance.now() - p.phaseT) / 100) / 10 } : {}) }));
-window.__marcam = { state, engine, calls, cancelEngine, simRing, inFlight };
+window.__marcam = { state, engine, calls, cancelEngine, simRing, inFlight, restPage };
 
 function setStatus(text, mode = "") {
   $("status").textContent = text;
@@ -1009,6 +1015,9 @@ async function resetProject(msg, actions) {
   // (the operations planned for the project gone: not handed to a worker for the next one)
   planKept.clear();
   planKeptBy.clear();
+  // (and its rest material warnings: not shown for the next project)
+  restPage.clear();
+  dropRest("superseded");
   // (a plan still finding indexed roughing's angles holds no planAndPost yet: dropPlan left it
   // marked planning, and the run, superseded, never cleared it. The next project then never
   // said it was opened, and never settled)
@@ -1522,14 +1531,22 @@ async function generate(opts = {}) {
     const { result } = await call;
     // (the toolpaths handed to the simulating workers: the playback opens without planning them
     // all again, the impeller's 12 s)
+    // (rest material on picked faces: this result's own warnings, or those of the plan before for
+    // the same setup until the answer comes, so the warnings do not flicker; whether to ask)
+    const needRest = applyRest(result, setupArg ?? "");
+    let restSeed = null;
     if (result.toolpaths_json) {
       const key = planKey(withKnownAngles(planned), setupArg, libs);
       for (const w of SIMULATING) engineOn(w, "seedPlan", key, result.toolpaths_json).catch(() => {});
+      if (needRest) restSeed = { key, json: result.toolpaths_json };
       delete result.toolpaths_json;
     }
     const ms = performance.now() - t0;
     // an edit since then (auto-regenerate) has asked for a newer run: this one is dropped
     if (run !== state.genRun) return;
+    // (rest material on picked faces: asked at once, before the tree is refreshed or anything is
+    // drawn, of a worker of its own: it has nothing the playback or Material left waits on)
+    if (needRest) restCheckFor(result, run, planned, setupArg, libs, restSeed);
     // (the operations kept for a planning worker started anew: this plan's; its worker keeps
     // the others itself)
     if (result.plan_cache_keys) planKeptOnly(result.plan_cache_keys, setupArg ?? "");
@@ -1599,6 +1616,95 @@ async function generate(opts = {}) {
     $("generate").disabled = $("simulate").disabled = false;
     window.__marcam.tree?.renderStates?.();
     checkSettled();
+  }
+}
+
+/** A rest material warning ("REST: ...": a finishing operation leaving over a tenth of its picked
+ *  faces uncut). `restPage` has, by setup, what the engine last answered, `{key, byProgram}`:
+ *  `key` says what the answer is for (the toolpaths' geometry: a feed or a name edit keeps it) and
+ *  `byProgram` has the warnings by the program's place in the setup (a renamed output keeps its). */
+const REST_RE = /^REST: /;
+/** Put the rest warnings known for `result` (a plan of `setup`) in its programs, before it is
+ *  drawn: its own (the engine's answer was kept), else the page's for the same toolpaths, else
+ *  those of the plan before (shown until the new answer lands, or is dropped: nothing flickers).
+ *  Returns whether the engine is to be asked. */
+function applyRest(result, setup) {
+  const progs = result.programs || [];
+  if (!result.rest_key) {
+    restPage.delete(setup);
+    return false;
+  }
+  const mine = progs.map((p) => (p.warnings || []).filter((w) => REST_RE.test(w)));
+  if (!result.rest_pending) {
+    restPage.set(setup, { key: result.rest_key, byProgram: mine });
+    return false;
+  }
+  const had = restPage.get(setup);
+  if (had) progs.forEach((p, i) => (p.warnings = (p.warnings || []).concat(had.byProgram[i] || [])));
+  // (the page's answer is for these very toolpaths: nothing is updating)
+  if (had && had.key === result.rest_key) result.rest_pending = false;
+  // (the page has it, or a check for these very toolpaths is on its way: nothing to ask)
+  return (!had || had.key !== result.rest_key) && restFlight.get(setup) !== result.rest_key;
+}
+/** Whether the rest material worker has a call pending. */
+const restBusy = () => [...pending.values()].some((p) => p.worker === "rest");
+/** The worker that measures the rest material (see restCheckFor) ended, its calls failed: one
+ *  still measuring a plan no longer current would hold up the next (an idle one is kept: its
+ *  cache serves the same toolpaths again). */
+function dropRest(why) {
+  restFlight.clear();
+  if (!workers.rest) return;
+  workers.rest.terminate();
+  for (const [id, p] of [...pending.entries()]) if (p.worker === "rest") (pending.delete(id), p.reject(new Error(why)));
+  workers.rest = null;
+}
+/** The rest warnings carried over from the plan before (or the engine's, now not true) taken off
+ *  the results still shown, and the results drawn again, if they are for this key. */
+function restShown(setup, key) {
+  const now = state.result;
+  return !!now && (now.setupId ?? "") === setup && now.rest_key === key;
+}
+function restSettle(setup, key, byProgram) {
+  const now = state.result;
+  if (!now || (now.setupId ?? "") !== setup || now.rest_key !== key) return;
+  now.programs.forEach((p, i) => (p.warnings = (p.warnings || []).filter((w) => !REST_RE.test(w)).concat(byProgram?.[i] || [])));
+  now.rest_pending = false;
+  selectTab(state.tab);
+}
+/** No answer for `key`: the page's entry for the setup forgotten if it is this check's own or
+ *  for the results shown (not a newer answer's), the carried warnings taken off those shown. */
+function restFailed(setup, key) {
+  if (restPage.get(setup)?.key === key || restShown(setup, key)) restPage.delete(setup);
+  restSettle(setup, key, null);
+}
+/** Ask for the rest material warnings of a plan the engine said `rest_pending` for. A worker of
+ *  its own, seeded with this plan's toolpaths (`seed`), measures them (started when needed, ended
+ *  when idle), so that nothing the playback or Material left need waits behind it; with no
+ *  toolpaths there (it was restarted) nothing is measured. The answer is kept in the page and
+ *  shown where `state.result` is still for the same toolpaths; with no answer (skipped, failed,
+ *  no key) the warnings carried over from the plan before are taken off. */
+async function restCheckFor(result, run, planned, setupArg, libs, seed) {
+  const setup = setupArg ?? "";
+  const key = result.rest_key;
+  restFlight.set(setup, key);
+  try {
+    // (a check of a plan before still running is ended; an idle worker is kept, with its cache)
+    if (restBusy()) dropRest("superseded");
+    restFlight.set(setup, key);
+    if (seed) engineOn("rest", "seedPlan", seed.key, seed.json).catch(() => {});
+    const { result: r } = await engineOn("rest", "restCheck", planned, { libraries: libs, setup: setupArg, only_seeded: true }, state.mesh);
+    if (r?.error) console.warn("rest material check:", r.error);
+    if (!r || r.skipped || r.error || !r.key) return restFailed(setup, key);
+    // (an answer for results no longer shown never overwrites the page's newer one)
+    if (restShown(setup, r.key) || !restPage.get(setup)) restPage.set(setup, { key: r.key, byProgram: r.by_program || [] });
+    restSettle(setup, r.key, r.by_program);
+  } catch (e) {
+    // (ended by a newer plan: that one settles; otherwise the warnings carried over are taken off)
+    if (/superseded/.test(e?.message || "")) return;
+    console.warn("rest material check:", e);
+    restFailed(setup, key);
+  } finally {
+    if (restFlight.get(setup) === key) restFlight.delete(setup);
   }
 }
 
@@ -2168,7 +2274,8 @@ function selectTab(i) {
     ${lim0.box}
     ${gougeWs.length ? `<div class="error" id="gougeErrors">${gougeWs.map((w) => `<div>${esc(w.replace(/^GOUGE: /, "Cuts into the part: "))}</div>`).join("")}</div>` : ""}
     ${(() => {
-      const ws = toolWs;
+      // (rest warnings carried over from the plan before, the new answer not in: marked)
+      const ws = toolWs.map((w) => (REST_RE.test(w) && state.result.rest_pending ? `${w} (updating...)` : w));
       if (!ws.length) return "";
       if (ws.length === 1) return `<div class="limits" id="toolWarnings"><div>Warning: ${esc(ws[0])}</div></div>`;
       return foldHtml(`${p.name}|warnings`, "limits", "toolWarnings", `${ws.length} warnings: ${esc(ws[0].slice(0, 90))}${ws[0].length > 90 ? "..." : ""}`, ws.map((w) => `<li>Warning: ${esc(w)}</li>`));

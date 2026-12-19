@@ -570,6 +570,11 @@ prints the time estimate per program and operation. Read all of it:
   controller caps feeds at 4000 mm/min" and "A turns at up to ... deg/min" are normal on the 4th
   axis (degrees count as length in the feed): those moves run at the machine's limit. A holder
   "near miss" (within 0.5 mm of the stock or chuck) wants a longer tool or a shallower cut.
+- **"op N leaves P% of its picked faces uncut (up to X mm)"** (`marcam run` and the MCP plan; a
+  rotary finish, parallel, flowline or adaptive finish with picked faces) means more than 10% of
+  the picks still has over 0.1 mm of stock after the whole setup. Use a smaller ball for the roots
+  (or a finish with one after it), widen the X or A range, or rough the area first ("nothing cuts
+  here: widen the range, or rough it first"). The toolpath is unchanged; a later setup that finishes the area does not clear it.
 - An operation set too fine to plan fails within seconds, naming the reason: coarsen it.
 
 Then simulate the cut and measure what is left (4th axis and vise alike):

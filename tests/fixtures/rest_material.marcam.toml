@@ -1,0 +1,71 @@
+# marcam project (TOML). Lengths in mm, angles in degrees, feeds in mm/min unless a
+# key says otherwise. Comments are allowed and ignored. See docs/api.md.
+#
+# The usereye "rest material warning" fixture: the knob's 5 mm radius step (3 mm long, a concave
+# corner at each end) finished by a 3.175 ball on that face alone: the ball cannot reach into its
+# corners, so more than a tenth of the picked face is left uncut.
+
+schema_version = "0.2"
+name = "rest_material"
+
+[[models]]
+id = "mesh"
+name = "rest_material.stl"
+kind = "mesh"
+file = "rest_material.stl"
+axis = "x"
+translate = [0.0, 0.0, 0.0]
+
+[[tools]]
+number = 3
+description = "3.175 mm ball endmill, 12 mm flute"
+kind = "ball"
+diameter = 3.175
+flute_length = 12.0
+
+[[setups]]
+id = "setup1"
+name = "Rotary setup"
+clearance = 3.0
+part = ["mesh"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "cylinder"
+radius = 12.5
+length = 100.0
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+
+[[setups.operations]]
+id = "op1"
+enabled = true
+type = "rotary_finish"
+tool = 3
+pattern = "along"
+x_range = [-19.0, -14.0]
+a_range = [0.0, 360.0]
+stepover_deg = 3.0
+sample_mm = 0.1
+sample_deg = 2.0
+leave = 0.0
+tolerance = 0.005
+min_radius = 0.0
+clean_walls = true
+feed = 400.0
+plunge_feed = 60.0
+ramp_angle = 30.0
+
+[[setups.operations.geometry]]
+kind = "faces"
+model = "mesh"
+ids = ["f0c41203a"]
+
+[[setups.outputs]]
+name = "rest_material"
+title = "Rest material: a ball too big for the step's corners"
+notes = []
+reset_a = false
+operations = ["op1"]

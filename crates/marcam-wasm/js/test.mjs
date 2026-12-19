@@ -341,4 +341,43 @@ const jumpedWarm = merged(reopened.solid, cam.simSeek(reopened.segments));
 for (const [k, v] of freshEnd) assert.ok(jumpedWarm.get(k) === v, `tile ${k}: edited, from its own snapshots`);
 console.log(`snapshots after an edit: ${differs} tiles changed by it, the jump past it as played from the bar`);
 }
+// rest material on picked faces: the plan only reads the kept answer (rest_pending), restCheck
+// measures and keeps it (the operation by its project id), the plan after it has the warning in
+// programs[].warnings, a feed edit still hits
+{
+  const kd = join(root, "examples", "knob");
+  const knobStl = new Uint8Array(readFileSync(join(kd, "knob.stl")));
+  const make = (feed) => {
+    const d = cam.checkProject(readFileSync(join(kd, "knob_finish.marcam.toml"), "utf8")).project;
+    d.setups[0].part = ["mesh"];
+    const step = cam.faceRegions(d, "mesh", knobStl).regions.find((g) => g.shape === "cylinder" && Math.abs(g.r[0] - 5) < 0.1 && Math.abs(g.r[1] - 5) < 0.1);
+    assert.ok(step, "the knob's 5 mm step");
+    const op = { ...d.setups[0].operations[1], id: "fin", x_range: [-19, -14], feed, geometry: [{ kind: "faces", model: "mesh", ids: [step.id] }] };
+    d.setups[0].operations = [op];
+    d.setups[0].outputs = [{ name: "prog", title: "t", operations: ["fin"] }];
+    return d;
+  };
+  const ro = { setup: "setup1" };
+  const first = cam.planAndPost(make(600), "", knobStl, ro);
+  assert.ok(!first.error, first.error);
+  assert.equal(first.rest_pending, true, "the plan does not measure");
+  assert.ok(first.programs[0].warnings.every((w) => !w.startsWith("REST: ")));
+  const rc = cam.restCheck(make(600), ro, knobStl);
+  assert.ok(!rc.error, rc.error);
+  assert.equal(rc.kept, false);
+  const said = rc.warnings.prog?.[0];
+  assert.ok(said?.startsWith("REST: rotary_finish fin leaves "), said);
+  assert.equal(cam.restCheck(make(600), ro, knobStl).kept, true, "kept for the same toolpaths");
+  assert.deepEqual(rc.by_program[0], [said], "by place in the job");
+  assert.equal(typeof rc.key, "string");
+  assert.equal(cam.restCheck(make(600), { ...ro, only_seeded: true, plan_key: "none" }, knobStl).skipped, true, "no seed: nothing planned");
+  for (const feed of [600, 900]) {
+    const r = cam.planAndPost(make(feed), "", knobStl, ro);
+    assert.equal(r.rest_pending, false, `feed ${feed}: answered from the cache`);
+    assert.ok(r.programs[0].warnings.includes(said), `feed ${feed}: the warning is the program's`);
+    assert.ok(!r.programs[0].gcode.includes("REST"), "not in the G-code");
+    assert.equal(r.rest_key, rc.key);
+  }
+  console.log("rest material: pending, then asked, then in the program's warnings");
+}
 console.log("wasm OK");

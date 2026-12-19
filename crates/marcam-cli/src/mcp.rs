@@ -739,6 +739,12 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
         let tps = marcam::plan_with_mesh(job, mesh.as_ref()).map_err(|e| e.to_string())?;
         let gouges = marcam::gouge_check(job, &tps, mesh.as_ref()).map_err(|e| e.to_string())?;
         drop(indexes);
+        // (some operations planned alone: the rest of the setup is not there to finish them)
+        let rest = if partial {
+            Vec::new()
+        } else {
+            marcam::rest_check::check(job, &tps, mesh.as_ref())
+        };
         let collisions =
             marcam::collision_check(job, &tps, &profile.post).map_err(|e| e.to_string())?;
         // (rapids through the stock, as `run` and the web app's simulation find them)
@@ -760,11 +766,21 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
                     .map(|i| i.to_string())
                     .collect();
             let time = marcam::estimate::estimate_toolpath(tp, &profile);
-            let warnings: Vec<&str> = tp
+            let warnings: Vec<String> = tp
                 .notes
                 .iter()
                 .filter(|n| n.starts_with("(Warning"))
-                .map(|n| n.trim_start_matches("(Warning: ").trim_end_matches(')'))
+                .map(|n| {
+                    n.trim_start_matches("(Warning: ")
+                        .trim_end_matches(')')
+                        .to_string()
+                })
+                // (rest material on picked faces: said here, not in the G-code)
+                .chain(
+                    rest.iter()
+                        .filter(|f| f.program == tp.name)
+                        .map(|f| marcam::rest_check::plain(&f.said())),
+                )
                 .collect();
             let gouge = gouges
                 .iter()

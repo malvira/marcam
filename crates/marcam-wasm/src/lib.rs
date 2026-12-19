@@ -428,12 +428,20 @@ pub mod api {
     ) -> Result<Vec<Toolpath>, marcam::Error> {
         // (the toolpaths the page's planner made, handed over for this very project: not
         // planned again here, the impeller's took 12 s more before its playback could open)
+        // (`only_seeded`, the rest check's worker: the seed is taken, not copied, as nothing
+        // else asks it for the plan again)
+        let take = opts["only_seeded"] == true;
         let seeded = opts["plan_key"].as_str().and_then(|k| {
             SEED.with(|s| {
-                s.borrow()
-                    .as_ref()
-                    .filter(|(key, _)| key == k)
-                    .map(|(_, t)| t.clone())
+                let mut s = s.borrow_mut();
+                if !s.as_ref().is_some_and(|(key, _)| key == k) {
+                    return None;
+                }
+                if take {
+                    s.take().map(|(_, t)| t)
+                } else {
+                    s.as_ref().map(|(_, t)| t.clone())
+                }
             })
         });
         let mut tps = match seeded {
@@ -670,6 +678,90 @@ pub mod api {
         }
     }
 
+    /// A warning's `[op#k]` (an operation's number in the plan) as its id in the project.
+    fn op_tag_to_id(w: String, ids: Option<&Vec<String>>) -> String {
+        match (w.find("[op#"), ids) {
+            (Some(i), Some(ids)) => {
+                let rest = &w[i + 4..];
+                let end = rest.find(']').unwrap_or(0);
+                match rest[..end].parse::<usize>().ok().and_then(|k| ids.get(k)) {
+                    Some(id) => format!("{}{id}{}", &w[..i], &rest[end + 1..]),
+                    None => w,
+                }
+            }
+            _ => w,
+        }
+    }
+
+    /// The rest material check (see marcam::rest_check) for a plan: `opts.plan_key` names the
+    /// toolpaths handed over (`seed_plan`; planned here when not), `opts.setup` the setup. Its
+    /// answer is kept per setup. `{warnings: {program: [text, ...]}, kept: bool}`, each text
+    /// with the operation's id in the project.
+    pub fn rest_check(job_json: &str, opts: &str, mesh: &[u8]) -> Value {
+        let opts: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
+            .unwrap_or(Value::Null);
+        // (`only_seeded`: the toolpaths this plan_key names are handed over, or nothing is
+        // planned here: a worker that was started anew has none, and planning the setup (or the
+        // setups carried into it) for a warning would cost far more than it is worth; asked
+        // before anything is read of the job)
+        if opts["only_seeded"] == true {
+            let seeded = opts["plan_key"].as_str().is_some_and(|k| {
+                SEED.with(|s| s.borrow().as_ref().is_some_and(|(key, _)| key == k))
+            });
+            if !seeded {
+                return json!({ "skipped": true });
+            }
+        }
+        let libs = match libraries(&opts) {
+            Ok(l) => l,
+            Err(e) => return err(e),
+        };
+        let job = match with_setup(&opts, || job_any_mesh(job_json, &libs, mesh)) {
+            Ok(j) => j,
+            Err(e) => return err(e),
+        };
+        let mesh = match parse_mesh(&job, mesh) {
+            Ok(m) => m,
+            Err(e) => return err(e),
+        };
+        let tps = match plan_for_sim(&job, mesh.as_ref(), &opts) {
+            Ok(t) => t,
+            Err(e) => return err(e),
+        };
+        let slot = opts["setup"].as_str().unwrap_or("").to_string();
+        let (l, kept) = CHECK_CACHE.with(|c| {
+            marcam::rest_check::check_cached_was(
+                &job,
+                &tps,
+                mesh.as_ref(),
+                &mut c.borrow_mut(),
+                &slot,
+            )
+        });
+        let op_ids = with_setup(&opts, || op_ids_and_colors(job_json)).map(|(ids, _)| ids);
+        let mut warnings = serde_json::Map::new();
+        // (by place in the job too: an output renamed meanwhile keeps its warning)
+        let mut by_program: Vec<Vec<String>> = vec![Vec::new(); job.programs.len()];
+        for s in l.said.unwrap_or_default() {
+            let text = op_tag_to_id(s.text, op_ids.as_ref());
+            if let Some(v) = by_program.get_mut(s.index) {
+                v.push(text.clone());
+            }
+            warnings
+                .entry(s.program)
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .expect("an array")
+                .push(json!(text));
+        }
+        json!({
+            "warnings": warnings,
+            "by_program": by_program,
+            "key": l.key.map(|k| format!("{k:x}")),
+            "kept": kept,
+        })
+    }
+
     fn plan_and_post_inner(
         job_json: &str,
         machine_text: &str,
@@ -772,6 +864,27 @@ pub mod api {
             Ok(c) => (c, None),
             Err(e) => (Vec::new(), Some(e.to_string())),
         };
+        // (rest material on picked faces: only read from the cache here, never measured: a miss
+        // says `rest_pending` and the page asks a worker of its own, `rest_check`, once it has
+        // shown the plan; a pool helper returned above)
+        let setup_slot = opts_v["setup"].as_str().unwrap_or("").to_string();
+        let rest_l = if cached {
+            CHECK_CACHE.with(|c| {
+                marcam::rest_check::cached(&job, &tps, mesh.as_ref(), &c.borrow(), &setup_slot)
+            })
+        } else {
+            // (`cache: false`: from scratch, as a test compares it)
+            marcam::rest_check::check_cached(
+                &job,
+                &tps,
+                mesh.as_ref(),
+                &mut marcam::CheckCache::new(),
+                &setup_slot,
+            )
+        };
+        let rest_pending = rest_l.said.is_none();
+        let rest_key = rest_l.key.map(|k| format!("{k:x}"));
+        let rest_said = rest_l.said.unwrap_or_default();
         marcam::phase("machine limits");
         let limits = profiles::check_limits(&job, &tps, &profile);
         let jaws = marcam::jaw_check(&job, &tps);
@@ -780,7 +893,8 @@ pub mod api {
         let mut total_s = 0.0;
         let programs: Vec<Value> = tps
             .iter()
-            .map(|tp| {
+            .enumerate()
+            .map(|(pi, tp)| {
                 marcam::phase(&format!("post {}", tp.name));
                 // (and each move's line: the results' entries go to their place in the
                 // playback, a line to its move)
@@ -839,18 +953,10 @@ pub mod api {
                     // what its G-code warns about (tools without a number, one tool twice)
                     // (and cuts that reach the vise's jaws)
                     "warnings": tp.notes.iter().filter(|n| n.starts_with("(Warning")).map(|n| n.trim_start_matches("(Warning: ").trim_end_matches(')').to_string())
+                        // (rest material left on picked faces: said by the check, not in the G-code)
+                        .chain(rest_said.iter().filter(|r| r.index == pi).map(|r| r.text.clone()))
                         // (an operation's number in the plan: its id in the project)
-                        .map(|w| match (w.find("[op#"), op_ids.as_ref()) {
-                            (Some(i), Some(ids)) => {
-                                let rest = &w[i + 4..];
-                                let end = rest.find(']').unwrap_or(0);
-                                match rest[..end].parse::<usize>().ok().and_then(|k| ids.get(k)) {
-                                    Some(id) => format!("{}{id}{}", &w[..i], &rest[end + 1..]),
-                                    None => w,
-                                }
-                            }
-                            _ => w,
-                        })
+                        .map(|w| op_tag_to_id(w, op_ids.as_ref()))
                         .chain(jaws.iter().filter(|(p, _)| p == &tp.name).map(|(_, w)| w.clone()))
                         // (cuts into the part, by operation: in red)
                         .chain(gouges.iter().filter(|g| g.program == tp.name).flat_map(|g| {
@@ -894,6 +1000,10 @@ pub mod api {
         json!({
             "machine": machine.name,
             "machine_id": profile.id,
+            // (rest material on picked faces not known yet: `rest_check` says it, see there)
+            "rest_pending": rest_pending,
+            // (what the answer is for: the page keeps it, and tells it again when it asks)
+            "rest_key": rest_key,
             "limits": limits,
             "tools": job.tools,
             "stock": job.stock,
@@ -3691,6 +3801,7 @@ pub mod api {
             }
             "post_exports" => post_exports(&d(a), &s(b)),
             "simulate" => simulate(&d(a), &s(b), c),
+            "rest_check" => rest_check(&d(a), &s(b), c),
             "sim_surface" => sim_surface(&d(a), &s(b), c),
             "sim_heavy" => sim_heavy(&d(a), &s(b), c),
             "profile_list" => profile_list(),

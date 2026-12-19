@@ -130,6 +130,22 @@ fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
     (l > 1e-12).then(|| mul(a, 1.0 / l))
 }
 
+/// A triangle's area (mm squared) and its unit normal (None: degenerate).
+fn tri_area(t: &[[f64; 3]; 3]) -> (f64, Option<[f64; 3]>) {
+    let c = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+    (0.5 * dot(c, c).sqrt(), unit(c))
+}
+
+/// The area of the part's triangles `on` is true for (all when None), mm squared.
+pub fn area_of(mesh: &Mesh, on: Option<&[bool]>) -> f64 {
+    mesh.triangles
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| on.is_none_or(|o| o.get(*i).copied().unwrap_or(false)))
+        .map(|(_, t)| tri_area(t).0)
+        .sum()
+}
+
 /// Sites on the part's triangles (`on`: only those it is true for), about one each `spacing` mm
 /// squared, the same every time: its point and outward normal. `sign`: -1 for a mesh wound
 /// inside out.
@@ -152,11 +168,10 @@ pub fn sites(
         if on.is_some_and(|o| !o.get(i).copied().unwrap_or(false)) {
             continue;
         }
-        let c = cross(sub(t[1], t[0]), sub(t[2], t[0]));
-        let area2 = dot(c, c).sqrt();
-        let Some(n) = unit(c) else { continue };
+        let (area, n) = tri_area(t);
+        let Some(n) = n else { continue };
         let n = mul(n, sign);
-        acc += 0.5 * area2 / (spacing * spacing);
+        acc += area / (spacing * spacing);
         while acc >= 1.0 {
             acc -= 1.0;
             let (mut u, mut v) = (rnd(), rnd());
@@ -189,7 +204,7 @@ fn measure_site(
     sign: f64,
     p: [f64; 3],
     n: [f64; 3],
-    cutoff: u32,
+    (cutoff, lines): (u32, usize),
     o: &Opts,
 ) -> Site {
     // (its tangent plane's axes: across X first, as a turning part's passes mostly run)
@@ -199,6 +214,7 @@ fn measure_site(
     let v = cross(n, u);
     let h = std::f64::consts::FRAC_1_SQRT_2;
     let dirs = [u, v, add(mul(u, h), mul(v, h)), sub(mul(u, h), mul(v, h))];
+    let dirs = &dirs[..lines.clamp(1, 4)];
     let m = (o.window / o.step).round().max(1.0) as i64;
     let tol = crate::sim::DEVIATION_TOL;
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -206,7 +222,7 @@ fn measure_site(
     let mut scallop = 0.0f64;
     let mut base = f64::INFINITY;
     let mut line: Vec<f64> = Vec::with_capacity(2 * m as usize + 1);
-    for d in dirs {
+    for &d in dirs {
         line.clear();
         // (the index in `line` the site itself falls at)
         let mut centre = 0usize;
@@ -453,16 +469,28 @@ pub fn measure_scene(
     o: &Opts,
 ) -> SurfaceFinish {
     let near = Near::new(mesh, 1.0, 2.0);
-    let one = |&(p, n): &([f64; 3], [f64; 3])| measure_site(scene, &near, sign, p, n, cutoff, o);
-    // (natively on every core)
+    summarize(measure_sites(scene, &near, cutoff, sign, sites, o, 4), o)
+}
+
+/// Each of `sites` measured (natively on every core).
+fn measure_sites(
+    scene: &Scene,
+    near: &Near,
+    cutoff: u32,
+    sign: f64,
+    sites: &[([f64; 3], [f64; 3])],
+    o: &Opts,
+    lines: usize,
+) -> Vec<Site> {
+    let one =
+        |&(p, n): &([f64; 3], [f64; 3])| measure_site(scene, near, sign, p, n, (cutoff, lines), o);
     #[cfg(not(target_arch = "wasm32"))]
-    let per: Vec<Site> = {
+    {
         use rayon::prelude::*;
         sites.par_iter().map(one).collect()
-    };
+    }
     #[cfg(target_arch = "wasm32")]
-    let per: Vec<Site> = sites.iter().map(one).collect();
-    summarize(per, o)
+    sites.iter().map(one).collect()
 }
 
 fn summarize(per: Vec<Site>, o: &Opts) -> SurfaceFinish {
@@ -547,6 +575,81 @@ pub fn ball_scallop_cylinder(r: f64, rc: f64, dtheta: f64) -> f64 {
     let (s, c) = (0.5 * dtheta).sin_cos();
     // (the cusp: where the two balls meet on the bisector, the root nearer the axis)
     d * c - (r * r - d * d * s * s).max(0.0).sqrt() - rc
+}
+
+/// The picked faces' share left uncut, from a sparse sample ([`measure_rest`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Rest {
+    /// Sites measured (stock seen round them) and, of those, the uncut ones.
+    pub seen: usize,
+    pub uncut: usize,
+    /// Of the uncut ones, those with only deep stock (0.5 mm or more) round them.
+    pub deep: usize,
+    /// The most left (mm, at most 0.5: deeper stock counts as 0.5) round any uncut site.
+    pub up_to: f64,
+}
+
+impl Rest {
+    /// The uncut share of the sites seen (0..1).
+    pub fn share(&self) -> f64 {
+        if self.seen == 0 {
+            0.0
+        } else {
+            self.uncut as f64 / self.seen as f64
+        }
+    }
+
+    /// This and `o` (another batch of sites) together.
+    pub fn plus(&self, o: &Rest) -> Rest {
+        Rest {
+            seen: self.seen + o.seen,
+            uncut: self.uncut + o.uncut,
+            deep: self.deep + o.deep,
+            up_to: self.up_to.max(o.up_to),
+        }
+    }
+}
+
+/// The sites `sites` measured on `scene` cut up to `cutoff`, counting only how many are uncut
+/// ([`UNCUT`]) along the first `lines` (1 to 4) of the four lines through each site (the first two
+/// are square to each other, along X and across it as a turning part's passes mostly run): the rest material check (see [`crate::rest_check`]).
+pub(crate) fn measure_rest(
+    scene: &Scene,
+    near: &Near,
+    cutoff: u32,
+    sign: f64,
+    sites: &[([f64; 3], [f64; 3])],
+    o: &Opts,
+    lines: usize,
+) -> Rest {
+    let per = measure_sites(scene, near, cutoff, sign, sites, o, lines);
+    let uncut: Vec<&Site> = per.iter().filter(|s| s.uncut).collect();
+    Rest {
+        seen: per.iter().filter(|s| !s.min_left.is_nan()).count(),
+        uncut: uncut.len(),
+        deep: uncut.iter().filter(|s| s.min_left >= START - 1e-9).count(),
+        up_to: uncut.iter().map(|s| s.max_left).fold(0.0, f64::max),
+    }
+}
+
+/// The nearest-point index [`measure_rest`] needs, for a part `mesh`.
+pub(crate) fn near_of(mesh: &Mesh) -> Near<'_> {
+    Near::new(mesh, 1.0, 2.0)
+}
+
+/// The sign a part mesh's winding gives its normals (-1 for one wound inside out): from its
+/// signed volume, without the edge checks [`crate::left3d::check_mesh`] makes.
+pub(crate) fn winding(mesh: &Mesh) -> f64 {
+    let v: f64 = mesh
+        .triangles
+        .iter()
+        .map(|t| dot(t[0], cross(t[1], t[2])))
+        .sum();
+    if v < 0.0 {
+        -1.0
+    } else {
+        1.0
+    }
 }
 
 #[cfg(test)]
