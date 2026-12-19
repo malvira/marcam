@@ -221,6 +221,7 @@ impl MachineProfile {
             serde_json::from_str(text).map_err(|e| format!("machine profile: {e}"))?;
         m.validate()?;
         m.post.axes = m.axis_map()?;
+        m.post.max_feed = m.max_feed;
         Ok(m)
     }
 
@@ -1060,8 +1061,8 @@ pub fn check_limits(job: &Job, tps: &[Toolpath], m: &MachineProfile) -> Vec<Limi
                 }
             }
             if let Some(max) = m.max_feed {
-                if fmax > max * 1.001 {
-                    push("warning", name, format!("feeds reach F{fmax:.0}; the controller caps feeds at {max:.0} mm/min, so those moves run slower than planned"));
+                if m.post.feed_mode != FeedMode::InverseTime && fmax > max * 1.001 {
+                    push("warning", name, format!("feeds reach F{fmax:.0}; the post holds F to the controller's cap of {max:.0} mm/min, so those moves run slower than planned"));
                 }
             }
             continue;
@@ -1222,7 +1223,7 @@ pub fn check_limits(job: &Job, tps: &[Toolpath], m: &MachineProfile) -> Vec<Limi
         }
         if let Some(max) = m.max_feed {
             if m.post.feed_mode != FeedMode::InverseTime && fmax > max * 1.001 {
-                push("warning", name, format!("feeds reach F{fmax:.0}; the controller caps feeds at {max:.0} mm/min, so those moves run slower than planned"));
+                push("warning", name, format!("feeds reach F{fmax:.0}; the post holds F to the controller's cap of {max:.0} mm/min, so those moves run slower than planned"));
             }
         }
     }
@@ -1340,7 +1341,8 @@ pub fn import(bytes: &[u8], name: &str) -> Result<Import, String> {
             kinematics: default_rotary_kinematics(),
             rotary_envelope: None,
             spindle: None,
-            max_feed: None,
+            // (a post that carries its cap, as `machine(name)` gives it back: kept)
+            max_feed: post.max_feed,
             tool_changer: None,
             timing: None,
             notes: vec!["Imported from post templates only: no travels or spindle limits.".into()],
@@ -1349,6 +1351,7 @@ pub fn import(bytes: &[u8], name: &str) -> Result<Import, String> {
         };
         p.validate()?;
         p.post.axes = p.axis_map()?;
+        p.post.max_feed = p.max_feed;
         return Ok(Import {
             notes: p.notes.clone(),
             item: Imported::Machine(p),
@@ -1744,6 +1747,7 @@ fn fusion_machine(v: &Value, stem: &str) -> Result<Import, String> {
             name: String::new(),
             feed_mode,
             surface_radius_pad: 0.0,
+            max_feed: None,
             decimals: 3,
             origin_comment: None,
             canned_cycles: false,
@@ -1803,6 +1807,7 @@ fn fusion_machine(v: &Value, stem: &str) -> Result<Import, String> {
     };
     let mut p = p;
     p.post.axes = p.axis_map()?;
+    p.post.max_feed = p.max_feed;
     p.validate()?;
     Ok(Import {
         item: Imported::Machine(p),
@@ -2131,9 +2136,7 @@ mod tests {
         // the cut knob G-code asks for more than the Z1's 4000 mm/min at small radii
         assert!(issues.iter().all(|i| i.severity == "warning"), "{issues:?}");
         assert!(
-            issues
-                .iter()
-                .any(|i| i.message.contains("caps feeds at 4000")),
+            issues.iter().any(|i| i.message.contains("cap of 4000")),
             "{issues:?}"
         );
         let mut big = job.clone();

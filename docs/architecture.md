@@ -240,6 +240,13 @@ An operation's `picks` tell three things apart: picked (their signatures), never
 coordinates, older projects: planned by them), and every pick removed (`[]`, kept in the file): a type that needs a
 pick is then not planned (`ProjectOp::cleared`, `cleared` in `web/tree.js`) until it is picked again or coordinates are typed.
 
+**Feed cap (`post.rs`, `Machine::cap_feed`).** `MachineProfile::max_feed` (the controller's cap, 4000
+mm/min on the Z1) is copied to the post's `Machine::max_feed` when a profile is loaded, and the post
+holds every F it writes to it (all feed moves, arcs and canned cycles; not inverse time). A move whose
+F, as the controller reads it (a turn alone in deg/min, X-Y-Z-A moves by the feed mode), would pass
+the cap is written at the cap, so the G-code and `estimate.rs` (which reads it) agree on the time.
+`profiles::check_limits` still warns that the planned feeds reach higher.
+
 **Work zero (`work_zero.rs`).** Where X0 Y0 Z0 of a setup's programs is: an anchor on the stock, the
 part or a picked point of the model (kept in the model's own coordinates), plus a typed offset.
 `plan_program` works it out and hands it on as the toolpath's `post.origin`; only `post.rs`

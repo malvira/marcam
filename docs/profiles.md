@@ -93,7 +93,11 @@ toolpaths:
   - X or Z travel exceeded;
   - A outside its limits.
 - *Warnings*, which run but not as planned: feeds or A rates above the controller's caps. The
-  controller clamps them, so the job runs slower.
+  post holds every F it writes to the profile's `max_feed` (`Machine::cap_feed`, from the profile's
+  cap; not G93's inverse-time F), including F read as deg/min on a turn alone and the F of
+  simultaneous X-Y-Z-A moves, and the estimate reads that F, so a job at the cap runs as long as
+  estimated; the warning says the planned feed was higher. Only the profile's top-level `max_feed` counts
+  (not a per-axis one), and a machine saved as JSON and imported again keeps it. Feeds under the cap are written as planned.
 
 `marcam run` prints both kinds and fails on errors. The web app shows them per program.
 

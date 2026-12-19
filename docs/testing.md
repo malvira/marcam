@@ -256,6 +256,12 @@ The micro-tool feed guard (survey item 39): `crates/marcam-core/tests/feed_guard
 radius 0.004, the cuts at 43.2 mm/min (F30 set, 12000 rpm), plunges as set, one comment; with runout, one flute and
 nothing raised. The usereye section "feed guard" opens the same project. On the op test part: `op_parts_survey39.rs` runs `op_block`'s engraving (the 0.2 mm single-flute bit, 12000 rpm) at F15 without and with `edge_radius = 0.004` on its tool: both clean, the same moves, the sideways cuts raised to F21.6 with the program's note, plunges as set, the engraving 501 to 371 s.
 
+Feed cap: `crates/marcam-core/tests/feed_cap.rs`: a circular rotary parallel finish on a round bar (72
+flats, rings every 5 degrees, so each turn is a turn alone) at 600 mm/min on the Z1 would write F5730
+(deg/min); no F passes the profile's 4000, the moves past it are written at 4000, and the estimate is the
+moves' length over the capped F (the Z1's clock, as in `controller_time.rs`); at 250 mm/min the G-code is
+the same with and without the cap.
+
 Roughness (survey item 40): `crates/marcam-core/tests/roughness.rs`: the estimate against the
 exact ball scallop and its inverse; on `tests/fixtures/roughness` the simulated scallop (0.01 mm
 cells, in a corner of the plate clear of the dome) within 3 um of the estimate for stepover 0.3 and for Ra 0.5 um; no target, as it was. The
@@ -818,7 +824,7 @@ A golden changes only on purpose, with the reason in the commit and the CHANGELO
 is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are
 the programs that were cut, but for the word order of the tool change (`T<n> M6` since 2026-11-30)
 and their F words on moves with A (2026-12-12: the Z1's feed mode, `linear_or_arc`, timed on the
-machine; the moves are the same). The generated C header is the same idea: `MARCAM_BLESS=1` on
+machine; the moves are the same; 2026-12-19: F held to the Z1's 4000, so 420 F words in knob_1_profile and 60 in knob_3_parting read F4000 where they read F4192 to F7123; the moves are the same). The generated C header is the same idea: `MARCAM_BLESS=1` on
 `cargo test -p marcam-capi`.
 
 Example and fixture parts are written by `cargo run -p marcam-fixtures`; `-- --check` fails when a

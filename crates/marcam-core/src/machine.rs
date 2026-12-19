@@ -70,6 +70,11 @@ pub struct Machine {
     /// it turns F into a rotation rate (stock Carvera firmware: 15, i.e. 30 mm on the diameter).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub surface_radius_pad: f64,
+    /// The controller's cap on F (mm/min), from the profile's `max_feed` (filled in when a profile
+    /// is loaded). The post never writes an F above it (inverse-time F is a rate of moves, not a
+    /// speed, and is not capped). `None`: no cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_feed: Option<f64>,
     /// Decimals for axis words.
     #[serde(default = "default_decimals")]
     pub decimals: usize,
@@ -135,6 +140,15 @@ fn default_decimals() -> usize {
 }
 
 impl Machine {
+    /// F as the post writes it: `f` held to the controller's cap, which the machine would apply
+    /// itself (running those moves slower than the time the toolpath was planned for).
+    pub fn cap_feed(&self, f: f64) -> f64 {
+        match self.max_feed {
+            Some(max) if self.feed_mode != FeedMode::InverseTime && f > max => max,
+            _ => f,
+        }
+    }
+
     pub fn from_json(text: &str) -> Result<Machine, serde_json::Error> {
         serde_json::from_str(text)
     }

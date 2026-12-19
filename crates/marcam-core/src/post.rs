@@ -727,7 +727,7 @@ pub fn post_lines(
                         word(1, p[1]),
                         word(2, c.bottom),
                         num(c.r),
-                        c.feed
+                        machine.cap_feed(c.feed)
                     ));
                 }
                 out.push("G80".into());
@@ -849,11 +849,14 @@ pub fn post_lines(
                         let fw = match machine.feed_mode {
                             FeedMode::InverseTime => format!("{:.3}", 1.0 / time),
                             FeedMode::DegreesAsLength => {
-                                format!("{:.0}", (lin * lin + da * da).sqrt() / time)
+                                format!(
+                                    "{:.0}",
+                                    machine.cap_feed((lin * lin + da * da).sqrt() / time)
+                                )
                             }
-                            FeedMode::LinearOnly => {
-                                fine_feed(if lin > 1e-9 { lin } else { da.abs() } / time)
-                            }
+                            FeedMode::LinearOnly => fine_feed(
+                                machine.cap_feed(if lin > 1e-9 { lin } else { da.abs() } / time),
+                            ),
                             mode @ (FeedMode::SurfaceSpeed | FeedMode::LinearOrArc) => {
                                 let radius = (prev[1].dhypot(prev[2]) + m[1].dhypot(m[2])) / 2.0;
                                 let len = crate::machine::feed_length(
@@ -862,7 +865,7 @@ pub fn post_lines(
                                     [dx, dy, dz, da],
                                     radius,
                                 );
-                                format!("{:.0}", len / time)
+                                format!("{:.0}", machine.cap_feed(len / time))
                             }
                         };
                         let aw = if changed(a_old, a) {
@@ -931,7 +934,7 @@ pub fn post_lines(
                         let fw = if machine.feed_mode == FeedMode::InverseTime {
                             format!("{:.3}", arc.feed / arc.length)
                         } else {
-                            format!("{:.0}", arc.feed)
+                            format!("{:.0}", machine.cap_feed(arc.feed))
                         };
                         out.push(format!(
                             "{} {} {} {} I{} J{} F{fw}",
@@ -953,7 +956,7 @@ pub fn post_lines(
                 let fw = if machine.feed_mode == FeedMode::InverseTime {
                     format!("{:.3}", feed / len)
                 } else {
-                    format!("{feed:.0}")
+                    format!("{:.0}", machine.cap_feed(*feed))
                 };
                 out.push(format!(
                     "G1 {} {} {} F{fw}",
@@ -1029,7 +1032,11 @@ pub fn post_lines(
                     let dz = s.z.map_or(0.0, |z| (r - z).abs()).max(1e-6);
                     out.push(format!("G1 {} F{:.3}", word(2, *r), feed / dz));
                 } else {
-                    out.push(format!("G1 {} F{feed:.0}", word(2, *r)));
+                    out.push(format!(
+                        "G1 {} F{:.0}",
+                        word(2, *r),
+                        machine.cap_feed(*feed)
+                    ));
                 }
                 s.z = Some(*r);
                 s.known[2] = true;
@@ -1058,8 +1065,8 @@ pub fn post_lines(
                     })() {
                         let fw = match machine.feed_mode {
                             FeedMode::InverseTime => format!("{:.3}", arc.feed / arc.length),
-                            FeedMode::LinearOnly => fine_feed(arc.feed),
-                            _ => format!("{:.0}", arc.feed),
+                            FeedMode::LinearOnly => fine_feed(machine.cap_feed(arc.feed)),
+                            _ => format!("{:.0}", machine.cap_feed(arc.feed)),
                         };
                         // (in X-Z seen from the front, counter-clockwise is G2 in G18)
                         out.push(format!(
@@ -1121,6 +1128,7 @@ pub fn post_lines(
                         ) / dt
                     }
                 };
+                let f = machine.cap_feed(f);
                 let mut fw = match machine.feed_mode {
                     FeedMode::InverseTime => format!("{f:.3}"),
                     FeedMode::LinearOnly => fine_feed(f),

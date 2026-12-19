@@ -310,6 +310,7 @@ fn linuxcnc_inverse_time_feeds() {
         // (degrees counted as mm: the Z1 post's F until 2026-12-12, an exact cross-check)
         let mut dal = Machine::makera_z1();
         dal.feed_mode = marcam::machine::FeedMode::DegreesAsLength;
+        dal.max_feed = None; // (the cross-check is of the planned feeds, not the capped ones)
         let z1 = post(tp, &dal);
         let lc = post(tp, &Machine::linuxcnc());
         assert!(lc.contains("\nG93 "));

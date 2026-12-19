@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed: 4-axis feeds never pass the machine's cap (2026-12-19)
+
+- On a Makera Z1 (controller cap F4000) Mar's impeller, a rotary parallel finish with the circular pattern,
+  was written with F up to 6364 (today's engine), and `marcam run` warned that the feeds pass the cap. The
+  post never held F to the profile's `max_feed` (only the default feeds of new operations and the estimate
+  did), so a turn alone, which the Z1 reads as deg/min, went past it at a small radius. The post now holds
+  every F it writes to the machine's cap (G93 inverse time excepted), so the G-code asks the controller
+  only for what it does; feeds under the cap are written as before. Times are unchanged (the estimate
+  already used the capped F), and the warning, which still says the planned feeds are higher, is truthful.
+  The cap also survives a machine saved as JSON and imported again. The knob's Z1 goldens (`knob_1_profile`,
+  `knob_3_parting`) change in their F words only: 420 and 60 words that read F4192 to F7123 now read F4000
+  (the same moves).
+
 ### Test: usereye's Space check says what the playback was when it fails (2026-12-18)
 
 - usereye's "playback operation marks" check that Space plays and pauses failed in the full runs of
