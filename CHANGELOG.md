@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: the Part's 0° and turn are made on the project as it is after the engine answers (2026-12-19)
+
+- Most likely cause of "finish test and its profile" failing at "0° after the turns: the part back where it was" (the part left turned, the size line showing 11 x 50 x 92 mm for the 92 x 50 x 11 mm block; one run of two without this fix, once the turn buttons worked again, ff586268). The Part pane's presets ask the engine where the part is (`meshTriangles`, `setupFrame`: the main worker, behind a plan still running), while the project check goes to the edit worker; so 0° clicked during a plan really starts when the plan ends, just as the plan's end brings the project back from the engine and puts a new copy in place of the one in hand. 0° had taken the turn off the old copy, waited for the engine, and committed the new one: the part stayed turned. The turn and 0° are now made after the last answer, in one go, on the project as it is then (where the part will be is asked of a copy of the project with the turn made, so the project itself is not touched until the answer is in), and the move buttons too (the setup clicked on, its carried stock and its ranges are read again after the answers). The usereye check now brings the project back from the engine over and over while 0° is clicked.
+
 ### Fixed: a rotary parallel on picks joins its pieces by a low hop (2026-12-19)
 
 - Since 12-18 (v9.11.4, "stay on picked faces") a rotary parallel or finish on picks breaks its pass wherever the

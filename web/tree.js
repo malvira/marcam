@@ -519,50 +519,68 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     return run;
   }
   async function placeOne(which, label, data = {}) {
-    const s = setup();
-    if (!s) return;
+    const s0 = setup();
+    if (!s0) return;
+    const sid = s0.id;
     let lo, hi, len, box, turns;
     try {
-      const mt = (await engine("meshTriangles", t.doc, { setup: s.id }, state.mesh)).result;
+      const mt = (await engine("meshTriangles", t.doc, { setup: sid }, state.mesh)).result;
       [lo, hi] = mt.bounds;
       turns = mt.axis;
-      const fr = (await engine("setupFrame", t.doc, { setup: s.id })).result;
+      const fr = (await engine("setupFrame", t.doc, { setup: sid })).result;
       len = fr.stock?.length;
       box = fr.stock_box;
     } catch (e) {
       return showError(`${label}: ${e.message}`);
     }
+    // (the engine's answers took a while: a plan ahead of them held the engine, and the plan's end
+    // brought the project back from the engine, a new `t.doc`; the edit is made on the project as it
+    // is after the last answer, in one go, never on a copy that was dropped meanwhile)
+    const r = (v) => Math.round(v * 1000) / 1000;
     // a quarter turn (about the part's middle), or none at all
     if (which === "turn" || which === "unturn") {
       const mid = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2);
-      let what;
-      if (which === "turn") {
-        what = moveSetup(t.doc, s, { k: "XYZ".indexOf(data.axis), deg: +data.deg, pivot: mid });
-      } else if (carriedFrom(t.doc, s)) {
-        if (!s.stock.rotate && !s.stock.turn) return;
-        delete s.stock.rotate;
-        delete s.stock.turn;
-        what = "unturned";
-      } else {
-        const m = t.doc.models.find((x) => s.part?.includes(x.id) && x.kind === "mesh");
-        if (!m?.rotate) return;
+      // (the turn, or 0°, on setup `x` of `doc`)
+      const edit = (doc, x) => {
+        if (which === "turn") return moveSetup(doc, x, { k: "XYZ".indexOf(data.axis), deg: +data.deg, pivot: mid });
+        if (carriedFrom(doc, x)) {
+          if (!x.stock.rotate && !x.stock.turn) return null;
+          delete x.stock.rotate;
+          delete x.stock.turn;
+          return "unturned";
+        }
+        const m = doc.models.find((y) => x.part?.includes(y.id) && y.kind === "mesh");
+        if (!m?.rotate) return null;
         delete m.rotate;
-        what = "unturned";
-      }
-      if (!what) return;
+        return "unturned";
+      };
       // (on the 4th axis: kept on the axis, its middle where it was, its front where it was)
       // (in a vise, 0°: its middle where it was; the turns about its middle had moved it, and 0°
       // left it there)
-      const vise = kindOfSetup(s) === "vise";
-      const m = !carriedFrom(t.doc, s) && (!vise || which === "unturn") ? t.doc.models.find((x) => s.part?.includes(x.id) && x.kind === "mesh") : null;
-      if (m) {
-        let b;
+      const keepsPlace = (doc, x) => !carriedFrom(doc, x) && (kindOfSetup(x) !== "vise" || which === "unturn");
+      const vise = kindOfSetup(s0) === "vise";
+      let b = null;
+      // (where the part is once turned: asked of a copy of the project with the turn made, so that
+      // the project itself is not touched until the answer is in)
+      const c = structuredClone(t.doc);
+      const cs = c.setups.find((x) => x.id === sid);
+      if (!cs) return;
+      if (keepsPlace(c, cs)) {
+        if (!edit(c, cs)) return;
         try {
-          b = (await engine("meshTriangles", t.doc, { setup: s.id }, state.mesh)).result.bounds;
+          b = (await engine("meshTriangles", c, { setup: sid }, state.mesh)).result.bounds;
         } catch (e) {
           return showError(`${label}: ${e.message}`);
         }
-        const r = (v) => Math.round(v * 1000) / 1000;
+      }
+      // (after the last answer, with nothing awaited from here to the commit)
+      // (the setup clicked on, though another may be selected by now)
+      const s = t.doc.setups.find((x) => x.id === sid);
+      if (!s) return;
+      const what = edit(t.doc, s);
+      if (!what) return;
+      const m = b && keepsPlace(t.doc, s) ? t.doc.models.find((x) => s.part?.includes(x.id) && x.kind === "mesh") : null;
+      if (m) {
         const d = vise ? [0, 1, 2].map((i) => mid[i] - (b[0][i] + b[1][i]) / 2) : [hi[0] - b[1][0], mid[1] - (b[0][1] + b[1][1]) / 2, mid[2] - (b[0][2] + b[1][2]) / 2];
         // (its front where it was: the operations' X ranges where they are)
         m.translate = (m.translate || [0, 0, 0]).map((v, i) => r(v + d[i]));
@@ -590,7 +608,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (which === "front") d[0] = -hi[0];
     if (which === "back") d[0] = -len - lo[0];
     if (d.every((v) => Math.abs(v) < 1e-4)) return;
-    const r = (v) => Math.round(v * 1000) / 1000;
+    // (the setup as it is now, not as it was before the answers came)
+    const s = t.doc.setups.find((x) => x.id === sid);
+    if (!s) return;
     if (carriedFrom(t.doc, s)) {
       const off = (s.stock.offset || [0, 0, 0]).map((v, i) => r(v + d[i]));
       if (off.some((v) => v)) s.stock.offset = off;

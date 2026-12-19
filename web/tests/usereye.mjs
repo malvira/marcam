@@ -11832,11 +11832,15 @@ try {
       // part where the turns about its middle moved it)
       await read("document.activeElement?.blur?.(); true");
       // 0°: not turned, and where it was before the turns (they turned it about its middle)
+      // (the project brought back from the engine again and again while 0° asks the engine where
+      // the part is, as the end of a plan does: 0° and the part's place must not be lost to it)
+      await read(`(() => { const T = window.__marcam.tree; const end = Date.now() + ${60000 * SLACK}; window.__refreshStorm = setInterval(() => { let r = null; try { r = JSON.parse(document.getElementById('job').value).models.find((m) => m.kind === 'mesh')?.rotate ?? null; } catch {} if (r === null || Date.now() > end) clearInterval(window.__refreshStorm); else T.refresh?.(); }, 5); return true; })()`);
       await click("[data-preset=unturn]");
       await waitFor(async () => (await read(rotNow)) === "null", "unturned", 60000 * SLACK).catch(() => {});
       await waitFor(async () => (await sizeNow()) === placed, "its place shown", 30000).catch(() => {});
+      await read("clearInterval(window.__refreshStorm); true");
       const back = await sizeNow();
-      check("finish test: 0° after the turns: the part back where it was, not moved by the turns", back === placed && (await read(rotNow)) === "null", JSON.stringify({ placed, back }));
+      check("finish test: 0° after the turns: the part back where it was, not moved by the turns", back === placed && (await read(rotNow)) === "null", JSON.stringify({ placed, back, rot: await read(rotNow) }));
       await undoTo(asMade, "the turns");
       // (and its model replaced, by the Part's Replace model...: the same error) then undone
       const doc = await S("DOM.getDocument");
