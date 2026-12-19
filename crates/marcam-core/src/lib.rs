@@ -3392,12 +3392,16 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     (o.slope_shallow, o.slope_steep) = p.splits(o.slope_shallow, o.slope_steep);
                 }
                 // how fast A turns on the machine, where it is one of ours
-                let a_rate = job
-                    .machine
-                    .as_deref()
-                    .and_then(profiles::builtin_machine)
+                // (and how fast it rapids: slower than it cuts on the Z1, 1,800 against 21,600)
+                let machine = job.machine.as_deref().and_then(profiles::builtin_machine);
+                let a_rate = machine
+                    .as_ref()
                     .and_then(|m| m.kinematics.rotary.first().and_then(|a| a.max_feed))
                     .unwrap_or(f64::INFINITY);
+                // (as the estimate has it, its defaults too: planner and estimate agree)
+                let a_rapid = machine
+                    .as_ref()
+                    .map_or(21_600.0, |m| estimate::Dynamics::from_profile(m).rapid[3]);
                 let dc = index_cache::rotary(mesh, c, 0.0);
                 let seld = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                 let besided = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
@@ -3438,6 +3442,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 };
                 let far_body: Vec<(&OffsetDrop, f64)> =
                     far_parts.iter().map(|(d, h)| (&**d, *h)).collect();
+                // (what a low link must keep the shank and the holder over: each one's radius,
+                // and how far above the tip it starts)
+                let reach: Vec<(f64, f64)> = [
+                    (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
+                    (tb.holder_radius, tb.stickout),
+                ]
+                .into_iter()
+                .filter(|&(r, h)| r > 0.0 && h > 0.0)
+                .collect();
                 let sum = strategy::adaptive_finish::plan_bar(
                     &mut b,
                     &dc,
@@ -3451,7 +3464,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     mesh.max_radius(),
                     job.stock.radius,
                     safe_r,
-                    a_rate,
+                    (a_rate, a_rapid),
+                    &reach,
                     &o,
                     profile,
                 )

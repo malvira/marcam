@@ -685,3 +685,28 @@ fn fillet_left(
     }
     worst
 }
+
+/// A vise shares the planner's choice between a low link and a retract with the bar's
+/// (`Ctx::go`); its cost is as it always was, the way in the plane at the feed against at the
+/// rapid rate, the A turn of the bar's links not in it. Its plan is the plan of 2026-12-19 before
+/// that choice changed: the moves hashed (FNV-1a over their debug text) as origin/main planned them.
+#[test]
+fn a_vises_links_are_as_they_were() {
+    let tps = plan(&job(adaptive(0.6)));
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut n = 0;
+    for tp in &tps {
+        for m in &tp.moves {
+            n += 1;
+            for b in format!("{m:?}").bytes() {
+                h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+            }
+        }
+    }
+    eprintln!("vise plan: {n} moves, hash {h:016x}");
+    assert_eq!(
+        (n, h),
+        (92497, 0xedff3bf8c3eb7410),
+        "{n} moves, hash {h:016x}"
+    );
+}

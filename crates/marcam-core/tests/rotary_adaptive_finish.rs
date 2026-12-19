@@ -607,3 +607,90 @@ fn off_the_axis_only_as_far_as_the_shank_stays_clear() {
     eprintln!("shank collisions: leaning {leaning}, over the axis {over_axis}");
     assert!(leaning <= over_axis, "{leaning} > {over_axis}");
 }
+
+/// What the finishing operation's rapids come to: the seconds of its G0 moves, and how many
+/// there are (by the program as posted for the machine, timed as the estimate times it).
+fn rapids(job: &Job, tps: &[Toolpath], op: u32) -> (f64, usize) {
+    let profile = marcam::profiles::builtin_machine(job.machine.as_deref().unwrap()).unwrap();
+    let dy = marcam::estimate::Dynamics::from_profile(&profile);
+    let (mut s, mut n) = (0.0, 0);
+    for tp in tps {
+        let (text, marks) = post::post_marked(tp, &profile.post);
+        let est = marcam::estimate::estimate_gcode(&text, &dy);
+        let lines: Vec<&str> = text.lines().collect();
+        for (k, m) in marks.iter().enumerate() {
+            if m.0 != op {
+                continue;
+            }
+            let end = marks.get(k + 1).map_or(lines.len(), |m| m.2);
+            for (l, line) in lines.iter().enumerate().take(end).skip(m.2) {
+                if line.starts_with("G0") {
+                    s += est.per_line.get(l).copied().unwrap_or(0.0);
+                    n += 1;
+                }
+            }
+        }
+    }
+    (s, n)
+}
+
+/// (Mar's impeller, rotary adaptive finish: 12 of its 72 minutes were rapids, 10 of them between
+/// passes, most of that A turning at its 1,800 deg/min rapid rate to the next pass's start, up at
+/// the safe radius and down again.) A link to a pass that is a turn away goes low over the
+/// material at the feed when that is quicker than the rapid, A's own rapid rate counted: the
+/// rapids of the operation are well below what they were, the bar is as clean as before (nothing
+/// gouged, no rapid through it, no shank in it, the same surface cut) and the operation is no
+/// slower.
+#[test]
+fn passes_a_turn_apart_are_linked_low_not_by_a_slow_rapid_at_the_safe_radius() {
+    // (as it was: 137 s of rapids in 4,105 s at finish 0.3, upright; 176 s in 3,488 s at 0.9,
+    // the walls faced; tool 4, the short ball with a 6 mm shank, 131 s in 4,014 s at 0.3, whose 8,917 shank collisions are the cuts' own and no more)
+    for (f, walls, tool, was, op_was, most, hits) in [
+        (0.3, false, 2, 137.1, 4105.0, 0.65, 0),
+        (0.9, true, 2, 176.2, 3488.0, 0.85, 0),
+        (0.3, false, 4, 130.9, 4014.5, 0.6, 8917),
+    ] {
+        let mut fin = finish(f, json!({"follow_walls": walls}));
+        fin["tool"] = json!(tool);
+        let j = job(vec![rough(), fin]);
+        let tps = plan(&j);
+        let (s, n) = rapids(&j, &tps, 1);
+        let total = seconds(&j, &tps, 1);
+        eprintln!("finish {f}: rapids {s:.1} s of {total:.1} s, {n} moves (were {was} s)");
+        assert!(s < most * was, "{s} s of rapids, were {was}");
+        assert!(total < 1.01 * op_was, "{total} s, was {op_was}");
+        // (the links' low hops put nothing in the bar: no rapid through it, no shank or holder in
+        // it, nothing gouged, no warning)
+        let mesh = load_mesh(&j, &dir()).unwrap().unwrap();
+        let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        assert!(
+            g.iter()
+                .all(|r| r.moves_checked > 1000 && r.max_depth < 0.03),
+            "{g:?}"
+        );
+        let grid = marcam::sim::Grid::new(-50.0, 2.0, 0.2, 360);
+        let mut st = marcam::sim::RadialMap::of_job(grid, &j);
+        let cutters = |t: u32| j.tool(t).and_then(|d| marcam::cutter_for(t, d.shape).ok());
+        let bodies = |t: u32| j.tool(t).map(marcam::collision::ToolBody::of);
+        for tp in &tps {
+            let (stats, rep) = marcam::collision::simulate_rotary(
+                &mut st,
+                tp,
+                &cutters,
+                &bodies,
+                0.1,
+                (12.7, -60.0, 0.0),
+                false,
+                None,
+            );
+            assert!(stats.rapid_hits.is_empty(), "{:?}", stats.rapid_hits);
+            eprintln!("tool {tool}: {} shank or holder collisions", rep.count);
+            assert!(rep.count <= hits, "{:?}", rep.collisions.first());
+            assert!(
+                !tp.notes.iter().any(|n| n.contains("Warning")),
+                "{:?}",
+                tp.notes
+            );
+        }
+    }
+}

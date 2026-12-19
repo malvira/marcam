@@ -518,6 +518,8 @@ struct Bar<'a> {
     y_most: f64,
     /// Most A turns (deg/min).
     a_rate: f64,
+    /// How fast A turns by rapid (deg/min): slower than it cuts on the Z1.
+    a_rapid: f64,
     /// By how much the pass being cut is turned from where it was planned (whole turns, as y).
     turned: SyncCell,
     /// How far off the axis in Y the tool is.
@@ -549,6 +551,9 @@ impl SyncCell {
 struct Rest<'a> {
     over: &'a (dyn Fn(f64, f64) -> f64 + Sync),
     cell: f64,
+    /// Round the bar: the stock grown by the shank's and the holder's radius, and how far above
+    /// the tip each starts (a low link keeps them over it).
+    body: &'a [(crate::sim::RadialMap, f64)],
 }
 
 /// One pass: its points (the tool's tip), and whether it goes round (its last point its first
@@ -770,8 +775,42 @@ impl Ctx<'_> {
                 a[0] + (b[0] - a[0]) * t,
                 a[1] + (b[1] - a[1]) * t,
             ));
+            // (round the bar, the shank and the holder over what is beside the ball: a ball with
+            // a wide shank, flutes short, meets a blade the tip alone clears)
+            for (m, h) in rest.body {
+                let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+                hi = hi.max(stock_at(m, x, self.angle(y), self.top) - h);
+            }
         }
         (hi + REST_CLEAR).min(self.safe)
+    }
+
+    /// What a link from `q` to above `p` costs (minutes), `up` the height it may go low over the
+    /// material at and `start` where it comes down to by rapid: low (up, across at the feed, down)
+    /// and high (up to the safe height, over by rapid, down).
+    ///
+    /// On a vise it is as it always was: the way in the plane at the feed against at the rapid
+    /// rate. Round the bar A turns by rapid slower than the linear axes move (1,800 deg/min on
+    /// the Z1), and that turn is most of a rapid link there; the way across low is the ball's
+    /// centre's, and no faster than A turns by feed.
+    fn link_minutes(&self, q: [f64; 3], p: [f64; 3], up: f64, start: f64) -> (f64, f64) {
+        let Part::Bar(bar) = &self.part else {
+            let d = d2(xy(q), xy(p));
+            let low = d / self.op.feed.max(1.0);
+            let high = 2.0 * (self.safe - up) / RAPID + 2.0 * RAPID_OVERHEAD + d / RAPID;
+            return (low, high);
+        };
+        let dx = (p[0] - q[0]).abs();
+        let turn = (self.angle(p[1]) - self.angle(q[1])).abs();
+        let arc = (up + bar.ball).max(0.0) * turn.to_radians();
+        let low = (dx.hypot(arc) / self.op.feed.max(1.0)).max(turn / bar.a_rate.max(1.0))
+            + ((up - q[2]).max(0.0) + (up - start).max(0.0)) / RAPID
+            + 3.0 * RAPID_OVERHEAD;
+        let over = (dx / RAPID).max(turn / bar.a_rapid.max(1.0));
+        let high = ((self.safe - q[2]).max(0.0) + (self.safe - start).max(0.0)) / RAPID
+            + over
+            + 4.0 * RAPID_OVERHEAD;
+        (low, high)
     }
 
     /// To above `p` by rapid from wherever the tool is, then down to it by feed.
@@ -789,9 +828,8 @@ impl Ctx<'_> {
             let planned = p;
             let p = self.close(p, q);
             let up = self.over(xy(q), xy(p), q[2].max(start));
-            let low = d2(xy(q), xy(p)) / self.op.feed.max(1.0);
-            let high = 2.0 * (self.safe - up) / RAPID + 2.0 * RAPID_OVERHEAD;
-            if up < self.safe && low <= high + d2(xy(q), xy(p)) / RAPID {
+            let (low, high) = self.link_minutes(q, p, up, start);
+            if up < self.safe && low <= high {
                 self.rapid_to(b, up);
                 self.line(b, [p[0], p[1], up], self.op.feed);
                 if start < up {
@@ -3122,7 +3160,11 @@ pub fn plan(
         sample: (1.6 * r * target).sqrt().clamp(0.05, 0.5),
         safe,
         top,
-        rest: over.as_ref().map(|(over, cell)| Rest { over, cell: *cell }),
+        rest: over.as_ref().map(|(over, cell)| Rest {
+            over,
+            cell: *cell,
+            body: &[],
+        }),
         f,
     };
     let stock = stock.map(|hm| |x: f64, y: f64| hm.at(x, y));
@@ -3200,7 +3242,8 @@ fn cut(
 /// beside them ([`crate::faces_and_beside`]), `offset` the part under
 /// the tool as it is, reaching as far off the axis as it may be put; `ball` the tool's own ball's
 /// radius; `stock` the material the operations before left; `part_r` the part's largest radius;
-/// `a_rate` the most A turns (deg/min).
+/// `a_rate` the most A turns (deg/min) by feed and by rapid. `reach`: the shank's and the
+/// holder's radius and how far above the tip each starts.
 #[allow(clippy::too_many_arguments)]
 pub fn plan_bar(
     b: &mut Builder,
@@ -3215,7 +3258,8 @@ pub fn plan_bar(
     part_r: f64,
     top: f64,
     safe: f64,
-    a_rate: f64,
+    (a_rate, a_rapid): (f64, f64),
+    reach: &[(f64, f64)],
     op: &RotaryAdaptiveFinish,
     profile: Option<&crate::finish_profile::FinishProfile>,
 ) -> Result<Summary, String> {
@@ -3338,6 +3382,16 @@ pub fn plan_bar(
         order: op.order,
     };
     let grown = stock.map(|s| grow(s, dc.cutter().radius()));
+    // (the stock grown by what is wider than the ball: the shank, the holder)
+    let bodies: Vec<(crate::sim::RadialMap, f64)> = stock
+        .map(|s| {
+            reach
+                .iter()
+                .filter(|&&(rad, _)| rad > r + 0.01)
+                .map(|&(rad, h)| (grow(s, rad), h))
+                .collect()
+        })
+        .unwrap_or_default();
     let over = grown.as_ref().map(|m| {
         (
             |x: f64, y: f64| stock_at(m, x, (y / at).to_degrees(), top),
@@ -3387,6 +3441,7 @@ pub fn plan_bar(
             ball,
             y_most: op.y_offset.map_or(ball, f64::abs).min(ball),
             a_rate,
+            a_rapid,
             turned: SyncCell::new(0.0),
             y: SyncCell::new(0.0),
             facing: facing.as_ref(),
@@ -3406,7 +3461,11 @@ pub fn plan_bar(
         sample: (1.6 * r * target).sqrt().clamp(0.05, 0.5),
         safe,
         top,
-        rest: over.as_ref().map(|(over, cell)| Rest { over, cell: *cell }),
+        rest: over.as_ref().map(|(over, cell)| Rest {
+            over,
+            cell: *cell,
+            body: &bodies,
+        }),
         f,
     };
     let stock = stock.map(|m| |x: f64, y: f64| stock_at(m, x, (y / at).to_degrees(), top));

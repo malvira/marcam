@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Fixed: rotary adaptive finish links its passes low where A's slow rapid cost more (2026-12-19)
+
+- On Mar's impeller the rotary adaptive finish spent 10 of its 72 minutes on rapids (19 m): between two passes the
+  tool went up to the safe radius, turned A to the next pass's start by rapid and came down. The Z1's A rapids
+  at 1,800 deg/min, a twelfth of what it cuts at (21,600), so a turn of 65 degrees was 2 seconds, and the planner
+  that decides between that and a low link (over the stock the operations before left, across at the feed)
+  counted the turn at the linear rapid rate and so almost never chose the low one. It now counts the turn at A's
+  rapid rate. The impeller's rapids fall from 10 min 18 s to 3 min 30 s (18.9 m to 5.7 m) and the op from 72 to 69
+  min; the cuts, the surface (p50 0.0057 mm, 84% at or under 0.010), the gouge (0.0048 mm) and the holder near
+  misses (120, the same, so on the cuts and not on the links) are as they were. The low link now also keeps the
+  shank and the holder over the stock beside it (a ball with a wide shank and short flutes), the way across is no faster
+  than A turns by feed, and a machine with no A rates is timed as the estimate times it (21,600 deg/min). The vise
+  shares the planner's choice (`Ctx::go`) and is unchanged: its links are costed as they were, and its plan is the
+  same moves as before. Tests: the dome bar (`rotary_adaptive_finish.rs`, with the short ball too) and the vise
+  (`adaptive_finish.rs`).
+
 ### Rotary flowline: the lead-in of a pass's way in is a setting (2026-12-19)
 
 - Mar: "it should be a parameter that can be changed. Then for these pencil passes you can override the
