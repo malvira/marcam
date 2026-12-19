@@ -437,6 +437,7 @@ fn types() -> Vec<OperationType> {
             params: vec![
                 tool(),
                 p("pattern", "choice", "", "Line: passes along X, stepping round. Circular: rings round the axis, stepping along X. Spiral: one helix along X, a full turn at each end.").choices(&["line", "circular", "spiral"]).label("Style"),
+                p("ring_spacing", "choice", "", "'circular' only. constant: the rings 'stepover_mm' apart in X (plan view). mean: a stepover apart on the surface by the mean slope of the turn (closer where the part slopes). steepest: by the steepest slope of the turn, so no ring is further than the stepover from the next along the surface (the closest rings, the longest program).").choices(&["constant", "mean", "steepest"]).opt(json!("constant")).label("Ring spacing"),
                 p("x_range", "vec2", "mm", "Axial extent of the tool tip [front, back]."),
                 p("a_range", "vec2", "deg", "Angular extent: a full turn, or a range ('line', 'circular').").opt(json!([0.0, 360.0])),
                 p("stepover_deg", "number", "deg", "'line': angular stepover.").opt(Value::Null).min(0.01),

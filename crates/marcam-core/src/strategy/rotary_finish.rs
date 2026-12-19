@@ -3,7 +3,7 @@
 
 use crate::det::Det;
 use crate::dropcutter::DropCutter;
-use crate::job::{FinishPattern, RotaryFinish};
+use crate::job::{FinishPattern, RingSpacing, RotaryFinish};
 use crate::toolpath::{Builder, Move};
 
 /// Emit a straight cut from `p0` to `p1` (`[x, r, a]`), split until the surface under the
@@ -104,6 +104,106 @@ fn wall_feet(cl: &dyn Fn(f64, f64) -> f64, lo: f64, hi: f64) -> Vec<f64> {
 fn x_step(op: &RotaryFinish, r_max: f64) -> Option<f64> {
     op.stepover_mm
         .or_else(|| op.stepover_deg.map(|d| d.to_radians() * r_max))
+}
+
+/// The X of each ring of the circular pattern, `x0` to `x1`. With `ring_spacing` constant (the
+/// default) they are `step` apart in X, as ever; otherwise `step` apart along the part's surface
+/// rather than in X, by the mean (`mean`) or the steepest (`steepest`) slope of the turn.
+/// On a slope the surface between two rings is longer than their X step by `sqrt(1 + (dr/dx)^2)`,
+/// and the cusp between them grows with it (impeller finishes compared 2026-12-18: circular p50
+/// 0.016 mm against 0.007 for line). The part's profile is sampled along X (every half step) at
+/// the turn's angles; at each X the surface length per mm of X is `sqrt(1 + slope^2)` (each at
+/// most 8), taken as the mean over the angles (`mean`: impeller p50 0.0101 mm for 47% more time) or
+/// the largest (`steepest`: p50 0.0077 mm for 3.4 times the time, every blade making the whole
+/// ring dense), and the rings are evenly spaced in that arc length. A flat run (a cylinder) is the
+/// plain X steps in every case, and the first and last rings stay on `x0` and `x1`.
+fn circular_xs(cl: &(dyn Fn(f64, f64) -> f64 + Sync), op: &RotaryFinish, step: f64) -> Vec<f64> {
+    let [x0, x1] = op.x_range;
+    let len = (x1 - x0).abs();
+    let even = |n: usize| -> Vec<f64> {
+        (0..=n)
+            .map(|i| x0 + (x1 - x0) * i as f64 / n as f64)
+            .collect()
+    };
+    let n_flat = (len / step).ceil().max(1.0) as usize;
+    if len < 1e-9 {
+        return even(1);
+    }
+    if op.ring_spacing == RingSpacing::Constant {
+        return even(n_flat);
+    }
+    let steepest = op.ring_spacing == RingSpacing::Steepest;
+    let [a0, a1] = op.a_range;
+    let sweep = if (a1 - a0).abs() >= 360.0 - 1e-9 {
+        360.0
+    } else {
+        (a1 - a0).abs()
+    };
+    // (at most 36 angles to a turn, A = 0 and 360 not both)
+    let na = ((sweep / op.sample_deg).ceil().max(1.0) as usize).min(36);
+    let count = if sweep >= 360.0 - 1e-9 { na } else { na + 1 };
+    let angles: Vec<f64> = (0..count)
+        .map(|j| a0 + (a1 - a0).signum() * sweep * j as f64 / na as f64)
+        .collect();
+    let m = ((len / (0.5 * step)).ceil().max(1.0) as usize).min(4000);
+    let h = len / m as f64;
+    let dir = (x1 - x0).signum();
+    let prof = |i: usize| -> Vec<f64> {
+        let x = x0 + dir * h * i as f64;
+        angles.iter().map(|&a| cl(x, a)).collect()
+    };
+    // (the rows asked ahead on every core, then read on this thread from the answers)
+    let rows: Vec<usize> = (0..=m).collect();
+    let ahead = crate::prefetch::ahead(&rows, |&i| {
+        prof(i);
+    });
+    let cum = crate::prefetch::using(ahead, || {
+        let mut cum = Vec::with_capacity(m + 1);
+        cum.push(0.0f64);
+        let mut prev = prof(0);
+        for i in 1..=m {
+            if crate::budget::over() {
+                return None;
+            }
+            let cur = prof(i);
+            let each = prev
+                .iter()
+                .zip(&cur)
+                .map(|(p, c)| ((c - p) / h).dhypot(1.0).min(8.0));
+            let f = if steepest {
+                each.fold(1.0f64, f64::max)
+            } else {
+                each.sum::<f64>() / prev.len() as f64
+            };
+            cum.push(cum[i - 1] + h * f);
+            prev = cur;
+        }
+        Some(cum)
+    });
+    // (the planning budget gone: the plain X steps, the plan stops at its own check)
+    let Some(cum) = cum else {
+        return even(n_flat);
+    };
+    let total = cum[m];
+    // (the plain count where the surface is flat, so a cylinder keeps its rings)
+    let n = if total <= len * (1.0 + 1e-9) {
+        n_flat
+    } else {
+        (total / step).ceil().max(1.0) as usize
+    };
+    let mut xs = Vec::with_capacity(n + 1);
+    xs.push(x0);
+    let mut i = 0usize;
+    for k in 1..n {
+        let want = total * k as f64 / n as f64;
+        while i + 1 < m && cum[i + 1] < want {
+            i += 1;
+        }
+        let t = ((want - cum[i]) / (cum[i + 1] - cum[i]).max(1e-12)).clamp(0.0, 1.0);
+        xs.push(x0 + dir * h * (i as f64 + t));
+    }
+    xs.push(x1);
+    xs
 }
 
 /// Plan a finishing pass. `r_max` is the part's largest radius (for `stepover_mm` in `along`).
@@ -362,8 +462,17 @@ pub fn rotary_finish_picked(
         }
     };
     // (on every core: the passes' answers asked ahead, see crate::prefetch)
+    let ring_xs: Vec<f64> = match x_step(op, r_max).filter(|s| *s > 0.0) {
+        Some(step) if op.pattern == FinishPattern::Circular => circular_xs(&cl, op, step),
+        _ => Vec::new(),
+    };
     let ahead = if sel.is_none() && crate::prefetch::can() {
-        refine_ahead(&cl, &targets(op, r_max), tol, (op.feed, op.plunge_feed))
+        refine_ahead(
+            &cl,
+            &targets(op, r_max, &ring_xs),
+            tol,
+            (op.feed, op.plunge_feed),
+        )
     } else {
         Default::default()
     };
@@ -515,10 +624,10 @@ pub fn rotary_finish_picked(
             if step <= 0.0 {
                 return Err("stepover_mm must be > 0".into());
             }
-            let n = ((x1 - x0).abs() / step).ceil().max(1.0) as usize;
-            let xs: Vec<f64> = (0..=n)
-                .map(|i| x0 + (x1 - x0) * i as f64 / n as f64)
-                .collect();
+            let xs = &ring_xs;
+            if xs.is_empty() {
+                return Err("circular: no rings (check x_range and stepover_mm)".into());
+            }
             let [a0, a1] = op.a_range;
             let full = (a1 - a0).abs() >= 360.0 - 1e-9;
             let sweep = if full { 360.0 } else { (a1 - a0).abs() };
@@ -565,18 +674,14 @@ pub fn rotary_finish_picked(
 
 /// The points (X, A) the passes of `op` go to one after another, as [`rotary_finish_on`] plans
 /// them over the whole part (no faces picked, no wall feet): what to ask ahead.
-fn targets(op: &RotaryFinish, r_max: f64) -> Vec<(f64, f64)> {
+fn targets(op: &RotaryFinish, r_max: f64, xs: &[f64]) -> Vec<(f64, f64)> {
     let [x0, x1] = op.x_range;
     let mut pts = Vec::new();
     match op.pattern {
         FinishPattern::Circular => {
-            let Some(step) = x_step(op, r_max).filter(|s| *s > 0.0) else {
+            if xs.is_empty() {
                 return pts;
-            };
-            let n = ((x1 - x0).abs() / step).ceil().max(1.0) as usize;
-            let xs: Vec<f64> = (0..=n)
-                .map(|i| x0 + (x1 - x0) * i as f64 / n as f64)
-                .collect();
+            }
             let [a0, a1] = op.a_range;
             let full = (a1 - a0).abs() >= 360.0 - 1e-9;
             let sweep = if full { 360.0 } else { (a1 - a0).abs() };

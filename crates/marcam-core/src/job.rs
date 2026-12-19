@@ -2748,6 +2748,24 @@ pub enum FinishPattern {
     Spiral,
 }
 
+/// How the rings of a circular rotary parallel are spaced along X.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RingSpacing {
+    /// `stepover_mm` apart in X (plan view): the spacing before the choice existed.
+    #[default]
+    Constant,
+    /// A stepover apart on the surface, by the mean over the turn of the surface's slope.
+    Mean,
+    /// A stepover apart on the surface at its steepest slope along the ring: the stepover along
+    /// the surface never exceeds the one set.
+    Steepest,
+}
+
+fn is_constant_spacing(v: &RingSpacing) -> bool {
+    *v == RingSpacing::Constant
+}
+
 /// Finish the part mesh with a radial drop-cutter (flat, ball or V-bit).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryFinish {
@@ -2830,6 +2848,10 @@ pub struct RotaryFinish {
     /// radius): the ball cuts off its tip, where it turns at speed; 0: over the axis.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub y_offset: f64,
+    /// (Rotary parallel, circular) how the rings are spaced: `constant` (the default),
+    /// `mean` or `steepest` (see [`RingSpacing`]).
+    #[serde(default, skip_serializing_if = "is_constant_spacing")]
+    pub ring_spacing: RingSpacing,
 }
 
 /// Rotary flowline (morph): finish the channels between the part's walls (an impeller's

@@ -133,7 +133,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   one A on a circle in X-Z (a bead's or a cove's profile), within `tolerance`, are written as
   G2/G3 arcs in G18 (back to G17 after), not straight segments.
 - `rotary_parallel`, `rotary_flowline`, `rotary_wall`: 4-axis simultaneous finishing (X and
-  A together): passes along X, rings or a spiral; passes that follow the channels between an
+  A together): passes along X, rings (`ring_spacing`: `constant`, the default, a stepover apart in X; `mean` or `steepest`, a stepover apart on the surface by the mean or the steepest slope of the turn, closer in X where the part slopes) or a spiral; passes that follow the channels between an
   impeller's blades, or its blade sides; waterlines on the blades' faces along their twist. Each
   takes a tool offset in Y where that helps. A flowline over the axis can be a rest finish (`rest_tool`: the
   number of an earlier flowline's bigger ball): it cuts only where its own ball reaches deeper

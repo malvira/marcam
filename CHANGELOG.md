@@ -84,6 +84,25 @@
 
 - "a dense model, typed in" failed in every full run since 12-17 (and alone) with the X range still "-30, 0" after "-12 0" was typed: the keys went to the page, not the field. The section opened the "Advanced: coordinates typed by hand" fold only when the field was not "visible", but `VISIBLE` accepts an ancestor under its point (clamped to the screen), so a field in a shut fold, its box below the screen, counted as visible and `where()` returned its off-screen centre: the fold stayed shut and the click landed on nothing. (What changed around 12-17 to expose it is not known: the clamp has been there since d8fa4b53.) It now asks the fold whether it is open, waits for it to open after the click, and the "moved, the stock changed" section does the same instead of forcing the fold open by script. The check's conditions are unchanged; no app change (the app typed and planned the range correctly: "-12, 0", planned, cuts on the screen, once the field was clicked).
 
+### Added: a rotary parallel's Ring spacing (2026-12-19)
+
+- New: a rotary parallel in its circular style has a Ring spacing select. Even (plan view) is the
+  default and the spacing as ever: the rings `stepover_mm` apart in X; a project saved before it, and
+  every program planned before, is unchanged. Where the part slopes (the impeller's hub flanks, the
+  blade sides seen along X) the surface between two rings is longer than their X step by
+  `sqrt(1 + (dr/dx)^2)`, and the cusp there is larger (Mar's impeller finish, 2026-12-18: p50 0.0176 mm,
+  12.5% of sites within 0.010, against 0.007 and 67% for the line style). Two choices space the rings by
+  the surface instead, evenly in its arc length along X (each slope at most 8; the first and last rings
+  stay at the X range's ends, a flat or cylindrical run keeps its plain X steps, and the picks and
+  side-clear rules are untouched): Mean slope takes at each X the mean over the turn's angles (on that finish: p50 0.0098 mm,
+  the share within 0.010 mm 46%, for 45% more time
+  in the op, 39 to 57 min); Steepest slope takes the steepest slope along the ring, so the
+  stepover along the surface never exceeds the one set (p50 0.0071 mm, 31% within 0.010 mm, but 4.3 times the time, 2 h 48 min). The
+  field is `ring_spacing` (`constant`, `mean`, `steepest`) on `rotary_parallel`, in the project
+  files, the CLI's TOML, the MCP tools and the Python API alike. The engine leaves it out of an op it
+  writes when it is constant, so old projects plan and cache the same; a different value is a different
+  plan and cache key.
+
 ### Fix: the STEP build is clippy-clean again (2026-12-19)
 
 - Fixed: the browser (wasm) build of the pick check had a redundant closure that failed the STEP build's lints; it now passes the function directly. No change in behaviour.

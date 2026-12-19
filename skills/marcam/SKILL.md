@@ -527,6 +527,8 @@ faces), `rotary_parallel`, or `rotary_adaptive_finish` (the whole surface to one
 then `rotary_deburr` and `parting`. With a ball, the `finish` field (0 best, 1 fastest) sets the
 stepover for the scallop.
 
+`rotary_parallel` with `pattern = "circular"` spaces its rings `stepover_mm` apart in X by default. On a sloped part (hub flanks, blade sides) set `ring_spacing = "mean"` (a stepover apart on the surface by the mean slope of the turn: finer finish, about 1.5x the time on an impeller) or `"steepest"` (by the steepest slope: the stepover along the surface never exceeds the one set, about 3x the time). `"constant"` is the default.
+
 **Indexed 3+1 (flats and holes on a bar)**: `kind = "indexed"`, 3-axis operations each with
 `index_a` (the bar's angle): `face`, `pocket`, `drill`, `contour`, `rough3d`, `raster3d`,
 `chamfer`.

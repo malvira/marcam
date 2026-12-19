@@ -336,6 +336,7 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     op, libraries})` what a finish slider gives at 101 places on it (`op`: the operation, when it
     is not an `adaptive_finish`; its `stepover` is then the operation's own spacing). In the registry
     a parameter with `driven_by: "finish"` is what the slider sets when `finish` is given.
+  - Operation parameters with a choice: `rotary_parallel`'s `ring_spacing` (`constant`, the default and the plain X steps between a circular style's rings; `mean`; `steepest`: the rings a stepover apart on the surface by the mean or the steepest slope of the turn) is in the registry as a `choice`; the engine leaves it out of an op it writes when `constant`, so old projects plan and cache the same.
 - **Simulation:**
   - `gpuOpen(doc, {res, dx, na, cell, setup}, mesh)` / `gpuStats(opts, keyBytes)`: inputs
     for the WebGPU stock simulation (`web/gpu/stamp.wgsl`, run by `web/gpu/gpusim.js`) and

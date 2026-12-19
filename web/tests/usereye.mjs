@@ -2843,6 +2843,59 @@ try {
     await shot("rotary_parallel_circular");
     check("rotary parallel's Style switched to Circular: rings round the axis (the A axis turning at fixed X), clean",
       circular.pattern === "circular" && circular.aOnly > 100 && okPlan(circular), JSON.stringify(circular));
+    // (Mar 12-19: "B and C should be options that can be selected as part of the operation")
+    // its Ring spacing: shown with Circular, Even (plan view) as it comes; Mean slope and
+    // Steepest slope each plan with more rings on a part that slopes, the choice kept in the
+    // project and in a saved .marcam opened again
+    {
+      const spacing = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_parallel'); const sel = document.querySelector('#opForm [name=ring_spacing]'); const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); return { shown: !!sel && (sel.__seg || sel).getClientRects().length > 0, value: sel?.value, texts: sel ? [...sel.options].map((o) => o.textContent) : [], saved: op?.ring_spacing ?? null, cuts: g.filter((l) => /^G1 /.test(l)).length }; })()");
+      const choose = async (v) => {
+        await read(`(() => { const s = document.querySelector('#opForm [name=ring_spacing]'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+        await settled();
+        await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+        await settled();
+        return spacing();
+      };
+      const even = await spacing();
+      const mean = await choose("mean");
+      const steep = await choose("steepest");
+      check("rotary parallel, circular: a Ring spacing select (Even (plan view), Mean slope, Steepest slope), Even as it comes; Mean slope and Steepest slope plan with no fewer cuts than Even (more, on a part that slopes), the choice in the project",
+        even.shown && even.value === "constant" && even.texts.join("|") === "Even (plan view)|Mean slope|Steepest slope" && mean.saved === "mean" && steep.saved === "steepest" && mean.cuts >= even.cuts && steep.cuts >= mean.cuts && steep.cuts > even.cuts, JSON.stringify({ even, mean, steep }));
+      // saved and opened again: still Steepest slope
+      const dl = mkdtempSync(join(tmpdir(), "marcam-eye-ring-"));
+      await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectSave");
+      const file = await waitFor(() => readdirSync(dl).find((x) => /\.marcam$/.test(x)), "the .marcam file", 30000).catch(() => null);
+      await sleep(500);
+      await B("Browser.setDownloadBehavior", { behavior: "default" });
+      await read("(() => { window.confirm = () => true; return true; })()");
+      // (Even chosen first: the saved file, if it loads, is what brings Steepest slope back)
+      await choose("constant");
+      if (file) {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [join(dl, file)], nodeId });
+        await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_parallel' && o.ring_spacing === 'steepest')"), "the saved project's Steepest slope", 180000 * SLACK).catch(() => {});
+        await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the saved project", 180000 * SLACK).catch(() => {});
+        await settled();
+        await click("#tree .tree-op .tree-label");
+        await settled();
+      }
+      const back = await spacing();
+      check("rotary parallel, circular: Steepest slope saved in the .marcam file and kept when it is opened again", !!file && back.saved === "steepest" && back.value === "steepest", JSON.stringify({ file, back }));
+      await choose("constant");
+      // another Style: no Ring spacing in the form
+      await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'line'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await settled();
+      const lined = await spacing();
+      check("rotary parallel, a line Style: no Ring spacing in its form", !lined.shown, JSON.stringify(lined));
+      await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'circular'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    }
     // a Y offset needs a ball: the operation's tool a ball (from the library, in its form's
     // tool list, if the setup's first tool was taken)
     const isBall = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_parallel'); const tl = (d.tools || []).find((t) => t.number === op?.tool); return /ball/i.test(tl?.description || tl?.tool || ''); })()");

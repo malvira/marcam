@@ -4,6 +4,8 @@
 // project JSON in the job editor is the single source of truth: every edit rewrites it.
 
 const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6", "#e11d48", "#84cc16"];
+// (the words a registry choice is shown as, where its value is not plain)
+const CHOICE_TEXT = { ring_spacing: { constant: "Even (plan view)", mean: "Mean slope", steepest: "Steepest slope" } };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 import { decodePainted, isPainted, setupSurfacePick } from "./surfacepick.js";
@@ -1357,6 +1359,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (p.name === "stepover_deg" && ["around", "circular", "spiral"].includes(op.pattern)) return;
       // (along, line: both drawn, the one in use shown: see syncDriven)
       if (p.name === "stepover_mm" && ["along", "line"].includes(op.pattern) && op.stepover_deg != null && !onBall(op)) return;
+      // (rotary parallel) the rings' spacing: only the circular style has rings
+      if (p.name === "ring_spacing" && op.pattern !== "circular") return;
       // a vise has no rotary axis to index
       if (p.name === "index_a" && isBox(setup())) return;
       // a straight knurl: no helix (its angle and families unused)
@@ -1392,7 +1396,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           <div class="small muted" data-slider-info="${p.name}" aria-live="polite"></div></div>`;
       } else if (p.kind === "choice") {
         // (2 to 4 choices: shown as a segmented control, see segmented.js)
-        html += `<label>${label}<select name="${p.name}" data-seg>${p.choices.map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
+        html += `<label>${label}<select name="${p.name}" data-seg>${p.choices.map((c) => `<option value="${c}" ${c === v ? "selected" : ""}>${CHOICE_TEXT[p.name]?.[c] ?? c}</option>`).join("")}</select></label>`;
       } else if (p.kind === "boolean") {
         html += `<label>${label}<input type="checkbox" name="${p.name}" ${(v ?? p.default) ? "checked" : ""}></label>`;
       } else if (p.kind === "string") {

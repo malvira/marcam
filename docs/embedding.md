@@ -129,6 +129,8 @@ const sim = cam.simulate(project, { res: "normal" }, meshBytes);
 - In a page, `load(url)` takes your own URL for `marcam.wasm`.
 - Heavy calls block: run them in a Web Worker, as `web/app.js` does.
 
+Operation fields come from the registry (`ops::registry()`, the `describe` tool), so a new field such as `rotary_parallel`'s `ring_spacing` needs nothing more in a host: it is a `choice` with a default.
+
 ## The command line
 
 ```sh
