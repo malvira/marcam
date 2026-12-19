@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Surface finish: a ridge's height is shown on the ridge, not on everything within the window
+
+- Fixed: in the Surface finish view (and `marcam surface-finish`) a narrow rib of rest material (on
+  Mar's impeller blade a 0.25 mm rib, a few pixels wide) no longer paints its height on every pixel
+  within 1 mm of it, which showed as a wide red band with a yellow halo over a face with next to
+  nothing left. A site now reads the prominence of the hill it stands on (its top over the higher
+  valley either side of it), so a cusp reads its own height all across it and a rib only on itself and
+  its flanks. A site in a valley, or on a flat floor, reads the smaller of the hills beside it, so a floor
+  beside a rib does not read the rib's height either, and neither does a flat shelf at the top of a step
+  or a floor between two ribs. Ordinary scallops and steps to rest material read as before.
+
 ### Fixed: a job planned on another machine does not reuse the first machine's plan (2026-12-19)
 
 - The plan cache's keys did not cover the machine, so a project switched from the Z1 to a Carvera (or any other

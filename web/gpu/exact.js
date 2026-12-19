@@ -1374,8 +1374,9 @@ function finishUniforms(THREE) {
 // goes from about 0 in a pass's valley to the cusp between two passes. Along four lines through it
 // 45 degrees apart on the screen (at least uFinN samples each way, one every 4 pixels, up to 48,
 // out to uFinR mm however close the view, 512 pixels at most), on its own surface (normals within
-// 60 degrees), a sample's prominence is its left less the higher of the lowest values before and
-// after it; the scallop is the greatest. A step to rest material the tool could not reach (a
+// 60 degrees), the scallop is the prominence of the hill the pixel stands on (its top less the
+// higher of the valleys either side of it), the greatest on the four lines; a narrow rib of rest
+// material shows on itself and its flanks only; a pixel in a valley reads the smaller hill beside it. A step to rest material the tool could not reach (a
 // fillet, the end of the op) is monotone: no scallop. Samples with more than 0.5 mm left are
 // plateaus, never valleys. Uncut: the valley under the pixel has more than uFinUncut left. Lit as
 // the cast lit its material-left colour. The same as surface_finish.rs measure_site.
@@ -1420,7 +1421,6 @@ float exFinishAt(ivec2 src, vec4 at) {
   float dc = clamp(d0, -0.02, 0.5);
   float scallop = 0.0, base = 1e9;
   float ln[97];
-  float sf[97];
   for (int k = 0; k < 4; k++) {
     vec2 dir = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(0.0, 1.0) : k == 2 ? vec2(0.70710678, 0.70710678) : vec2(0.70710678, -0.70710678);
     int cnt = 0, ci = 0;
@@ -1444,20 +1444,60 @@ float exFinishAt(ivec2 src, vec4 at) {
       if (dn >= 14.5) continue;
       ln[cnt++] = dn >= 14.125 ? -0.02 : clamp(dn, -0.02, 0.5);
     }
-    // (a sample's prominence: its height over the higher of the lowest values before and after it;
-    // a cusp between two valleys has its height over the higher valley, a step to rest material none)
-    float m = 1e9;
-    for (int i = cnt - 1; i >= 0; i--) {
-      m = min(m, ln[i]);
-      sf[i] = m;
+    // (the hill the site stands on: from it, outward each way over its flank to the hill's top and
+    // down to the first valley, a rise of more than 0.2 um after the descent being the next hill's
+    // foot; its prominence is its top less the higher valley. A site in a valley (neither walk goes
+    // down first: its local lowest, or a flat floor) reads the smaller of the two hills beside it.
+    // A step to rest material has none (the window ends while climbing: its last sample is the
+    // valley), and a narrow rib shows on itself only. The valley under the site: the higher of the
+    // lowest values either side of it, over the whole line. The same as surface_finish.rs)
+    float topR = dc, lowR = dc, topL = dc, lowL = dc, minB = dc, minA = dc;
+    bool dnR = false, dnL = false;
+    int fstR = 0, fstL = 0;
+    float refR = dc, refL = dc;
+    int flR = 0, flL = 0;
+    for (int i = ci + 1; i < cnt; i++) {
+      float v = ln[i];
+      if (fstR == 0 && abs(v - dc) > 0.0002) fstR = v < dc ? -1 : 1;
+      if (!dnR) {
+        // (a rise after a flat run of five samples: a hill of its own, not this one's flank)
+        if (v > refR + 0.0002) {
+          if (flR >= 5) break;
+          refR = v;
+          flR = 0;
+        } else if (v >= refR - 0.0002) flR++;
+        else flR = 0;
+        topR = max(topR, v);
+        lowR = v;
+        dnR = v < topR - 0.0002;
+      } else if (v <= lowR + 0.0002) lowR = min(lowR, v);
+      else break;
     }
-    m = 1e9;
-    for (int i = 0; i < cnt; i++) {
-      m = min(m, ln[i]);
-      float fl = max(m, sf[i]);
-      scallop = max(scallop, ln[i] - fl);
-      if (i == ci) base = min(base, fl);
+    for (int i = ci + 1; i < cnt; i++) minA = min(minA, ln[i]);
+    for (int i = ci - 1; i >= 0; i--) {
+      float v = ln[i];
+      if (fstL == 0 && abs(v - dc) > 0.0002) fstL = v < dc ? -1 : 1;
+      if (!dnL) {
+        // (a rise after a flat run of five samples: a hill of its own, not this one's flank)
+        if (v > refL + 0.0002) {
+          if (flL >= 5) break;
+          refL = v;
+          flL = 0;
+        } else if (v >= refL - 0.0002) flL++;
+        else flL = 0;
+        topL = max(topL, v);
+        lowL = v;
+        dnL = v < topL - 0.0002;
+      } else if (v <= lowL + 0.0002) lowL = min(lowL, v);
+      else break;
     }
+    for (int i = ci - 1; i >= 0; i--) minB = min(minB, ln[i]);
+    float hl = topL - max(dc, lowL), hr = topR - max(dc, lowR);
+    float hill;
+    if (fstL >= 0 && fstR >= 0) hill = ci == 0 ? hr : ci == cnt - 1 ? hl : min(hl, hr);
+    else hill = max(topL, topR) - max(lowL, lowR);
+    scallop = max(scallop, max(hill, 0.0));
+    base = min(base, max(minB, minA));
   }
   // (the valley under the site higher than uFinUncut: rest material or all stock, uncut)
   return base > uFinUncut ? 1e3 : scallop;

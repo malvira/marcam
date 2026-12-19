@@ -438,8 +438,18 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   each of four lines through the pixel 45 degrees apart on the screen, over the samples within
   `FINISH_WINDOW` (1 mm) of its point on its own surface (normals within 60 degrees; another
   face's are skipped; neighbours more than 0.5 mm left are stock beside it, kept as a 0.5 mm plateau,
-  never a valley), a sample's prominence is its left less the higher of the lowest values before and
-  after it (a prefix and a suffix minimum pass over up to 97 samples), the scallop the greatest on the lines.
+  never a valley), the scallop is the prominence of the hill the pixel stands on: from its sample the walk goes outward
+  each way over the hill's flank to its top and down to the first valley (a rise of more than 0.2 um after the
+  descent is the next hill's foot: above the material-left value's resolution, about 0.06 um in its float, and
+  under any scallop worth colouring; where the window ends first, the valley is the last sample if the walk was
+  still climbing, which is why a step to rest material reads 0, or the lowest seen if it was coming down),
+  and the hill's top less the higher of its two valleys is the pixel's scallop, the greatest on the lines (up
+  to 97 samples a line). A pixel anywhere on one cusp's hill reads that cusp's height. A pixel in a valley
+  (neither walk goes down first: its local lowest, or a flat floor) has a hill on each side and reads the
+  smaller, so a flat floor or a valley beside a narrow rib of rest material (a 0.25 mm rib on Mar's
+  impeller blade) does not read the rib's height; the rib is read on itself and down its flanks to the
+  valley beside it, not on every pixel within 1 mm of it (it used to: the greatest prominence of any sample
+  in the window). A cusp that rises straight into a rib with no valley between is one hill with it. A flat run of five samples met while climbing and followed by a rise ends the hill on that side (the rise is another hill): a flat shelf at the top of a step down, or a floor between two ribs, reads its own flatness, not the rib across it, and a cusp's top (a sample or two) never counts as one.
   A step to rest material the tool could not reach (a root fillet, the end of the op's range, roughing's
   leave) is monotone: it has no prominence, so it is not a scallop. Uncut: the valley under the pixel
   (the higher of the lowest values either side of it, least over the lines) has more than 0.1 mm left;

@@ -718,8 +718,8 @@ mesh at hand there) are still along Z.
   (`stock_surface`) starts from the same stock.
 - **Surface finish** (`surface_finish.rs`, Mar 2026-12-17): the scallop the toolpaths leave,
   measured on the exact scene (`exact::Scene::of_job`, the reference cast) at sites on the part (or
-  its picked faces): the scallop (the greatest prominence of a sample over the higher of the lowest
-  values either side of it, so a step to rest material is not one) of the stock left over the part
+  its picked faces): the scallop (the prominence of the hill the site stands on: its top over the higher
+  valley either side of it, so a step to rest material is not one; a site in a valley reads the smaller hill beside it; a narrow rib counts on itself and its flanks only) of the stock left over the part
   along four short lines across each site, rays cast along the part's normal from 0.5 mm above it. The web view's Surface
   finish measures the same on the exact picture's pixels ([gpu.md](gpu.md)). `roughness.rs` is the
   other way round: a finish's scallop worked out from its settings.

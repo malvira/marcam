@@ -1239,7 +1239,11 @@ The standard check for any operation that cuts to the part: judge it on the part
   rotary raster round a cylinder each within 5% of the analytic scallop (`ball_scallop_flat`,
   `ball_scallop_cylinder`), a finished flat beside stock left at 0.3 mm (the step is not a scallop:
   the cut side, to the step, reads the analytic cusp; the rest side is uncut), a coarse cusp over
-  0.1 mm (ball 1.5, stepover 1.6: 0.231) still measured, and stock never cut is uncut, not rough.
+  0.1 mm (ball 1.5, stepover 1.6: 0.231) still measured, and stock never cut is uncut, not rough. In `surface_finish.rs`'s own tests: a 0.25 mm rib 0.3 mm wide on
+  scallops of 5, 3, 1.5 and 1 um, on a flat floor and on a floor with 1 um of noise
+  (`a_narrow_ridge_is_not_spread_over_its_neighbours`) reads the floor's own height (under 0.002 mm), valleys
+  and the site 0.6 mm from it included, and 0.25 mm on it; a uniform 5 um field reads 0.005 at every site
+  (`a_uniform_field_reads_its_cusp_everywhere`); a flat shelf at the top of a step down with a rib across it, and a flat floor between two ribs, read under 0.001 (`a_flat_shelf_or_channel_does_not_read_the_rib_across_it`); a step and a slope have no prominence.
 - In the app: the Surface finish toggle; usereye's "the surface finish view" (with the GPU:
   `MARCAM_E2E_GPU=1 node web/tests/usereye.mjs --only "the surface finish view"`) turns it on by its
   button on the knob and on Mar's impeller (`fixtures-local/impeller-adaptive-finish.marcam`, when

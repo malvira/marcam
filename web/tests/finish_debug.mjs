@@ -82,17 +82,32 @@ try {
           ln.push(dn >= 14.125 ? -0.02 : Math.min(0.5, Math.max(-0.02, dn)));
           info.push({ j, left: dn, d: +dist(pn, a).toFixed(3), z: +pn[2].toFixed(3) });
         }
-        const cnt = ln.length, sf = new Array(cnt);
-        let mm = 1e9;
-        for (let i = cnt - 1; i >= 0; i--) { mm = Math.min(mm, ln[i]); sf[i] = mm; }
-        mm = 1e9;
-        for (let i = 0; i < cnt; i++) {
-          mm = Math.min(mm, ln[i]);
-          const fl = Math.max(mm, sf[i]);
-          const pr = ln[i] - fl;
-          if (pr > scallop) { scallop = pr; best = keep ? { k, i, ci, cnt, floor: fl, ln: ln.map((v) => +v.toFixed(3)), info } : { k, i, ci, cnt }; }
-          if (i === ci) base = Math.min(base, fl);
-        }
+        // (the hill the pixel stands on, as the shader's walk: see exact.js exFinishAt)
+        const cnt = ln.length, TOL = 0.0002;
+        const walk = (step) => {
+          const v0 = ln[ci];
+          let top = v0, low = v0, down = false, fst = 0, ref = v0, flat = 0;
+          for (let i = ci + step; i >= 0 && i < cnt; i += step) {
+            const v = ln[i];
+            if (fst === 0 && Math.abs(v - v0) > TOL) fst = v < v0 ? -1 : 1;
+            if (!down) {
+              // (a rise after a flat run of five samples: a hill of its own, not this one's flank)
+              if (v > ref + TOL) { if (flat >= 5) break; ref = v; flat = 0; }
+              else if (v >= ref - TOL) flat++;
+              else flat = 0;
+              top = Math.max(top, v); low = v; down = v < top - TOL;
+            }
+            else if (v <= low + TOL) low = Math.min(low, v);
+            else break;
+          }
+          return { top, low, fst };
+        };
+        const R_ = walk(1), L_ = walk(-1);
+        const hl = L_.top - Math.max(ln[ci], L_.low), hr = R_.top - Math.max(ln[ci], R_.low);
+        const hill = L_.fst >= 0 && R_.fst >= 0 ? (ci === 0 ? hr : ci === cnt - 1 ? hl : Math.min(hl, hr)) : Math.max(L_.top, R_.top) - Math.max(L_.low, R_.low);
+        const pr = Math.max(0, hill);
+        if (pr > scallop) { scallop = pr; best = keep ? { k, i: ci, ci, cnt, floor: Math.max(L_.low, R_.low), ln: ln.map((v) => +v.toFixed(3)), info } : { k, i: ci, ci, cnt }; }
+        base = Math.min(base, Math.max(Math.min(...ln.slice(0, ci + 1)), Math.min(...ln.slice(ci))));
       }
       return { h: base > UNC ? 1e3 : scallop, d0, rpx, nS, best, a };
     };
