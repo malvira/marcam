@@ -2277,14 +2277,28 @@ void main() {
       // was the longest the GPU was given: on a big view several tiles' work at once)
       const timing = this.timeBegin(gl);
       this.drawKind = "resume";
-      this.profTiles = r.tiles.length * this.resumePasses;
+      // (eval, globalThis.__marcam.exactCoalesce = N: while no more than N rays are live (N at most one tile's
+      // pixels, 16384), one draw over the live tiles' bounding rectangle, the finished pixels dropped by
+      // the depth test: no more work in it than in a full tile's draw, one draw's wait instead of
+      // several)
+      const co = globalThis.__marcam?.exactCoalesce || 0;
+      let box = null;
+      if (co && r.live != null && r.live <= Math.min(co, DRAW_PIXELS) && r.tiles.length > 1) {
+        let [x0, y0, x1, y1] = [1e9, 1e9, -1, -1];
+        for (const k of r.tiles) {
+          const [tx, ty, tw, th] = tile(k);
+          x0 = Math.min(x0, tx); y0 = Math.min(y0, ty); x1 = Math.max(x1, tx + tw); y1 = Math.max(y1, ty + th);
+        }
+        box = [x0, y0, x1 - x0, y1 - y0];
+      }
+      this.profTiles = (box ? 1 : r.tiles.length) * this.resumePasses;
       for (let pass = 0; pass < this.resumePasses; pass++) {
         // (a pass after the first: from where the last left each ray, the targets copied and the
         // rays done marked again)
         if (pass > 0) this.resumeCopyMark(renderer, rt);
         rt.scissorTest = true;
-        for (const k of r.tiles) {
-          rt.scissor.set(...tile(k));
+        for (const k of box ? [0] : r.tiles) {
+          rt.scissor.set(...(box || tile(k)));
           renderer.setRenderTarget(rt);
           this.withPose(camera, () => renderer.render(this.holeScene, camera));
         }
@@ -2306,7 +2320,11 @@ void main() {
     const src = this.resumeSrc;
     this.resumeCopyMark(renderer, rt);
     // (a debug: how many of the stock's rays were stopped at each round's start, read back)
-    if (globalThis.__marcam?.exactResumeStats) (r.stopped ||= []).push(this.countStopped(renderer, src));
+    if (globalThis.__marcam?.exactResumeStats || globalThis.__marcam?.exactCoalesce) {
+      const c = this.countStopped(renderer, src);
+      (r.stopped ||= []).push(c);
+      r.live = c[1];
+    }
     for (const [, q] of this.rq || []) gl.deleteQuery(q);
     this.rq = [];
     this.rqJob = jb;
@@ -2389,7 +2407,11 @@ void main() {
     const ms = this.gpuMs ?? this.batchMs;
     if (ms != null) {
       this.workScale ??= WORK_START;
-      if (ms > DRAW_HI) this.workScale = Math.max(1 / 64, this.workScale / 2);
+      // (eval, globalThis.__marcam.exactGovResume: a resumed rays' batch (several passes, 200 to 800 ms
+      // by design) does not count: it pinned the scale at 1/64 and so every cast stopped its rays early)
+      const skip = this.fenceKind === "resume" && globalThis.__marcam?.exactGovResume;
+      if (skip) { /* the scale as it was */ }
+      else if (ms > DRAW_HI) this.workScale = Math.max(1 / 64, this.workScale / 2);
       else if (ms < DRAW_LO) this.workScale = Math.min(1, this.workScale * 1.25);
       // (for the tests: the longest batch, by the GPU's clock where it has one)
       this.longestBatch = Math.max(this.longestBatch || 0, ms);
@@ -2424,6 +2446,9 @@ void main() {
     this.fenceAt = now;
     this.polledAt = now;
     this.batchOf = of;
+    // (the kind of draw this batch holds, for the governor: see gpuDone)
+    this.fenceKind = this.drawKind ?? null;
+    if (!globalThis.__marcam?.exactProf) this.drawKind = null;
     // (profiling: what this batch is, closed when its fence is seen done: see gpuDone)
     const prof = globalThis.__marcam?.exactProf;
     if (prof) {
