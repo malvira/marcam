@@ -1244,12 +1244,29 @@ The standard check for any operation that cuts to the part: judge it on the part
   (`a_narrow_ridge_is_not_spread_over_its_neighbours`) reads the floor's own height (under 0.002 mm), valleys
   and the site 0.6 mm from it included, and 0.25 mm on it; a uniform 5 um field reads 0.005 at every site
   (`a_uniform_field_reads_its_cusp_everywhere`); a flat shelf at the top of a step down with a rib across it, and a flat floor between two ribs, read under 0.001 (`a_flat_shelf_or_channel_does_not_read_the_rib_across_it`); a step and a slope have no prominence.
+- `web/tests/finish_perf.mjs` (a probe, GPU, inside the PC lock): per part and mode the toggle's hold,
+  frame times while orbiting, zooming and panning (frames over 100 ms counted), the scene's GPU time at rest
+  (Finish against Material left: the quad's colouring must cost about the same), the finish pass's
+  longest batch of tiles (`ex.fin.longestMs`, a bound on any one draw of it) and its time to make the
+  picture, and the glitches (a legend gone, a quad that flickers); `--size WxH [--dpr N]` sets the view's size
+  (the resize round trips at its end return to it). `finish_debug.mjs` ports the pass's walk to JS over a
+  read-back cast and compares it, pixel for pixel, with the pass's own picture (`vs`, `finHist`), and says
+  what the read-back held (`glErr`, `onPart`). The finish pass's batch time is the greater of the timer's and
+  the fence's less a frame (`longestMs`; each clock's own longest as `longestTimerMs`, `longestFenceMs`): on the
+  RTX 5080 the timer read 6 to 12 us for batches of 11 to 27 tiles, which is not believed.
 - In the app: the Surface finish toggle; usereye's "the surface finish view" (with the GPU:
   `MARCAM_E2E_GPU=1 node web/tests/usereye.mjs --only "the surface finish view"`) turns it on by its
   button on the knob and on Mar's impeller (`fixtures-local/impeller-adaptive-finish.marcam`, when
   there), and sees the legend, Material left off, the stock in the legend's colours, Material left
-  colouring it differently (in RGB or in hue: a well finished stock is blue in both), and the legend
-  gone when it is turned off.
+  colouring it differently (in RGB or in hue: a well finished stock is blue in both), the finish pass's
+  longest batch of tiles measured and under 50 ms, no main-thread task over 200 ms from the first
+  toggle on (the pass's program is built ahead), no frame over 100 ms (two allowed, none past 400)
+  while the view is orbited with it on, the finish picture made again where the view rests with the
+  legend not waiting, on the knob an op edit with Finish on (the legend must be seen waiting while the
+  new plan's picture is made, then not: it guards the legend's waiting state across a replan, which makes
+  a new exact stock with no finish picture; it does not itself reach the cut key, which no edit moves
+  while the picture stands, so that guard, and the carried-over picture of mode 2, are for the GPU
+  run to look at in the screenshots), and the legend gone when it is turned off.
 
 Alongside it: the verifier with 0 issues, no gouge, no rapid through stock, no shank or holder hit,
 no overloaded move.

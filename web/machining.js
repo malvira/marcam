@@ -295,7 +295,22 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       host.appendChild(bar);
     }
     bar.classList.remove("hidden");
-    bar.classList.toggle("waiting", !m.exact?.quad.visible);
+    finishWaiting();
+  }
+  /** The legend says it is waiting while the sharp view is not shown, while there is no finish picture of
+   *  this cut (the material-left colours stand in for it: the cast's, not the scallops'), and at rest while
+   *  the finish for this picture is made (an older one of the same cut, or the last view's, held meanwhile).
+   *  Not while the view moves and its last finish picture is carried over. */
+  function finishWaiting() {
+    // (a finish program that did not link says so in the waiting line's place, not waiting for ever; in the
+    // playback (expanded) Finish is off and the legend hidden: whatever is set here is not seen)
+    const w = $("finishBar")?.querySelector(".fb-wait");
+    const failed = !!m.exact?.finishFailed;
+    if (w && w.dataset.failed !== String(failed)) {
+      w.dataset.failed = String(failed);
+      w.textContent = failed ? "finish view unavailable" : "waiting for the sharp view…";
+    }
+    $("finishBar")?.classList.toggle("waiting", !m.exact?.quad.visible || (view.finish && (!m.exact.finishShown || (m.exact.complete && !m.exact.finishCurrent))));
   }
 
   function renderToggles() {
@@ -825,6 +840,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       return false;
     }
     const busy = ex.step(v.renderer, v.camera, v.scene, v.groups.work);
+    if (view.finish) finishWaiting();
     if (ex.complete && !ex.gridAsked) askGrid(ex);
     if (ex.quad.visible !== (!!ex.showing && !m.meshShown)) applyLayers();
     return busy;
@@ -1165,7 +1181,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // the stock coloured by material left shown instead while the view moves)
     if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && (view.left || view.finish));
     if (m.exact) m.exact.quad.visible = exact && !meshed;
-    $("finishBar")?.classList.toggle("waiting", !m.exact?.quad.visible);
+    finishWaiting();
     if (m.exactMesh) for (const g of [m.exactMesh.group, m.exactMesh.patch]) g.visible = meshed && m.meshShown === g;
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;
     if (m.ghost) m.ghost.visible = stockOn() && $("simGhost").checked;

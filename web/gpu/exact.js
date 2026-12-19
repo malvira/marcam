@@ -1357,12 +1357,13 @@ export const FINISH_UNCUT = 0.1;
 /** How far round a point its scallop is looked for (mm): at least half a stepover. */
 export const FINISH_WINDOW = 1.0;
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+/** The finish colouring's uniforms, the quad's: uFinish 1 colours it by the finish pass's picture
+ *  (tFin), 0 leaves the material-left colours the cast drew. */
 function finishUniforms(THREE) {
   return {
     uFinish: { value: 0 },
-    uFinR: { value: FINISH_WINDOW },
-    uFinN: { value: 12 },
-    uFinUncut: { value: FINISH_UNCUT },
+    tFin: { value: null },
+    uFinMVP: { value: new THREE.Matrix4() },
     uFinBins: { value: [...FINISH_BINS] },
     uFinCols: { value: FINISH_COLORS.map((c) => new THREE.Vector3(...hexRgb(c))) },
     uFinUncutCol: { value: new THREE.Vector3(...hexRgb(FINISH_UNCUT_COLOR)) },
@@ -1370,7 +1371,7 @@ function finishUniforms(THREE) {
     uLeftHi: { value: 0.5 },
   };
 }
-// The surface finish of a shown pixel (the quad's): its material left (kept in its point's w)
+// The surface finish of a shown pixel (the finish pass's, not the quad's: see FinishPass): its material left (kept in its point's w)
 // goes from about 0 in a pass's valley to the cusp between two passes. Along four lines through it
 // 45 degrees apart on the screen (at least uFinN samples each way, one every 4 pixels, up to 48,
 // out to uFinR mm however close the view, 512 pixels at most), on its own surface (normals within
@@ -1378,22 +1379,28 @@ function finishUniforms(THREE) {
 // higher of the valleys either side of it), the greatest on the four lines; a narrow rib of rest
 // material shows on itself and its flanks only; a pixel in a valley reads the smaller hill beside it. A step to rest material the tool could not reach (a
 // fillet, the end of the op) is monotone: no scallop. Samples with more than 0.5 mm left are
-// plateaus, never valleys. Uncut: the valley under the pixel has more than uFinUncut left. Lit as
-// the cast lit its material-left colour. The same as surface_finish.rs measure_site.
-const FINISH_GLSL = `uniform highp sampler2D tNrm;
-uniform int uFinish;
-uniform float uFinR;
-uniform int uFinN;
-uniform float uFinUncut;
+// plateaus, never valleys. Uncut: the valley under the pixel has more than uFinUncut left. Written
+// as a number a pixel (the scallop in mm; -1 not on the part, 1e3 uncut) for the quad to colour, lit as
+// the cast lit its material-left colour there. The same as surface_finish.rs measure_site.
+/** A finish batch's time to aim for on the GPU's clock (ms). */
+const FINISH_BATCH_MS = 25;
+/** A fence is seen done up to this much (a frame) after the GPU is (ms). */
+const FENCE_LATE_MS = 17;
+const FINISH_LEFT_GLSL = `float exFinLeft(float w) {
+  float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2.0;
+  return (w - base) * 512.0;
+}
+`;
+// What the quad does with the finish picture: the legend's colour of its number, lit as the cast
+// lit the material-left colour there (the same ramp as the cast's, for the ratio of the luminances).
+const FINISH_PAINT_GLSL = `uniform int uFinish;
+uniform highp sampler2D tFin;
+uniform mat4 uFinMVP;
 uniform float uFinBins[5];
 uniform vec3 uFinCols[6];
 uniform vec3 uFinUncutCol;
 uniform float uLeftLo;
 uniform float uLeftHi;
-float exFinLeft(float w) {
-  float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2.0;
-  return (w - base) * 512.0;
-}
 vec3 exFinRamp(float t) {
   t = clamp(t, 0.0, 1.0);
   vec3 s0 = vec3(40.0, 60.0, 200.0) / 255.0, s1 = vec3(30.0, 190.0, 210.0) / 255.0, s2 = vec3(240.0, 210.0, 40.0) / 255.0, s3 = vec3(210.0, 40.0, 40.0) / 255.0;
@@ -1402,6 +1409,21 @@ vec3 exFinRamp(float t) {
   if (f < 2.0) return mix(s1, s2, f - 1.0);
   return mix(s2, s3, f - 2.0);
 }
+vec3 exFinishColor(float h, vec4 at, vec3 lit) {
+  if (h < 0.0) return lit;
+  vec3 c = uFinCols[5];
+  if (h >= 999.0) c = uFinUncutCol;
+  else for (int i = 4; i >= 0; i--) if (h <= uFinBins[i]) c = uFinCols[i];
+  // (lit as the cast lit the material-left colour it drew here)
+  vec3 L = vec3(0.2126, 0.7152, 0.0722);
+  float shade = clamp(dot(lit, L) / max(1e-3, dot(exFinRamp((exFinLeft(at.w) - uLeftLo) / max(1e-6, uLeftHi - uLeftLo)), L)), 0.1, 1.6);
+  return c * shade;
+}`;
+// The finish pass's walk: needs tPos, uMVP and FINISH_LEFT_GLSL before it.
+const FINISH_WALK_GLSL = `uniform highp sampler2D tNrm;
+uniform float uFinR;
+uniform int uFinN;
+uniform float uFinUncut;
 vec2 exFinScreen(vec3 x) {
   vec4 c = uMVP * vec4(x, 1.0);
   return (c.xy / c.w * 0.5 + 0.5) * vec2(textureSize(tPos, 0));
@@ -1502,17 +1524,7 @@ float exFinishAt(ivec2 src, vec4 at) {
   // (the valley under the site higher than uFinUncut: rest material or all stock, uncut)
   return base > uFinUncut ? 1e3 : scallop;
 }
-vec3 exFinishColor(ivec2 src, vec4 at, vec3 lit) {
-  float h = exFinishAt(src, at);
-  if (h < 0.0) return lit;
-  vec3 c = uFinCols[5];
-  if (h >= 999.0) c = uFinUncutCol;
-  else for (int i = 4; i >= 0; i--) if (h <= uFinBins[i]) c = uFinCols[i];
-  // (lit as the cast lit the material-left colour it drew here)
-  vec3 L = vec3(0.2126, 0.7152, 0.0722);
-  float shade = clamp(dot(lit, L) / max(1e-3, dot(exFinRamp((exFinLeft(at.w) - uLeftLo) / max(1e-6, uLeftHi - uLeftLo)), L)), 0.1, 1.6);
-  return c * shade;
-}`;
+`;
 
 export function castTarget(THREE, w, h) {
   const rt = new THREE.WebGLMultipleRenderTargets(w, h, 3, { type: THREE.FloatType, depthTexture: new THREE.DepthTexture(w, h) });
@@ -1786,6 +1798,8 @@ void main() {
     this.resumeMark = quadScene("if (texelFetch(tP, q, 0).w > 2.75) discard; rC = vec4(0.0); rP = vec4(0.0); rN = vec4(0.0); gl_FragDepth = 0.5;", { mat: { depthFunc: THREE.AlwaysDepth, depthWrite: true, colorWrite: false } });
     this.resumeCount = quadScene("rC = vec4(0.0); rP = vec4(0.0); rN = vec4(0.0);", { far: true, mat: { depthFunc: THREE.EqualDepth, depthWrite: false, colorWrite: false } });
     const { lo: bl, hi: bh } = stock;
+    this.barLo = bl;
+    this.barHi = bh;
     const geo = new THREE.BoxGeometry(bh[0] - bl[0] + 2, bh[1] - bl[1] + 2, bh[2] - bl[2] + 2).translate((bl[0] + bh[0]) / 2, (bl[1] + bh[1]) / 2, (bl[2] + bh[2]) / 2);
     const mesh = (this.mesh = new THREE.Mesh(geo, mat));
     mesh.userData.exactStock = true;
@@ -1793,7 +1807,7 @@ void main() {
     // the exact view, once drawn whole, in the main scene: its colour and depth as drawn
     this.quadMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      uniforms: { tColor: { value: null }, tPos: { value: null }, tNrm: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uFill: { value: 4 }, ...finishUniforms(THREE) },
+      uniforms: { tColor: { value: null }, tPos: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uFill: { value: 4 }, ...finishUniforms(THREE) },
       vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
       // (its depth where its points are in the view it was drawn for)
       fragmentShader: `uniform sampler2D tColor;
@@ -1802,7 +1816,8 @@ uniform mat4 uMVP;
 uniform vec2 uScale;
 uniform vec2 uSize;
 uniform int uFill;
-${FINISH_GLSL}
+${FINISH_LEFT_GLSL}
+${FINISH_PAINT_GLSL}
 layout(location = 0) out highp vec4 pcOut;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy * uScale);
@@ -1829,12 +1844,38 @@ void main() {
   vec4 clip = uMVP * vec4(at.xyz, 1.0);
   float z = clamp(0.5 * clip.z / clip.w + 0.5, 0.0, 0.999999);
   vec4 c = texelFetch(tColor, src, 0);
-  if (uFinish == 1) c.rgb = exFinishColor(src, at, c.rgb);
+  if (uFinish == 1) {
+    float fh = texelFetch(tFin, p, 0).a;
+    if (fh >= 0.0) c.rgb = exFinishColor(fh, at, c.rgb);
+  } else if (uFinish == 2) {
+    // (the finish picture of another view: where this sample's point falls in it, taken if the point
+    // stored there is this one, within three of this view's pixels' size here, so another surface
+    // behind or newly shown keeps the cast's colours)
+    vec4 fc = uFinMVP * vec4(at.xyz, 1.0);
+    vec2 fs = (fc.xy / fc.w * 0.5 + 0.5) * vec2(textureSize(tFin, 0));
+    // (range-checked as floats: a point far off the finish view must not wrap in the integer conversion)
+    if (fc.w > 0.0 && all(greaterThanEqual(fs, vec2(0.0))) && all(lessThan(fs, vec2(textureSize(tFin, 0))))) {
+      vec4 fp = texelFetch(tFin, ivec2(fs), 0);
+      ivec2 lim = textureSize(tPos, 0) - 1;
+      vec4 pa = texelFetch(tPos, min(p + ivec2(1, 0), lim), 0), pb = texelFetch(tPos, min(p + ivec2(0, 1), lim), 0);
+      // (this view's pixel here: the nearer of the two neighbours that are on the part, never the span of
+      // an edge, where one neighbour is the surface behind; and the finish view's, that picture's pixel
+      // there (2 w over the scale of its projection and its width), so that a zoom in still finds it)
+      float d = 1e9;
+      if (pa.w > 0.5 && pa.w < 2.5) d = min(d, distance(pa.xyz, at.xyz));
+      if (pb.w > 0.5 && pb.w < 2.5) d = min(d, distance(pb.xyz, at.xyz));
+      float fpx = 2.0 * fc.w / (length(vec3(uFinMVP[0][0], uFinMVP[1][0], uFinMVP[2][0])) * float(textureSize(tFin, 0).x));
+      float tol = 0.03 + 1.5 * fpx;
+      if (d < 1e8) tol = max(tol, 3.0 * d + 1.5 * fpx);
+      if (fp.a >= 0.0 && distance(fp.xyz, at.xyz) <= tol) c.rgb = exFinishColor(fp.a, at, c.rgb);
+    }
+  }
   pcOut = linearToOutputTexel(vec4(c.rgb, 1.0));
   gl_FragDepth = z;
 }`,
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.quadMat);
+    this.finishPass = null;
     this.quad.frustumCulled = false;
     this.quad.userData.exactStock = true;
     this.quad.visible = false;
@@ -1888,6 +1929,11 @@ void main() {
       ((globalThis.__marcam ||= {}).exactBuildLog ||= []).push({ at: Math.round(tc), ms: Math.round(performance.now() - tc), stub: this === ExactStock.stub });
       await this.warmDraw(renderer, camera, rt);
       rt.dispose();
+      // (the surface finish's pass, built after those, one program at a time: its first draw, asked of the
+      // GPU while it still builds the cast's, would stop the page as that one did; not waited for: the
+      // quad is shown without it, and the first Finish toggle finds it built, or shows Material left's
+      // colours until it is)
+      this.prepareFinish(renderer);
       return x;
     });
   }
@@ -1976,6 +2022,13 @@ void main() {
    *  Returns whether it is still at it; `showing`: something drawn for the view as it is (the
    *  `quad` to show); `complete`: drawn pixel for pixel. */
   step(renderer, camera, main, work) {
+    const busy = this.stepView(renderer, camera, main, work);
+    // (the surface finish's picture, when the view's is whole and still)
+    return this.finishStep(renderer, camera, performance.now(), busy) || busy;
+  }
+
+  /** The view's exact picture: see `step`. */
+  stepView(renderer, camera, main, work) {
     const THREE = this.THREE;
     this.lights(main);
     const size = renderer.getDrawingBufferSize(this._size || (this._size = new THREE.Vector2()));
@@ -2522,6 +2575,20 @@ void main() {
     this.batchMs = since < 100 ? now - this.fenceAt : null;
     this.gpuMs = this.timed(gl);
     const ms = this.gpuMs ?? this.batchMs;
+    // (the finish pass's own: its time kept for itself, not the cast's work scale; whoever finds the
+    // fence signalled, the cast's job or the finish's own step, the time is kept for finishTimed)
+    if (this.batchOf === "finish") {
+      // (the batch's time: the timer's, and the fence's less the frame it is seen done late by, the greater:
+      // on Mar's RTX 5080 the timer read 6 to 12 us for batches of 11 to 27 tiles of the whole
+      // walk, so it alone is not believed; a fence alone is 16 ms and more for any batch)
+      const g = this.gpuMs, b = this.batchMs;
+      if (g != null || b != null) {
+        this.finMs = Math.max(g ?? 0, b != null ? b - FENCE_LATE_MS : 0);
+        this.finRaw = { gpu: g, fence: b };
+        this.finTimer = g != null;
+      }
+      return true;
+    }
     if (ms != null) {
       this.workScale ??= WORK_START;
       if (ms > DRAW_HI) this.workScale = Math.max(1 / 64, this.workScale / 2);
@@ -3108,11 +3175,13 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.prev = { rt, cut, pose, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
     u.tColor.value = colorOf(rt);
     u.tPos.value = rt.texture[1];
-    u.tNrm.value = rt.texture[2];
     u.uMVP.value.copy(this.prev.mvp);
     u.uScale.value.set(rt.width / size.x, rt.height / size.y);
     u.uSize.value.set(size.x, size.y);
     this.shownScale = scale;
+    // (a picture of its own: the finish picture, if any, is of another until one is made for it)
+    this.shownGen = (this.shownGen || 0) + 1;
+    this.finishUse();
   }
 
   /** The program built ahead, before any playback needs it (a small stand-in, kept: three
@@ -3154,13 +3223,315 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
   }
 
   /** (Mar, 2026-12-17) Coloured by the surface finish (true): the scallop the toolpaths leave,
-   *  worked out as the picture is shown from the material left its pixels carry (see
-   *  FINISH_GLSL); the cast itself as for material left (setLeft(true) with it). */
+   *  worked out from the material left the exact picture's pixels carry, by a pass of its own
+   *  (`finishStep`) once the picture is whole and the view is still; the cast itself as for
+   *  material left (setLeft(true) with it). Until the picture of the finish is there the quad
+   *  shows the material-left colours the cast drew (`finishShown` tells which). */
   setFinish(on) {
     const u = this.quadMat.uniforms;
-    u.uFinish.value = on ? 1 : 0;
+    on = !!on;
+    if (on !== !!this.finishOn) {
+      this.finishOn = on;
+      if (!on) this.finishFree();
+    }
     u.uLeftLo.value = this.uniforms.exLeftLo.value;
     u.uLeftHi.value = this.uniforms.exLeftHi.value;
+    this.finishUse();
+  }
+
+  /** The share of the bar's box as seen in view `now` (a model-view-projection) that the same box as
+   *  seen in view `then` covers (0 to 1), by their screen rectangles: how much of what is on the screen
+   *  a finish picture made for `then` can speak for. A box with a corner behind a camera counts as 1. */
+  finishOverlap(then, now) {
+    const lo = this.barLo, hi = this.barHi;
+    if (!lo) return 1;
+    const rect = (m) => {
+      const e = m.elements;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < 8; i++) {
+        const x = i & 1 ? hi[0] : lo[0], y = i & 2 ? hi[1] : lo[1], z = i & 4 ? hi[2] : lo[2];
+        const w = e[3] * x + e[7] * y + e[11] * z + e[15];
+        if (w <= 1e-6) return null;
+        const cx = (e[0] * x + e[4] * y + e[8] * z + e[12]) / w, cy = (e[1] * x + e[5] * y + e[9] * z + e[13]) / w;
+        x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); y0 = Math.min(y0, cy); y1 = Math.max(y1, cy);
+      }
+      return [x0, y0, x1, y1];
+    };
+    const a = rect(then), b = rect(now);
+    if (!a || !b) return 1;
+    const area = (r) => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
+    const i = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+    return area(b) > 0 ? area(i) / area(b) : 1;
+  }
+
+  /** How the quad is coloured: 1, by the finish picture made for exactly this picture's view and
+   *  size (pixel for pixel); 2, by the last finish picture of this cut, its pixels found where
+   *  this view's samples fall in it (the view moving, or another size: each sample's world point
+   *  projected into the finish picture and taken where its stored point is within a pixel or two
+   *  of it, so the colours never flip to Material left's while the view turns; newly shown stock,
+   *  where nothing matches, keeps the material-left colours the cast drew); 0, the cast's
+   *  material-left colours (no finish picture yet, or of another cut). */
+  finishUse() {
+    const f = this.fin, u = this.quadMat.uniforms;
+    let mode = 0;
+    if (this.finishOn && f && f.cur >= 0 && this.prev && this.shownRt && f.cut === this.prev.cut) {
+      // (carried over only where it still covers some of the view: turned or zoomed right away from where it
+      // was made, nothing of it is on the screen, and the legend says it waits)
+      mode = this.finishOverlap(f.mvp, this.prev.mvp) >= 0.05 ? 2 : 0;
+      if (mode && f.w === this.shownRt.width && f.h === this.shownRt.height) {
+        const a = f.mvp.elements, b = this.prev.mvp.elements;
+        if (a.every((x, i) => Math.abs(x - b[i]) <= 1e-7 * Math.max(1, Math.abs(x)))) mode = 1;
+      }
+    }
+    u.uFinish.value = mode;
+    u.tFin.value = mode ? f.rts[f.cur].texture : null;
+    this.finishFailed = !!this.finishPass?.failed;
+    if (mode) u.uFinMVP.value.copy(f.mvp);
+    // (the legend: waiting only where there is no finish picture to show, of this cut)
+    this.finishShown = mode > 0;
+    // (and whether it is the one for the picture shown, not an older one held while it is made)
+    this.finishCurrent = mode === 1 && f.gen === this.shownGen;
+  }
+
+  /** The finish picture's targets let go (Finish off). */
+  finishFree() {
+    const f = this.fin;
+    this.fin = null;
+    this.finBuild = null;
+    for (const r of f?.rts || []) this.retire(r);
+    this.quadMat.uniforms.uFinish.value = 0;
+    this.quadMat.uniforms.tFin.value = null;
+    this.finishShown = false;
+    this.finishCurrent = false;
+  }
+
+  /** The finish pass's program (no compile started here). */
+  ensureFinishPass() {
+    if (this.finishPass) return this.finishPass;
+    const THREE = this.THREE;
+    const m = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: { tPos: { value: null }, tNrm: { value: null }, uMVP: { value: new THREE.Matrix4() }, uFill: { value: 4 }, uFinR: { value: FINISH_WINDOW }, uFinN: { value: 12 }, uFinUncut: { value: FINISH_UNCUT } },
+      vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      // (a pixel's point and its scallop: the point so that a view moved on can find the pixel again)
+      fragmentShader: `uniform highp sampler2D tPos;
+uniform mat4 uMVP;
+uniform int uFill;
+${FINISH_LEFT_GLSL}
+${FINISH_WALK_GLSL}
+layout(location = 0) out highp vec4 pcOut;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 at = texelFetch(tPos, p, 0);
+  pcOut = vec4(0.0, 0.0, 0.0, -1.0);
+  if (at.w < 0.5) return;
+  // (a ray stopped short, w 3: its nearest exact neighbour within 4 pixels stands for it, as in the quad)
+  ivec2 src = p;
+  if (at.w > 2.75) {
+    ivec2 lim = textureSize(tPos, 0) - 1;
+    int best = 1000;
+    for (int j = -uFill; j <= uFill; j++)
+      for (int i = -uFill; i <= uFill; i++) {
+        ivec2 qn = p + ivec2(i, j);
+        if (any(lessThan(qn, ivec2(0))) || any(greaterThan(qn, lim))) continue;
+        vec4 pn = texelFetch(tPos, qn, 0);
+        if (pn.w < 0.5 || pn.w > 2.5 || i * i + j * j >= best) continue;
+        best = i * i + j * j;
+        src = qn;
+        at = pn;
+      }
+    if (best == 1000) return;
+  }
+  pcOut = vec4(at.xyz, exFinishAt(src, at));
+}`,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+    q.frustumCulled = false;
+    const sc = new THREE.Scene();
+    sc.add(q);
+    this.finishPass = { sc, m, cam: new THREE.Camera(), ready: false, failed: false, prep: null };
+    return this.finishPass;
+  }
+
+  /** The finish target: a float RGBA (the pixel's point, its scallop). */
+  finishTarget(w, h) {
+    const THREE = this.THREE;
+    const t = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false });
+    t.texture.minFilter = t.texture.magFilter = THREE.NearestFilter;
+    t.texture.generateMipmaps = false;
+    return t;
+  }
+
+  /** The finish pass's program built and drawn once ahead, off the toggle's path (from `compile`, once
+   *  the app has loaded the exact stock, and from `finishStep` if not): for the target it is drawn
+   *  into (the program's key has that target's colour space: compiled for the screen, the first
+   *  tile would build it at once, the page waiting), and one draw of one pixel for the driver's own
+   *  first-draw work. Not ready until then (the quad shows Material left's colours and the legend
+   *  waits); never ready if the program did not link (a failed one draws nothing, never a finish of
+   *  all blue). */
+  prepareFinish(renderer) {
+    const fp = this.ensureFinishPass();
+    if (fp.prep) return fp.prep;
+    const THREE = this.THREE;
+    const rt = this.finishTarget(1, 1);
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt);
+    const c = renderer.compileAsync(fp.sc, fp.cam);
+    renderer.setRenderTarget(prev);
+    const dummy = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+    dummy.needsUpdate = true;
+    fp.prep = c.then(async () => {
+      // (the stock gone meanwhile: nothing to draw)
+      if (this.gone) {
+        dummy.dispose();
+        rt.dispose();
+        fp.settled = true;
+        return;
+      }
+      const gl = renderer.getContext();
+      const u = fp.m.uniforms;
+      u.tPos.value = dummy;
+      u.tNrm.value = dummy;
+      const pr = renderer.getRenderTarget();
+      renderer.setRenderTarget(rt);
+      renderer.render(fp.sc, fp.cam);
+      renderer.setRenderTarget(pr);
+      const prog = renderer.properties.get(fp.m).currentProgram;
+      fp.failed = !prog || gl.getProgramParameter(prog.program, gl.LINK_STATUS) === false;
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (sync) {
+        gl.flush();
+        await new Promise((done) => {
+          const t0 = performance.now();
+          const poll = () => {
+            if (gl.isContextLost() || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED || performance.now() - t0 > 60000) {
+              gl.deleteSync(sync);
+              done();
+            } else setTimeout(poll, 50);
+          };
+          poll();
+        });
+      }
+      u.tPos.value = u.tNrm.value = null;
+      dummy.dispose();
+      rt.dispose();
+      fp.ready = !fp.failed;
+      fp.settled = true;
+      this.finishUse();
+    }, () => {
+      fp.failed = true;
+      fp.settled = true;
+      this.finishUse();
+      rt.dispose();
+    });
+    return fp.prep;
+  }
+
+  /** The last finish batch's time on the GPU's clock, kept once it is done (also the last one of a
+   *  picture, which nothing else follows; `gpuDone` keeps it whoever finds the fence signalled, the cast's
+   *  job or this). Without a timer the fence is seen done a frame late at least, so the tiles a batch
+   *  holds follow the cast's own thresholds (36 and 60 ms) and 16 at most; with one, the budget
+   *  (25 ms) and 32. Up by half at most a batch (an empty stretch of the screen costs next to nothing, a
+   *  dense one may follow it), down to half. */
+  finishTimed(renderer, now) {
+    const f = this.fin;
+    if (!f) return;
+    if (this.batchOf === "finish") this.gpuDone(renderer, now);
+    if (this.finMs == null) return;
+    const ms = this.finMs, timed = this.finTimer;
+    this.finMs = null;
+    if (this.batchOf === "finish" && !this.fence) this.batchOf = null;
+    f.longestMs = Math.max(f.longestMs, ms);
+    // (and what each clock said, the longest of each: a timer far under the fence's is not to be believed)
+    f.longestTimerMs = Math.max(f.longestTimerMs || 0, this.finRaw?.gpu ?? 0);
+    f.longestFenceMs = Math.max(f.longestFenceMs || 0, this.finRaw?.fence ?? 0);
+    f.measured = (f.measured || 0) + 1;
+    f.timed = timed;
+    const k = timed ? Math.min(1.5, Math.max(0.5, FINISH_BATCH_MS / Math.max(1, ms))) : ms > 60 ? 0.5 : ms < 36 ? 1.5 : 1;
+    f.tiles = Math.max(1, Math.min(timed ? 32 : 16, Math.round(f.tiles * k)));
+  }
+
+  /** The surface finish's pass (Mar, 2026-12-19: "pretty buggy and freezes": the walk was in the
+   *  quad, every frame, over the whole screen). One draw a tile (128 x 128 pixels) of a program of its
+   *  own (`prepareFinish`: built ahead), as many tiles a tick as took 25 ms or less on the GPU's
+   *  clock (a fence, as the cast's), each pixel its point and its scallop into a float target: the
+   *  scallop in mm, -1 off the part, 1e3 uncut. Run only when the exact engine is idle (the picture
+   *  whole, the view still, no job, no moving frame): never on a reprojected or a coarse one. Made for the
+   *  picture shown (`shownGen`) and its cut; another shown meanwhile ends it, begun again. The quad
+   *  keeps showing the last finish picture of this cut (`finishUse`). Returns whether it is at it (a
+   *  frame to be drawn). */
+  finishStep(renderer, camera, now, busy) {
+    if (!this.finishOn) return false;
+    this.finishTimed(renderer, now);
+    if (busy || !this.showing || !this.prevExact || !this.complete || this.mv || this.job || !this.shownRt || !this.prev?.mvp) return false;
+    const THREE = this.THREE, rt = this.shownRt, gen = this.shownGen, cut = this.prev.cut;
+    // (the picture shown is the one the finish picture is of: nothing to do)
+    this.finishUse();
+    const f0 = this.fin;
+    if (f0 && f0.gen === gen && f0.cut === cut && f0.w === rt.width && f0.h === rt.height && this.finishShown) return false;
+    const fp = this.ensureFinishPass();
+    if (fp.failed) return false;
+    if (!fp.ready) {
+      // (not built ahead: built now, off this tick; the quad shows Material left's colours until)
+      this.prepareFinish(renderer);
+      return true;
+    }
+    if (!this.gpuDone(renderer, now)) return true;
+    // (the targets: one shown, one built, of the picture's size)
+    let f = this.fin;
+    const u0 = this.quadMat.uniforms;
+    if (!f || f.w !== rt.width || f.h !== rt.height) {
+      // (the quad let go of the old targets before they are)
+      u0.uFinish.value = 0;
+      u0.tFin.value = null;
+      for (const r of f?.rts || []) if (r) this.retire(r);
+      f = this.fin = { rts: [null, null], cur: -1, gen: -1, cut: -1, w: rt.width, h: rt.height, mvp: this.prev.mvp.clone(), tiles: 1, draws: 0, longestMs: 0, measured: 0 };
+      this.finBuild = null;
+      this.finishUse();
+    }
+    let b = this.finBuild;
+    if (!b || b.gen !== gen || b.rt !== rt || b.cut !== cut) b = this.finBuild = { gen, rt, cut, cursor: 0, into: f.cur === 0 ? 1 : 0, mvp: this.prev.mvp.clone(), from: now };
+    // (the second target made while the picture is, not kept: one is all that is held at rest)
+    f.rts[b.into] ||= this.finishTarget(f.w, f.h);
+    const T = 128, cols = Math.ceil(f.w / T), rows = Math.ceil(f.h / T), target = f.rts[b.into];
+    const pr = renderer.getRenderTarget();
+    const u = fp.m.uniforms;
+    u.tPos.value = rt.texture[1];
+    u.tNrm.value = rt.texture[2];
+    u.uMVP.value.copy(b.mvp);
+    const gl = renderer.getContext();
+    const timing = this.timeBegin(gl);
+    target.scissorTest = true;
+    for (let n = 0; n < f.tiles && b.cursor < cols * rows; n++, b.cursor++) {
+      const cx = b.cursor % cols, cy = Math.floor(b.cursor / cols);
+      target.scissor.set(cx * T, cy * T, Math.min(T, f.w - cx * T), Math.min(T, f.h - cy * T));
+      renderer.setRenderTarget(target);
+      renderer.render(fp.sc, fp.cam);
+      f.draws++;
+    }
+    target.scissorTest = false;
+    if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
+    renderer.setRenderTarget(pr);
+    this.fenced(renderer, now, "finish");
+    if (b.cursor >= cols * rows) {
+      // (whole: shown from now, the one before let go of; its time and mvp the picture's)
+      const old = f.cur;
+      f.cur = b.into;
+      f.gen = b.gen;
+      f.cut = b.cut;
+      f.mvp.copy(b.mvp);
+      this.finBuild = null;
+      f.builtMs = now - b.from;
+      this.finishUse();
+      // (the one before let go of, the quad on the new one)
+      if (old >= 0 && f.rts[old]) {
+        this.retire(f.rts[old]);
+        f.rts[old] = null;
+      }
+    }
+    return true;
   }
 
   /** The material-left ramp's extents (mm): blue at `lo`, red at `hi`. */
@@ -3215,6 +3586,19 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.quad.parent?.remove(this.quad);
     this.quad.geometry.dispose();
     this.quadMat.dispose();
+    this.finishFree();
+    // (the finish pass's material not while its program is still being compiled: three polls it, and a
+    // material disposed meanwhile has no program to ask, a page error out of its timer)
+    this.gone = true;
+    const fp = this.finishPass;
+    if (fp) {
+      const drop = () => {
+        fp.sc.children[0]?.geometry.dispose();
+        fp.m.dispose();
+      };
+      if (fp.prep && !fp.settled) fp.prep.then(drop, drop);
+      else drop();
+    }
     this.rt?.dispose();
     for (const r of this.bgRts || []) r.dispose();
     for (const r of this.moveRts || []) r?.dispose();

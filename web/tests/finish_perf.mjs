@@ -218,7 +218,11 @@ for (const which of PART === "both" ? ["knob", "impeller"] : [PART]) {
     const bn = await bench();
     say("  idle 3 s:", JSON.stringify(stats(idle)), "idle renders:", idle.render.length);
     say("  bench render (GPU, ms):", bn.map(f1).join(" "));
-    const row = { which, mode, toggle: t, idle: stats(idle), idleRenders: idle.render.length, bench: bn.map(f1) };
+    // (the finish pass's own numbers: its longest batch of tiles on the GPU's clock (a bound for any single draw of
+    // it), what it took to make the picture, how many tiles it drew)
+    const finishPass = mode === "finish" ? await js("(() => { const f = window.__marcam.machining.state.exact?.fin; return f ? { longestMs: f.longestMs, longestTimerMs: f.longestTimerMs, longestFenceMs: f.longestFenceMs, measured: f.measured, builtMs: f.builtMs, draws: f.draws, tiles: f.tiles, w: f.w, h: f.h } : null; })()") : null;
+    if (finishPass) say("  finish pass:", JSON.stringify(finishPass));
+    const row = { which, mode, toggle: t, idle: stats(idle), idleRenders: idle.render.length, bench: bn.map(f1), finishPass };
     for (const [name, fn, fin] of [["orbit", () => orbit(ORBIT_MS), false], ["orbitFinished", () => orbit(3000), true], ["zoom", () => zoom(3000), false], ["pan", () => pan(3000), false]]) {
       await rec(true, fin);
       await fn();
@@ -239,6 +243,19 @@ for (const which of PART === "both" ? ["knob", "impeller"] : [PART]) {
     await shot(`${which}_${mode}_settled`);
     results.push(row);
   } catch (e) { say("ERR", mode, e.message); if (/abort/.test(e.message)) throw e; }
+
+  // ---- what the finish pass costs: its longest draw, the picture's cost against Material left's, long frames
+  {
+    const row = (m) => results.find((x) => x.which === which && x.mode === m);
+    const [rf, rl] = [row("finish"), row("left")];
+    if (rf?.finishPass && rf.finishPass.longestMs > 50) bugs.push(`${which}: the finish pass's longest batch ${f1(rf.finishPass.longestMs)} ms (limit 50)`);
+    if (rf && rl) {
+      const [mf, ml] = [q(rf.bench, 0.5), q(rl.bench, 0.5)];
+      say(`  scene at rest, median GPU ms: finish ${f1(mf)}, material left ${f1(ml)}`);
+      if (mf > ml * 1.25 + 2) bugs.push(`${which}: the scene with Finish on costs ${f1(mf)} ms at rest against Material left's ${f1(ml)}`);
+    }
+    for (const g of ["orbit", "orbitFinished"]) if (rf?.[g]?.over100 > 0) bugs.push(`${which}: ${rf[g].over100} frames over 100 ms while ${g === "orbit" ? "orbiting" : "orbiting, gl.finish() each frame"} with Finish on`);
+  }
 
   // ---- toggles Finish <-> Left, five round trips
   say("--- toggles");

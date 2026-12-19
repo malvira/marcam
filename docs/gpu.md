@@ -432,8 +432,8 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   "Overcut" swatch under its ramp.
 - **The surface finish** (Mar, 2026-12-17: "a surface roughness estimate similar to material left").
   The Surface finish toggle casts as Material left does (`exLeftMode` 1: the same rays, the same
-  pictures, the mesh not used) and works the colour out as the picture is shown, in the quad's
-  program (`FINISH_GLSL`, `exFinishColor`): each pixel's material left (its point's w) goes from
+  pictures, the mesh not used) and works the finish out in a pass of its own (`finishStep`; see
+  below), not in the quad: each pixel's material left (its point's w) goes from
   about 0 in a pass's valley to the cusp between passes, so the scallop is a cusp's prominence: on
   each of four lines through the pixel 45 degrees apart on the screen, over the samples within
   `FINISH_WINDOW` (1 mm) of its point on its own surface (normals within 60 degrees; another
@@ -457,9 +457,47 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   to 48, out to 1 mm however close the view (the window's projection at the point, 512 pixels at most). Binned in `FINISH_BINS` and coloured `FINISH_COLORS`,
   lit as the cast lit the material-left colour there (the ratio of the two luminances); more than
   `FINISH_UNCUT` (0.1 mm) left under the pixel: uncut, dark grey; overcut and off-the-part pixels keep their
-  colours. One full-screen draw of at most 4 x 96 + 1 samples (two texel reads each) a pixel each frame it is shown, no new
-  cast, no change to the cast's program (its compile time and its tiles are as they were); the
-  loops' bound is a uniform, so FXC does not unroll them. The engine's `surface_finish.rs` measures the
+  colours. Each pixel's walk is at most 4 x 96 + 1 samples (two texel reads each); the
+  loops' bound is a uniform, so FXC does not unroll them. No new cast, no change to the cast's program.
+  **The finish pass** (Mar, 2026-12-19: "pretty buggy and freezes"; it was one full-screen draw of that walk
+  in the quad's program on every redraw: about 60 a second for 1.5 s after any input, every frame of a
+  playback, every 500 ms at rest, with no time budget, its code costing every user's quad). Now:
+  - **Its own program** (`FINISH_WALK_GLSL`), built in idle time once the stock's own programs are
+    (`prepareFinish`, called at the end of `compile`, after `warmDraw`'s draws, one program at a time, and not waited
+    for: the exact view does not wait on it). It is compiled with a float target set (the program's key has the
+    target's colour space: compiled for the screen, the first tile would build it again with the page waiting) and drawn
+    once on one pixel. Until then, and for good if it did not link (`finishFailed`: the legend says "finish view
+    unavailable"), the quad shows Material left's colours and the legend waits. Finish is off in the playback
+    (`m.expanded`): no pass runs there.
+  - **Run only when the exact engine is idle**: the picture whole (`complete`, `prevExact`), the view still, no
+    job and no moving frame; never on a reprojected or a coarse frame. It is made for the picture shown
+    (`shownGen`, counted by `show`) and its cut: another shown meanwhile ends it and it begins again.
+  - **A float target of the picture's size** (RGBA32F): a pixel's world point and its scallop in mm (-1 off the
+    part, its own colour kept; 1e3 uncut). Two exist only while a picture is made: the one shown, and the one being
+    drawn, which replaces it whole (and is then the only one held).
+  - **In 128 x 128 tiles** (as the cast's), as many a tick as fits 25 ms. By the GPU's timer where there is one
+    (the count scaled by 25 over the last batch's ms, 32 at most); else by the fence (seen done a frame late, so
+    by the cast's own thresholds, 36 and 60 ms, 16 at most). Up by half at most a batch, down to half: an empty
+    stretch of the screen costs next to nothing and a dense one may follow it. Never a whole screen in one
+    draw. Every batch is timed, the last of a picture too (`ex.fin.longestMs`).
+  - **The quad keeps only the colouring** (`FINISH_PAINT_GLSL`): the legend's colour of the finish picture's
+    number, lit as the cast lit the material-left colour there. By `finishUse`: mode 1, the finish picture
+    made for exactly this view and size, read pixel for pixel (it stays while a new one is made behind it for
+    a changed colour range, then is swapped in whole: no flicker); mode 2, while the view moves or is
+    another size, the last finish picture of the same cut carried over: each sample's world point is projected
+    into it, and takes the colour stored there if the point stored there is within three of this view's pixels
+    (the nearer of the two neighbours on the part, so an edge's far side does not widen it) and one and a half of that
+    picture's own, so a zoom in still finds it. Colours never flip to Material left's as the view turns; stock
+    newly shown, where nothing matches, keeps the cast's colours. Mode 0, where there is no finish picture of
+    this cut, or the view has left what it covers (under 5% of the bar's screen box): the cast's colours. A
+    replan makes a new exact stock with no finish picture at all, and one of another cut is never shown.
+  - **The legend** says "waiting for the sharp view" while the sharp view is not shown, while there is no
+    finish picture to show (mode 0), and at rest until the finish for this picture is the one shown
+    (`finishCurrent`); not while the view moves and the last picture is carried over.
+  - Tests: `ex.fin` (`draws`, `measured`, `longestMs`, `builtMs`), usereye's "the surface finish view" and
+    `web/tests/finish_perf.mjs`.
+
+  The engine's `surface_finish.rs` measures the
   same on the CPU's exact scene (the reference: sites on the part, rays along the normal).
  for the camera as it is. With Material left
   on they are not drawn at all (Mar, 2026-12-05; `syncFrame` in `web/machining.js`): they hid the 0

@@ -43,9 +43,18 @@ try {
     const pos = rd(1), nrm = rd(2);
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, prev);
-    const u = ex.quadMat.uniforms;
+    // (what the read-back holds: a GL error, or all zero, says the read failed, not that nothing is measured)
+    const glErr = gl.getError();
+    let onPart = 0;
+    for (let k = 3; k < pos.length; k += 4) if (pos[k] > 0.5 && pos[k] < 2.5) onPart++;
+    // (the finish pass's own picture, read as it is: its point and scallop a pixel; the port below is
+    // compared with it)
+    const fin = ex.fin && ex.fin.cur >= 0 ? ex.fin.rts[ex.fin.cur] : null;
+    let finPx = null;
+    if (fin) { finPx = new Float32Array(W * H * 4); r.readRenderTargetPixels(fin, 0, 0, W, H, finPx); }
+    const u = ex.quadMat.uniforms, fu = ex.finishPass.m.uniforms;
     const e = u.uMVP.value.elements;
-    const R = u.uFinR.value, N0 = u.uFinN.value, UNC = u.uFinUncut.value;
+    const R = fu.uFinR.value, N0 = fu.uFinN.value, UNC = fu.uFinUncut.value;
     const left = (w) => { const base = w < 1.125 ? 1 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2; return (w - base) * 512; };
     const scr = (x, y, z) => { const cx = e[0]*x+e[4]*y+e[8]*z+e[12], cy = e[1]*x+e[5]*y+e[9]*z+e[13], cw = e[3]*x+e[7]*y+e[11]*z+e[15]; return [(cx/cw*0.5+0.5)*W, (cy/cw*0.5+0.5)*H]; };
     const P = (x, y) => { const k = (y * W + x) * 4; return [pos[k], pos[k+1], pos[k+2], pos[k+3]]; };
@@ -111,11 +120,22 @@ try {
       }
       return { h: base > UNC ? 1e3 : scallop, d0, rpx, nS, best, a };
     };
-    const reds = [], hist = { n: 0, red: 0, uncut: 0 };
+    const reds = [], hist = { n: 0, red: 0, uncut: 0 }, vs = { compared: 0, agree: 0, off: [] };
+    const finHist = { n: 0, red: 0, uncut: 0 };
     const why = { centreIsPeak: 0, peakAtPlateau05: 0, peakOther: 0, floorNeg: 0, nS: {} };
     const x0 = Math.floor(W * 0.28), x1 = Math.floor(W * 0.9), y0 = Math.floor(H * 0.18), y1 = Math.floor(H * 0.92);
     for (let y = y0; y < y1; y += 3) for (let x = x0; x < x1; x += 3) {
       const r = at(x, y, false);
+      if (finPx) {
+        const h = finPx[(y * W + x) * 4 + 3];
+        if (h >= 0) { finHist.n++; if (h >= 999) finHist.uncut++; else if (h > 0.1) finHist.red++; }
+        // (the port against the pass, pixel for pixel, where both measured: within a micron)
+        if (r && h >= 0) {
+          vs.compared++;
+          if (Math.abs(Math.min(r.h, 1e3) - Math.min(h, 1e3)) <= 0.001) vs.agree++;
+          else if (vs.off.length < 12) vs.off.push([x, y, +r.h.toFixed(4), +h.toFixed(4)]);
+        }
+      }
       if (!r) continue;
       hist.n++;
       if (r.h >= 999) { hist.uncut++; continue; }
@@ -136,10 +156,10 @@ try {
       const near = [[-3,0],[3,0],[0,-3],[0,3]].map(([dx, dy]) => { const p = P(x+dx, y+dy); return p[3] > 0.5 && p[3] < 2.5 ? +left(p[3]).toFixed(3) : null; });
       detail.push({ x, y, h: +r.h.toFixed(3), d0: +r.d0.toFixed(3), rpx: +r.rpx.toFixed(1), nS: r.nS, world: r.a.slice(0, 3).map((v) => +v.toFixed(2)), near, best: r.best });
     }
-    return { W, H, hist, why, detail, redCount: reds.length, scale: ex.shownScale, viewport: [r.domElement.width, r.domElement.height] };
+    return { W, H, hist, finHist, vs, glErr, onPart, why, detail, redCount: reds.length, scale: ex.shownScale, viewport: [r.domElement.width, r.domElement.height] };
   })()`);
   writeFileSync(join(out, "debug_report.json"), JSON.stringify(rep, null, 1));
-  console.log(JSON.stringify({ W: rep.W, H: rep.H, hist: rep.hist, why: rep.why, scale: rep.scale }));
+  console.log(JSON.stringify({ W: rep.W, H: rep.H, hist: rep.hist, finHist: rep.finHist, vs: rep.vs, glErr: rep.glErr, onPart: rep.onPart, why: rep.why, scale: rep.scale }));
   for (const d of rep.detail) console.log(JSON.stringify({ ...d, best: { ...d.best, info: undefined, ln: d.best.ln.join(" ") } }));
   for (const d of rep.detail.slice(0, 3)) console.log("INFO", d.x, d.y, JSON.stringify(d.best.info.map((s) => [s.j, +s.left.toFixed(3), s.d])));
 } catch (e) {

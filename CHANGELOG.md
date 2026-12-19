@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Surface finish: drawn once per settled picture, not on every frame
+
+- Changed: the Surface finish view was "buggy and froze": its colours were worked out in the sharp view's
+  own program, for every pixel, on every redraw (about 60 a second for 1.5 s after any input, every
+  frame of a playback, every half second at rest), in one draw over the whole screen with no time
+  budget. It is now a pass of its own, drawn in tiles within a time budget, once the picture is whole and
+  the view still, and its program is built ahead (the first toggle stalls nothing). No finish is worked
+  out on a moving frame: while the view turns, the last finish picture of the same cut is carried over to
+  it (stock newly shown keeps Material left's colours until the picture is made again), and a finish
+  picture of an earlier cut or plan is never shown. A new picture is made behind the old one and swapped
+  in whole. The legend says it is waiting where there is no finish picture of this cut and, at rest,
+  until the one for the picture shown is whole. At rest the picture is the same as before. The sharp view's program itself is smaller for it, which helps every
+  view, Finish or not.
+
 ### Surface finish: a ridge's height is shown on the ridge, not on everything within the window
 
 - Fixed: in the Surface finish view (and `marcam surface-finish`) a narrow rib of rest material (on

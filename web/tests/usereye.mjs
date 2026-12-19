@@ -5935,10 +5935,15 @@ try {
       // (Material left first: turned off by the surface finish's button)
       await press("Material left");
       await sleep(500);
+      // (the main thread's long tasks from the first toggle on: the finish pass's program is built ahead, so
+      // turning it on stalls nothing for long)
+      await read("(() => { window.__finLong = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__finLong.push(Math.round(e.duration)); }).observe({ entryTypes: ['longtask'] }); } catch {} return true; })()");
       const pressed = await press("Surface finish");
       check(`${name}: a "Surface finish" button in the view's toolbar`, !!pressed || (await read("window.__marcam.machining.state.view.finish")) === true);
       await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
       const w = await whole();
+      const longTasks = await read("window.__finLong || []");
+      check(`${name}, Surface finish first turned on: no main-thread task over 200 ms`, Math.max(0, ...longTasks) <= 200, JSON.stringify(longTasks));
       await sleep(800);
       // (the axis triad hidden: its red, green and blue arrows are not the stock's bins)
       await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) Object.defineProperty(o, 'visible', { get: () => false, set() {}, configurable: true }); return !!o; })()");
@@ -5970,6 +5975,55 @@ try {
           if (hued || Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])) > 40) differ++;
         }
       check(`${name}: Surface finish and Material left colour the stock differently`, differ > 300, JSON.stringify({ differ }));
+      // (the finish on again for the pass's own checks, the view then orbited)
+      await press("Surface finish");
+      await whole();
+      // (Mar, 2026-12-19: "pretty buggy and freezes": the finish is a pass of its own, in tiles, drawn once the
+      // picture is whole and still, not a walk in every frame of the quad) the pass's longest batch of tiles,
+      // by the GPU's clock (a bound on any one draw of it), under 50 ms; then the view orbited with Finish on: no
+      // frame over 100 ms (a generous two over, none past 400 ms: the rAF gaps of a busy machine), and the finish
+      // picture made again for where it comes to rest, the legend not waiting
+      const pass = await read("(() => { const f = window.__marcam.machining.state.exact?.fin; return f ? { draws: f.draws, measured: f.measured, longestMs: Math.round(f.longestMs * 10) / 10, timerMs: Math.round((f.longestTimerMs || 0) * 1000) / 1000, fenceMs: Math.round(f.longestFenceMs || 0), tiles: f.tiles, builtMs: Math.round(f.builtMs || 0) } : null; })()");
+      check(`${name}, Surface finish on: the finish drawn by a pass of its own in tiles, the longest batch of them measured and under 50 ms`, !!pass && pass.draws >= 1 && pass.measured >= 1 && pass.longestMs > 0 && pass.longestMs < 50, JSON.stringify(pass));
+      await read("(() => { const g = (window.__finOrbit = { d: [], on: true }); let l = performance.now(); const f = (t) => { if (!g.on) return; g.d.push(t - l); l = t; requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()");
+      try {
+        const vr = await viewRect();
+        const c0 = [vr[0] + vr[2] / 2, vr[1] + vr[3] / 2];
+        await drag(c0, [c0[0] + vr[2] * 0.2, c0[1] + vr[3] * 0.1], 60);
+      } finally {
+        await read("(() => { if (window.__finOrbit) window.__finOrbit.on = false; return true; })()");
+      }
+      const orbitGaps = await read("(() => { const g = window.__finOrbit; g.on = false; const d = g.d.slice(1); return { frames: d.length, worst: Math.round(Math.max(0, ...d)), over100: d.filter((x) => x > 100).length }; })()");
+      check(`${name}, Surface finish on: no frame over 100 ms while the view is orbited (the finish is not worked out in moving frames)`, orbitGaps.frames > 5 && orbitGaps.over100 <= 2 && orbitGaps.worst < 400, JSON.stringify(orbitGaps));
+      const wAfter = await whole();
+      await sleep(500);
+      const waiting = await read("document.getElementById('finishBar')?.classList.contains('waiting')");
+      check(`${name}, Surface finish on: the finish picture made again where the view comes to rest, the legend not waiting`, !!wAfter && waiting === false, JSON.stringify({ wAfter, waiting }));
+      // (an op edit with Finish on: the plan, the stock and the picture are new, so the old toolpaths' finish must not
+      // stand on them unmarked: the legend waits until the finish of the new picture is whole)
+      if (name === "the knob") {
+        const field = await read("(() => { const l = [...document.querySelectorAll('#tree .tree-op .tree-label')]; if (!l.length) return null; l[l.length - 1].click(); return true; })()");
+        await sleep(800);
+        const sel = await read("(() => { const e = document.querySelector('#opForm [name=stepover]') || document.querySelector('#opForm [name=stepover_mm]'); return e ? [e.name, +e.value] : null; })()");
+        if (!field || !sel) console.log("      (no stepover field on the knob's last operation: the op edit with Finish on skipped)");
+        else {
+          await read("(() => { window.__finWait = { seen: false, on: true }; const g = window.__finWait; const f = () => { if (!g.on) return; const b = document.getElementById('finishBar'); if (b && b.classList.contains('waiting')) g.seen = true; requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()");
+          try {
+            await read(`(() => { const e = document.querySelector('#opForm [name=${sel[0]}]'); e.value = '${(sel[1] * 0.8).toFixed(3)}'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+            await sleep(1500);
+            await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle?.() !== false"), "the edit planned", 300000 * SLACK).catch(() => {});
+            const wEdit = await whole();
+            const seen = await read("window.__finWait.seen");
+            const waitingAfter = await read("document.getElementById('finishBar')?.classList.contains('waiting')");
+            check(`${name}, Surface finish on: after an op edit the legend waited until the finish of the new picture was whole, then not`, !!wEdit && seen === true && waitingAfter === false, JSON.stringify({ wEdit, seen, waitingAfter }));
+          } finally {
+            await read("(() => { if (window.__finWait) window.__finWait.on = false; return true; })()");
+          }
+        }
+      }
+      // (back to Material left, as the checks after it expect)
+      await press("Material left");
+      await sleep(300);
       // (the triad back; Material left off again: the operations' colours, the finish's legend gone)
       await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) { delete o.visible; o.visible = true; } return true; })()");
       await press("Material left", "false");
