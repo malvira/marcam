@@ -625,7 +625,7 @@ pub fn pick_check(job: &Job, tps: &[Toolpath], mesh: &Mesh, step: f64) -> Vec<Pi
             mine.par_iter().flat_map_iter(per_seg).collect()
         };
         #[cfg(target_arch = "wasm32")]
-        let poses: Vec<_> = mine.iter().flat_map(|s| per_seg(s)).collect();
+        let poses: Vec<_> = mine.iter().flat_map(per_seg).collect();
         let mut r = PickCheck {
             op: id as u32,
             kind: serde_json::to_value(op)
