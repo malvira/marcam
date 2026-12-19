@@ -260,4 +260,5 @@ fn mcp_replace_model_takes_a_design_with_values() {
     assert_eq!(r["result"]["isError"], true, "{r}");
     assert!(r.to_string().contains("nope"), "{r}");
     let _ = child.kill();
+    let _ = child.wait();
 }
