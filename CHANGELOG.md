@@ -101,6 +101,17 @@
 - `marcam check-picks` also reads the stock to leave along an indexed operation's tool axis, not
   the part's Z.
 
+### Rotary flowline no longer rapids down into stock at a pass's start (2026-12-18)
+
+- Mar's impeller: the same flowline (before and after its shank was kept out of the stock) began its passes
+  with a rapid to 0.5 mm over the start whose ball took stock the passes beside it, or before it, left
+  (5 "RAPIDS THROUGH THE STOCK" in `marcam run`). Each rapid down to below the safe radius is now tested
+  on the stock as the moves before it leave it, with the ball 0.5 mm wider for the simulations' own cells,
+  whether or not any move is left out for the shank. One that takes stock is left out, the tool stays up,
+  and the move after it comes in as a move after moves left out does: from the safe radius by rapid to the
+  lowest height clear of the stock, then at the plunge feed with the shank and holder clear (the ball may
+  cut on the way down). A flowline with no rapid down is as planned.
+
 ### Rotary flowline no longer drives its shank into stock (2026-12-18)
 
 - Mar's impeller: a rotary flowline with a 2 mm ball (6 mm of flutes) on the blade sides planned 55 moves
@@ -112,9 +123,9 @@
   again over the next move it keeps by a rapid to the lowest height (over the start, or just over the stock beside it) where the ball (0.5 mm wider, for the
   simulations' own cells) takes no stock and the shank and holder are clear, then at the plunge feed with
   the shank and holder clear all the way (the ball may cut on the way down, as the passes' own entries
-  do); where there is none the move is left out too and a warning says so. A rapid that comes after
-  moves left out goes across at the safe radius and down over where it ends, not from where the tool was
-  planned to be. A lift that takes stock goes up the length of the flutes at the plunge feed. The passes,
+  do); where there is none the move is left out too and a warning says so. A rapid down that comes after
+  moves left out is left out too, with the tool where it is: the move after it comes in by the way in to
+  its own start (a plunge from the rapid's end, to the plunge's end), so no feed move ends in the air. A lift that takes stock goes up the length of the flutes at the plunge feed. The passes,
   picks, Y extents and sides are as planned; a flowline whose shank is clear of that stock everywhere is
   unchanged. The flowline is planned as before and the clearing is kept in the plan cache for the
   moves before it: an edit of an earlier operation clears the flowline again, the flowline itself is

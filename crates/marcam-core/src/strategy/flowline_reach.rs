@@ -192,6 +192,10 @@ impl Ctx<'_> {
 /// with no way in that is clear is left out too. `start`: where the tool stands before `moves`
 /// (X, radius, A) if known. `mk` makes a toolpath of some moves.
 ///
+/// A rapid down to below `safe_r` that takes stock with the ball wider is left out the same way
+/// (a pass's entry rapid, to just over where it starts, may graze the stock a pass beside it
+/// left), and the path is tested for them whether or not a move is left out for the shank.
+///
 /// The way in comes down over the move's start from `safe_r` by rapid to the lowest height
 /// (of `HOVER`, above the start) where the rapid, with the ball [`RAPID_MARGIN`] wider (the
 /// simulations that judge it have cells and stamps of their own), takes no stock and the shank
@@ -283,7 +287,8 @@ pub fn keep_shank_clear(
             });
         }
     }
-    if flagged.is_empty() {
+    // (a path with no move flagged and no rapid down is as it was)
+    if flagged.is_empty() && !has_low_rapid(moves, start, safe_r) {
         return (moves.to_vec(), rep);
     }
     // (the rapid's test, on a copy of the stock kept in step with it by the columns the test
@@ -293,6 +298,8 @@ pub fn keep_shank_clear(
     let mut out: Vec<Move> = Vec::with_capacity(moves.len() + 64);
     // (where the tool stands as the path made so far has it)
     let mut actual = at;
+    // (the end of a rapid down just left out, for the move straight down from it)
+    let mut left_out_end: Option<Pos> = None;
     let up = |p: Pos| Pos {
         t: [p.t[0], p.t[1], safe_r],
         a: p.a,
@@ -300,7 +307,10 @@ pub fn keep_shank_clear(
     crate::step_span(Some((300, 1000)));
     for (k, m) in moves.iter().enumerate() {
         crate::phase_step("shank reach", k, moves.len());
+        let after_left_out = left_out_end.take();
         let Some((to, from, cuts)) = kinds[k] else {
+            // (a move with no position: a comment, a dwell, ... the rapid left out stands)
+            left_out_end = after_left_out;
             out.push(m.clone());
             continue;
         };
@@ -362,17 +372,34 @@ pub fn keep_shank_clear(
                 lift(&cx, stock, &mut out, &mut actual, up);
                 continue;
             }
-            if !here
-                && !enter(
+            // (a plunge straight down from the end of a rapid left out: the way in is made to
+            // the plunge's end, a point on the surface, not to the rapid's end above it: a dive
+            // there, and the plunge after it, would be a feed move ending in the air)
+            // (relies on the generator's pairing: an entry rapid, then the plunge straight down
+            // from its end; the same point, A as `Pos::same` has it, and lower)
+            let straight_down = after_left_out.is_some_and(|e| e.same(&p))
+                && to.t[2] < p.t[2]
+                && Pos {
+                    t: [to.t[0], to.t[1], p.t[2]],
+                    a: to.a,
+                }
+                .same(&p);
+            if !here {
+                let goal = if straight_down { to } else { p };
+                if !enter(
                     &cx,
                     (stock, &mut scratch, &fat),
                     (bar, body, safe_r),
-                    p,
+                    goal,
                     (&mut out, &mut actual, &mut rep),
-                )
-            {
-                rep.no_way_in += 1;
-                continue;
+                ) {
+                    rep.no_way_in += 1;
+                    continue;
+                }
+                if straight_down {
+                    // (the way in came down to the plunge's end: nothing more to put)
+                    continue;
+                }
             }
             if let Some(s) = seg {
                 sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
@@ -384,16 +411,12 @@ pub fn keep_shank_clear(
         // (a rapid down, `low_rapid`)
         debug_assert!(low_rapid);
         if !here {
-            // (from where the tool is not: down over where it ends, by the way in, as to a cut)
-            if enter(
-                &cx,
-                (stock, &mut scratch, &fat),
-                (bar, body, safe_r),
-                to,
-                (&mut out, &mut actual, &mut rep),
-            ) {
-                actual = Some(to);
-            }
+            // (from where the tool is not: left out, the tool stays where it is. The move
+            // after it comes in by the way in to its own start, a point on the surface: a
+            // dive made to the end of this one would end in the air, and the plunge after it
+            // would be a second feed move there)
+            rep.changed = true;
+            left_out_end = Some(to);
             continue;
         }
         let seg = seg_of[k].map(|s| segs[s]);
@@ -405,6 +428,19 @@ pub fn keep_shank_clear(
             rep.changed = true;
             note(&mut rep, c, d);
             lift(&cx, stock, &mut out, &mut actual, up);
+            left_out_end = Some(to);
+            continue;
+        }
+        // (a rapid down is the way in to a pass: the stock the passes before left, or the ones
+        // before it, may stand where the ball comes down, and it takes it at rapid speed: it is
+        // left out, and the cut after it comes in the way a cut after moves left out does)
+        if seg
+            .as_ref()
+            .is_some_and(|s| grazes(&mut scratch, stock, s, &fat))
+        {
+            rep.changed = true;
+            lift(&cx, stock, &mut out, &mut actual, up);
+            left_out_end = Some(to);
             continue;
         }
         out.push(m.clone());
@@ -454,6 +490,21 @@ pub fn warnings(rep: &Reach, body: &ToolBody, number: u32) -> Vec<String> {
         ));
     }
     warns
+}
+
+/// Whether `moves` (from `start`, the tool's X, radius and A if known) has a rapid down to below
+/// `safe_r`: the moves whose test needs the stock cut so far, whatever the shank does.
+fn has_low_rapid(moves: &[Move], start: Option<(f64, f64, f64)>, safe_r: f64) -> bool {
+    let mut at = start.map(|(x, r, a)| Pos { t: [x, 0.0, r], a });
+    for m in moves {
+        if let Some((to, cuts)) = target(m, at) {
+            if !cuts && at.is_some() && to.t[2] < safe_r - 1e-6 {
+                return true;
+            }
+            at = Some(to);
+        }
+    }
+    false
 }
 
 /// A hit noted: the deepest of the shank's and of the holder's.
