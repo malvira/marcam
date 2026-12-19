@@ -113,6 +113,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const m = meshModelOf(t.doc, s);
     if (!m || !state.mesh) return null;
     const key = JSON.stringify([s.id, m.file, m.rotate || null, m.scale || null, m.translate || null, m.axis || null, s.stock || null, state.mesh.length]);
+    // (the size asked for last: an older answer, still on its way when the part had been turned
+    // again, is kept but not shown over the newer one)
+    t.partSizeKey = key;
     const got = (t.partSizes ||= new Map()).get(key);
     if (got !== undefined) return got;
     t.partSizes.set(key, null);
@@ -122,7 +125,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const text = `${f(hi[0] - lo[0])} x ${f(hi[1] - lo[1])} x ${f(hi[2] - lo[2])} mm: X ${f(lo[0])} to ${f(hi[0])}, Y ${f(lo[1])} to ${f(hi[1])}, Z ${f(lo[2])} to ${f(hi[2])}`;
       t.partSizes.set(key, text);
       const el = $("ptSize");
-      if (el && el.dataset.setup === s.id) {
+      if (el && el.dataset.setup === s.id && t.partSizeKey === key) {
         el.textContent = `Size ${text}`;
         el.title = `Size ${text}`;
         el.style.minHeight = "";
