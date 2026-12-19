@@ -965,6 +965,14 @@ Rules:
   size moves in 0.01 mm (a value off the 0.1 grid seen) and less than a fifth as far for the same
   travel, and release makes one edit with the size shown. Run it `--light` and `--dark`. The snap
   maths (`stockDragSize`) is unit-tested in `web/tests/stockgizmo.test.mjs` (in the fast gate).
+- The stock's move and turn handles: the user-eye section "stock transform handles" presses the
+  plate's Handles > Position, drags the X arrow with real mouse moves (the middle-X field a 0.1 mm
+  multiple at every step, the stock's drawn box moved with it live and nothing applied, Shift 0.01 mm
+  with no jump, one edit on release with the block moved whole); then a knob made a square bar,
+  Handles > Rotation, the ring dragged round (the Turned field whole degrees, the bar's drawn extent
+  that of the angle, Shift 0.1 degree, one edit). Run it `--light` and `--dark`. The maths
+  (`stockDragPosition`, `stockDragAngle`, `ringAngle`, `unwrap`, `applyStockField` for the Position
+  fields, `stockHandleKinds`) is unit-tested in `web/tests/stockgizmo.test.mjs`.
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)

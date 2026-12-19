@@ -95,6 +95,38 @@ export function meshModelOf(doc, s) {
   return doc.models.find((m) => s.part?.includes(m.id) && m.kind === "mesh") || null;
 }
 
+/** (Mar: "handles to translate and rotate the stock") What the handles in the 3D view can do for
+ *  setup `s`'s stock, in the order of the Handles row: "size" (its size fields), "move" (a block's
+ *  Position, a file's or a carried piece's Offset) and "turn" (a bar's flats about its axis, the
+ *  Turned field; a carried piece's three angles). None for a stock the engine cannot place or turn:
+ *  a block only moves (its sides are the axes'), a round bar has nothing to turn, a bar's front
+ *  stays at X0. */
+export function stockHandleKinds(doc, s) {
+  const st = s?.stock;
+  if (!st) return [];
+  if (carriedFrom(doc, s)) return ["move", "turn"];
+  if (st.shape === "file") return st.file ? ["move"] : [];
+  if (st.shape === "box") return ["size", "move"];
+  const round = st.shape === "cylinder" || st.radius != null;
+  const vise = kindOf(s) === "vise";
+  return !round && !vise ? ["size", "turn"] : ["size"];
+}
+
+/** The handle kind shown: the one asked for if this stock has it, else the first. */
+export function stockHandleMode(doc, s, want) {
+  const k = stockHandleKinds(doc, s);
+  return k.includes(want) ? want : k[0] || null;
+}
+
+/** The Handles row of the Stock pane (only where there is a choice). */
+function stockHandleRow(doc, s, want) {
+  const kinds = stockHandleKinds(doc, s);
+  if (kinds.length < 2) return "";
+  const on = stockHandleMode(doc, s, want);
+  const names = { size: ["Size", "Handles on its faces: its size"], move: ["Position", "Arrows along X, Y and Z: move it"], turn: ["Rotation", "Rings: turn it"] };
+  return `<div class="row small handle-modes stock-handle-modes" role="group" aria-label="What the stock's handles in the 3D view do"><span class="muted">Handles</span>${kinds.map((k) => `<button type="button" data-shmode="${k}" class="${k === on ? "on" : ""}" aria-pressed="${k === on}" title="${names[k][1]}">${names[k][0]}</button>`).join("")}</div>`;
+}
+
 /** The Stock pane's HTML for setup `s`. */
 export function stockPane(doc, s, esc, opts = {}) {
   const kind = kindOf(s);
@@ -132,7 +164,7 @@ export function stockPane(doc, s, esc, opts = {}) {
     if (opts.sc && st.file) html += scFields(st.file, opts.sc, esc);
     html += `<label title="Where the stock goes: as in its file (a blank drawn with the part lines up with it), or by its box">Placed <select id="stPlace" data-seg>${PLACES.map(([v, n]) => `<option value="${v}" ${(st.place || "as_in_file") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
     const off = st.offset || [0, 0, 0];
-    html += `<div class="row small stock-file-off"><span class="muted">Offset</span> ${["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stFOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}"></label>`).join("")} <span class="u">mm</span></div>`;
+    html += `<div class="row small stock-file-off"><span class="muted">Offset</span> ${["X", "Y", "Z"].map((a, i) => `<label>${a} ${scrubWrap(`<input id="stFOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}" data-scrub data-unit="mm" data-default="0">`)}</label>`).join("")} <span class="u">mm</span></div>`;
     html += `<label title="Turned over about its middle">Turned <select id="stFTurn" data-seg>${TURNS.map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
     if (st.min && st.max && st.max.some((v, k) => v !== st.min[k])) html += `<div class="muted small" id="stFileSize">Size ${[0, 1, 2].map((k) => r3(st.max[k] - st.min[k])).join(" x ")} mm</div>`;
     html += `<div class="muted small">Simulation, roughing and material left start from this shape.</div>`;
@@ -140,6 +172,10 @@ export function stockPane(doc, s, esc, opts = {}) {
     const d = spec?.dims || {};
     if (spec?.shape === "block") {
       html += f("stX", "X", d.x) + f("stY", "Y", d.y) + f("stZ", "Z (height)", d.z);
+      // (Mar: "handles to translate ... the stock") where it is: its middle X and Y, its top Z
+      const bx = st.min && st.max ? [(st.min[0] + st.max[0]) / 2, (st.min[1] + st.max[1]) / 2, st.max[2]] : [0, 0, 0];
+      const pf = (id, a, v, tip) => `<label title="${tip}">${a} ${scrubWrap(`<input id="${id}" type="text" inputmode="decimal" value="${r3(v)}" data-scrub data-unit="mm" data-default="0">`)} <span class="u">mm</span></label>`;
+      html += pf("stPX", "Position X", bx[0], "Where the middle of the block is along X (mm)") + pf("stPY", "Position Y", bx[1], "Where the middle of the block is along Y (mm)") + pf("stPZ", "Position Z (top)", bx[2], "Where the top of the block is (Z, mm; 0: the work zero)");
     } else {
       if (spec?.shape === "round") html += f("stDia", "Diameter Ø", d.radius != null ? 2 * d.radius : null);
       if (spec?.shape === "square") html += f("stSide", "Side", d.side);
@@ -157,13 +193,14 @@ export function stockPane(doc, s, esc, opts = {}) {
     if (opts.canFit) html += `<div class="row small fit-row"><button type="button" id="stFit" title="The smallest stock of this type round the part, with the margin beside it">Fit to part</button> <label title="Fit to part leaves this much round the part">Margin ${scrubWrap(`<input id="stMargin" type="text" inputmode="decimal" value="${r3(opts.margin ?? (vise ? 2 : 0.5))}" data-scrub data-unit="mm" data-min="0" data-typical="1">`)} <span class="u">mm</span></label></div>`;
   }
 
+  html += stockHandleRow(doc, s, opts.stockHandleMode);
   const typed = [];
   if (from) {
     const rot = st.rotate || [0, 0, 0], off = st.offset || [0, 0, 0];
     typed.push(`<div class="small muted">Turned (degrees about X, then Y, then Z), then moved:</div>`);
-    typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stRot${a}" type="text" inputmode="decimal" value="${r3(rot[i])}"> <span class="u">°</span></label>`).join(""));
+    typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} ${scrubWrap(`<input id="stRot${a}" type="text" inputmode="decimal" value="${r3(rot[i])}" data-scrub data-unit="deg" data-default="0">`)} <span class="u">°</span></label>`).join(""));
     if (vise) typed.push(`<label>Turned over <select id="stTurn" data-seg>${TURNS.map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`);
-    typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}"> <span class="u">mm</span></label>`).join(""));
+    typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} ${scrubWrap(`<input id="stOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}" data-scrub data-unit="mm" data-default="0">`)} <span class="u">mm</span></label>`).join(""));
   }
   if (typed.length) html += `<details class="op-more op-group" id="stTyped"><summary>Advanced: coordinates typed by hand</summary>${typed.join("")}</details>`;
   return html + `</div>`;
@@ -503,6 +540,15 @@ export function applyStockField(doc, s, id, val, frameBox) {
     return null;
   }
   if (st?.shape === "box") {
+    // (Mar: handles to translate the stock) its middle X and Y, its top Z: the block moved whole
+    const kp = { stPX: 0, stPY: 1, stPZ: 2 }[id];
+    if (kp != null) {
+      if (v == null) return null;
+      const w = st.max[kp] - st.min[kp];
+      if (kp === 2) [st.min[2], st.max[2]] = [r3(v - w), r3(v)];
+      else [st.min[kp], st.max[kp]] = [r3(v - w / 2), r3(v - w / 2 + w)];
+      return `Setup "${s.name || s.id}": the stock moved.`;
+    }
     // (its low corner and its top stay where they are)
     const k = { stX: 0, stY: 1, stZ: 2 }[id];
     if (k == null || v == null || v <= 0) return null;

@@ -13820,6 +13820,151 @@ try {
     }
     await clean("stock snaps");
   }
+  // ---------------------------------------------------------------- stock transform handles
+  // (Mar: "this is good, but we also need handles to translate and rotate the stock") the plate's
+  // Stock, its Position handles: the X arrow dragged with the mouse, the middle-X field a 0.1 mm
+  // multiple at every step and the stock drawn moved live, Shift fine (0.01 mm, no jump); let go,
+  // one edit and the block moved whole. Then a square bar on the 4th axis, its Rotation ring:
+  // dragged round, the Turned field whole degrees, Shift 0.1 degree, the bar's section drawn turned.
+  if (want("stock transform handles")) {
+    const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+    const hundredth = (x) => Math.abs(x * 100 - Math.round(x * 100)) < 1e-6;
+    const whole = (x) => Math.abs(x - Math.round(x)) < 1e-6;
+    const boxNow = () => read("(() => { const v = window.__marcam.state.three, b = new v.THREE.Box3(); v.groups.stock.traverse((o) => { if ((o.isMesh || o.isLineSegments) && !o.userData.guide && o.geometry) b.expandByObject(o); }); return b.isEmpty() ? null : { min: b.min.toArray(), max: b.max.toArray() }; })()");
+    const stockNow = () => read("JSON.stringify(JSON.parse(document.getElementById('job').value).setups[0].stock)").then((t) => JSON.parse(t));
+    const watchEdits = () => read("(() => { const j = document.getElementById('job'); const seen = window.__xfSeen = []; const at = () => { try { return JSON.stringify(JSON.parse(j.value).setups[0].stock); } catch { return null; } }; let last = at(); clearInterval(window.__xfWatch); window.__xfWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()");
+    const dir = (id, ang) => read(`(() => { const sh = window.__marcam.stockHandles; const p = sh?.screenOf('${id}'${ang == null ? "" : `, ${ang}`}); if (!p) return null; const v = window.__marcam.state.three; const el = document.elementFromPoint(p[0], p[1]); return { p, top: el?.tagName }; })()`);
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock?.shape === 'box' && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await waitFor(() => read("!!document.querySelector('#stockPane #stPX')"), "the Stock's Position fields", 30000);
+    check("stock transform: the Stock's pane has the Position fields and the Handles row (Size, Position)", await read("!!document.querySelector('#stockPane #stPY') && !!document.querySelector('#stockPane #stPZ') && [...document.querySelectorAll('#stockPane [data-shmode]')].map((b) => b.dataset.shmode).join() === 'size,move'"), "");
+    await click("#stockPane [data-shmode=move]");
+    await sleep(800);
+    const h = await read(`(() => { const sh = window.__marcam.stockHandles; const p = sh?.screenOf('stPX'); if (!p) return null; const v = window.__marcam.state.three; const g = sh.state.handles.find((x) => x.visible && x.userData.id === 'stPX'); const w = new v.THREE.Vector3(); g.getWorldPosition(w); const q = w.clone().add(new v.THREE.Vector3(10, 0, 0)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const s = [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; const d = [s[0] - p[0], s[1] - p[1]]; const n = Math.hypot(...d) || 1; return { p, d: [d[0] / n, d[1] / n], pxPerMm: n / 10, top: document.elementFromPoint(p[0], p[1])?.tagName, size: sh.state.handles.filter((x) => x.visible).map((x) => x.userData.id) }; })()`);
+    check("stock transform: the Position arrows in the view (X, Y, Z), the X one under the pointer", !!h && h.top === "CANVAS" && h.size.join() === "stPX,stPY,stPZ", JSON.stringify(h));
+    if (h) {
+      const field = () => read("+document.getElementById('stPX').value");
+      const readout = () => read("document.getElementById('stockReadout')?.textContent || ''");
+      await watchEdits();
+      const v0 = await field();
+      const b0 = await boxNow();
+      const s0 = await stockNow();
+      const [px, py] = h.p;
+      const at = (i) => [px + h.d[0] * 1.7 * i, py + h.d[1] * 1.7 * i];
+      const move = (i, shift) => S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at(i)[0], y: at(i)[1], button: "left", buttons: 1, modifiers: shift ? 8 : 0 });
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      const coarse = [];
+      for (let i = 1; i <= 24; i++) {
+        await move(i, false);
+        coarse.push(await field());
+      }
+      await sleep(300);
+      const c = { field: await field(), readout: await readout(), box: await boxNow(), edits: await read("window.__xfSeen.length") };
+      await shot("stock_xform_move_mid");
+      check("stock transform: the arrow dragged, the position a 0.1 mm multiple at every step, the readout says it", c.field > v0 && coarse.every(tenth) && c.readout.includes(`${c.field} mm`), JSON.stringify({ v0, ...c, coarse }));
+      check("stock transform: the stock outline moved with it live (its middle at the field), its size the same, nothing applied yet", Math.abs((c.box.min[0] + c.box.max[0]) / 2 - c.field) < 0.05 && Math.abs((c.box.max[0] - c.box.min[0]) - (b0.max[0] - b0.min[0])) < 0.01 && c.edits === 0, JSON.stringify({ b0, box: c.box, edits: c.edits }));
+      await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 8 });
+      await move(24, true);
+      const atPress = await field();
+      const fine = [];
+      for (let i = 25; i <= 48; i++) {
+        await move(i, true);
+        fine.push(await field());
+      }
+      await sleep(300);
+      const f = { field: await field(), readout: await readout() };
+      check("stock transform: Shift pressed mid-drag, the position does not jump", Math.abs(atPress - c.field) < 1e-6, JSON.stringify({ before: c.field, atPress }));
+      check("stock transform: Shift held, the position moves in 0.01 mm (off the 0.1 grid seen) and far less for the same travel", fine.every(hundredth) && fine.some((x) => !tenth(x)) && f.field - atPress > 0 && f.field - atPress < (c.field - v0) / 5 && f.readout.includes(`${f.field} mm`), JSON.stringify({ f, fine, coarse: c.field - v0 }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at(48)[0], y: at(48)[1], button: "left", clickCount: 1, modifiers: 8 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 0 });
+      await sleep(1500);
+      await settled();
+      const st = await stockNow();
+      const after = { edits: await read("window.__xfSeen.length"), mid: (st.min[0] + st.max[0]) / 2, w: st.max[0] - st.min[0], w0: s0.max[0] - s0.min[0], y: [st.min[1], st.max[1]].join(), y0: [s0.min[1], s0.max[1]].join(), field: await field(), box: await boxNow() };
+      check("stock transform: let go, the block moved whole (its size the same, Y and Z kept), once", after.edits === 1 && Math.abs(after.mid - f.field) < 1e-6 && Math.abs(after.w - after.w0) < 1e-6 && after.y === after.y0 && after.field === f.field && Math.abs((after.box.min[0] + after.box.max[0]) / 2 - f.field) < 0.05, JSON.stringify(after));
+      // (typed too: the field is a number to type, the stock follows)
+      await read("clearInterval(window.__xfWatch); true");
+    }
+    // (the Z arrow: the top; the field in step with it)
+    const hz = await dir("stPZ");
+    check("stock transform: the Z arrow is under the pointer too", !!hz && hz.top === "CANVAS", JSON.stringify(hz));
+    await clean("stock transform (move)");
+
+    // ---- a square bar on the 4th axis: the Rotation ring
+    await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 3"), "the knob", 60000);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await waitFor(() => read("!!document.querySelector('#stockPane #stType')"), "the Stock's pane", 30000);
+    check("stock transform: a round bar has nothing to turn (no Handles row)", await read("!document.querySelector('#stockPane [data-shmode]')"), "");
+    await read("(() => { const e = document.getElementById('stType'); e.value = 'square'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock.shape === 'square' && !!document.getElementById('stAngle'); } catch { return false; } })()"), "a square bar", 30000);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await waitFor(() => read("!!document.querySelector('#stockPane [data-shmode=turn]')"), "the Rotation button", 30000);
+    await click("#stockPane [data-shmode=turn]");
+    await sleep(800);
+    const ang = 40;
+    const hr = await dir("stAngle", ang);
+    check("stock transform: the Rotation ring in the view, under the pointer", !!hr && hr.top === "CANVAS", JSON.stringify(hr));
+    if (hr) {
+      const field = () => read("+document.getElementById('stAngle').value");
+      const readout = () => read("document.getElementById('stockReadout')?.textContent || ''");
+      const ringAt = (a) => read(`window.__marcam.stockHandles.screenOf('stAngle', ${a})`);
+      await watchEdits();
+      const a0 = await field();
+      const b0 = await boxNow();
+      const side = (await stockNow()).side;
+      // the square's extent across Y and Z when turned to `a` degrees: side (|cos| + |sin|)
+      const ext = (a) => side * (Math.abs(Math.cos((a * Math.PI) / 180)) + Math.abs(Math.sin((a * Math.PI) / 180)));
+      const [px, py] = hr.p;
+      const move = async (a, shift) => {
+        const q = await ringAt(a);
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: q[0], y: q[1], button: "left", buttons: 1, modifiers: shift ? 8 : 0 });
+      };
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      const coarse = [];
+      for (let i = 1; i <= 8; i++) {
+        await move(ang + 0.93 * i * 3.1, false);
+        coarse.push(await field());
+      }
+      await sleep(300);
+      const c = { field: await field(), readout: await readout(), box: await boxNow(), edits: await read("window.__xfSeen.length") };
+      await shot("stock_xform_rotate_mid");
+      const dy = c.box.max[1] - c.box.min[1], dz = c.box.max[2] - c.box.min[2];
+      check("stock transform: the ring dragged, the Turned field whole degrees at every step, the readout says it", c.field !== a0 && coarse.every(whole) && c.readout.includes(`${c.field}°`), JSON.stringify({ a0, ...c, coarse }));
+      check("stock transform: the bar's section drawn turned live (its extent across is that of the field's angle), nothing applied yet", Math.abs(dy - ext(c.field)) < 0.3 && Math.abs(dz - ext(c.field)) < 0.3 && c.edits === 0, JSON.stringify({ side, field: c.field, dy, dz, want: ext(c.field), b0, edits: c.edits }));
+      await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 8 });
+      const last = ang + 0.93 * 8 * 3.1;
+      await move(last, true);
+      const atPress = await field();
+      const fine = [];
+      for (let i = 1; i <= 10; i++) {
+        await move(last + 0.9 * i * 1.37, true);
+        fine.push(await field());
+      }
+      await sleep(300);
+      const f = { field: await field(), readout: await readout() };
+      check("stock transform: Shift pressed mid-drag, the angle does not jump", Math.abs(atPress - c.field) < 1e-6, JSON.stringify({ before: c.field, atPress }));
+      check("stock transform: Shift held, the angle moves in 0.1 degree (off whole degrees seen) and far less for the same travel", fine.every(tenth) && fine.some((x) => !whole(x)) && Math.abs(f.field - atPress) < 3 && f.readout.includes(`${f.field}°`), JSON.stringify({ f, fine, atPress }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", clickCount: 1, modifiers: 8 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 0 });
+      await sleep(1500);
+      await settled();
+      const st = await stockNow();
+      const after = { edits: await read("window.__xfSeen.length"), angle: st.angle, field: await field(), side: st.side };
+      check("stock transform: let go, the bar takes the angle shown, once", after.edits === 1 && Math.abs(after.angle - f.field) < 1e-6 && after.field === f.field && after.side === side, JSON.stringify(after));
+      await read("clearInterval(window.__xfWatch); true");
+    }
+    await clean("stock transform (rotate)");
+  }
   // ---------------------------------------------------------------- facing after a deeper cut
   // (Mar: "it doesn't seem like 3axis facing or pocket takes previous cuts into consideration and
   // recuts them") tests/fixtures/rest_facing: a pocket clears [8, 8, 32, 32] to -5, then the

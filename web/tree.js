@@ -393,7 +393,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       html += exportPane(s, s.exports.find((e) => e.name === t.export));
     } else if (t.focus === "stock" && !t.selected) {
       const m = meshModelOf(t.doc, s);
-      html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null, sc: s.stock?.shape === "file" ? scInfo(s.stock.file) : null });
+      html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), stockHandleMode: state.stockHandleMode, scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null, sc: s.stock?.shape === "file" ? scInfo(s.stock.file) : null });
     } else if (t.focus === "part" && !t.selected) {
       // (the size line as high as it was while the new size is worked out: its "Size ..." one line where
       // the size had wrapped to two moved every button below it up and back down; full-16, Ubuntu)
@@ -412,7 +412,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         ${typeRow(s)}
         ${t.setupNotes?.[s.id] ? `<div class="small setup-note" id="setupNote">${esc(t.setupNotes[s.id])}</div>` : ""}
         ${sourcePick(s)}
-        ${stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null, sc: s.stock?.shape === "file" ? scInfo(s.stock.file) : null })}
+        ${stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), stockHandleMode: state.stockHandleMode, scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null, sc: s.stock?.shape === "file" ? scInfo(s.stock.file) : null })}
         ${wcs.pane(s)}
         ${options.pane(s)}
         <div class="row small">${kindOfSetup(s) === "vise" ? "" : '<button type="button" id="treeWizard" title="Add turning, knurl and chamfer from the model\'s faces">Knurl wizard</button> <select id="treeWizardPattern" aria-label="The knurl the wizard adds" title="The knurl the wizard adds: diamond (helices crossing) or straight (along the axis)"><option value="diamond">diamond</option><option value="straight">straight</option></select>'}
@@ -2566,6 +2566,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       return;
     }
     // (Mar #30) what the handles in the 3D view do: move, turn or scale (one at a time)
+    if (el.dataset?.shmode) {
+      if (state.stockHandleMode === el.dataset.shmode) return;
+      state.stockHandleMode = el.dataset.shmode;
+      render();
+      window.__marcam.stockHandles?.refresh?.();
+      return;
+    }
     if (el.dataset?.hmode && el.closest?.(".handle-modes")) {
       if (state.handleMode === el.dataset.hmode) return;
       state.handleMode = el.dataset.hmode;

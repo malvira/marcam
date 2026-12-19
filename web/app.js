@@ -10,7 +10,7 @@ import { splitter } from "./splitters.js";
 import { startUiScale } from "./uiscale.js";
 import { cleared, setupTree } from "./tree.js";
 import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
-import { CHUCK_D } from "./stockpane.js";
+import { CHUCK_D, stockHandleMode } from "./stockpane.js";
 import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
 import { setupHandles } from "./handles.js";
@@ -4022,7 +4022,7 @@ window.__marcam.setupSwitched = () => markStale();
 window.__marcam.handles = setupHandles({ state, edit: (fn) => window.__marcam.tree?.edit(fn) });
 window.__marcam.partingHandles = partingHandles({ state, $, opInfo: () => window.__marcam.tree?.opInfo() ?? null });
 window.__marcam.rangeHandles = rangeHandles({ state, $, rangeInfo: () => window.__marcam.tree?.rangeInfo?.() ?? null });
-window.__marcam.stockHandles = stockHandles({ state, $ });
+window.__marcam.stockHandles = stockHandles({ state, $, modeOf: (doc, s, want) => stockHandleMode(doc, s, want) });
 window.__marcam.tree = setupTree({
   engine, $, state, readJob, writeJob, showError, getThree,
   machineArg: () => (typeof machineArg() === "string" && machineArg() !== "custom" ? machineArg() : null),

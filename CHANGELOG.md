@@ -187,6 +187,23 @@
   own, remembered in the browser, so one an earlier section left off can stay off there). What the check
   looks for is unchanged. No change to the app.
 
+
+### Stock: handles to move and turn it (Mar, 2026-12-18)
+
+- New: the Stock's handles in the 3D view are chosen by a Handles row in the Stock's pane (Size,
+  Position, Rotation, where the stock has them). **Position**: three arrows through the middle of a
+  block (its middle X, middle Y and top Z, new fields Position X, Y and Z, scrubbable), of a stock from
+  a file or a carried piece (their Offset). **Rotation**: a ring about the axis of a square, hex or
+  rectangular bar on the 4th axis (its Turned field), and three rings on a carried piece (its X, Y and
+  Z angles). A position snaps to 0.1 mm and a turn to 1 degree; Shift: 0.01 mm and 0.1 degree, with a
+  tenth of the pointer's travel and no jump when Shift goes down or up mid-drag. The fields follow
+  live and the stock is drawn from them; one edit and one plan on release. No new project fields:
+  a block's position is its `min` and `max`, a bar's turn its section `angle`, a file's and a
+  carried piece's their `offset` and `rotate`, so old projects load unchanged and planning, the
+  simulation and the NC export already follow them. Not supported: turning a block about Z (the
+  engine's blocks are axis-aligned: the Part's quarter turns swap its sides), moving a bar along
+  its axis (its front stays at X0; the Part's X handle moves the part in it) and turning a round bar
+  (nothing to see).
 ### Surface finish: a step to rest material is not a scallop
 
 - Fixed: the Surface finish view (and `marcam surface-finish`) no longer counts the step to stock

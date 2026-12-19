@@ -17,15 +17,15 @@ const r2 = (x) => Math.round(x * 100) / 100;
  *  is now along the line, `fine` whether Shift is held. When `fine` changes the drag starts again
  *  from where it is (`dr.at`, the last pointer place, and `dr.value`, the value shown), so the
  *  value never jumps: `dr` is updated (at, fine, raw, and on a change from and t0). `min`: never
- *  below it. Sets `dr.raw`, the value unsnapped (for snaps of a handle's own, as a part's end). */
-export function dragSnap(dr, t, fine, min = -Infinity) {
+ *  below it. `step` and `fineStep`: the grid (mm; a turn: degrees, 1 and 0.1, see stockgizmo.js stockDragAngle). Sets `dr.raw`, the value unsnapped (for snaps of a handle's own, as a part's end). */
+export function dragSnap(dr, t, fine, min = -Infinity, step = STEP, fineStep = FINE_STEP) {
   if (dr.fine != null && dr.fine !== fine) {
     dr.from = dr.value ?? dr.from;
     dr.t0 = dr.at ?? dr.t0;
   }
   dr.fine = fine;
   dr.at = t;
-  const q = fine ? FINE_STEP : STEP;
+  const q = fine ? fineStep : step;
   const raw = dr.from + (dr.k ?? 1) * (t - dr.t0) * (fine ? FINE_TRAVEL : 1);
   dr.raw = raw;
   const v = r2(Math.max(min, Math.round(raw / q) * q));
