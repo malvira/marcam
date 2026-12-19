@@ -737,14 +737,20 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     let res;
     try {
       const { job, opts } = m.exactArgs;
+      const pj0 = performance.now();
       ({ result: res } = await engine("exactJob", job, opts, state.mesh));
+      m.profJobMs = performance.now() - pj0;
     } catch (e) {
       console.warn("exact stock:", e.message);
       return;
     }
     if (exactKey() !== key || res.segments !== m.session?.segments) return;
     dropExact();
+    const pc0 = performance.now();
     const ex = (m.exact = new ExactStock(v.THREE, res, colorOf));
+    ex.ctorMs = performance.now() - pc0;
+    ex.jobMs = m.profJobMs;
+    ex.pieceCount = res.count;
     ex.key0 = key;
     ex.ready = false;
     ex.mesh.visible = false;

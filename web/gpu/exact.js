@@ -2088,6 +2088,7 @@ void main() {
     // (the view moving meanwhile, its own frames with it: eight at most)
     if (jb.keep && this.prev) this.tickTiles = Math.min(8, this.tickTiles);
     this.tickTiles ||= 4;
+    if (globalThis.__marcam?.exactProfTiles) this.tickTiles = globalThis.__marcam.exactProfTiles;
     if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y) {
       this.retire(this.rt);
       this.rt = castTarget(THREE, size.x, size.y);
@@ -2125,7 +2126,12 @@ void main() {
       this.rt.scissorTest = true;
       const wm = u.exWorkMax.value;
       u.exWorkMax.value = this.scaled(wm);
+      // (profiling, globalThis.__marcam.exactProf: this tick's tiles timed by the GPU's own clock)
+      const prof = globalThis.__marcam?.exactProf;
+      const ptiming = prof ? this.timeBegin(gl) : false;
+      if (prof) { this.drawKind = "cast"; this.profTiles = 0; this.profTile = [jb.cursor % cols, Math.floor(jb.cursor / cols)]; }
       for (let n = 0; n < this.tickTiles && jb.cursor < cols * rows; n++, jb.cursor++) {
+        if (prof) this.profTiles++;
         const cx = jb.cursor % cols, cy = Math.floor(jb.cursor / cols);
         this.rt.scissor.set(rx + cx * T, ry + cy * T, Math.min(T, rw - cx * T), Math.min(T, rh - cy * T));
         // (three takes a target's scissor as it is set as the target)
@@ -2136,6 +2142,7 @@ void main() {
       }
       u.exWorkMax.value = wm;
       this.rt.scissorTest = false;
+      if (ptiming) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
     }
     this.progress = jb.cursor / (cols * rows);
     // (every tile cast: the rays stopped at their budget resumed until none is left, the picture
@@ -2270,6 +2277,7 @@ void main() {
       // was the longest the GPU was given: on a big view several tiles' work at once)
       const timing = this.timeBegin(gl);
       this.drawKind = "resume";
+      this.profTiles = r.tiles.length * this.resumePasses;
       for (let pass = 0; pass < this.resumePasses; pass++) {
         // (a pass after the first: from where the last left each ray, the targets copied and the
         // rays done marked again)
@@ -2373,6 +2381,11 @@ void main() {
     // (not looked at for a while, the view at rest: how long it took is not known)
     this.batchMs = since < 100 ? now - this.fenceAt : null;
     this.gpuMs = this.timed(gl);
+    // (profiling: the batch closed, by when it was seen done and by the GPU's clock)
+    if (this.profOpen && globalThis.__marcam?.exactProf) {
+      (globalThis.__marcam.exactProf.batches ||= []).push({ ...this.profOpen, t1: now, gpuMs: this.gpuMs, since });
+    }
+    this.profOpen = null;
     const ms = this.gpuMs ?? this.batchMs;
     if (ms != null) {
       this.workScale ??= WORK_START;
@@ -2411,6 +2424,13 @@ void main() {
     this.fenceAt = now;
     this.polledAt = now;
     this.batchOf = of;
+    // (profiling: what this batch is, closed when its fence is seen done: see gpuDone)
+    const prof = globalThis.__marcam?.exactProf;
+    if (prof) {
+      this.profOpen = { kind: this.drawKind ?? (of === "move" ? "band" : of === null ? "relight" : "job-other"), of: typeof of === "string" ? of : of ? "job" : "null", t0: now, tiles: this.profTiles || 0, tile: this.profTile || null, size: [this.rt?.width, this.rt?.height] };
+      this.drawKind = null;
+      this.profTiles = 0;
+    }
     gl.flush();
   }
 
