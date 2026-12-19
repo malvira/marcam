@@ -616,6 +616,28 @@ try {
   const jawBoxes = await read("(() => { const st = window.__marcam.state; const g = st.three.groups.jaws; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); return JSON.stringify({ o: s?.holding?.orientation, jaws: g.children.filter((c) => c.userData.jaw).map((c) => [+c.position.x.toFixed(2), +c.position.y.toFixed(2)]), stock: s?.stock }); })()").then(JSON.parse);
   const sbx = jawBoxes.stock?.shape === "box" ? jawBoxes.stock : null;
   check("a new vise's jaws clamp left to right: one beside each X face of the block, both at its middle in Y", jawBoxes.o === "x_left" && !!sbx && jawBoxes.jaws.length === 2 && jawBoxes.jaws[0][0] < sbx.min[0] && jawBoxes.jaws[1][0] > sbx.max[0] && Math.abs(jawBoxes.jaws[0][1] - jawBoxes.jaws[1][1]) < 0.02 && Math.abs(jawBoxes.jaws[0][1] - (sbx.min[1] + sbx.max[1]) / 2) < 0.02, JSON.stringify(jawBoxes));
+  // (Mar: "a way to set the vise orientation to support different setups") the Fixture's Jaws line: each
+  // way picked on the screen moves the jaws, the fixed one on the side it names; nothing else moves
+  // (settled is defined further down: the same wait, said here)
+  const atRest = async () => {
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    await sleep(2500);
+  };
+  await click("#tree .tree-setup.active [data-act=fixture]");
+  await atRest();
+  await waitFor(() => where("#fxOrient"), "the Fixture's Jaws line", 30000);
+  const jawsNow = () => read("(() => { const st = window.__marcam.state; const g = st.three.groups.jaws; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); return JSON.stringify({ o: s?.holding?.orientation, shown: document.getElementById('fxOrient')?.selectedOptions[0]?.textContent, jaws: g.children.filter((c) => c.userData.jaw).map((c) => [+c.position.x.toFixed(2), +c.position.y.toFixed(2), !!c.userData.fixed]) }); })()").then(JSON.parse);
+  const pickJaws = async (v) => { await read(`(() => { const s = document.getElementById('fxOrient'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`); await atRest(); await sleep(400); return jawsNow(); };
+  const openY0 = (await where("#fxOpen"))?.[1];
+  const jr = await pickJaws("x_right");
+  check("Jaws: Left to right, fixed jaw right: the jaws at the X faces, the fixed one the right one, said in the line", jr.o === "x_right" && /fixed jaw right/i.test(jr.shown) && jr.jaws.length === 2 && jr.jaws[0][0] < 0 && jr.jaws[1][0] > 60 && jr.jaws[1][2] === true && jr.jaws[0][2] === false, JSON.stringify(jr));
+  const jb = await pickJaws("y_back");
+  check("Jaws: Front to back, fixed jaw back: the jaws at the Y faces (in front of and behind the block), the fixed one behind", jb.o === "y_back" && jb.jaws.length === 2 && jb.jaws[0][1] < 0 && jb.jaws[1][1] > 40 && Math.abs(jb.jaws[0][0] - 30) < 0.02 && jb.jaws[1][2] === true && jb.jaws[0][2] === false, JSON.stringify(jb));
+  const jf = await pickJaws("y_front");
+  check("Jaws: Front to back, fixed jaw front: the fixed one in front", jf.o === "y_front" && jf.jaws[0][1] < 0 && jf.jaws[0][2] === true && jf.jaws[1][2] === false, JSON.stringify(jf));
+  const jl = await pickJaws("x_left");
+  check("Jaws: back to Left to right, fixed jaw left; the Fixture's fields did not move", jl.o === "x_left" && jl.jaws[0][0] < 0 && jl.jaws[0][2] === true && jl.jaws[1][2] === false && Math.abs(((await where("#fxOpen"))?.[1] ?? -1) - (openY0 ?? -2)) < 1, JSON.stringify(jl));
+  await shot("fixture_jaws_orientation");
   const r = await viewRect();
   let img = await shot("vise_setup_selected");
   let v = await views();

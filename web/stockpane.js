@@ -339,6 +339,14 @@ export function fixtureOf(s) {
 export const FIXTURES = { vise: "Vise", chuck: "Chuck", chuck_tailstock: "Chuck + tailstock", none: "None" };
 /** The chuck's diameter when none is given (mm): the 4th axis's own. */
 export const CHUCK_D = 65;
+/** The ways a vise can stand (holding.orientation): which faces its jaws grip, and the fixed jaw's side.
+ *  A project saved before orientations has none: its jaws grip the Y faces, fixed at the front. */
+export const JAW_ORIENTS = {
+  x_left: "Left to right, fixed jaw left",
+  x_right: "Left to right, fixed jaw right",
+  y_front: "Front to back, fixed jaw front",
+  y_back: "Front to back, fixed jaw back",
+};
 
 /** The Fixture's pane: its preset (those that fit the setup's type) and its sizes, each
  *  applied as it is typed. */
@@ -362,6 +370,8 @@ export function fixturePane(doc, s, esc) {
   if (which === "none") {
     // (nothing to size: the sizes typed before are kept for when one is picked again)
   } else if (which === "vise") {
+    const o = JAW_ORIENTS[h.orientation] ? h.orientation : "y_front";
+    html += `<label title="Which faces the jaws grip, and which jaw is the fixed one (the other closes)">Jaws <select id="fxOrient" aria-label="How the vise's jaws stand">${Object.entries(JAW_ORIENTS).map(([k, t]) => `<option value="${k}" ${k === o ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
     html += f("fxJawW", "Jaw width", h.jaw_width, "block + 20", "The jaws' length along their faces (X for jaws at the Y faces, Y for jaws at the X faces)");
     html += f("fxJawH", "Jaw height", h.jaw_height, "to the grip", "The jaws' own height (drawn)");
     html += f("fxOpen", "Opening", h.opening, "the block's width", "Between the jaws (across them: X for jaws at the X faces, Y for jaws at the Y faces); empty: gripping the block");
@@ -400,6 +410,11 @@ export function applyFixtureField(doc, s, id, val) {
       h.chuck_diameter ??= CHUCK_D;
     }
     return val === "none" ? `${name}: held by nothing (no fixture).` : `${name}: held by ${FIXTURES[val] || val}.`;
+  }
+  if (id === "fxOrient") {
+    if (!JAW_ORIENTS[val]) return null;
+    h.orientation = val;
+    return `${name}: the vise's jaws ${JAW_ORIENTS[val].toLowerCase()}.`;
   }
   if (id === "fxSaved") {
     // (a preset picked: its sizes filled in, one Undo step; "(none)": the sizes as they are)

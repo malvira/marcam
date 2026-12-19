@@ -176,7 +176,7 @@ user's numbers match the G-code.
 - X and Y in the vise's plane, Z up; a new vise clamps left to right: the jaws grip the block's
   X faces (its low and high X sides), fixed jaw on the left (`[setups.holding] orientation =
   "x_left"`; `x_right`, `y_front`, `y_back` are the others). A project saved without
-  `orientation` keeps the older front/back jaws (`y_front`): its jaws grip the Y faces. The setup's own zero is the block's low X/Y corner at its top (Z = 0 is the top of the
+  `orientation` keeps the older front/back jaws (`y_front`): its jaws grip the Y faces. In the app the Fixture details' Jaws line sets it (fixed jaw left or right, front or back). The setup's own zero is the block's low X/Y corner at its top (Z = 0 is the top of the
   stock). A new vise setup's WCS defaults to the lower-left corner of the stock's top face.
 - The jaws hold the block's bottom 3 mm (or a third of its height if that is less; set
   `[setups.holding] jaws = <mm>`). Nothing can be cut there. Size the block so that:

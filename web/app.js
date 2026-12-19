@@ -2970,14 +2970,18 @@ async function drawModel(opts) {
     const len = hd.jaw_width > 0 ? hd.jaw_width : sb.max[a] - sb.min[a] + 20, thick = 8;
     const mid = (k) => (sb.min[k] + sb.max[k]) / 2;
     const half = hd.opening > 0 ? hd.opening / 2 : (sb.max[c] - sb.min[c]) / 2;
-    for (const at of [mid(c) - half - thick / 2, mid(c) + half + thick / 2]) {
+    // (the fixed jaw: darker steel, with a plate behind it; the other, the one that closes, lighter)
+    const fixedHigh = /(right|back)$/.test(hd.orientation || "y_front") ? 1 : 0;
+    for (const [ji, at] of [mid(c) - half - thick / 2, mid(c) + half + thick / 2].entries()) {
+      const fixed = ji === fixedHigh;
       // (steel, not the stock's colour: Mar)
       const geo = new THREE.BoxGeometry(c === 1 ? len : thick, c === 1 ? thick : len, top - low);
       const jaw = new THREE.Group();
-      jaw.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colorNum("fixture"), metalness: 0.55, roughness: 0.5 })));
+      jaw.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(colorNum("fixture")).multiplyScalar(fixed ? 0.6 : 1.25), metalness: 0.55, roughness: 0.5 })));
       jaw.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: colorNum("fixtureEdge") })));
       jaw.position.set(c === 1 ? mid(0) : at, c === 1 ? at : mid(1), (top + low) / 2);
       jaw.userData.jaw = true;
+      jaw.userData.fixed = fixed;
       groups.jaws.add(jaw);
     }
   }
