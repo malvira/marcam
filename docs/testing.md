@@ -1173,3 +1173,5 @@ no overloaded move.
 - While fixing, rerun only what failed; run the whole gate once at the end.
 
 `web/tests/matleft_profile.mjs` (measurement only, not in any gate): profiles Material left on a project (first picture stages, a turn's GPU batches by kind from `__marcam.exactProf`, per-tile cost, tiles per batch, ablations, orbit). Run it in one pc-test-lock hold with `MARCAM_E2E_GPU=1`; it stops at a batch over 2,500 ms or a GPU reset.
+
+`web/tests/matleft_gpuspeed.mjs` (eval, not in any gate): Material left settle after a turn per mode (flags `exactGovResume`, `exactCoalesce`), picture hashes against the baseline, live rays per resume round. One pc-test-lock hold, `MARCAM_E2E_GPU=1`.
