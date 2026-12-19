@@ -7,7 +7,7 @@
 - Mar: "would a resolution slider for the material left view help speed it up?" A Resolution slider in
   the colour bar, 20 to 100% (the share of the view's pixels along a side that are cast; the picture is
   shown stretched to the view). The default is 100%: every pixel, exact, as before. Lower settles a turn
-  quicker (Mar's impeller: 3.7 s at 100%, 3.25 s at 75%, 2.75 s at 50%, 2.1 s at 35%), but the picture is
+  quicker (Mar's impeller: 3.5 s at 100%, 2.9 s at 75%, 2.4 s at 50%, 1.3 s at 35%), but the picture is
   blocky and a leftover or gouge narrower than a pixel can be missed. Only with Material left on, in
   planning; the playback and the plain stock keep every pixel. Remembered with the view's toggles. A
   second slider for the moving picture (Preview) was measured and dropped: orbit frames are at the

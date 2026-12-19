@@ -412,7 +412,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   cast size, handled as the view's own size changing. At 100% `castSize` returns the buffer's size
   object and nothing else changes; no draw is bigger than a tile, whatever the slider. It acts with
   Material left on in planning only. Measured (RTX 5080, 966x640, Mar's impeller,
-  `web/tests/matleft_res.mjs`): a turn settles in 3.7 s at 100%, 3.25 s at 75%, 2.75 s at 50%, 2.1 s
+  `web/tests/matleft_res.mjs`): a turn settles in 3.5 s at 100%, 2.9 s at 75%, 2.4 s at 50%, 1.3 s
   at 35% (time falls slower than the pixels: a fixed cost); the edges go blocky and a thin blade tip is
   partly lost at 35%. A second slider for the picture while the view moves (Preview) was tried and
   dropped: orbit frames are at the 16.7 ms vsync tick at every setting (the mesh is never shown with
