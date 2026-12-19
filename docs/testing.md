@@ -53,7 +53,7 @@ sh scripts/check.sh --fast
   same part wound inside out and wound both ways; until 2026-12-17 the passes rolled past the picks' edge: 101 of 6916
   poses off-pick, 9 with both sides; and each fails if the last pass beside a blade's root is
   dropped, not held off the wall),
-  and a rotary parallel on a picked band staying on it (`rotary_parallel_strict.rs`, 14-25 s: on op_sculpt's setup 2, the rings at the band's ends held off
+  and a rotary parallel on picks joining pieces near each other by a low hop, not the safe radius and a long dive (`rotary_parallel_links.rs`, in the fast gate, about a minute, on op_sculpt's setup 2: every link between near pieces is a hop, not left as planned; each hop's crossing stays 0.65 mm over the whole part's drop-cutter at every 0.05 mm; no hops with the tool offset in Y; the linked path cached; no pose off the picks, no gouge, no rapid through the stock), and a rotary parallel on a picked band staying on it (`rotary_parallel_strict.rs`, 14-25 s: on op_sculpt's setup 2, the rings at the band's ends held off
   the shoulders beside it and still cut; until 2026-12-18, 9 of 9033 poses on the shoulder beyond
   it, 2.65 mm onto it),
   and a rotary wall on picked faces staying on them (`rotary_wall_strict.rs`, about 35 s: on the

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Fixed: a rotary parallel on picks joins its pieces by a low hop (2026-12-19)
+
+- Since 12-18 (v9.11.4, "stay on picked faces") a rotary parallel or finish on picks breaks its pass wherever the
+  ball's side would touch an unpicked wall. Each break went up to the safe radius and came down again at the
+  plunge feed all the way. On Mar's impeller circular finish that was 443 breaks, most of them under 1 mm from the
+  next piece, each a 4 to 10 mm dive at F60: the op went from 50 to 78 min and the program from 2 h 35 to 3 h 02,
+  for the same cut length and finish. A break near the next piece (up to 8 mm of travel) is now a hop: at least 0.75 mm
+  (up to 4.75 mm where a lower one is not clear) over the highest of the part (every face, picked or not, the ball swept over it) and the stock the operations
+  before left under the path, across at the pass's feed (the program check refuses a rapid in X or A below the
+  safe radius), and down at the plunge feed for the way from there alone. Where the hop is
+  not clear (the shank or holder in the stock, the ball taking stock by rapid) or the piece is far, the tool goes to
+  the safe radius, rapids down to the lowest clear height over the piece and dives from there, as rotary flowline
+  does; where that is not clear either the planned moves stand. No link cuts an unpicked face: the feed moves are the
+  pass's own, and the hop's crossing, itself a feed move, is over the whole part and the stock. While the tool
+  is offset in Y the lifts stand as planned (the shank and holder are checked over the axis).
+
 ### Vise jaws clamp left to right
 
 - Fixed: a new vise setup draws and checks its jaws at the block's X faces, fixed jaw on the left, as a real vise sits on the Z1. Saved projects without a jaw orientation keep the old front/back jaws, so their G-code and warnings do not change. The jaw orientation is a field of the setup's holding (`orientation`: `x_left`, `x_right`, `y_front`, `y_back`).

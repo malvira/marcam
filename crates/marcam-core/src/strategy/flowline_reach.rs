@@ -16,7 +16,7 @@ use crate::toolpath::{Move, Toolpath};
 /// Tool positions checked along a move are at most this far apart (mm).
 const CHECK: f64 = 0.25;
 /// Stamps of the cut stock are this far apart (mm), as the holder and shank check cuts it.
-const CUT_STEP: f64 = 0.4;
+pub(super) const CUT_STEP: f64 = 0.4;
 /// The tool comes down from this far above where a pass starts again (mm), as the passes' own
 /// entries do.
 const ABOVE: f64 = 0.5;
@@ -24,7 +24,7 @@ const ABOVE: f64 = 0.5;
 const HOVER: [f64; 8] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 10.0];
 
 /// The ball is this much wider where a rapid is tested (mm).
-const RAPID_MARGIN: f64 = 0.5;
+pub(super) const RAPID_MARGIN: f64 = 0.5;
 
 /// What the pass left out.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -43,20 +43,20 @@ pub struct Reach {
 
 /// A tool tip, machine X, Y, Z, and the rotary axis's A (degrees).
 #[derive(Clone, Copy, Debug)]
-struct Pos {
-    t: [f64; 3],
-    a: f64,
+pub(super) struct Pos {
+    pub(super) t: [f64; 3],
+    pub(super) a: f64,
 }
 
 impl Pos {
-    fn same(&self, o: &Pos) -> bool {
+    pub(super) fn same(&self, o: &Pos) -> bool {
         let da = (self.a - o.a).rem_euclid(360.0);
         self.t.iter().zip(&o.t).all(|(p, q)| (p - q).abs() < 1e-6) && da.min(360.0 - da) < 1e-6
     }
 }
 
 /// Where a move takes the tool (from where it is), and whether it cuts.
-fn target(m: &Move, cur: Option<Pos>) -> Option<(Pos, bool)> {
+pub(super) fn target(m: &Move, cur: Option<Pos>) -> Option<(Pos, bool)> {
     match *m {
         Move::Pose { tip, axis, feed } => {
             let a = crate::kinematics::solve_a(axis, cur.map_or(0.0, |c| c.a)).ok()?;
@@ -103,7 +103,7 @@ fn target(m: &Move, cur: Option<Pos>) -> Option<(Pos, bool)> {
 }
 
 /// The tool at `p` as a move: a general pose, or the rotary axes' (a tool over the axis).
-fn go(pose: bool, p: Pos, plunge: Option<f64>) -> Move {
+pub(super) fn go(pose: bool, p: Pos, plunge: Option<f64>) -> Move {
     if pose {
         upright(p.t[0], p.t[1], p.t[2], p.a, plunge)
     } else if let Some(feed) = plunge {
@@ -131,7 +131,7 @@ fn ends(seg: &Segment) -> Ends {
 }
 
 /// How deep the tool's body goes into `stock` along a segment, and which part, if it does.
-fn deepest(
+pub(super) fn deepest(
     stock: &RadialMap,
     bar: (f64, f64, f64),
     body: &ToolBody,
@@ -159,19 +159,19 @@ fn deepest(
 }
 
 /// What is needed to test and apply moves one at a time.
-struct Ctx<'a> {
-    tool: u32,
-    pose: bool,
-    cutter: &'a Cutter,
+pub(super) struct Ctx<'a> {
+    pub(super) tool: u32,
+    pub(super) pose: bool,
+    pub(super) cutter: &'a Cutter,
     /// The tool's flutes: a lift that takes stock goes up this far at the plunge feed.
-    flutes: f64,
-    plunge_feed: f64,
-    mk: &'a dyn Fn(Vec<Move>) -> Toolpath,
+    pub(super) flutes: f64,
+    pub(super) plunge_feed: f64,
+    pub(super) mk: &'a dyn Fn(Vec<Move>) -> Toolpath,
 }
 
 impl Ctx<'_> {
     /// The segment of `m` made from `from` (as a rapid before it).
-    fn seg(&self, from: Pos, m: &Move) -> Option<Segment> {
+    pub(super) fn seg(&self, from: Pos, m: &Move) -> Option<Segment> {
         let tp = (self.mk)(vec![
             Move::ToolChange {
                 tool: self.tool,
@@ -517,7 +517,7 @@ fn note(rep: &mut Reach, c: Contact, d: f64) {
 }
 
 /// The cutter `d` wider all round (a tapered ball: its tip and its top).
-fn widened(c: &Cutter, d: f64) -> Cutter {
+pub(super) fn widened(c: &Cutter, d: f64) -> Cutter {
     match *c {
         Cutter::Flat { radius } => Cutter::Flat { radius: radius + d },
         Cutter::Ball { radius } => Cutter::Ball { radius: radius + d },
@@ -559,14 +559,19 @@ fn sync(scratch: &mut RadialMap, stock: &RadialMap, seg: &Segment, fat: &Cutter)
 
 /// Whether a rapid along `seg` takes stock with the ball `fat` (the cut on `scratch`, a copy of
 /// `stock` kept in step by the columns the test touches).
-fn grazes(scratch: &mut RadialMap, stock: &RadialMap, seg: &Segment, fat: &Cutter) -> bool {
+pub(super) fn grazes(
+    scratch: &mut RadialMap,
+    stock: &RadialMap,
+    seg: &Segment,
+    fat: &Cutter,
+) -> bool {
     sync(scratch, stock, seg, fat);
     sim::apply_segment(scratch, seg, Some(fat), CUT_STEP).rapid_hit
 }
 
 /// The highest the stock stands, as machine Z, inside a disc of `radius` about where the tool
 /// is at `goal` (the radial map's rays from the axis, the part turned to its A).
-fn stock_top(stock: &RadialMap, goal: Pos, radius: f64) -> f64 {
+pub(super) fn stock_top(stock: &RadialMap, goal: Pos, radius: f64) -> f64 {
     let g = stock.grid;
     let a = goal.a.to_radians();
     let cell = |x: f64| (((x - g.x0) / g.dx).floor().max(0.0) as usize).min(g.nx);
@@ -595,13 +600,14 @@ fn stock_top(stock: &RadialMap, goal: Pos, radius: f64) -> f64 {
 /// it, from the safe radius, by rapid to the lowest height where the rapid takes nothing with
 /// the ball wider and the shank and holder are clear, then at the plunge feed to `goal`, which
 /// the shank and holder must clear. They are put in `out` and cut in the stock; the tool is at
-/// `goal`. False (and the tool up, nothing put in `out`) where there is none.
+/// `goal`. The tool is first taken up to the safe radius where it stands (`lift`: its moves are in
+/// `out` whatever follows). False (the tool up, nothing else put in `out`) where there is no way.
 ///
 /// The dives and lifts are safe against the part only because every pose of a flowline is a drop
 /// result: the tool was dropped along machine Z at its own Y onto the part, so the way straight
 /// down or up over it is clear of the part. A strategy that feeds this pass poses that are not
 /// drop results must add a check against the part.
-fn enter(
+pub(super) fn enter(
     cx: &Ctx<'_>,
     (stock, scratch, fat): (&mut RadialMap, &mut RadialMap, &Cutter),
     (bar, body, safe_r): ((f64, f64, f64), &ToolBody, f64),

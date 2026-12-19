@@ -478,8 +478,23 @@ fn rest_heightmap(
     cut_heightmap(job, prior, before, sb, cell, c.radius(), "rest roughing")
 }
 
-/// Rotary flowline's moves from `first` on, with the cutting moves left out where the tool's
-/// body would go into the stock the moves before left ([`strategy::flowline_reach`]), tested
+/// What clears a path of the stock: its moves, where the tool stands (X, radius, A), the stock
+/// (the bar as the operations before left it), the bar, the tool's cutter and a toolpath maker;
+/// the moves, whether anything changed, and what the plan warns of.
+type Clearing<'a> = dyn Fn(
+        &[Move],
+        Option<(f64, f64, f64)>,
+        &mut sim::RadialMap,
+        (f64, f64, f64),
+        &Cutter,
+        &dyn Fn(Vec<Move>) -> Toolpath,
+    ) -> (Vec<Move>, bool, Vec<String>)
+    + 'a;
+
+/// A rotary operation's moves from `first` on, `work` done on them: rotary flowline's, the
+/// cutting moves left out where the tool's body would go into the stock the moves before left
+/// ([`strategy::flowline_reach`]); finishing's, the lifts between pieces made low hops
+/// ([`strategy::finish_links`]). Tested
 /// on that stock as the holder and shank check builds it (0.4 mm stamps, the same grid, the
 /// tool offset in Y where the moves have it). A warning says how many were left out, and the
 /// flutes or stickout that would reach. `start`: where the tool stood before them (X, radius, A).
@@ -491,20 +506,18 @@ fn rest_heightmap(
 /// bar): too slow to plan with. The radial map reads a pocket cut from the side as solid, so a
 /// move the check would pass should not be left out here, but may be.
 #[allow(clippy::too_many_arguments)]
-fn flowline_shank_clear(
+fn cleared_path(
     job: &Job,
     prior: &[Vec<Move>],
     b: &mut Builder,
     first: usize,
     start: (Option<f64>, Option<f64>, f64),
     number: u32,
-    tool: &job::Tool,
-    safe_r: f64,
-    plunge_feed: f64,
+    tag: &str,
+    work: &Clearing,
     mut cache: Option<&mut PlanCache>,
     raw_key: Option<u64>,
 ) {
-    let body = collision::ToolBody::of(tool);
     let (Some(cutter), true) = (tool_cutter(job, number), job.stock_box.is_none()) else {
         return;
     };
@@ -521,7 +534,7 @@ fn flowline_shank_clear(
     // made again when they change, not on each plan)
     let cleared_key = raw_key
         .filter(|_| cache.is_some())
-        .map(|k| hash_of(&(k, "cleared", left_stock_key(job, prior, &b.moves[..first]))));
+        .map(|k| hash_of(&(k, tag, left_stock_key(job, prior, &b.moves[..first]))));
     if let (Some(c), Some(k)) = (cache.as_deref_mut(), cleared_key) {
         if let Some(hit) = c.map.get(&k).cloned() {
             c.reused(k);
@@ -542,29 +555,9 @@ fn flowline_shank_clear(
     let bar = (job.stock.radius, -len, 0.0);
     let mk = |moves: Vec<Move>| bar_toolpath(job, &moves);
     let start = start.0.zip(start.1).map(|(x, r)| (x, r, start.2));
-    // (tested with the flutes a whisker shorter and the shank, neck and holder a whisker
-    // fatter: the check's own stamps and tool positions are not these, and a move that grazes
-    // it by a hundredth is one it counts)
-    let mut tested = body;
-    tested.flute_length = (tested.flute_length - 0.05).max(0.0);
-    tested.neck_length = (tested.neck_length - 0.05).max(0.0);
-    tested.shank_radius += 0.02;
-    tested.neck_radius += 0.02;
-    tested.holder_radius += 0.02;
-    let (moves, rep) = strategy::flowline_reach::keep_shank_clear(
-        &b.moves[first..],
-        start,
-        &mut stock,
-        bar,
-        number,
-        &cutter,
-        &tested,
-        safe_r,
-        plunge_feed,
-        &mk,
-    );
+    let (moves, changed, warns) = work(&b.moves[first..], start, &mut stock, bar, &cutter, &mk);
     step_span(None);
-    if rep.changed {
+    if changed {
         // (the page, told the moves again from the first of them: it follows what stands)
         b.moves.truncate(first);
         b.tell(None, false);
@@ -572,13 +565,12 @@ fn flowline_shank_clear(
         // which is never left out)
         b.moves.extend(moves);
     }
-    let warns = strategy::flowline_reach::warnings(&rep, &body, number);
     b.warnings.extend(warns.iter().cloned());
     if let (Some(c), Some(k)) = (cache, cleared_key) {
         c.keep(
             k,
             CachedOp {
-                moves: if rep.changed {
+                moves: if changed {
                     b.moves[first..].to_vec()
                 } else {
                     Vec::new()
@@ -591,6 +583,121 @@ fn flowline_shank_clear(
             },
         );
     }
+}
+
+/// [`cleared_path`] for rotary flowline: the cutting moves left out where the shank or holder
+/// would go into the stock ([`strategy::flowline_reach`]).
+#[allow(clippy::too_many_arguments)]
+fn flowline_shank_clear(
+    job: &Job,
+    prior: &[Vec<Move>],
+    b: &mut Builder,
+    first: usize,
+    start: (Option<f64>, Option<f64>, f64),
+    number: u32,
+    tool: &job::Tool,
+    safe_r: f64,
+    plunge_feed: f64,
+    cache: Option<&mut PlanCache>,
+    raw_key: Option<u64>,
+) {
+    let body = collision::ToolBody::of(tool);
+    let work = |moves: &[Move],
+                start: Option<(f64, f64, f64)>,
+                stock: &mut sim::RadialMap,
+                bar: (f64, f64, f64),
+                cutter: &Cutter,
+                mk: &dyn Fn(Vec<Move>) -> Toolpath| {
+        let tested = tested_body(body);
+        let (moves, rep) = strategy::flowline_reach::keep_shank_clear(
+            moves,
+            start,
+            stock,
+            bar,
+            number,
+            cutter,
+            &tested,
+            safe_r,
+            plunge_feed,
+            mk,
+        );
+        let warns = strategy::flowline_reach::warnings(&rep, &body, number);
+        (moves, rep.changed, warns)
+    };
+    cleared_path(
+        job, prior, b, first, start, number, "cleared", &work, cache, raw_key,
+    );
+}
+
+/// (tested with the flutes a whisker shorter and the shank, neck and holder a whisker fatter:
+/// the check's own stamps and tool positions are not these, and a move that grazes it by a
+/// hundredth is one it counts)
+fn tested_body(body: collision::ToolBody) -> collision::ToolBody {
+    let mut tested = body;
+    tested.flute_length = (tested.flute_length - 0.05).max(0.0);
+    tested.neck_length = (tested.neck_length - 0.05).max(0.0);
+    tested.shank_radius += 0.02;
+    tested.neck_radius += 0.02;
+    tested.holder_radius += 0.02;
+    tested
+}
+
+/// [`cleared_path`] for rotary finishing on picks: its lifts between pieces made low hops
+/// ([`strategy::finish_links`]). `mesh`: the part.
+#[allow(clippy::too_many_arguments)]
+fn finish_links(
+    job: &Job,
+    prior: &[Vec<Move>],
+    mesh: Option<&Mesh>,
+    o: &job::RotaryFinish,
+    b: &mut Builder,
+    first: usize,
+    start: (Option<f64>, Option<f64>, f64),
+    number: u32,
+    tool: &job::Tool,
+    safe_r: f64,
+    cache: Option<&mut PlanCache>,
+    raw_key: Option<u64>,
+) {
+    let (Some(mesh), Some(cutter)) = (mesh, tool_cutter(job, number)) else {
+        return;
+    };
+    if o.faces.is_empty() {
+        return;
+    }
+    let Some(grown) = cutter.grown(o.leave_axial) else {
+        return;
+    };
+    let body = collision::ToolBody::of(tool);
+    let work = |moves: &[Move],
+                start: Option<(f64, f64, f64)>,
+                stock: &mut sim::RadialMap,
+                bar: (f64, f64, f64),
+                cutter: &Cutter,
+                mk: &dyn Fn(Vec<Move>) -> Toolpath| {
+        let dc = index_cache::rotary(mesh, grown, 0.0);
+        let floor = o.min_radius.max(0.0);
+        let part = |x: f64, a: f64| dc.radius_at(x, a, floor) + o.leave_radial;
+        let tested = tested_body(body);
+        let (moves, rep) = strategy::finish_links::link_pieces(
+            moves,
+            start,
+            stock,
+            bar,
+            number,
+            cutter,
+            &tested,
+            safe_r,
+            (o.feed, o.plunge_feed),
+            mesh.max_radius().max(bar.0),
+            &part,
+            mk,
+        );
+        (moves, rep.changed, Vec::new())
+    };
+    cleared_path(
+        job, prior, b, first, start, number, "linked", &work, cache, raw_key,
+    );
 }
 
 /// The bar as the moves before left it, cut as the holder and shank check cuts it: every move
@@ -2694,6 +2801,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 .unwrap_or_default(),
             ))
         });
+        let mesh_ref = ctx.mesh;
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
             if cache.map.contains_key(&key) {
                 cache.reused(key);
@@ -2732,6 +2840,24 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         tool,
                         safe_r,
                         o.plunge_feed,
+                        Some(&mut *cache),
+                        Some(key),
+                    );
+                }
+                if let (Operation::RotaryFinish(o) | Operation::RotaryParallel(o), true) =
+                    (op, kept)
+                {
+                    finish_links(
+                        job,
+                        &ctx.prior,
+                        mesh_ref,
+                        o,
+                        &mut b,
+                        first,
+                        start,
+                        number,
+                        tool,
+                        safe_r,
                         Some(&mut *cache),
                         Some(key),
                     );
@@ -5233,6 +5359,22 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 tool,
                 safe_r,
                 o.plunge_feed,
+                ctx.cache.as_deref_mut(),
+                key,
+            );
+        }
+        if let (Operation::RotaryFinish(o) | Operation::RotaryParallel(o), true) = (op, kept) {
+            finish_links(
+                job,
+                &ctx.prior,
+                ctx.mesh,
+                o,
+                &mut b,
+                cache_from,
+                op_start_at,
+                number,
+                tool,
+                safe_r,
                 ctx.cache.as_deref_mut(),
                 key,
             );
