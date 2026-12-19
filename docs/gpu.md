@@ -469,6 +469,12 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
     once on one pixel. Until then, and for good if it did not link (`finishFailed`: the legend says "finish view
     unavailable"), the quad shows Material left's colours and the legend waits. Finish is off in the playback
     (`m.expanded`): no pass runs there.
+  - **Another face ends a line** (12-19): a sample whose nearest part normal is 60 degrees or more off the pixel's
+    ends the line on its side of the pixel (those before it dropped, those beyond not taken), as on the CPU: rest
+    material beside a thin wall read as a cusp otherwise. The cast keeps that normal, `exPartN` from `exLeftAt`,
+    octahedral at 5 bits an axis, in the w of the normal texture above the operation (`exPackN`: w = op + 16384 x
+    code; the operation is w mod 16384, `exSampleColor`, the reuse's same-surface test). A valley pixel
+    beside a line's end reads the hill of its other side. Differs from the CPU: where the pixel's nearest part is another face than its stock's (normals 60 degrees or more apart: beside a wall, a riser cut by a flat tool), the finish pass builds no line round it (it would have an invented peak): Uncut where d0 is 0.1 mm or more, else not measured (-1, its Material left colour kept). Beside a wall the view's reference face is the wall, where the CLI's is the site's own face, so the two do not agree within about 0.1 mm of it. The normal is quantised (up to about 7 degrees against the 60 degree rule); code 0 is 'no part normal' (nothing within reach), its samples skipped as the CPU's; the operation tag is under 16384 (a warning in the console where it is not).
   - **Run only when the exact engine is idle**: the picture whole (`complete`, `prevExact`), the view still, no
     job and no moving frame; never on a reprojected or a coarse frame. It is made for the picture shown
     (`shownGen`, counted by `show`) and its cut: another shown meanwhile ends it and it begins again.

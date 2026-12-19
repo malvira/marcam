@@ -332,3 +332,68 @@ fn a_coarse_cusp_over_the_uncut_limit_is_measured_not_uncut() {
         assert!((h - want).abs() < 0.05 * want, "h {h} want {want}");
     }
 }
+
+/// Passes along Y at height `z`, one at each x in `xs`, from y -7 to 7.
+fn passes_y(z: f64, xs: &[f64]) -> Vec<Move> {
+    let mut moves = Vec::new();
+    for &x in xs {
+        moves.push(Move::Rapid3 {
+            x: Some(x),
+            y: Some(-7.0),
+            z: Some(12.0),
+        });
+        for y in [-7.0, 7.0] {
+            moves.push(Move::Line3 {
+                x,
+                y,
+                z,
+                axis: [0.0, 0.0, 1.0],
+                feed: 500.0,
+            });
+        }
+        moves.push(Move::Rapid3 {
+            x: None,
+            y: None,
+            z: Some(12.0),
+        });
+    }
+    moves
+}
+
+#[test]
+fn rest_material_beside_a_thin_fin_is_uncut_not_a_cusp() {
+    // (a thin fin 1.5 mm tall on a flat, passes along it 0.5 mm apart: a roughing at 0.3 mm left
+    // everywhere but over the fin, then a finishing none of which comes within 1 mm of it. Rest
+    // material lies 0.1 mm from the fin's wall with cut valleys either side of the fin. A line
+    // through the site crosses the wall: its samples there are another face's. Joining the two
+    // sides read the ridge as a cusp of 0.30 mm; the site itself had no sample of its own.)
+    let z = 6.0;
+    let xs: Vec<f64> = (-60..=-1)
+        .map(|k| k as f64 * 0.5 - 5.0)
+        .filter(|x| (x + 20.0).abs() > 1.0)
+        .collect();
+    let all: Vec<f64> = (-60..=-1)
+        .map(|k| k as f64 * 0.5 - 5.0)
+        .filter(|x| (x + 20.0).abs() > 0.4)
+        .collect();
+    let mut moves = passes_y(z + 0.3, &all);
+    moves.extend(passes_y(z, &xs));
+    let segs = marcam::sim::segments(&program(moves));
+    let sc = Scene::of(10.0, 40.0, &segs, &ball);
+    let mut part = boxed([-38.0, -8.0, -9.0], [-2.0, 8.0, z]);
+    part.triangles
+        .extend(boxed([-20.3, -8.0, z - 0.5], [-19.7, 8.0, z + 1.5]).triangles);
+    let sites = vec![
+        ([-19.6, 0.0, z], [0.0, 0.0, 1.0]),
+        ([-20.4, 1.0, z], [0.0, 0.0, 1.0]),
+    ];
+    let o = Opts {
+        spacing: 1.0,
+        window: 3.0,
+        step: 0.02,
+    };
+    let f = measure_scene(&sc, u32::MAX, &part, sign(&part), &sites, &o);
+    for st in &f.per_site {
+        assert!(st.uncut && st.h.is_none(), "{st:?}");
+    }
+}

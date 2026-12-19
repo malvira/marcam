@@ -59,6 +59,15 @@ try {
     const scr = (x, y, z) => { const cx = e[0]*x+e[4]*y+e[8]*z+e[12], cy = e[1]*x+e[5]*y+e[9]*z+e[13], cw = e[3]*x+e[7]*y+e[11]*z+e[15]; return [(cx/cw*0.5+0.5)*W, (cy/cw*0.5+0.5)*H]; };
     const P = (x, y) => { const k = (y * W + x) * 4; return [pos[k], pos[k+1], pos[k+2], pos[k+3]]; };
     const Nn = (x, y) => { const k = (y * W + x) * 4; return [nrm[k], nrm[k+1], nrm[k+2]]; };
+    // (the part's normal the cast packed in the normal texture's w: exact.js exPackN / exFinPartN)
+    const PN = (x, y) => {
+      const c = Math.floor(nrm[(y * W + x) * 4 + 3] / 16384);
+      if (c < 0.5) return [0, 0, 0];
+      const ex = Math.floor(c / 32) / 31 * 2 - 1, ey = (c % 32) / 31 * 2 - 1;
+      let nx = ex, ny = ey; const nz = 1 - Math.abs(ex) - Math.abs(ey);
+      if (nz < 0) { nx = (1 - Math.abs(ey)) * (ex >= 0 ? 1 : -1); ny = (1 - Math.abs(ex)) * (ey >= 0 ? 1 : -1); }
+      const l = Math.hypot(nx, ny, nz); return [nx / l, ny / l, nz / l];
+    };
     const dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
     // returns {h, why} for a pixel, keeping the lines when asked
     const at = (x, y, keep) => {
@@ -66,17 +75,21 @@ try {
       if (a[3] < 0.5 || a[3] > 2.5) return null;
       const d0 = left(a[3]);
       if (d0 >= 14.125) return null;
-      const n0 = Nn(x, y);
+      const n0 = Nn(x, y), p0 = PN(x, y);
       const s0 = scr(a[0], a[1], a[2]);
       const rl = (dx, dy, dz) => { const s = scr(a[0]+dx, a[1]+dy, a[2]+dz); return Math.hypot(s[0]-s0[0], s[1]-s0[1]); };
       let rpx = Math.max(rl(R,0,0), rl(0,R,0), rl(0,0,R));
       rpx = Math.min(512, Math.max(1, rpx));
       const nS = Math.floor(Math.min(48, Math.max(N0, Math.ceil(rpx / 4))));
+      const dot3 = (u, v) => u[0]*v[0] + u[1]*v[1] + u[2]*v[2];
+      // (the nearest part another face than the stock's own: uncut from 0.1 mm left, else not measured)
+      if (dot3(p0, n0) < 0.5) return d0 >= UNC ? { h: 1e3, d0, a } : null;
       const dc = Math.min(0.5, Math.max(-0.02, d0));
       let scallop = 0, base = 1e9, best = null;
       for (let k = 0; k < 4; k++) {
         const dir = [[1,0],[0,1],[0.70710678,0.70710678],[0.70710678,-0.70710678]][k];
         const ln = [], info = [];
+        let edB = false, edA = false;
         let ci = 0;
         for (let j = -nS; j <= nS; j++) {
           if (j === 0) { ci = ln.length; ln.push(dc); info.push({ j, left: d0, centre: true }); continue; }
@@ -84,10 +97,15 @@ try {
           if (qx < 0 || qy < 0 || qx >= W || qy >= H) continue;
           const pn = P(qx, qy);
           if (pn[3] < 0.5 || pn[3] > 2.5 || dist(pn, a) > R) continue;
-          const nn = Nn(qx, qy);
-          if (nn[0]*n0[0]+nn[1]*n0[1]+nn[2]*n0[2] < 0.5) continue;
           const dn = left(pn[3]);
           if (dn >= 14.5) continue;
+          // (another face's: the line ends there, the samples before it on this side dropped)
+          const qp = PN(qx, qy);
+          if (dot3(qp, qp) < 0.5) continue;
+          if (dot3(qp, p0) < 0.5) {
+            if (j < 0) { ln.length = 0; info.length = 0; edB = true; continue; }
+            edA = true; break;
+          }
           ln.push(dn >= 14.125 ? -0.02 : Math.min(0.5, Math.max(-0.02, dn)));
           info.push({ j, left: dn, d: +dist(pn, a).toFixed(3), z: +pn[2].toFixed(3) });
         }
@@ -113,7 +131,8 @@ try {
         };
         const R_ = walk(1), L_ = walk(-1);
         const hl = L_.top - Math.max(ln[ci], L_.low), hr = R_.top - Math.max(ln[ci], R_.low);
-        const hill = L_.fst >= 0 && R_.fst >= 0 ? (ci === 0 ? hr : ci === cnt - 1 ? hl : Math.min(hl, hr)) : Math.max(L_.top, R_.top) - Math.max(L_.low, R_.low);
+        const hasL = ci > 0 && !edB, hasR = ci < cnt - 1 && !edA;
+        const hill = L_.fst >= 0 && R_.fst >= 0 ? (hasL === hasR ? Math.min(hl, hr) : hasR ? hr : hl) : Math.max(L_.top, R_.top) - Math.max(L_.low, R_.low);
         const pr = Math.max(0, hill);
         if (pr > scallop) { scallop = pr; best = keep ? { k, i: ci, ci, cnt, floor: Math.max(L_.low, R_.low), ln: ln.map((v) => +v.toFixed(3)), info } : { k, i: ci, ci, cnt }; }
         base = Math.min(base, Math.max(Math.min(...ln.slice(0, ci + 1)), Math.min(...ln.slice(ci))));

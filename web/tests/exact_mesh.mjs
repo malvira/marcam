@@ -142,7 +142,7 @@ try {
       // (another surface: where a near thing's outline hides a far one, a pixel off)
       if (Math.hypot(dx, dy, dz) > 0.5) { r.far++; continue; }
       mm.push(d); px.push(d * pxAt(dist));
-      if (Math.abs(M[k + 3] - 1 - EN[k + 3]) > 0.5) r.op++;
+      if (Math.abs(M[k + 3] - 1 - (EN[k + 3] % 16384)) > 0.5) r.op++;
     }
     const q = (a, f) => (a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * f))].toFixed(4) : null);
     mm.sort((a, b) => a - b); px.sort((a, b) => a - b);

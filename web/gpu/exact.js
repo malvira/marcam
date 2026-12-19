@@ -783,6 +783,8 @@ vec3 exAngledNormal(vec3 a, vec3 b, vec3 c, vec3 q) {
   return n / l * w;
 }
 
+// (the part's unit normal at the nearest point of the last exLeftAt, oriented outward; 0 where none)
+vec3 exPartN = vec3(0.0);
 float exLeftAt(vec3 p) {
   float best = exLeftR;
   bool found = false;
@@ -825,6 +827,8 @@ float exLeftAt(vec3 p) {
     }
   }
   if (!found) return exLeftR;
+  vec3 sn = sum * exPartSign;
+  exPartN = dot(sn, sn) > 1e-18 ? normalize(sn) : vec3(0.0);
   // (inside the part, overcut: as far in, negative)
   return dot(p - at, sum * exPartSign) <= 0.0 ? -best : best;
 }
@@ -883,12 +887,27 @@ vec3 exRamp(float t) {
   return mix(s2, s3, f - 2.0);
 }
 
+// The part's normal at a sample's nearest point, packed into the w of its normal texture past its
+// operation (the Surface finish's 'another face' test compares these, as the CPU does the nearest
+// part triangles' normals): octahedral, 5 bits an axis, a code of 0 to 1023 times EX_OPW, so w is
+// an integer under 2^24, exact in a float; code 0: no part normal. The operation's tag is w mod EX_OPW (under 16384 operations).
+#define EX_OPW 16384.0
+float exPackN(vec3 n) {
+  if (dot(n, n) < 0.5) return 0.0;
+  n /= abs(n.x) + abs(n.y) + abs(n.z);
+  vec2 e = n.xy;
+  if (n.z < 0.0) e = (1.0 - abs(e.yx)) * vec2(e.x >= 0.0 ? 1.0 : -1.0, e.y >= 0.0 ? 1.0 : -1.0);
+  vec2 q = floor((e * 0.5 + 0.5) * 31.0 + 0.5);
+  // (code 0 is 'no part normal': a normal that rounds to it is given the code beside it)
+  return max(q.x * 32.0 + q.y, 1.0) * EX_OPW;
+}
+
 // A moved sample's colour as shown: its operation's (tag; 0 uncut), or, in material left, its
 // ramp colour by its distance to the part (kept in its point's w, past the flag 1, 1.25 or
 // 1.375, over 512 mm; 15: past the part's ends, the uncut stock's colour; EX_OVERCUT_TAG: inside
 // the part, fuchsia).
 vec3 exSampleColor(float tag, float w) {
-  vec3 c = texelFetch(exOps, ivec2(int(tag), 0), 0).rgb;
+  vec3 c = texelFetch(exOps, ivec2(int(mod(tag, EX_OPW)), 0), 0).rgb;
   if (exLeftMode == 1 && exPartCount > 0) {
     float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2.0;
     float d = (w - base) * 512.0;
@@ -979,7 +998,7 @@ void exactCast() {
         vec4 pn = texelFetch(exReusePos, qn, 0);
         if (!(pn.w > 0.5 && pn.w < 1.5)) continue;
         vec4 nn = texelFetch(exReuseColor, qn, 0);
-        if (nn.w != bn.w || dot(nn.xyz, bn.xyz) < 0.996 || distance(pn.xyz, bp.xyz) > 0.5) one = false;
+        if (mod(nn.w, EX_OPW) != mod(bn.w, EX_OPW) || dot(nn.xyz, bn.xyz) < 0.996 || distance(pn.xyz, bp.xyz) > 0.5) one = false;
       }
     // (its flag, and its sample's distance to the part kept)
     float bb = bp.w < 1.125 ? 1.0 : bp.w < 1.3125 ? 1.25 : 1.375;
@@ -1313,7 +1332,7 @@ void exactCast() {
   exT = tb + t;
   exOp = 0.0;
   if (colourPiece >= 0) {
-    float op = mod(exFetch(exPieces, 4 * colourPiece + 2).w, 65536.0);
+    float op = mod(exFetch(exPieces, 4 * colourPiece + 2).w, EX_OPW);
     exOp = op;
     exColor = texelFetch(exOps, ivec2(int(op), 0), 0).rgb;
   } else {
@@ -1332,7 +1351,7 @@ void exactCast() {
     else if (leftD < 14.5) exColor = exRamp((leftD - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
     else exColor = texelFetch(exOps, ivec2(0, 0), 0).rgb;
   }
-  exNrmV = vec4(n, exOp);
+  exNrmV = vec4(n, exOp + exPackN(exPartN));
   exPosV = vec4(hitObj, (capped && hitPiece < 0 ? 2.0 : 1.0) + leftD / 512.0);
   exNormalView = normalize(mat3(exMV) * n);
   exViewPos = -(exMV * vec4(hitObj, 1.0)).xyz;
@@ -1374,8 +1393,8 @@ function finishUniforms(THREE) {
 // The surface finish of a shown pixel (the finish pass's, not the quad's: see FinishPass): its material left (kept in its point's w)
 // goes from about 0 in a pass's valley to the cusp between two passes. Along four lines through it
 // 45 degrees apart on the screen (at least uFinN samples each way, one every 4 pixels, up to 48,
-// out to uFinR mm however close the view, 512 pixels at most), on its own surface (normals within
-// 60 degrees), the scallop is the prominence of the hill the pixel stands on (its top less the
+// out to uFinR mm however close the view, 512 pixels at most), on its own surface (the part's normals within
+// 60 degrees, the line ending where another face meets it), the scallop is the prominence of the hill the pixel stands on (its top less the
 // higher of the valleys either side of it), the greatest on the four lines; a narrow rib of rest
 // material shows on itself and its flanks only; a pixel in a valley reads the smaller hill beside it. A step to rest material the tool could not reach (a
 // fillet, the end of the op) is monotone: no scallop. Samples with more than 0.5 mm left are
@@ -1421,6 +1440,15 @@ vec3 exFinishColor(float h, vec4 at, vec3 lit) {
 }`;
 // The finish pass's walk: needs tPos, uMVP and FINISH_LEFT_GLSL before it.
 const FINISH_WALK_GLSL = `uniform highp sampler2D tNrm;
+// (the part's normal packed in the normal texture's w by the cast: see exPackN)
+vec3 exFinPartN(float w) {
+  float c = floor(w / 16384.0);
+  if (c < 0.5) return vec3(0.0);
+  vec2 e = vec2(floor(c / 32.0), mod(c, 32.0)) / 31.0 * 2.0 - 1.0;
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+  return normalize(n);
+}
 uniform float uFinR;
 uniform int uFinN;
 uniform float uFinUncut;
@@ -1432,7 +1460,15 @@ vec2 exFinScreen(vec3 x) {
 float exFinishAt(ivec2 src, vec4 at) {
   float d0 = exFinLeft(at.w);
   if (d0 >= 14.125) return -1.0;
-  vec3 n0 = texelFetch(tNrm, src, 0).xyz;
+  vec4 nw0 = texelFetch(tNrm, src, 0);
+  // (the part's normal at the pixel's nearest point: the face it is on; and the stock's own normal)
+  vec3 p0 = exFinPartN(nw0.w), n0 = nw0.xyz;
+  // (the pixel's nearest part is another face than its stock's own, 60 degrees or more apart, as beside
+  // a wall, or a riser cut by a flat tool: its own face is not known here, and a line built round it
+  // would have an invented peak. Uncut where it has 0.1 mm or more left, else not measured: its own
+  // colour kept. The CPU's site is on a face of its own, whose normal the line is kept to; the two differ
+  // beside a wall)
+  if (dot(p0, n0) < 0.5) return d0 >= uFinUncut ? 1e3 : -1.0;
   vec2 s0 = exFinScreen(at.xyz);
   float rpx = max(max(length(exFinScreen(at.xyz + vec3(uFinR, 0.0, 0.0)) - s0), length(exFinScreen(at.xyz + vec3(0.0, uFinR, 0.0)) - s0)), length(exFinScreen(at.xyz + vec3(0.0, 0.0, uFinR)) - s0));
   rpx = clamp(rpx, 1.0, 512.0);
@@ -1446,6 +1482,8 @@ float exFinishAt(ivec2 src, vec4 at) {
   for (int k = 0; k < 4; k++) {
     vec2 dir = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(0.0, 1.0) : k == 2 ? vec2(0.70710678, 0.70710678) : vec2(0.70710678, -0.70710678);
     int cnt = 0, ci = 0;
+    // (another face ended the line on this side of the site)
+    bool edB = false, edA = false;
     // (bounds the compiler cannot know: not unrolled)
     for (int j = -nS; j <= nS; j++) {
       if (j == 0) {
@@ -1457,13 +1495,26 @@ float exFinishAt(ivec2 src, vec4 at) {
       if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, lim))) continue;
       vec4 pn = texelFetch(tPos, q, 0);
       if (pn.w < 0.5 || pn.w > 2.5 || distance(pn.xyz, at.xyz) > uFinR) continue;
-      // (another face's: across an edge)
-      if (dot(texelFetch(tNrm, q, 0).xyz, n0) < 0.5) continue;
       float dn = exFinLeft(pn.w);
       // (14.5 and up: not measured, skipped as on the CPU; 14.25: an overcut, a valley at -0.02 as the
       // CPU's -tol; else more than 0.5 mm left is a plateau. The centre pixel: overcut or unmeasured
       // is already returned -1 above, its own colour kept)
       if (dn >= 14.5) continue;
+      // (another face's: its nearest part normal 60 degrees or more off the site's. The line ends
+      // there, as on the CPU: what lies beyond is another surface's, and joining it to this side's
+      // would read rest material beside a wall as a cusp between two valleys. The samples this side
+      // had so far are dropped, those beyond not taken)
+      vec3 qp = exFinPartN(texelFetch(tNrm, q, 0).w);
+      if (dot(qp, qp) < 0.5) continue;
+      if (dot(qp, p0) < 0.5) {
+        if (j < 0) {
+          cnt = 0;
+          edB = true;
+          continue;
+        }
+        edA = true;
+        break;
+      }
       ln[cnt++] = dn >= 14.125 ? -0.02 : clamp(dn, -0.02, 0.5);
     }
     // (the hill the site stands on: from it, outward each way over its flank to the hill's top and
@@ -1516,7 +1567,9 @@ float exFinishAt(ivec2 src, vec4 at) {
     for (int i = ci - 1; i >= 0; i--) minB = min(minB, ln[i]);
     float hl = topL - max(dc, lowL), hr = topR - max(dc, lowR);
     float hill;
-    if (fstL >= 0 && fstR >= 0) hill = ci == 0 ? hr : ci == cnt - 1 ? hl : min(hl, hr);
+    // (a side with no samples, or ended by another face, has no hill of its own)
+    bool hasL = ci > 0 && !edB, hasR = ci < cnt - 1 && !edA;
+    if (fstL >= 0 && fstR >= 0) hill = hasL == hasR ? min(hl, hr) : hasR ? hr : hl;
     else hill = max(topL, topR) - max(lowL, lowR);
     scallop = max(scallop, max(hill, 0.0));
     base = min(base, max(minB, minA));
@@ -1606,7 +1659,12 @@ export class ExactStock {
       return f ? M.set(f[0], f[1], f[2], f[9], f[3], f[4], f[5], f[10], f[6], f[7], f[8], f[11], 0, 0, 0, 1) : M;
     });
     this.maxTag = 0;
-    for (let i = 0; i < data.count; i++) this.maxTag = Math.max(this.maxTag, pieces[16 * i + 11] % 65536);
+    for (let i = 0; i < data.count; i++) {
+      const tag = pieces[16 * i + 11] % 65536;
+      // (the cast keeps the part's normal above the operation tag in one float: 16384 operations)
+      if (tag >= 16384) console.warn("exact: operation tag", tag, "is over 16383; its colour is another operation's");
+      this.maxTag = Math.max(this.maxTag, tag % 16384);
+    }
     const tools = new Array(32).fill(null).map(() => new THREE.Vector4());
     (data.tools || []).slice(0, 32).forEach((t, i) => tools[i].set(t[0], t[1], t[2], t[3] || 0));
     this.opsTex = null;

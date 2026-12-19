@@ -1252,6 +1252,11 @@ The standard check for any operation that cuts to the part: judge it on the part
   (`a_narrow_ridge_is_not_spread_over_its_neighbours`) reads the floor's own height (under 0.002 mm), valleys
   and the site 0.6 mm from it included, and 0.25 mm on it; a uniform 5 um field reads 0.005 at every site
   (`a_uniform_field_reads_its_cusp_everywhere`); a flat shelf at the top of a step down with a rib across it, and a flat floor between two ribs, read under 0.001 (`a_flat_shelf_or_channel_does_not_read_the_rib_across_it`); a step and a slope have no prominence.
+- `cargo test -p marcam-core --test surface_finish` also has `rest_material_beside_a_thin_fin_is_uncut_not_a_cusp` (a
+  thin fin 1.5 mm tall, rest material 0.1 mm from its wall with cut valleys either side: both sites uncut, not a 0.30 mm
+  cusp), and `surface_finish.rs` has `a_valley_beside_a_wall_reads_the_open_sides_hill_however_short_the_walled_side`.
+- `node web/tests/finish_pack.mjs` (no browser): the part's normal packed in the cast's normal texture (exact, within 8
+  degrees, never code 0, the operation kept) and the finish pass's rule for a pixel whose nearest part is another face.
 - `web/tests/finish_perf.mjs` (a probe, GPU, inside the PC lock): per part and mode the toggle's hold,
   frame times while orbiting, zooming and panning (frames over 100 ms counted), the scene's GPU time at rest
   (Finish against Material left: the quad's colouring must cost about the same), the finish pass's

@@ -19,7 +19,11 @@
 //! plateau at that value, never a valley. A site is uncut when the valley under it (the higher
 //! of the lowest values either side of it, the least over the four lines) has more than
 //! [`UNCUT`] mm left: rest material, or all stock; a cut site beside rest material is measured,
-//! and so is a coarse cusp's peak with cut valleys either side. One with stock more than
+//! and so is a coarse cusp's peak with cut valleys either side. A line ends where it meets
+//! another face (the part's normal there 60 degrees or more off the site's): what lies beyond
+//! is another surface's, and joining it to this side's would read rest material beside a wall as a
+//! cusp between two valleys; the site's own sample is taken along its normal, and a valley site
+//! reads the hill of the side that was not ended. One with stock more than
 //! [`crate::sim::DEVIATION_TOL`] inside the part is an overcut. The web view
 //! (`web/gpu/exact.js`, Surface finish) measures the same on the exact picture's pixels.
 
@@ -207,6 +211,10 @@ fn measure_site(
         // (the index in `line` the site itself falls at)
         let mut centre = 0usize;
         let mut has_centre = false;
+        // (this line's own counts, and whether another face ended it on either side: what lies
+        // beyond is dropped with its counts)
+        let (mut llo, mut lhi, mut lseen) = (f64::INFINITY, f64::NEG_INFINITY, 0usize);
+        let (mut edge_before, mut edge_after) = (false, false);
         for k in -m..=m {
             if k == 0 {
                 centre = line.len();
@@ -220,28 +228,48 @@ fn measure_site(
                 // (rays that start in stock: a high plateau, never a valley)
                 has_centre |= k == 0;
                 line.push(START);
-                seen += 1;
+                lseen += 1;
                 continue;
             }
             let x = add(org, mul(n, -hit.t));
             let Some((l, pn)) = left_at(near, x, sign) else {
                 continue;
             };
-            // (another face's: across an edge)
-            if dot(pn, n) < 0.5 || !l.is_finite() {
+            if !l.is_finite() {
                 continue;
             }
-            seen += 1;
+            // (another face's: across an edge. The line ends there: what lies beyond is another
+            // surface's, and joining it to this side's would turn a ridge of rest material beside
+            // the edge into a cusp between two valleys. The site's own sample is its own, taken
+            // along its normal, wherever the nearest part is)
+            let l = if dot(pn, n) >= 0.5 {
+                l
+            } else if k == 0 {
+                START - hit.t
+            } else if k < 0 {
+                line.clear();
+                (llo, lhi, lseen) = (f64::INFINITY, f64::NEG_INFINITY, 0);
+                edge_before = true;
+                has_centre = false;
+                continue;
+            } else {
+                edge_after = true;
+                break;
+            };
+            lseen += 1;
             has_centre |= k == 0;
             if l > START {
                 line.push(START);
                 continue;
             }
-            lo = lo.min(l);
-            hi = hi.max(l);
+            llo = llo.min(l);
+            lhi = lhi.max(l);
             line.push(l.max(-tol));
         }
-        let (prom, b) = prominence(&line, centre, has_centre);
+        lo = lo.min(llo);
+        hi = hi.max(lhi);
+        seen += lseen;
+        let (prom, b) = prominence(&line, centre, has_centre, edge_before, edge_after);
         scallop = scallop.max(prom);
         base = base.min(b);
     }
@@ -357,7 +385,13 @@ fn hill_walk(line: &[f64], start: usize, step: isize) -> Walk {
 /// ends while climbing and its last sample is the valley, as high as the top. The valley under
 /// the site is the higher of the lowest values either side of it over the whole window (without
 /// a sample of its own: those of the samples either side).
-fn prominence(line: &[f64], centre: usize, has_centre: bool) -> (f64, f64) {
+fn prominence(
+    line: &[f64],
+    centre: usize,
+    has_centre: bool,
+    edge_before: bool,
+    edge_after: bool,
+) -> (f64, f64) {
     let n = line.len();
     if n == 0 {
         return (0.0, f64::INFINITY);
@@ -390,16 +424,17 @@ fn prominence(line: &[f64], centre: usize, has_centre: bool) -> (f64, f64) {
     let valley = [&left, &right]
         .iter()
         .all(|s| s.as_ref().is_none_or(|(_, w)| !w.down_first));
+    // (a side another face ended at the site, or with no samples beyond it, has no hill of its own)
+    let (lw, rw) = (
+        left.as_ref().is_some_and(|l| l.1.n > 0) && !edge_before,
+        right.as_ref().is_some_and(|r| r.1.n > 0) && !edge_after,
+    );
     let h = match (&left, &right) {
-        (Some(l), Some(r)) if valley && l.1.n > 0 && r.1.n > 0 => side(l).min(side(r)),
-        (Some(l), Some(r)) if valley => {
-            // (a side with no samples beyond the site: the other's hill alone)
-            if l.1.n == 0 {
-                side(r)
-            } else {
-                side(l)
-            }
-        }
+        (Some(l), Some(r)) if valley => match (lw, rw) {
+            (true, false) => side(l),
+            (false, true) => side(r),
+            _ => side(l).min(side(r)),
+        },
         (Some(l), Some(r)) => (l.1.top.max(r.1.top) - l.1.low.max(r.1.low)).max(0.0),
         (Some(x), None) | (None, Some(x)) => (x.1.top - x.1.low).max(0.0),
         (None, None) => 0.0,
@@ -537,7 +572,7 @@ mod tests {
             .collect()
     }
     fn at(line: &[f64], y: f64) -> f64 {
-        prominence(line, (50.0 + y / 0.02).round() as usize, true).0
+        prominence(line, (50.0 + y / 0.02).round() as usize, true, false, false).0
     }
 
     #[test]
@@ -564,7 +599,7 @@ mod tests {
         // (the 5 um scallops read their own height, valleys included, up to the cusp the rib stands on: that one rises into the rib with no valley between, one hill)
         let line = ribbed(0.005, 0.0, 0.25);
         for k in -50..=20 {
-            let h = prominence(&line, (50 + k) as usize, true).0;
+            let h = prominence(&line, (50 + k) as usize, true, false, false).0;
             assert!((h - 0.005).abs() < 0.0006, "site {k}: {h}");
         }
         // (on the rib: its height)
@@ -572,7 +607,7 @@ mod tests {
         // (a site with no sample of its own beside the rib)
         let mut l2 = ribbed(0.005, 0.0, 0.25);
         l2.remove(50);
-        let (h, _) = prominence(&l2, 50, false);
+        let (h, _) = prominence(&l2, 50, false, false, false);
         assert!((h - 0.005).abs() < 0.0006, "no centre sample: {h}");
     }
 
@@ -594,7 +629,14 @@ mod tests {
             })
             .collect();
         for k in [0.1, 0.2, 0.3, 0.4] {
-            let h = prominence(&shelf, (50.0 + k / 0.02_f64).round() as usize, true).0;
+            let h = prominence(
+                &shelf,
+                (50.0 + k / 0.02_f64).round() as usize,
+                true,
+                false,
+                false,
+            )
+            .0;
             assert!(h < 0.001, "shelf site at {k}: {h}");
         }
         // (a channel: a flat floor between two ribs, each within the window)
@@ -609,19 +651,26 @@ mod tests {
             })
             .collect();
         for k in [-0.3, -0.1, 0.0, 0.1, 0.3] {
-            let h = prominence(&channel, (50.0 + k / 0.02_f64).round() as usize, true).0;
+            let h = prominence(
+                &channel,
+                (50.0 + k / 0.02_f64).round() as usize,
+                true,
+                false,
+                false,
+            )
+            .0;
             assert!(h < 0.001, "channel site at {k}: {h}");
         }
         // (a site on either rib reads its height)
-        assert!((prominence(&channel, 50 + 37, true).0 - 0.25).abs() < 0.01);
-        assert!((prominence(&channel, 50 - 37, true).0 - 0.25).abs() < 0.01);
+        assert!((prominence(&channel, 50 + 37, true, false, false).0 - 0.25).abs() < 0.01);
+        assert!((prominence(&channel, 50 - 37, true, false, false).0 - 0.25).abs() < 0.01);
     }
 
     #[test]
     fn a_uniform_field_reads_its_cusp_everywhere() {
         let line = ribbed(0.005, 0.0, 0.0);
         for k in 0..=100 {
-            let h = prominence(&line, k, true).0;
+            let h = prominence(&line, k, true, false, false).0;
             // (the window's ends have one side only: still the cusp, or less where a hill is cut off)
             if (5..=95).contains(&k) {
                 assert!((h - 0.005).abs() < 0.0006, "site {k}: {h}");
@@ -633,9 +682,28 @@ mod tests {
     fn a_step_and_a_slope_have_no_prominence() {
         let step: Vec<f64> = (0..51).map(|k| if k < 25 { 0.0 } else { 0.3 }).collect();
         for c in [5, 24, 25, 45] {
-            assert!(prominence(&step, c, true).0 < 1e-9, "step at {c}");
+            assert!(
+                prominence(&step, c, true, false, false).0 < 1e-9,
+                "step at {c}"
+            );
         }
         let ramp: Vec<f64> = (0..51).map(|k| 0.004 * k as f64).collect();
-        assert!(prominence(&ramp, 25, true).0 < 1e-9);
+        assert!(prominence(&ramp, 25, true, false, false).0 < 1e-9);
+    }
+
+    #[test]
+    fn a_valley_beside_a_wall_reads_the_open_sides_hill_however_short_the_walled_side() {
+        // (a valley site, one sample climbing on the walled side before another face ended the
+        // line; the open side a cusp 0.1 high)
+        let mut line = vec![0.2, 0.0];
+        line.extend([0.0, 0.05, 0.1, 0.05, 0.0, 0.0]);
+        let (h_open, _) = prominence(&line, 1, true, true, false);
+        assert!((h_open - 0.1).abs() < 1e-9, "{h_open}");
+        // (the wall's side given no end: the smaller hill, the walled side's, which is none)
+        let (h, _) = prominence(&line, 1, true, false, false);
+        assert!(h < 1e-9, "{h}");
+        // (no sample on the walled side at all: the same as an ended one)
+        let (h0, _) = prominence(&line[1..], 0, true, false, false);
+        assert!((h0 - h_open).abs() < 1e-9, "{h0}");
     }
 }

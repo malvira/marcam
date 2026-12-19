@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Surface finish: rest material beside a thin wall is not a cusp (2026-12-19)
+
+- Fixed: `marcam surface-finish` (and the Surface finish view) read stock the tool cannot reach, lying between a wall and the cut surface, as a coarse cusp. The worst spots on Mar's impeller (max scallop 0.44 mm at X -8.41, Y 2.59, every finishing variant) were this: a site on the hub 0.12 mm from a blade's end face, 0.33 mm of rest material over it, the cut hub 0.6 mm either side. The samples over the wall were dropped as another face's, which joined the two sides into one line and made the ridge a cusp between two valleys; the site itself, its nearest part being the wall, lost its own sample too. A line now ends where it meets another face (what lies beyond is another surface's), the site's own sample is taken along its normal, and a valley site beside such an end reads the hill of its open side. The spot reads Uncut. A cusp across a flat is measured as before. The view's shader follows the same rule: the cast keeps the part's normal at each pixel's nearest point (packed in its normal texture's w, with the operation, to about 7 degrees) and the line ends where that differs from the pixel's by 60 degrees; where the pixel's nearest part is another face than its stock's (60 degrees or more apart: beside a wall, or a riser cut by a flat tool), the view does not build a line round it: Uncut where it has 0.1 mm or more left, else not measured (its Material left colour kept). Beside a wall the view's reference face is the wall, the CLI's the site's own face: the two do not agree there, within about 0.1 mm of a wall.
+
 ### Surface finish: drawn once per settled picture, not on every frame
 
 - Changed: the Surface finish view was "buggy and froze": its colours were worked out in the sharp view's
