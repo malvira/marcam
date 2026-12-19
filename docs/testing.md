@@ -328,6 +328,17 @@ scaled (`MARCAM_PERF_SLACK` on CI): `waitFor` (`web/tests/harness.mjs`, and its 
 after how long, and a wait asked for longer says that it gave up at the cap. A check whose result needs longer
 than that on a runner is a check to make faster, not a wait to raise.
 
+**Sections share one browser (2026-12-18).** The sections of one user-eye run share a browser profile, so
+what the app remembers in it (`marcam.view.plan` and `marcam.view.sim`, the playback's own toggles, and
+`marcam.playSpeed`) carries from one section to the next. A check that needs one of them reads or sets it
+in the view it is about (`stockToggleOn` turns the Simulated stock toggle on in the view as it is, the
+playback's once it is open), never in the planning view for the playback's sake. The stock simulation's
+numbers come after the plan, in the background, so a check of its summary waits for the line to have
+them (`Simulated stock: material left max <number>`), not for the playback's end. (The "tapered ball in
+narrow channels" check read it still saying "not simulated yet": reproduced with four sections and
+twenty busy loops at once. The section now leaves the playback's stock toggle on, the playback's default,
+for the sections after it.)
+
 **Timings.** Every run of `scripts/check.sh` keeps each check's and each test's time under
 `timings/` (`MARCAM_TIMINGS_DIR`): the node harnesses' PASS/FAIL lines through
 `web/tests/timings.mjs` (loaded into every node run by `NODE_OPTIONS`; user-eye's sections by their

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Test fix: usereye's tapered-ball channels check waits for the stock's numbers (2026-12-18)
+
+- usereye's "tapered ball in narrow channels" read the results' "Simulated stock" line at the end of the
+  playback while it still said "(not simulated yet)" (the full runs of b79392a and e4534b5). The app was
+  right: the batch simulation of the stock runs on its own after the plan, in the background, and the
+  line fills in when it is done; with twenty busy loops beside four sections (reproduced) it was not done
+  2.5 s after the playback ended. The check now waits until the line has its numbers before it reads it,
+  and turns the Simulated stock toggle on in the playback's own view (the playback keeps toggles of its
+  own, remembered in the browser, so one an earlier section left off can stay off there). What the check
+  looks for is unchanged. No change to the app.
+
 ### Surface finish: a step to rest material is not a scallop
 
 - Fixed: the Surface finish view (and `marcam surface-finish`) no longer counts the step to stock
