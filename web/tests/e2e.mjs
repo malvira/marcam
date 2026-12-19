@@ -3651,10 +3651,9 @@ try {
       fr.length > 10 && !bad.length, `${fr.length} frames; bad ${JSON.stringify(bad.slice(0, 3))}`);
   }
 
-  }
   // (Mar) reordering setups by dragging their lines: each keeps its operations and stock; one that
   // carried "the one before" keeps its source (named); refused where a setup would carry from one
-  // after it; undoable; nothing planned again
+  // after it; undoable
   {
     await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");
     await waitFor(() => js("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
@@ -3700,6 +3699,7 @@ try {
       JSON.stringify({ d1, d2, moved, treeOrder, undone: undone.map((x) => x.id), refused: refused.map((x) => x.id), msg }));
   }
 
+  }
   // 9. phone width: layout stacks, no horizontal scroll
   await S("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(800);
