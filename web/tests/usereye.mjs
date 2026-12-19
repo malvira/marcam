@@ -11396,8 +11396,6 @@ try {
     await shot("new_project_clicked");
     check("File > New project (the engine loaded): an empty, untitled project, no setups, no red error", /New project/.test(n0.status) && n0.name === "untitled" && n0.setups === 0 && !(await red()), JSON.stringify(n0));
     // a SolidCraft design imported through the file chooser, into the new project
-    await click("#menuFile > summary");
-    await sleep(200);
     await give("#importStlFile", scFile);
     await ready("the SolidCraft design imported");
     const n1 = await info();
@@ -11418,8 +11416,6 @@ try {
     const n3 = await info();
     check("a .sc dropped on a project with a setup replaces its part: still drawn, the setup kept, no red error", !!(await partDrawn()) && n3.setups === n2.setups && !(await red()), JSON.stringify({ n2, n3 }));
     // File > Replace model with a .sc
-    await click("#menuFile > summary");
-    await sleep(200);
     await give("#replaceModelFile", scFile);
     await ready("Replace model with a SolidCraft design");
     const n4 = await info();
