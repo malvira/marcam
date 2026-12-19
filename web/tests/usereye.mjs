@@ -8665,6 +8665,69 @@ try {
       JSON.stringify({ s5: { size: s5.size, error: s5.error, deepest: s5.deepest }, s4: { size: s4.size, deepest: s4.deepest }, fields: p5?.fields.map((f) => [f.name, f.value]) }));
     await clean("a SolidCraft part and its parameters");
   }
+  // ---------------------------------------------------------------- a new project, then a SolidCraft part
+  // (Mar, 2026-12-18: "this build isn't working at all. I can't make a new project") the page up and
+  // File > New project clicked as a person does (the engine loaded, no red error, an empty project);
+  // then a SolidCraft design brought in each way: the file chooser (Import), a drop on the page, a
+  // second one dropped over it (Replace model), and the Replace model menu
+  if (want("a new project, then a SolidCraft part")) {
+    const fx = join(root, "tests", "fixtures", "solidcraft");
+    const scFile = join(fx, "bracket.sc");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const give = async (selector, file) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    };
+    const dropSc = (name) => read(`(async () => { const b = await (await fetch('/tests/fixtures/solidcraft/bracket.sc')).arrayBuffer(); const dt = new DataTransfer(); dt.items.add(new File([b], ${JSON.stringify(name)})); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    const ready = async (what) => {
+      await waitFor(async () => (await partDrawn()) && (await read("document.body.dataset.state !== 'busy' && !/Rebuilding|Reading/.test(document.getElementById('status').textContent + document.getElementById('scStatus')?.textContent)")), what, 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const red = () => read("(() => { const e = document.getElementById('errors') || document.querySelector('.error'); return e && e.offsetParent !== null ? e.textContent.slice(0, 200) : null; })()");
+    const info = () => read("JSON.stringify({ status: document.getElementById('status').textContent, name: document.getElementById('projectName').textContent, setups: document.querySelectorAll('#tree .tree-setup').length, title: document.title })").then((x) => JSON.parse(x));
+    // the first thing a person does: File > New project
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    const n0 = await info();
+    await shot("new_project_clicked");
+    check("File > New project (the engine loaded): an empty, untitled project, no setups, no red error", /New project/.test(n0.status) && n0.name === "untitled" && n0.setups === 0 && !(await red()), JSON.stringify(n0));
+    // a SolidCraft design imported through the file chooser, into the new project
+    await click("#menuFile > summary");
+    await sleep(200);
+    await give("#importStlFile", scFile);
+    await ready("the SolidCraft design imported");
+    const n1 = await info();
+    const part1 = await partDrawn();
+    check("a .sc imported as the part of a new project: the part drawn, a setup made, no red error", !!part1 && n1.setups >= 1 && !(await red()), JSON.stringify(n1));
+    // a New project, and a .sc dropped on the empty page
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    await dropSc("dropped.sc");
+    await ready("the dropped SolidCraft design");
+    const n2 = await info();
+    check("a .sc dropped on a new project: the part drawn, a setup made, no red error", !!(await partDrawn()) && n2.setups >= 1 && !(await red()), JSON.stringify(n2));
+    // another dropped on a project that has a setup: the part replaced, the setup kept
+    await dropSc("replacement.sc");
+    await ready("the dropped replacement");
+    const n3 = await info();
+    check("a .sc dropped on a project with a setup replaces its part: still drawn, the setup kept, no red error", !!(await partDrawn()) && n3.setups === n2.setups && !(await red()), JSON.stringify({ n2, n3 }));
+    // File > Replace model with a .sc
+    await click("#menuFile > summary");
+    await sleep(200);
+    await give("#replaceModelFile", scFile);
+    await ready("Replace model with a SolidCraft design");
+    const n4 = await info();
+    check("File > Replace model with a .sc: the part drawn, the setup kept, no red error", !!(await partDrawn()) && n4.setups === n2.setups && !(await red()), JSON.stringify(n4));
+    await clean("a new project, then a SolidCraft part");
+  }
   // ---------------------------------------------------------------- a new vise setup's work zero
   // (Mar: "WCS should default to lower left top face corner of stock") New project, + Add setup: its
   // work zero there, said in the pane, the triad on it, the G-code from it; it follows the stock;
