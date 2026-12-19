@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Rotary flowline: the lead-in of a pass's way in is a setting (2026-12-19)
+
+- Mar: "it should be a parameter that can be changed. Then for these pencil passes you can override the
+  defaults." Where a pass comes in from above because a rapid down would take stock (2026-12-18), the way in
+  rapids down to the lead-in over where it starts and feeds in from there at the plunge feed, and a rapid
+  down to it is tested with the ball that much wider (the simulations' own cells). It was 0.5 mm always; it
+  is now `lead_in_mm` (advanced, "Lead-in", 0.5 mm: the plan is as it was), and the fillet pencil pass has
+  its own, `pencil_lead_in_mm` ("Pencil lead-in", also 0.5 mm: no change by default), which overrides it
+  there; the passes' own entry rapids stop that far over their start too. A rapid whose ball (the real one,
+  as the checks have it) takes stock is still never made, whatever the lead-in. On Mar's impeller (the
+  picked blade sides, X -8..-4) a shorter lead-in does not bring the time back: 24 of the ways in feed down
+  5.4 mm of stock standing beside the pass, which the ball clears by under 0.05 mm, so no rapid is possible
+  there at any lead-in. It helps where there is room beside the pass.
+  The only UI is the two number rows in the flowline's advanced fields.
+
 ### Test fix: usereye's playback Space check sets the speed first (2026-12-19)
 
 - "playback operation marks: Space plays and pauses with the pointer off the view" failed in some full runs (p1 false, p2 true, playing, speed "3") and never alone. The speed slider keeps what the sections before it left; at x1000 the plate's playback runs to its end in under a second and stops by itself, so the first Space had played and finished before it was read, and the second Space played it again from the start. Reproduced alone by setting the slider to x1000 first (playing true at 300 ms, false at 800 ms). Not an app fault: Space on the focused bar played and paused as it should at x10 (three runs, one beside three other sections). The check now sets the default speed, x10, before it presses Space; it also checks that the playhead moved while it played and stood still after the second Space, so a run to the end cannot pass as a pause.
@@ -45,7 +60,6 @@
 ### Vise jaws clamp left to right
 
 - Fixed: a new vise setup draws and checks its jaws at the block's X faces, fixed jaw on the left, as a real vise sits on the Z1. Saved projects without a jaw orientation keep the old front/back jaws, so their G-code and warnings do not change. The jaw orientation is a field of the setup's holding (`orientation`: `x_left`, `x_right`, `y_front`, `y_back`).
-
 ### Test fix: the rolling-ball pencil check no longer counts a pass's way in as a jump (2026-12-19)
 
 - `op_impeller_rolling_ball_pencil_along_the_roots` failed with "jumps 6 6 34 24" since c71b69e8

@@ -2911,6 +2911,22 @@ pub struct RotaryFlowline {
     /// How the fillet pencil pass finds the wall's foot at each X ([`FilletFind`]).
     #[serde(default, skip_serializing_if = "is_default_fillet_find")]
     pub fillet_find: FilletFind,
+    /// (2026-12-19) The lead-in: how far above where a pass starts (or comes back onto the stock)
+    /// the tool stops rapiding and comes in at the plunge feed (mm), and how far clear of the
+    /// stock a rapid down to it must stay (the ball that much wider). 0.5: as before. Less: a
+    /// shorter slow way in, a rapid closer to the stock.
+    #[serde(
+        default = "default_lead_in",
+        skip_serializing_if = "is_default_lead_in"
+    )]
+    pub lead_in_mm: f64,
+    /// (2026-12-19) The same for the fillet pencil pass (it overrides `lead_in_mm` there): the
+    /// pencil passes' ways in, many and short, are most of what the lead-in costs.
+    #[serde(
+        default = "default_pencil_lead_in",
+        skip_serializing_if = "is_default_pencil_lead_in"
+    )]
+    pub pencil_lead_in_mm: f64,
     /// On blade sides (Mar's #17): passes that roll round each blade's ends, its leading and
     /// trailing edges where it ends before the part and the X range do, from one side to the other
     /// at levels down the blade, for edges that come out round, not stepped.
@@ -3226,6 +3242,27 @@ pub enum FilletFind {
     RollingBall,
 }
 
+/// The least and most a lead-in may be (mm): under the least the rapid's ball is within the
+/// check's own cells (0.3 mm) and stamps (0.4 mm) of the stock.
+pub const LEAD_IN_MIN: f64 = 0.2;
+/// See [`LEAD_IN_MIN`].
+pub const LEAD_IN_MAX: f64 = 10.0;
+/// The lead-in as it always was (mm).
+pub const LEAD_IN: f64 = 0.5;
+fn default_lead_in() -> f64 {
+    LEAD_IN
+}
+fn is_default_lead_in(v: &f64) -> bool {
+    *v == LEAD_IN
+}
+/// The fillet pencil pass's lead-in (mm).
+pub const PENCIL_LEAD_IN: f64 = 0.5;
+fn default_pencil_lead_in() -> f64 {
+    PENCIL_LEAD_IN
+}
+fn is_default_pencil_lead_in(v: &f64) -> bool {
+    *v == PENCIL_LEAD_IN
+}
 fn is_default_fillet_find(f: &FilletFind) -> bool {
     *f == FilletFind::Foot
 }

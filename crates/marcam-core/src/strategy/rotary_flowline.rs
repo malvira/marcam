@@ -209,6 +209,18 @@ pub fn rotary_flowline(
     if op.stepover_mm <= 0.0 || op.sample_mm <= 0.0 {
         return Err("stepover_mm and sample_mm must be > 0".into());
     }
+    for (name, v) in [
+        ("lead_in_mm", op.lead_in_mm),
+        ("pencil_lead_in_mm", op.pencil_lead_in_mm),
+    ] {
+        if !(crate::job::LEAD_IN_MIN..=crate::job::LEAD_IN_MAX).contains(&v) {
+            return Err(format!(
+                "{name} must be between {} and {} mm",
+                crate::job::LEAD_IN_MIN,
+                crate::job::LEAD_IN_MAX
+            ));
+        }
+    }
     let floor = op.min_radius.max(0.0);
     let cl = |x: f64, a: f64| dc.radius_at(x, a, floor) + op.leave_radial;
     let [x0, x1] = [
@@ -1287,6 +1299,18 @@ pub fn rotary_flowline_sides(
     if op.stepover_mm <= 0.0 || op.sample_mm <= 0.0 {
         return Err("stepover_mm and sample_mm must be > 0".into());
     }
+    for (name, v) in [
+        ("lead_in_mm", op.lead_in_mm),
+        ("pencil_lead_in_mm", op.pencil_lead_in_mm),
+    ] {
+        if !(crate::job::LEAD_IN_MIN..=crate::job::LEAD_IN_MAX).contains(&v) {
+            return Err(format!(
+                "{name} must be between {} and {} mm",
+                crate::job::LEAD_IN_MIN,
+                crate::job::LEAD_IN_MAX
+            ));
+        }
+    }
     let ball = match cutter {
         Cutter::Ball { radius } => radius,
         Cutter::TaperedBall { tip_radius, .. } => tip_radius,
@@ -1689,7 +1713,7 @@ pub fn rotary_flowline_sides(
                                     out.push(upright(p[0], py, safe_r, p[2], None));
                                 }
                                 out.push(upright(e4[0], e4[1], safe_r, e4[3], None));
-                                out.push(upright(e4[0], e4[1], e4[2] + 0.5, e4[3], None));
+                                out.push(upright(e4[0], e4[1], e4[2] + op.lead_in_mm, e4[3], None));
                                 out.push(upright(e4[0], e4[1], e4[2], e4[3], Some(op.plunge_feed)));
                                 side.follow(fc, &mut out, (e, e4), (q, q4));
                                 lowest = lowest.min(e4[1].hypot(e4[2])).min(q4[1].hypot(q4[2]));
@@ -1733,7 +1757,7 @@ pub fn rotary_flowline_sides(
                                     out.push(upright(p[0], py, safe_r, p[2], None));
                                 }
                                 out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
-                                out.push(upright(q4[0], q4[1], q4[2] + 0.5, q4[3], None));
+                                out.push(upright(q4[0], q4[1], q4[2] + op.lead_in_mm, q4[3], None));
                                 out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
                                 lowest = lowest.min(q4[1].hypot(q4[2]));
                                 down = Some((q, q4));
@@ -1780,7 +1804,7 @@ pub fn rotary_flowline_sides(
                 _ => side.facing(fc, s3),
             };
             out.push(upright(s4[0], s4[1], safe_r, s4[3], None));
-            out.push(upright(s4[0], s4[1], s4[2] + 0.5, s4[3], None));
+            out.push(upright(s4[0], s4[1], s4[2] + op.lead_in_mm, s4[3], None));
             out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
             let mut p: Pt = (s3, s4);
             for k in 0..=n {
@@ -1805,6 +1829,12 @@ pub fn rotary_flowline_sides(
             // (Mar's #16) back along the wall's foot, its fillet to the floor: the tool turned to
             // face it, A and Y together, for what the passes across it leave in the corner
             // (survey item 8: the rolling ball's, followed along X; a jump lifts the tool)
+            let pencil_marked = op.fillet_pencil && !crate::budget::over();
+            if pencil_marked {
+                out.push(Move::Comment {
+                    text: super::flowline_reach::PENCIL_ON.into(),
+                });
+            }
             if op.fillet_pencil
                 && op.fillet_find == FilletFind::RollingBall
                 && !crate::budget::over()
@@ -1826,7 +1856,13 @@ pub fn rotary_flowline_sides(
                         let r = p.1;
                         out.push(upright(r[0], r[1], safe_r, r[3], None));
                         out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
-                        out.push(upright(q4[0], q4[1], q4[2] + 0.5, q4[3], None));
+                        out.push(upright(
+                            q4[0],
+                            q4[1],
+                            q4[2] + op.pencil_lead_in_mm,
+                            q4[3],
+                            None,
+                        ));
                         out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
                         lifted = false;
                     } else {
@@ -1855,6 +1891,11 @@ pub fn rotary_flowline_sides(
                     lowest = lowest.min(q4[1].hypot(q4[2]));
                     p = (q, q4);
                 }
+            }
+            if pencil_marked {
+                out.push(Move::Comment {
+                    text: super::flowline_reach::PENCIL_OFF.into(),
+                });
             }
             // (Mar's #17) round the ends of the blade on this side of the channel, its leading and
             // trailing edges where they are in the X range: the tool over the axis (turned to face
@@ -1928,7 +1969,7 @@ pub fn rotary_flowline_sides(
                                 let r = p.1;
                                 out.push(upright(r[0], r[1], safe_r, r[3], None));
                                 out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
-                                out.push(upright(q4[0], q4[1], q4[2] + 0.5, q4[3], None));
+                                out.push(upright(q4[0], q4[1], q4[2] + op.lead_in_mm, q4[3], None));
                                 out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
                                 down = true;
                             } else {

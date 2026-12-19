@@ -10575,6 +10575,37 @@ try {
     await clean("the finish slider on the bar");
     await opened(join(root, "tests", "fixtures", "finned_hub.stl"), "rotary");
     await each("Rotary flowline (4-axis simultaneous)", "stepover_mm", "rotary_flowline");
+    // (2026-12-19) the lead-in settings, in More: both 0.5; 1 typed stays; 0.1 (under the 0.2 least)
+    // is not taken; 0.5 typed back is the engine's own again
+    {
+      const moreOpen = () => read("!!document.getElementById('opMore')?.open");
+      if (!(await moreOpen())) {
+        await read("document.querySelector('#opMore summary')?.scrollIntoView({ block: 'center' }), true");
+        await click("#opMore summary");
+        await waitFor(moreOpen, "More open", 10000).catch(() => {});
+      }
+      const shown = () => read("(() => { const g = (n) => document.querySelector('#opForm input[name=' + n + ']')?.value; return [g('lead_in_mm'), g('pencil_lead_in_mm')]; })()");
+      const leadOf = async () => (await doc()).lead_in_mm;
+      const open0 = await moreOpen();
+      const v0 = await shown();
+      check("rotary flowline: Lead-in and Pencil lead-in in its More fold, both 0.5", open0 && v0[0] === "0.5" && v0[1] === "0.5" && (await leadOf()) === undefined, JSON.stringify({ open0, v0 }));
+      await read("document.querySelector('#opForm input[name=lead_in_mm]')?.scrollIntoView({ block: 'center' }), true");
+      await typeIn("lead_in_mm", "1");
+      const v1 = await shown();
+      const l1 = await leadOf();
+      check("rotary flowline: Lead-in typed 1 stays 1 and the operation planned again", v1[0] === "1" && l1 === 1, JSON.stringify({ v1, l1 }));
+      await typeIn("lead_in_mm", "0.1");
+      const v2 = await shown();
+      const l2 = await leadOf();
+      const e2 = await read("(() => { const e = document.getElementById('error'); return e && e.offsetParent ? e.textContent : ''; })()");
+      await shot("lead_in_too_small");
+      check("rotary flowline: a Lead-in of 0.1 (under 0.2) is not taken: the operation keeps the 1, or the refusal names it", /lead_in_mm/.test(e2) || l2 === 1, JSON.stringify({ v2, l2, e2 }));
+      await typeIn("lead_in_mm", "0.5");
+      const v3 = await shown();
+      const l3 = await leadOf();
+      const e3 = await read("(() => { const e = document.getElementById('error'); return e && e.offsetParent ? e.textContent : ''; })()");
+      check("rotary flowline: Lead-in typed back to 0.5: 0.5 shown, no error", v3[0] === "0.5" && (l3 === undefined || l3 === 0.5) && !/lead_in_mm/.test(e3), JSON.stringify({ v3, l3, e3 }));
+    }
     await off();
     await each("Rotary wall finishing (4-axis simultaneous)", "step_down", "rotary_wall", true);
     await clean("the finish slider on the hub");

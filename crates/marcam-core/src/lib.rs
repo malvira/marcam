@@ -597,11 +597,16 @@ fn flowline_shank_clear(
     number: u32,
     tool: &job::Tool,
     safe_r: f64,
-    plunge_feed: f64,
+    o: &job::RotaryFlowline,
     cache: Option<&mut PlanCache>,
     raw_key: Option<u64>,
 ) {
     let body = collision::ToolBody::of(tool);
+    let plunge_feed = o.plunge_feed;
+    let lead = strategy::flowline_reach::LeadIn {
+        general: o.lead_in_mm,
+        pencil: o.pencil_lead_in_mm,
+    };
     let work = |moves: &[Move],
                 start: Option<(f64, f64, f64)>,
                 stock: &mut sim::RadialMap,
@@ -609,7 +614,7 @@ fn flowline_shank_clear(
                 cutter: &Cutter,
                 mk: &dyn Fn(Vec<Move>) -> Toolpath| {
         let tested = tested_body(body);
-        let (moves, rep) = strategy::flowline_reach::keep_shank_clear(
+        let (moves, rep) = strategy::flowline_reach::keep_shank_clear_with(
             moves,
             start,
             stock,
@@ -619,6 +624,7 @@ fn flowline_shank_clear(
             &tested,
             safe_r,
             plunge_feed,
+            lead,
             mk,
         );
         let warns = strategy::flowline_reach::warnings(&rep, &body, number);
@@ -627,6 +633,21 @@ fn flowline_shank_clear(
     cleared_path(
         job, prior, b, first, start, number, "cleared", &work, cache, raw_key,
     );
+    // (the comments that mark the pencil passes are the flowline's own: where the clearing did
+    // not run, or not through them, they are taken out here)
+    if b.moves[first..]
+        .iter()
+        .any(strategy::flowline_reach::is_marker)
+    {
+        let kept: Vec<Move> = b.moves[first..]
+            .iter()
+            .filter(|m| !strategy::flowline_reach::is_marker(m))
+            .cloned()
+            .collect();
+        b.moves.truncate(first);
+        b.tell(None, false);
+        b.moves.extend(kept);
+    }
 }
 
 /// (tested with the flutes a whisker shorter and the shank, neck and holder a whisker fatter:
@@ -2839,7 +2860,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         number,
                         tool,
                         safe_r,
-                        o.plunge_feed,
+                        o,
                         Some(&mut *cache),
                         Some(key),
                     );
@@ -5358,7 +5379,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 number,
                 tool,
                 safe_r,
-                o.plunge_feed,
+                o,
                 ctx.cache.as_deref_mut(),
                 key,
             );

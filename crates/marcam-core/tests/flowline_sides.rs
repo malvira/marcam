@@ -257,6 +257,34 @@ fn a_flat_tool_and_an_offset_past_the_part_are_refused() {
     assert!(e.unwrap_err().to_string().contains("Y offset"));
 }
 
+/// (2026-12-19) The lead-ins are from 0.2 to 10 mm, on blade sides and over the axis alike.
+#[test]
+fn a_lead_in_out_of_range_is_refused() {
+    let mesh = bladed(12.0);
+    for sides in ["both", "over_axis"] {
+        for (name, v) in [
+            ("lead_in_mm", 0.0),
+            ("lead_in_mm", -1.0),
+            ("lead_in_mm", 0.19),
+            ("lead_in_mm", 10.5),
+            ("pencil_lead_in_mm", 0.0),
+            ("pencil_lead_in_mm", -0.5),
+            ("pencil_lead_in_mm", 1e9),
+        ] {
+            let mut extra = json!({"sides": sides});
+            extra[name] = json!(v);
+            let e = marcam::plan_with_mesh(&job(extra, "ball"), Some(&mesh));
+            let e = e.expect_err(&format!("{sides} {name} {v}")).to_string();
+            assert!(e.contains(name), "{e}");
+        }
+        // (the ends of the range plan)
+        for v in [0.2, 10.0] {
+            let extra = json!({"sides": sides, "lead_in_mm": v, "pencil_lead_in_mm": v});
+            marcam::plan_with_mesh(&job(extra, "ball"), Some(&mesh)).expect("planned");
+        }
+    }
+}
+
 #[test]
 fn without_sides_it_is_as_it_was() {
     let mesh = bladed(12.0);

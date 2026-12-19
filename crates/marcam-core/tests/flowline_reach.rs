@@ -749,3 +749,131 @@ fn an_entry_rapid_beside_a_wall_comes_in_from_above_at_the_plunge_feed() {
 fn a_comment_between_the_rapid_and_the_plunge_changes_nothing() {
     entry_beside_a_wall(true);
 }
+
+// (2026-12-19) The lead-in: how far over a pass's start the way in stops rapiding.
+
+/// The entry of [`entry_beside_a_wall`] (a pass 1.1 mm from a wall of stock, the ball 1 mm wide
+/// so it clears it by 0.1 mm) planned with the lead-in `lead` for its rapid, and, `pencil`, with
+/// the pass between the pencil comments: the moves out, and the length of them fed (mm).
+fn way_in(lead: Option<(f64, f64)>, pencil: bool) -> (Vec<Move>, f64) {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Tool, ToolShape};
+    use marcam::strategy::flowline_reach::{
+        is_marker, keep_shank_clear, keep_shank_clear_with, LeadIn, PENCIL_OFF, PENCIL_ON,
+    };
+    let mut map = stepped(20.0);
+    let tool = Tool {
+        flute_length: Some(18.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let pose = |x: f64, r: f64, feed: Option<f64>| Move::Pose {
+        tip: marcam::kinematics::to_part([x, 0.0, r], 0.0),
+        axis: marcam::kinematics::to_part([0.0, 0.0, 1.0], 0.0),
+        feed,
+    };
+    let comment = |t: &str| Move::Comment { text: t.into() };
+    // (the rapid planned to the lead-in over the start, as the generator makes it)
+    let over = lead.map_or(0.5, |l| if pencil { l.1 } else { l.0 });
+    let mut moves = vec![
+        pose(-6.1, 32.0, None),
+        pose(-6.1, 3.1 + over, None),
+        pose(-6.1, 3.1, Some(60.0)),
+        pose(-7.0, 3.1, Some(375.0)),
+        pose(-8.0, 3.1, Some(375.0)),
+        pose(-8.0, 32.0, None),
+    ];
+    if pencil {
+        moves.insert(0, comment(PENCIL_ON));
+        moves.push(comment(PENCIL_OFF));
+    }
+    let args = (
+        Some((-6.1, 32.0, 0.0)),
+        (30.0, -12.0, 0.0),
+        2,
+        Cutter::Ball { radius: 1.0 },
+    );
+    let (out, rep) = match lead {
+        None => keep_shank_clear(
+            &moves, args.0, &mut map, args.1, args.2, &args.3, &body, 32.0, 60.0, &bar_path,
+        ),
+        Some((general, pencil)) => keep_shank_clear_with(
+            &moves,
+            args.0,
+            &mut map,
+            args.1,
+            args.2,
+            &args.3,
+            &body,
+            32.0,
+            60.0,
+            LeadIn { general, pencil },
+            &bar_path,
+        ),
+    };
+    assert_eq!((rep.dropped, rep.no_way_in), (0, 0), "{rep:?}");
+    assert!(!out.iter().any(is_marker), "{out:?}");
+    // (fed: the distance of the feed moves, the plunges)
+    let mut at: Option<[f64; 3]> = None;
+    let mut fed = 0.0;
+    for m in &out {
+        if let Move::Pose { tip, feed, .. } = m {
+            if let (Some(p), Some(_)) = (at, feed) {
+                fed += (0..3).map(|i| (tip[i] - p[i]).powi(2)).sum::<f64>().sqrt();
+            }
+            at = Some(*tip);
+        }
+    }
+    (out, fed)
+}
+
+/// Whether a rapid of `out` takes stock of the wall (20 mm up beside the pass) with the real ball.
+fn rapid_takes_stock(out: &[Move]) -> bool {
+    use marcam::dropcutter::Cutter;
+    let mut map = stepped(20.0);
+    let ball = Cutter::Ball { radius: 1.0 };
+    let tp = bar_path(
+        std::iter::once(Move::ToolChange { tool: 2, rpm: 0 })
+            .chain(out.iter().cloned())
+            .collect(),
+    );
+    marcam::sim::segments(std::slice::from_ref(&tp))
+        .iter()
+        .any(|s| marcam::sim::apply_segment(&mut map, s, Some(&ball), 0.4).rapid_hit)
+}
+
+/// Not set: the way in is what it was (the default lead-in is the old 0.5 mm, in every pass).
+#[test]
+fn the_default_lead_in_is_the_old_way_in() {
+    let (old, fed) = way_in(None, false);
+    let (new, fed2) = way_in(Some((0.5, 0.5)), false);
+    assert_eq!(old, new);
+    assert_eq!(fed, fed2);
+    // (the pencil comments change nothing at the same lead-in)
+    let (pen, fed3) = way_in(Some((0.5, 0.5)), true);
+    assert_eq!(pen, new);
+    assert_eq!(fed3, fed);
+    assert!(!rapid_takes_stock(&old));
+}
+
+/// A shorter lead-in: the rapid, with the ball only that much wider, is clear of the wall where
+/// the 0.5 one was not, so the way in comes down closer and feeds less; the rapid still takes no
+/// stock (with the real ball); the general lead-in leaves the pencil's alone and the other way
+/// round.
+#[test]
+fn a_shorter_lead_in_feeds_less_and_a_rapid_never_takes_stock() {
+    let (long, fed_long) = way_in(Some((0.5, 0.5)), true);
+    let (short, fed_short) = way_in(Some((0.5, 0.05)), true);
+    assert!(fed_short < 0.2 * fed_long, "{fed_short} against {fed_long}");
+    assert!(!rapid_takes_stock(&long), "{long:?}");
+    assert!(!rapid_takes_stock(&short), "{short:?}");
+    // (not a pencil pass: the pencil's lead-in is not used)
+    let (other, fed_other) = way_in(Some((0.5, 0.05)), false);
+    assert_eq!(fed_other, fed_long);
+    assert_eq!(other, long);
+    // (and the general one is)
+    let (gen, fed_gen) = way_in(Some((0.05, 0.5)), false);
+    assert!(fed_gen < 0.2 * fed_long, "{fed_gen}");
+    assert!(!rapid_takes_stock(&gen), "{gen:?}");
+}

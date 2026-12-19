@@ -146,7 +146,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   first point past the wall no steeper than 45 degrees, as before, or `rolling_ball`, where the
   ball touches the wall and the floor at once, followed along X, also on picked faces); and round each blade's ends, its leading and trailing edges
   where it ends before the part and the X range do, from one side to the other, a stepover apart
-  down the blade (`edge_wrap`, on by default). Its `y_range` ([from, to], empty: no limit) is
+  down the blade (`edge_wrap`, on by default). The lead-in (`lead_in_mm`, 0.5 mm: how far over where a pass
+  starts, or comes back onto the stock, the tool stops rapiding and feeds in at the plunge feed; a rapid down
+  to it stays that far clear of the stock) has its own for the pencil pass (`pencil_lead_in_mm`, 0.5 mm,
+  which overrides it there); both from 0.2 to 10 mm. Its `y_range` ([from, to], empty: no limit) is
   the Y the tool's centre line may be at: each side's Y and the turns facing the walls are kept
   in it, a side out of its reach is left out, and any stretch still outside is left out with the
   tool lifted over it (`ywindow.rs`); over the axis it must take Y 0 in. In the app it is two

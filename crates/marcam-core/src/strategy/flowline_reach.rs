@@ -23,8 +23,34 @@ const ABOVE: f64 = 0.5;
 /// Heights above the tip the tool may come down to by rapid, lowest first (mm).
 const HOVER: [f64; 8] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 10.0];
 
-/// The ball is this much wider where a rapid is tested (mm).
+/// The ball is this much wider where a rapid is tested, and the way in stops rapiding this far
+/// over where it starts, unless the lead-in says otherwise (mm).
 pub(super) const RAPID_MARGIN: f64 = 0.5;
+
+/// The comments the flowline puts round its fillet pencil passes, to tell them from the others:
+/// they come out of the path here ([`keep_shank_clear_with`]), as they were never in it.
+pub const PENCIL_ON: &str = "marcam:fillet-pencil";
+/// See [`PENCIL_ON`].
+pub const PENCIL_OFF: &str = "marcam:fillet-pencil-end";
+
+/// The lead-in of a way in (mm): how far over where the pass comes onto the stock the rapid
+/// stops and the feed begins, and how much wider than the ball a rapid down to it is tested (the
+/// simulations that judge it have cells and stamps of their own). The pencil passes' own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeadIn {
+    pub general: f64,
+    pub pencil: f64,
+}
+
+impl Default for LeadIn {
+    /// As it was before it was a parameter: 0.5 mm everywhere.
+    fn default() -> Self {
+        LeadIn {
+            general: RAPID_MARGIN,
+            pencil: RAPID_MARGIN,
+        }
+    }
+}
 
 /// What the pass left out.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -197,8 +223,8 @@ impl Ctx<'_> {
 /// left), and the path is tested for them whether or not a move is left out for the shank.
 ///
 /// The way in comes down over the move's start from `safe_r` by rapid to the lowest height
-/// (of `HOVER`, above the start) where the rapid, with the ball [`RAPID_MARGIN`] wider (the
-/// simulations that judge it have cells and stamps of their own), takes no stock and the shank
+/// (the lead-in, then `HOVER`, above the start) where the rapid, with the ball the lead-in wider
+/// (see [`LeadIn`]), takes no stock and the shank
 /// and holder are clear, and from there at `plunge_feed`: the ball cutting on the way down is as
 /// the passes' own entries do it, the shank and holder clear all the way.
 #[allow(clippy::too_many_arguments)]
@@ -214,6 +240,90 @@ pub fn keep_shank_clear(
     plunge_feed: f64,
     mk: &dyn Fn(Vec<Move>) -> Toolpath,
 ) -> (Vec<Move>, Reach) {
+    keep_shank_clear_with(
+        moves,
+        start,
+        stock,
+        bar,
+        tool,
+        cutter,
+        body,
+        safe_r,
+        plunge_feed,
+        LeadIn::default(),
+        mk,
+    )
+}
+
+/// [`keep_shank_clear`] with the lead-ins of the ways in (see [`LeadIn`]); the pencil passes'
+/// are those between the [`PENCIL_ON`] and [`PENCIL_OFF`] comments, which are taken out.
+#[allow(clippy::too_many_arguments)]
+pub fn keep_shank_clear_with(
+    moves: &[Move],
+    start: Option<(f64, f64, f64)>,
+    stock: &mut RadialMap,
+    bar: (f64, f64, f64),
+    tool: u32,
+    cutter: &Cutter,
+    body: &ToolBody,
+    safe_r: f64,
+    plunge_feed: f64,
+    lead: LeadIn,
+    mk: &dyn Fn(Vec<Move>) -> Toolpath,
+) -> (Vec<Move>, Reach) {
+    let (mut out, rep) = clear_inner(
+        moves,
+        start,
+        stock,
+        bar,
+        tool,
+        cutter,
+        body,
+        safe_r,
+        plunge_feed,
+        lead,
+        mk,
+    );
+    out.retain(|m| !is_marker(m));
+    (out, rep)
+}
+
+/// Whether `m` is one of the comments that mark the pencil passes.
+pub fn is_marker(m: &Move) -> bool {
+    matches!(m, Move::Comment { text } if text == PENCIL_ON || text == PENCIL_OFF)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clear_inner(
+    moves: &[Move],
+    start: Option<(f64, f64, f64)>,
+    stock: &mut RadialMap,
+    bar: (f64, f64, f64),
+    tool: u32,
+    cutter: &Cutter,
+    body: &ToolBody,
+    safe_r: f64,
+    plunge_feed: f64,
+    lead: LeadIn,
+    mk: &dyn Fn(Vec<Move>) -> Toolpath,
+) -> (Vec<Move>, Reach) {
+    // (which moves are a pencil pass's)
+    let mut on = false;
+    let pencil: Vec<bool> = moves
+        .iter()
+        .map(|m| {
+            if let Move::Comment { text } = m {
+                if text == PENCIL_ON {
+                    on = true;
+                } else if text == PENCIL_OFF {
+                    on = false;
+                }
+            }
+            on
+        })
+        .collect();
+    debug_assert!(!on, "a fillet pencil comment is left open");
+    let lead_of = |k: usize| if pencil[k] { lead.pencil } else { lead.general };
     let pose = moves.iter().any(|m| matches!(m, Move::Pose { .. }));
     let cx = Ctx {
         tool,
@@ -226,7 +336,7 @@ pub fn keep_shank_clear(
     let at = start.map(|(x, r, a)| Pos { t: [x, 0.0, r], a });
     let mut rep = Reach::default();
     // (the whole path as segments, once: the moves that make one, by index)
-    let lead = 1 + usize::from(at.is_some());
+    let skip = 1 + usize::from(at.is_some());
     let mut all = vec![Move::ToolChange { tool, rpm: 0 }];
     if let Some(p) = at {
         all.push(go(pose, p, None));
@@ -235,7 +345,7 @@ pub fn keep_shank_clear(
     let segs = sim::segments(std::slice::from_ref(&mk(all)));
     let mut seg_of: Vec<Option<usize>> = vec![None; moves.len()];
     for (si, s) in segs.iter().enumerate() {
-        if let Some(k) = s.move_index.checked_sub(lead).filter(|&k| k < moves.len()) {
+        if let Some(k) = s.move_index.checked_sub(skip).filter(|&k| k < moves.len()) {
             seg_of[k] = Some(si);
         }
     }
@@ -294,7 +404,8 @@ pub fn keep_shank_clear(
     // (the rapid's test, on a copy of the stock kept in step with it by the columns the test
     // touches)
     let mut scratch = stock.clone();
-    let fat = widened(cutter, RAPID_MARGIN);
+    let fats = (widened(cutter, lead.general), widened(cutter, lead.pencil));
+    let fat_of = |k: usize| if pencil[k] { &fats.1 } else { &fats.0 };
     let mut out: Vec<Move> = Vec::with_capacity(moves.len() + 64);
     // (where the tool stands as the path made so far has it)
     let mut actual = at;
@@ -388,9 +499,9 @@ pub fn keep_shank_clear(
                 let goal = if straight_down { to } else { p };
                 if !enter(
                     &cx,
-                    (stock, &mut scratch, &fat),
+                    (stock, &mut scratch, fat_of(k)),
                     (bar, body, safe_r),
-                    goal,
+                    (goal, lead_of(k)),
                     (&mut out, &mut actual, &mut rep),
                 ) {
                     rep.no_way_in += 1;
@@ -436,7 +547,7 @@ pub fn keep_shank_clear(
         // left out, and the cut after it comes in the way a cut after moves left out does)
         if seg
             .as_ref()
-            .is_some_and(|s| grazes(&mut scratch, stock, s, &fat))
+            .is_some_and(|s| grazes(&mut scratch, stock, s, fat_of(k)))
         {
             rep.changed = true;
             lift(&cx, stock, &mut out, &mut actual, up);
@@ -611,7 +722,7 @@ pub(super) fn enter(
     cx: &Ctx<'_>,
     (stock, scratch, fat): (&mut RadialMap, &mut RadialMap, &Cutter),
     (bar, body, safe_r): ((f64, f64, f64), &ToolBody, f64),
-    goal: Pos,
+    (goal, lead): (Pos, f64),
     (out, actual, rep): (&mut Vec<Move>, &mut Option<Pos>, &mut Reach),
 ) -> bool {
     let up = |p: Pos| Pos {
@@ -628,7 +739,10 @@ pub(super) fn enter(
     // (the heights below the top, and the top itself, with no rapid: the lowest clear one;
     // the hovers over the start, and one just over the stock inside the wide ball's footprint
     // there, which the ball is clear of from there up)
-    let mut hovers: Vec<f64> = HOVER.iter().map(|h| goal.t[2] + h).collect();
+    let mut hovers: Vec<f64> = std::iter::once(lead)
+        .chain(HOVER.iter().copied().filter(|&h| h > lead + 1e-9))
+        .map(|h| goal.t[2] + h)
+        .collect();
     hovers.push(stock_top(stock, goal, fat.radius()) + 0.25);
     hovers.retain(|&z| z > goal.t[2] + 1e-6 && z < top.t[2] - 1e-6);
     hovers.sort_by(f64::total_cmp);

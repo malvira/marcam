@@ -166,7 +166,7 @@ pub fn link_pieces(
                 &cx,
                 (stock, &mut scratch, &fat),
                 (bar, body, safe_r),
-                goal,
+                (goal, RAPID_MARGIN),
                 (&mut out, &mut actual, &mut r),
             ) {
                 rep.ways_in += 1;
