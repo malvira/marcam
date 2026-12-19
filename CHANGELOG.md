@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed: a job planned on another machine does not reuse the first machine's plan (2026-12-19)
+
+- The plan cache's keys did not cover the machine, so a project switched from the Z1 to a Carvera (or any other
+  machine) took back operations planned for the first one, tuned to its rates (the rotary adaptive finish's links
+  are, since the fix above). The job's machine is now in the key shared by every operation's. A test plans one job
+  on two machines with one cache (`plan_cache_machine.rs`).
+
 ### Fixed: rotary adaptive finish links its passes low where A's slow rapid cost more (2026-12-19)
 
 - On Mar's impeller the rotary adaptive finish spent 10 of its 72 minutes on rapids (19 m): between two passes the

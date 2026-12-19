@@ -1898,6 +1898,9 @@ pub(crate) fn job_key(job: &Job, mesh: Option<&Mesh>) -> u64 {
         &job.part.mesh,
         // (K8: the setup's tabs, which its cut-outs leave)
         &job.tabs,
+        // (the machine: its rates and limits shape what is planned, as the adaptive finish's
+        // links, timed at the A axis's rapid rate)
+        &job.machine,
     ))
     .unwrap_or_default();
     // (the stock carried from the setup before)
