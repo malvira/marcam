@@ -812,6 +812,12 @@ impl<'a> SideClear<'a> {
     /// Whether the ball with its tip at (`x`, `y`, `z`) (machine, the tool along +Z), the
     /// part turned to `a`, is [`SIDE_CLEAR`] clear of every unpicked face against its side.
     pub(crate) fn clear(&self, x: f64, y: f64, z: f64, a: f64) -> bool {
+        self.blocker(x, y, z, a).is_none()
+    }
+
+    /// The nearest point (the part's frame) of an unpicked face against the ball's side, if
+    /// [`SideClear::clear`] is not.
+    pub(crate) fn blocker(&self, x: f64, y: f64, z: f64, a: f64) -> Option<[f64; 3]> {
         let (s, c) = a.to_radians().dsin_cos();
         let zc = z + self.ball;
         let centre = [x, c * y + s * zc, c * zc - s * y];
@@ -831,9 +837,10 @@ impl<'a> SideClear<'a> {
                         .nearest_within(q, 1e-3)
                         .is_some_and(|p| p.0 < 1e-5)
                 };
-                up <= SIDE_UP * self.ball || (self.out != 0.0 && !facing && at_picks())
+                let clear = up <= SIDE_UP * self.ball || (self.out != 0.0 && !facing && at_picks());
+                (!clear).then_some(q)
             }
-            _ => true,
+            _ => None,
         }
     }
 }

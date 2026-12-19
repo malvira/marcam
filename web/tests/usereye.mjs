@@ -4967,6 +4967,39 @@ try {
     check("it cuts nothing (no feed move: no wall of the picks to follow) and says why", r.feeds === 0 && r.said > 0, JSON.stringify(r));
     await clean("rotary wall keeps off unpicked walls");
   }
+  // A rotary parallel finishing with only op_sculpt's revolved band picked
+  // (tests/fixtures/picks_strict/sculpt_parallel.marcam: setup 2's op6 alone, X -19 to -10): its
+  // passes stay clear of the shoulder beyond the band. Until 2026-12-18 414 of its feed moves were
+  // at X -10, the band's end, the ball's side against the shoulder there (9 poses 2.65 mm onto
+  // it); now 64, and the end ring is cut held off the wall, just short of X -10.02 (157 feed moves
+  // between X -10.15 and -10.02, 20 before)
+  if (want("rotary parallel stays on the picks")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "picks_strict", "sculpt_parallel.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("/picks_strict_sculpt_parallel/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+    await settled();
+    await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+    const r = await read(`(() => {
+      const res = window.__marcam.state.result;
+      const g = (res?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10));
+      let mode = 0, feeds = 0, atEnd = 0, held = 0;
+      for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0].split(';')[0].toUpperCase(); const gm = /G0*([0-3])(?![0-9])/.exec(c); if (gm) mode = +gm[1]; if (mode === 0) continue; const m = /X(-?[0-9.]+)/.exec(c); if (m) { feeds++; if (+m[1] >= -10.02) atEnd++; else if (+m[1] > -10.15) held++; } }
+      const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_parallel');
+      const e = document.getElementById('error');
+      return { error: e && e.offsetParent ? e.textContent.slice(0, 160) : '', programs: res?.programs?.length || 0, feeds, atEnd, held, picked: (op?.geometry || []).flatMap((g) => g.ids || []) };
+    })()`);
+    await shot("rotary_parallel_band_picked");
+    check("op_sculpt's rotary parallel with only the revolved band picked: planned, the band alone picked", r.programs > 0 && !r.error && r.picked.length === 1 && r.picked[0] === "f47eb9e68", JSON.stringify(r));
+    check("its passes cut the band (over 3000 feed moves) and few at X -10, where the ball's side met the shoulder (64 now, 414 before)", r.feeds > 3000 && r.atEnd <= 150, JSON.stringify(r));
+    check("the end ring is still cut, held off the wall just short of it (over 100 feed moves between X -10.15 and -10.02: 157 now, 20 before)", r.held > 100, JSON.stringify(r));
+    await clean("rotary parallel stays on the picks");
+  }
   if (want("planning in step across the workers")) {
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
     const file = join(local, "impeller-adaptive-finish.marcam");

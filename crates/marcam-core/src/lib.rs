@@ -3292,6 +3292,23 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                     Some(index_cache::rotary(&sub, c, 0.0))
                 };
+                // (the rest of the part beside the picks: the ball's side kept clear of it)
+                let beside_meshes = if o.faces.is_empty() || strategy::side_ball(c).is_none() {
+                    None
+                } else {
+                    Some(
+                        faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
+                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+                    )
+                };
+                // (the part's winding, for the ball's side: see SideClear)
+                let beside = beside_meshes
+                    .as_ref()
+                    .map(|(picked, beside)| strategy::Beside {
+                        beside,
+                        picked,
+                        out: left3d::check_mesh(mesh).faces_out(),
+                    });
                 // (survey item 2) which triangles are picked: for on_faces_by = "contact"
                 let picked = if o.faces.is_empty() || o.on_faces_by != "contact" {
                     None
@@ -3329,6 +3346,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     &dc,
                     sel.as_deref(),
                     picked.as_deref(),
+                    beside.as_ref(),
                     mesh.max_radius(),
                     safe_r,
                     o,

@@ -40,6 +40,7 @@ pub use parting::{
     NECK_MIN as PARTING_NECK_MIN, PLUNGE_MAX as PARTING_PLUNGE_MAX,
 };
 pub use rotary_deburr::{deburr_edges, rotary_deburr};
+pub(crate) use rotary_finish::side_ball;
 pub use rotary_finish::{rotary_finish, rotary_finish_on, rotary_finish_picked};
 pub use rotary_flank::{rotary_flank, FlankReport};
 pub use rotary_flowline::{rotary_flowline, rotary_flowline_sides, Beside};

@@ -53,6 +53,9 @@ sh scripts/check.sh --fast
   same part wound inside out and wound both ways; until 2026-12-17 the passes rolled past the picks' edge: 101 of 6916
   poses off-pick, 9 with both sides; and each fails if the last pass beside a blade's root is
   dropped, not held off the wall),
+  and a rotary parallel on a picked band staying on it (`rotary_parallel_strict.rs`, 14-25 s: on op_sculpt's setup 2, the rings at the band's ends held off
+  the shoulders beside it and still cut; until 2026-12-18, 9 of 9033 poses on the shoulder beyond
+  it, 2.65 mm onto it),
   and a rotary wall on picked faces staying on them (`rotary_wall_strict.rs`, about 35 s: on the
   impeller, the hub alone upright over the axis plans nothing and warns, and off the axis and
   facing the walls cuts its floor; a blade's side with the hub, over the axis and facing the
@@ -1120,6 +1123,14 @@ usereye's "rotary wall keeps off unpicked walls" opens `tests/fixtures/picks_str
 (its rotary wall finishing, upright over the axis, with only the hub picked): planned, no feed move,
 and the warning that the picks have no wall in its X range (until 2026-12-18 all its 1640 poses on
 the part were on the unpicked blade walls).
+
+A rotary parallel on a picked band stays on it (2026-12-18): usereye's "rotary parallel stays on the
+picks" opens `tests/fixtures/picks_strict/sculpt_parallel.marcam` (op_sculpt's setup 2 op6 alone: a
+rotary parallel over X -19 to -10 with only its revolved band picked) and reads the G-code: planned,
+only the band picked, and few feed moves at X -10 (the shoulder's end of the range, where the ball's
+side stood against the shoulder): 64 now, 414 until 2026-12-18 (the pass ended and plunged there with
+the ball against the wall); and over 100 between X -10.15 and -10.02 (157 now, 20 before: the end
+ring is cut, held off the wall, not dropped).
 
 Rotary wall finishing with the tool off the axis (a Y offset, or facing the walls) is given the finishing
 budget too (2026-12-12: on the full-size test impeller a picked blade side leaning over its floor is

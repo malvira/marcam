@@ -131,6 +131,17 @@ pub(crate) fn on_faces_only(full: f64, selected: f64, beside: f64, none: f64) ->
     on_faces(full, selected, none) && beside < full - 1e-6
 }
 
+/// The radius of the ball that stands against a wall beside the picks, for the tools whose tip
+/// is one (a ball: its radius; a tapered ball: its tip's, `Cutter::radius` is the shank's).
+/// A flat or a bull nose has no ball, and keeps its old test (`SideClear` is a ball's).
+pub(crate) fn side_ball(c: crate::dropcutter::Cutter) -> Option<f64> {
+    match c {
+        crate::dropcutter::Cutter::Ball { radius } => Some(radius),
+        crate::dropcutter::Cutter::TaperedBall { tip_radius, .. } => Some(tip_radius),
+        _ => None,
+    }
+}
+
 /// The point next to the boundary between `p` and `q` (one inside, one out), on the inside,
 /// to within about 1 um of travel (`len` is the travel from `p` to `q`).
 pub(crate) fn boundary<P: Copy>(
@@ -164,18 +175,25 @@ pub fn rotary_finish_on(
     safe_r: f64,
     op: &RotaryFinish,
 ) -> Result<f64, String> {
-    rotary_finish_picked(b, dc, sel, None, r_max, safe_r, op)
+    rotary_finish_picked(b, dc, sel, None, None, r_max, safe_r, op)
 }
 
 /// (survey item 2) [`rotary_finish_on`], with `picked` (each of the part's triangles, in the
 /// mesh's order: one of the picked faces'): with `on_faces_by = "contact"` the tool is on the faces
 /// where the triangle it rests on is picked, or the picked faces alone hold it within the
 /// tolerance, and the moves between two such points are tested along their length too.
+///
+/// `beside` (a ball's or tapered ball's, with picks): the rest of the part beside the picks. The
+/// ball is on them only where it also stands [`SideClear`] of it, so no pass ends, links or
+/// plunges with its side against an unpicked wall (Mar, 2026-12-17: "An operation should never
+/// overmachine into a region thats not picked"; op_sculpt's band, 2.65 mm onto the shoulder).
+#[allow(clippy::too_many_arguments)]
 pub fn rotary_finish_picked(
     b: &mut Builder,
     dc: &DropCutter,
     sel: Option<&DropCutter>,
     picked: Option<&[bool]>,
+    beside: Option<&super::rotary_flowline::Beside<'_>>,
     r_max: f64,
     safe_r: f64,
     op: &RotaryFinish,
@@ -203,17 +221,45 @@ pub fn rotary_finish_picked(
     };
     // face selection: cut only where the tool rests on the selected faces, lifting between
     let contact = picked.filter(|_| op.on_faces_by == "contact");
-    let inside = |x: f64, a: f64| {
-        sel.is_none_or(|s| match contact {
-            None => on_faces(dc.radius_at(x, a, -1.0), s.radius_at(x, a, -1.0), -1.0),
-            Some(on) => {
-                // (on them only: not where it rests on their edge as high as on the face
-                // beside, a ball rolling over the edge down a fillet; see on_faces_only)
-                let [mine, rest] = dc.drop_split(x, a, -1.0, on);
-                let _ = s;
-                mine > -1.0 && mine > rest + 1e-6
-            }
-        })
+    let walls = beside
+        .zip(side_ball(dc.cutter()))
+        .map(|(m, ball)| super::rotary_flowline::SideClear::new(m, ball));
+    // on the picks (the tool resting on them alone)
+    let on_picks = |s: &DropCutter, x: f64, a: f64| match contact {
+        None => on_faces(dc.radius_at(x, a, -1.0), s.radius_at(x, a, -1.0), -1.0),
+        Some(on) => {
+            // (on them only: not where it rests on their edge as high as on the face
+            // beside, a ball rolling over the edge down a fillet; see on_faces_only)
+            let [mine, rest] = dc.drop_split(x, a, -1.0, on);
+            mine > -1.0 && mine > rest + 1e-6
+        }
+    };
+    let wall = |x: f64, a: f64| {
+        walls
+            .as_ref()
+            .and_then(|w| w.blocker(x, 0.0, dc.radius_at(x, a, -1.0), a))
+    };
+    let clear = |x: f64, a: f64| wall(x, a).is_none();
+    let inside = |x: f64, a: f64| sel.is_none_or(|s| on_picks(s, x, a) && clear(x, a));
+    // (a point on the picks but with the ball's side against an unpicked wall (a shoulder one
+    // ball radius off an end of the X range, or the foot of a wall inside it): held off the
+    // wall by a hair, along X and away from it, where the pass still cuts what is up to the
+    // wall; lifted only if no such point is clear and on the picks)
+    let [xa, xb] = op.x_range;
+    let (xlo, xhi) = (xa.min(xb), xa.max(xb));
+    let held = |x: f64, a: f64| -> f64 {
+        let Some(s) = sel else {
+            return x;
+        };
+        let Some(q) = wall(x, a).filter(|_| on_picks(s, x, a)) else {
+            return x;
+        };
+        let away = if q[0] > x { -1.0 } else { 1.0 };
+        [0.025, 0.04, 0.07, 0.1]
+            .iter()
+            .flat_map(|d| [x + away * d, x - away * d])
+            .find(|&x2| x2 >= xlo && x2 <= xhi && on_picks(s, x2, a) && clear(x2, a))
+            .unwrap_or(x)
     };
     let lifted = std::cell::Cell::new(false);
     let last = std::cell::Cell::new(None::<(f64, f64)>);
@@ -226,6 +272,7 @@ pub fn rotary_finish_picked(
         |p: (f64, f64), q: (f64, f64), t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
     let in_p = |p: (f64, f64)| inside(p.0, p.1);
     let go = |b: &mut Builder, x: f64, a: f64| {
+        let x = held(x, a);
         if sel.is_none() {
             cut(b, x, a);
             return;

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Rotary parallel on picked faces: stay on them (2026-12-18)
+
+- A rotary parallel (or rotary finishing) on picked faces no longer reaches an unpicked face beside
+  them: on op_sculpt's revolved band, 9 of 9033 poses touched the shoulder beyond it, 2.65 mm onto it
+  at X -9 (a plunge at the band's end with the ball's side against the shoulder). It is 0 now. As the
+  flowline's, the ball (or a tapered ball's tip) is on the picks only where its side also stands clear
+  of the unpicked faces beside them; a point that would stand against a wall is held off it by a hair
+  along X where the pass still cuts what is up to the wall, and lifted only where no such point is
+  clear. A flat end mill or a bull nose is not checked, as there. The poses on the part: 8945 of 9242
+  (9033 of 9314 before; the band's end ring, 414 feed moves at X -10 on the picked band alone, is
+  cut held off the wall now: 64 at X -10, 157 just short of it, 20 before).
+  `rotary_parallel_strict.rs` (about 20 s, in `--fast`); usereye "rotary parallel stays on the
+  picks".
+
 ### Rotary wall on picked faces: stay on them (2026-12-18)
 
 - The rotary wall finishing on picked faces no longer cuts outside the picks. With only the
