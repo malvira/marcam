@@ -14643,16 +14643,23 @@ try {
       arrows[0] === marks[1] && arrows[1] === marks[0] && arrows[2] === marks[0] + 1, JSON.stringify({ arrows, marks }));
     // Space with the bar focused, the pointer off the view: plays; again: pauses
     const playing = () => read("!!window.__marcam.state.machining.playing");
+    // (the speed as the page starts with it, x10: the slider keeps what the sections before it left, and at
+    // x1000 the plate plays through in well under a second and stops at its end by itself, before p1 is read)
+    await read("(() => { const s = document.getElementById('simSpeed'); s.value = '1'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()");
+    const at = () => read("window.__marcam.machining.state.pos");
+    const pos0 = await at();
     await key(" ");
     await sleep(1200);
     const p1 = await playing();
+    const pos1 = await at();
     await key(" ");
     await sleep(500);
     const p2 = await playing();
-    // (what the playback was when it failed, for the next full run: full runs of b79392a and e4534b5 had p1 false, p2 true,
-    // passed on its own, with four sections at once, beside twenty busy loops, after its neighbours in the shard and with the speed at x1000)
+    const pos2 = await at();
+    await sleep(600);
+    const pos3 = await at();
     const state = await read("(() => { const m = window.__marcam.machining.state; return { session: !!m.session, expanded: m.expanded, open: m.open, busy: m.busy, swapping: m.swapping, playing: m.playing, pos: m.pos, segments: m.session?.segments, speed: document.getElementById('simSpeed')?.value, stock: !!m.stock, resim: window.__marcam.resimPending(), idle: window.__marcam.planIdle(), focus: document.activeElement?.id || document.activeElement?.tagName }; })()");
-    check("playback operation marks: Space plays and pauses with the pointer off the view (the bar focused)", p1 && !p2, JSON.stringify({ p1, p2, state }));
+    check("playback operation marks: Space plays and pauses with the pointer off the view (the bar focused)", p1 && !p2 && pos1 > pos0 && pos3 === pos2, JSON.stringify({ p1, p2, pos: [pos0, pos1, pos2, pos3], state }));
     const bad = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return e && vis(e) ? e.textContent.trim() : ''; })()`);
     check("playback operation marks: no red error", !bad, bad);
   }

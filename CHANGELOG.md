@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: usereye's playback Space check sets the speed first (2026-12-19)
+
+- "playback operation marks: Space plays and pauses with the pointer off the view" failed in some full runs (p1 false, p2 true, playing, speed "3") and never alone. The speed slider keeps what the sections before it left; at x1000 the plate's playback runs to its end in under a second and stops by itself, so the first Space had played and finished before it was read, and the second Space played it again from the start. Reproduced alone by setting the slider to x1000 first (playing true at 300 ms, false at 800 ms). Not an app fault: Space on the focused bar played and paused as it should at x10 (three runs, one beside three other sections). The check now sets the default speed, x10, before it presses Space; it also checks that the playhead moved while it played and stood still after the second Space, so a run to the end cannot pass as a pause.
+
 ### Test fix: usereye's dense-model check opens the Advanced fold when it is shut (2026-12-19)
 
 - "a dense model, typed in" failed in every full run since 12-17 (and alone) with the X range still "-30, 0" after "-12 0" was typed: the keys went to the page, not the field. The section opened the "Advanced: coordinates typed by hand" fold only when the field was not "visible", but `VISIBLE` accepts an ancestor under its point (clamped to the screen), so a field in a shut fold, its box below the screen, counted as visible and `where()` returned its off-screen centre: the fold stayed shut and the click landed on nothing. (What changed around 12-17 to expose it is not known: the clamp has been there since d8fa4b53.) It now asks the fold whether it is open, waits for it to open after the click, and the "moved, the stock changed" section does the same instead of forcing the fold open by script. The check's conditions are unchanged; no app change (the app typed and planned the range correctly: "-12, 0", planned, cuts on the screen, once the field was clicked).
