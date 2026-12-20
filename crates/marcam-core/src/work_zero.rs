@@ -50,6 +50,15 @@ pub enum WorkZero {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         label: String,
     },
+    /// A probe feature (a bore, pocket or boss machined into the stock by a probe-feature
+    /// operation `op`, in this setup or an earlier one): its centre's X and Y, Z left as the
+    /// setup's own. `at` is that centre in this setup's coordinates, filled in when the job is
+    /// made from the project (it follows the stock through the carries); not saved.
+    Feature {
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<[f64; 2]>,
+    },
 }
 
 impl WorkZero {
@@ -161,6 +170,15 @@ pub fn resolve(job: &Job, mesh: Option<&Mesh>) -> Result<Vec3, String> {
                 )
             }
         },
+        Some(WorkZero::Feature { at, .. }) => match at {
+            Some(a) => [a[0], a[1], 0.0],
+            None => {
+                return Err(
+                    "the work zero is on a probe feature, and none is in this setup or in a setup its stock comes from"
+                        .into(),
+                )
+            }
+        },
     };
     if axis {
         at[1] = 0.0;
@@ -211,6 +229,7 @@ pub fn words(zero: Option<&WorkZero>, axis: bool) -> String {
         Some(WorkZero::Part { at }) if axis => format!("part {}", end(at[0])),
         Some(WorkZero::Stock { at }) => format!("stock {}", box_words(*at)),
         Some(WorkZero::Part { at }) => format!("part {}", box_words(*at)),
+        Some(WorkZero::Feature { .. }) => "probe feature centre".into(),
         Some(WorkZero::Point { label, .. }) => {
             let l: String = label
                 .chars()
