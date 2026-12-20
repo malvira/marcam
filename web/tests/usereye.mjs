@@ -13842,10 +13842,11 @@ try {
     await click("#tree [data-act=stock]");
     await waitFor(() => read("!!document.querySelector('#stockPane #stPX')"), "the Stock's Position fields", 30000);
     check("stock transform: the Stock's pane has the Position fields and the Handles row (Size, Position)", await read("!!document.querySelector('#stockPane #stPY') && !!document.querySelector('#stockPane #stPZ') && [...document.querySelectorAll('#stockPane [data-shmode]')].map((b) => b.dataset.shmode).join() === 'size,move'"), "");
-    await click("#stockPane [data-shmode=move]");
+    // (Mar: "stock handles should allow you to translate the stock") the block's position arrows are
+    // there with its size handles, in the Size choice the pane opens on: no Handles click needed
     await sleep(800);
     const h = await read(`(() => { const sh = window.__marcam.stockHandles; const p = sh?.screenOf('stPX'); if (!p) return null; const v = window.__marcam.state.three; const g = sh.state.handles.find((x) => x.visible && x.userData.id === 'stPX'); const w = new v.THREE.Vector3(); g.getWorldPosition(w); const q = w.clone().add(new v.THREE.Vector3(10, 0, 0)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const s = [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; const d = [s[0] - p[0], s[1] - p[1]]; const n = Math.hypot(...d) || 1; return { p, d: [d[0] / n, d[1] / n], pxPerMm: n / 10, top: document.elementFromPoint(p[0], p[1])?.tagName, size: sh.state.handles.filter((x) => x.visible).map((x) => x.userData.id) }; })()`);
-    check("stock transform: the Position arrows in the view (X, Y, Z), the X one under the pointer", !!h && h.top === "CANVAS" && h.size.join() === "stPX,stPY,stPZ", JSON.stringify(h));
+    check("stock transform: with the size handles (Size chosen), the block's Position arrows are in the view too, the X one under the pointer", !!h && h.top === "CANVAS" && h.size.join() === "stX,stY,stZ,stPX,stPY,stPZ", JSON.stringify(h));
     if (h) {
       const field = () => read("+document.getElementById('stPX').value");
       const readout = () => read("document.getElementById('stockReadout')?.textContent || ''");
@@ -13890,6 +13891,9 @@ try {
       // (typed too: the field is a number to type, the stock follows)
       await read("clearInterval(window.__xfWatch); true");
     }
+    await click("#stockPane [data-shmode=move]");
+    await sleep(800);
+    check("stock transform: Handles > Position shows the position arrows alone", await read("window.__marcam.stockHandles.state.handles.filter((x) => x.visible).map((x) => x.userData.id).join() === 'stPX,stPY,stPZ'"), "");
     // (the Z arrow: the top; the field in step with it)
     const hz = await dir("stPZ");
     check("stock transform: the Z arrow is under the pointer too", !!hz && hz.top === "CANVAS", JSON.stringify(hz));

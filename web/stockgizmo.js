@@ -92,7 +92,9 @@ export function stockHandles({ state, $, modeOf = () => "size" }) {
     // (a bar's flats about its axis: the Turned field)
     if (mode === "turn") return field("stAngle") ? { box, mode, list: [{ kind: "turn", id: "stAngle", ax: "x", k: 1, label: "Turned", wrap: true, centred: true }] } : null;
     const vise = s.kind === "vise" || s.holding?.kind === "vise";
-    if (st.shape === "box") return { box, mode, list: [["stX", "x", 1, 2], ["stY", "y", 1, 2], ["stZ", "z", -1, 1]].filter(([id]) => field(id)).map(([id, ax, sign, k]) => ({ kind: "size", id, ax, sign, k })) };
+    // (Mar: "stock handles should allow you to translate the stock") a block's size handles and its
+    // position arrows together, no Handles row choice needed to move it
+    if (st.shape === "box") return { box, mode, list: [...[["stX", "x", 1, 2], ["stY", "y", 1, 2], ["stZ", "z", -1, 1]].filter(([id]) => field(id)).map(([id, ax, sign, k]) => ({ kind: "size", id, ax, sign, k })), ...mv([["stPX", "x", "X"], ["stPY", "y", "Y"], ["stPZ", "z", "Z"]]).list] };
     // (Mar: "are you going to add handles to vise stock?") a bar lying in a vise (as
     // project.js lyingBar has it): its far end (its length), the side of its section away from
     // where it sits (its low Y side at 0, its top at Z0), each moving alone
@@ -193,7 +195,8 @@ export function stockHandles({ state, $, modeOf = () => "size" }) {
     const v = state.three, T = v.THREE;
     const root = new T.Group();
     root.name = "stockHandles";
-    g.handles = ["x", "y", "z"].map((ax) => {
+    // (six arrows: a size's three, then a move's three, shown together on a block)
+    g.handles = ["x", "y", "z", "x", "y", "z"].map((ax) => {
       const h = handle(COLOR[ax], new T.Vector3(ax === "x" ? 1 : 0, ax === "y" ? 1 : 0, ax === "z" ? 1 : 0));
       root.add(h);
       return h;
@@ -312,7 +315,7 @@ export function stockHandles({ state, $, modeOf = () => "size" }) {
         r.visible = true;
         continue;
       }
-      const h = g.handles[i];
+      const h = g.handles[i + (it.kind === "move" ? 3 : 0)];
       const p = [...mid];
       if (it.kind === "size") p[i] = it.sign > 0 ? max.getComponent(i) : min.getComponent(i);
       h.position.set(...p);

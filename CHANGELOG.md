@@ -31,6 +31,13 @@
   beside a rib does not read the rib's height either, and neither does a flat shelf at the top of a step
   or a floor between two ribs. Ordinary scallops and steps to rest material read as before.
 
+### Stock: a block's position arrows with its size handles (Mar, 2026-12-19)
+
+- Changed: a block's Position arrows are drawn with its size handles whenever the Stock is
+  selected, so it can be moved without choosing Handles > Position first (Mar: "stock handles
+  should allow you to translate the stock"). Handles > Position still shows the arrows alone.
+  Same snaps (0.1 mm, Shift 0.01 mm).
+
 ### Fixed: a job planned on another machine does not reuse the first machine's plan (2026-12-19)
 
 - The plan cache's keys did not cover the machine, so a project switched from the Z1 to a Carvera (or any other
