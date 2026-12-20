@@ -14201,6 +14201,60 @@ try {
     }
     await clean("probe features");
   }
+  // ---------------------------------------------------------------- probe features on the 4th axis
+  // (Mar: "build the 4th axis probe pocket": indexed, X and A zero) tests/fixtures/probe_feature/probe_bar: a hole
+  // indexed to A 60 on a 25 mm bar. Its centre handle rides on the bar: dragged with the mouse its X follows in
+  // 0.1 mm steps and its A angle in whole degrees, one edit on release; and the bar turned end for end, the second
+  // setup's Work zero lists the hole with its angle, X0 on it (X -40) and A0 at A 120.
+  if (want("probe features on the bar")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "probe_feature", "probe_bar.marcam.toml");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=probe1]') && document.body.dataset.state !== 'busy'"), "the bar project opened", 120000 * SLACK);
+    await settled();
+    const opCss = "#tree .tree-op[data-op=probe1] .tree-label";
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the probe feature's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await sleep(800);
+    const at = () => read("(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((x) => x.id === 'probe1'); return { x: o.x, a: o.index_a ?? 0 }; })()");
+    const was = await at();
+    const h = await read("(() => { const p = window.__marcam.probeHandles?.screenOf('centre'); return p ? { p, top: document.elementFromPoint(p[0], p[1])?.tagName } : null; })()");
+    check("probe features on the bar: the feature selected, its centre handle on the bar in the view", !!h && h.top === "CANVAS" && was.a === 60, JSON.stringify({ h, was }));
+    if (h) {
+      await read("(() => { const j = document.getElementById('job'); const seen = window.__barSeen = []; const g = () => { try { return JSON.stringify(JSON.parse(j.value).setups[0].operations.find((x) => x.id === 'probe1')); } catch { return null; } }; let last = g(); clearInterval(window.__barWatch); window.__barWatch = setInterval(() => { const v = g(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()");
+      const [px, py] = h.p;
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      const seen = [];
+      for (let i = 1; i <= 16; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px + 3 * i, y: py - 1.5 * i, button: "left", buttons: 1 });
+        seen.push(await read("[+document.getElementById('opForm').elements.x.value, +document.getElementById('opForm').elements.index_a.value]"));
+      }
+      await sleep(300);
+      const mid = await read("(() => ({ edits: window.__barSeen.length, ro: document.getElementById('probeReadout')?.textContent || '' }))()");
+      await shot("probe_feature_bar_drag");
+      const last = seen[15];
+      check("probe features on the bar: dragged, X follows in 0.1 mm steps and A in whole degrees, the readout says so, nothing applied yet",
+        seen.every(([x, a]) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6 && Number.isInteger(a)) && (last[0] !== was.x || last[1] !== was.a) && mid.edits === 0 && /X .* A /.test(mid.ro), JSON.stringify({ was, last, ...mid }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: px + 48, y: py - 24, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = await read("(() => ({ edits: window.__barSeen.length, o: JSON.parse(document.getElementById('job').value).setups[0].operations.find((x) => x.id === 'probe1') }))()");
+      check("probe features on the bar: let go, the hole takes the X and angle shown, once", after.edits === 1 && Math.abs(after.o.x - last[0]) < 1e-6 && Math.abs((after.o.index_a ?? 0) - last[1]) < 1e-6, JSON.stringify({ after, shown: last }));
+      await read("(() => { clearInterval(window.__barWatch); return true; })()");
+    }
+    // (the bar turned end for end: the hole where it is now, in the Work zero's list)
+    await click("#tree [data-setup=bar2] .tree-label");
+    await waitFor(() => read("!!document.getElementById('wcsZero')"), "the Work zero field", 30000 * SLACK).catch(() => {});
+    const sel = await read("(() => { const z = document.getElementById('wcsZero'); return z ? [...z.options].map((o) => o.textContent) : null; })()");
+    check("probe features on the bar: the second setup's Work zero lists the hole, with its angle", !!sel && sel.some((x) => /probe .*\bA -?\d/i.test(x)), JSON.stringify(sel));
+    await clean("probe features on the bar");
+  }
   // ---------------------------------------------------------------- facing after a deeper cut
   // (Mar: "it doesn't seem like 3axis facing or pocket takes previous cuts into consideration and
   // recuts them") tests/fixtures/rest_facing: a pocket clears [8, 8, 32, 32] to -5, then the
