@@ -210,6 +210,8 @@ export function stockHandles({ state, $, modeOf = () => "size" }) {
       o.renderOrder = 890;
       o.userData.guide = true;
     });
+    // (one of the view's groups, as every other thing drawn in it)
+    v.groups.stockHandles = root;
     v.scene.add(root);
     g.root = root;
     g.readout = document.createElement("div");

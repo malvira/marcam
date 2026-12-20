@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Stock handles are one of the view's groups (2026-12-20)
+
+- Fixed: the stock's handles (since ea946762) were never one of the view's groups; since 68884e9f they also show on file and carried stock, where the viewer monkey met them, so its audit (and the full CI e2e) failed with "objects drawn outside the view groups". They are now `groups.stockHandles`, as the parting and range handles are. No change to what is drawn.
+
 ### Test fix: the golden lead-in plans are compared by fingerprint, not an exact hash (2026-12-20)
 
 - Test fix: `op_impeller_default_lead_in_plans_are_those_of_before_the_setting` compared exact FNV hashes of the G-code, made on Windows, and failed on Linux CI. The post prints coordinates to 0.001 and F as an integer, so another platform can print a value on a rounding edge one unit apart. It now compares each plan's time (within 0.1 s), line and move counts (exact for the first plan, within 2 for the other two), and for each address letter the sum of |value|, and for X, Y, Z and A the travel, each within 5% of the letter's words differing by one printed unit. The goldens are those of origin/main da946a20, before the lead-in setting; the current code gives the same.
