@@ -595,7 +595,8 @@ try {
   // the types offered for this (rotary) setup: the 3-axis ones need a vise setup
   const typesAll = (await addTypes()).join(",");
   const allKinds = await js("window.__marcam.state.tree.types.map(t => t.kind).join(',')");
-  check("a rotary setup offers every operation type (3-axis ones indexed)", String(allKinds).split(",").length === 29 && String(typesAll).split(",").length === 29, `${typesAll}`);
+  // (this example has no setup kind: it gets the any-operation rule, every type, the 3-axis ones indexed)
+  check("a setup of no kind offers every operation type (3-axis ones indexed)", String(allKinds).split(",").length > 0 && [...String(allKinds).split(",")].sort().join() === [...String(typesAll).split(",")].sort().join(), `${typesAll}`);
   const filled = [];
   const took = [];
   let autoSeen = null;
@@ -648,7 +649,7 @@ try {
     }
     took.push(`${kind} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   }
-  check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === 29 && asked.join() === "rotary_adaptive_finish" && askedFor.join() === "ball" && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}; the library opened for ${asked.join()}: ${[...new Set(askedFor)].join()}`);
+  check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === String(allKinds).split(",").length && asked.join() === "rotary_adaptive_finish" && askedFor.join() === "ball" && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}; the library opened for ${asked.join()}: ${[...new Set(askedFor)].join()}`);
   check("rotary roughing's max bite: marked auto, empty and folded under More in a new form (worked out when planned)", !!autoSeen && autoSeen.there && autoSeen.empty && autoSeen.folded && autoSeen.auto, JSON.stringify(autoSeen));
   // changing the tool refreshes defaults the user hasn't edited
   await js("document.getElementById('treeAddType').value = 'rotary_finish'; document.getElementById('treeAdd').click(); true");
@@ -784,7 +785,7 @@ try {
   await settle();
   const plateMachine = await js("document.getElementById('machine').value");
   const plateTypes = (await addTypes()).join(",");
-  check("vise setup: the setup's machine and only 3-axis operation types", plateMachine === "makera-carvera-4axis" && plateTypes === "face,pocket,drill,chamfer,thread_mill,bore,contour,outline,trace,raster3d,waterline,adaptive_finish,rough3d,engrave,vcarve,custom", `${plateMachine}; ${plateTypes}`);
+  check("vise setup: the setup's machine and only 3-axis operation types", plateMachine === "makera-carvera-4axis" && plateTypes === "face,pocket,drill,chamfer,thread_mill,bore,probe_feature,contour,outline,trace,raster3d,waterline,adaptive_finish,rough3d,engrave,vcarve,custom", `${plateMachine}; ${plateTypes}`);
   const plateOps = await js("document.querySelectorAll('#tree .tree-op').length");
   await js("document.getElementById('treeAddType').value = 'drill'; document.getElementById('treeAdd').click(); true");
   await waitFor(() => js(`${SEL}?.type === 'drill' && !!document.getElementById('opForm')`), "the drill form", 60000);
@@ -1767,8 +1768,9 @@ try {
     await shot("17e_indexed_side_face");
     // every operation type offers picking (but Outline: the part's walls at every level, nothing
     // picked, as Kiri:Moto's; the engine's pickables test leaves it out too)
-    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom' && t.kind !== 'outline').map((t) => t.kind)");
-    check("every operation type takes picks (but a custom toolpath and Outline)", types.length === 0, types.join(", "));
+    // (probe_feature: placed by hand with handles, no picks: docs/probe-features.md)
+    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom' && t.kind !== 'outline' && t.kind !== 'probe_feature').map((t) => t.kind)");
+    check("every operation type takes picks (but a custom toolpath, Outline and a probe feature)", types.length === 0, types.join(", "));
   }
 
   // 8n. (Mar) removing every operation keeps the model: part and stock come from the project,
@@ -3047,9 +3049,26 @@ try {
           // (documented: regions are the Geometry list, "picked" ones are set by picking; one of rotary finishing's two stepovers;
           // no index on a vise)
           if (p.kind === "regions" || p.kind === "picked" || /^stepover_(deg|mm)$/.test(p.name) || p.name === "index_a") continue;
+          // (rotary parallel's Ring spacing: shown with the Circular style only, as the form does)
+          if (p.name === "ring_spacing") continue;
           // (the finish slider: for a ball or a tapered ball only, the tool as the form has it)
           if (p.slider && p.auto && !["ball", "tapered_ball"].includes(toolKind(sel()?.tool))) continue;
           if (!f?.elements[p.name]) out.push(kind + "." + p.name);
+        }
+        // (rotary parallel's Ring spacing: shown with the Circular style only, the default is Spiral)
+        if (kind === "rotary_parallel") {
+          const setStyle = async (v) => {
+            const pe = document.getElementById('opForm').elements.pattern;
+            pe.value = v; pe.dispatchEvent(new Event('change', { bubbles: true }));
+            for (let i = 0; i < 100 && document.getElementById('opForm').elements.pattern?.value !== v; i++) await new Promise((r) => setTimeout(r, 50));
+            await new Promise((r) => setTimeout(r, 400));
+          };
+          const shown = () => !!document.getElementById('opForm').elements.ring_spacing;
+          if (shown()) out.push("rotary_parallel.ring_spacing shown by default");
+          await setStyle("circular");
+          if (!shown()) out.push("rotary_parallel.ring_spacing (Circular)");
+          await setStyle("line");
+          if (shown()) out.push("rotary_parallel.ring_spacing (Line: still shown)");
         }
         // (in the project at once: deleted again)
         const id = t.selected;

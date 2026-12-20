@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Test fix: e2e knows probe_feature and rotary parallel's Ring spacing (2026-12-20)
+
+- The PC full run on 85031dc6 failed five e2e checks, all out-of-date expectations (the app is as designed):
+  the registry has 30 operation types now, `probe_feature` among them (the any-operation (no setup kind) and vise lists, the form fills
+  and applies); it takes no picks (placed by hand with handles, docs/probe-features.md), so it joins Outline
+  and Custom in the picks exceptions; the counts come from the registry; and the "every parameter shown" check sets
+  Style to Circular (Ring spacing shown) and Line (gone), as the form shows it (ec34690b; the default is Spiral).
+
 ### Test fix: usereye's "visible" means rendered and on the screen (2026-12-20)
 
 - A code review found that `VISIBLE` (behind `where()` and `click()`) pulled the sample point back onto the
