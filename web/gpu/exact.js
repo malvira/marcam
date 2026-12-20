@@ -1602,9 +1602,18 @@ const MIN_ROWS = 16;
  *  draw is 0.18 s and about a fifth of its rays stop, at 80,000 0.5 s and 2%: the resumed rays'
  *  draws, one a round over all of them, are the quicker way to the end. */
 export const WORK_MAX = 20000;
-/** The resumed rays' first round: this many passes over their tiles (resumePasses), each ray
- *  WORK_MAX of work a pass, each tile a draw of its own. */
-const RESUME_START = 4;
+/** What one resumed tile's draw is taken to cost before one has been timed (ms). */
+const RESUME_DRAW_MS = 15;
+/** A batch of resumed draws is sized to take about this long on the GPU (ms): tiles at one pass each
+ *  while more are live than fit, else passes over them. It was 250 to 500 ms, and after a turn the
+ *  frames took 0.4 to 1.0 s (2560x1440, RTX 5080); the last few rays take the same passes in more,
+ *  shorter batches. */
+const RESUME_MS = 40;
+/** The most work one resumed ray does in a draw (exWorkMax; WORK_MAX for a cast's): a tile's draw of the
+ *  rays still going took up to 100 ms at 2126 x 1180 (the knob, RTX 5080) at 20,000 each, whatever
+ *  the batch: at 2,000 each batch of draws is short, a ray's march goes on over more passes (each
+ *  from where the last stopped it: the same march, the same picture). */
+const RESUME_WORK = 2000;
 /** The most pixels one draw of the sharp picture's programs covers: a tile's (128 x 128). Each ray
  *  in it does WORK_MAX of work at most, so no draw is longer than the longest tile, at any size of
  *  the view (a draw past the driver's 2 s resets the GPU: Mar's PC reset twice, 2026-12-11/12, the
@@ -2329,14 +2338,15 @@ void main() {
       // (the rays resumed, tiles of their own: as many a tick as took that long; a look for which
       // tiles have them says nothing of either)
       if (jb.lastKind === "resume") {
-        // (the rays resumed: how many passes over their tiles a round makes by how long the last
-        // round's batch took on the GPU's clock. Each pass a draw a tile, each ray WORK_MAX at most
-        // in it: no draw longer than a tile's. The last rays are few, a pass over them far quicker
-        // than over tiles full: up to 16 passes, doubled under a quarter of a second, halved over
-        // half a second; each round costs a tick or two besides, so fewer and longer rounds end
-        // sooner)
-        const g = this.gpuMs ?? ms;
-        this.resumePasses = g > 500 ? Math.max(1, this.resumePasses >> 1) : g < 250 ? Math.min(16, this.resumePasses * 2) : this.resumePasses;
+        // (the rays resumed: what a draw of a tile takes on the GPU's clock, to size the next batch to
+        // RESUME_MS: see resumeStep. Each draw is a tile's, each ray WORK_MAX at most in it)
+        // (no GPU clock: the wall time less a frame's wait for the fence to be seen)
+        const g = this.gpuMs ?? Math.max(1, ms - 17);
+        if (this.resumeDraws > 0) {
+          const per = g / this.resumeDraws;
+          // (an overrun at once, never half: a first round of full tiles after a tail of near empty ones)
+          this.resumeDrawMs = Math.max(0.5, g > 1.5 * RESUME_MS ? per : 0.5 * (this.resumeDrawMs ?? RESUME_DRAW_MS) + 0.5 * per);
+        }
       }
       else if (!jb.lastKind) this.tickTiles = adapt(this.tickTiles);
       if (jb.lastKind !== "check") this.slowestBatch = Math.max(this.slowestBatch || 0, ms);
@@ -2383,8 +2393,13 @@ void main() {
       jb.lastKind = null;
       this.rt.scissorTest = true;
       const wm = u.exWorkMax.value;
-      u.exWorkMax.value = this.scaled(wm);
-      for (let n = 0; n < this.tickTiles && jb.cursor < cols * rows; n++, jb.cursor++) {
+      // (a job's first batch is not timed, and the scale and the tiles a tick are as the last job's end left them:
+      // the full budget over 8 tiles took 0.2 to 0.5 s as an orbit ended. So that one batch alone is gentle,
+      // 2 tiles at a quarter of the work at most, the governor and the timing taking over from the second;
+      // the shared scale is left as it is)
+      const first = jb.cursor === 0 && !jb.copy;
+      u.exWorkMax.value = first && wm > 0 ? Math.min(this.scaled(wm), Math.round(0.25 * wm)) : this.scaled(wm);
+      for (let n = 0; n < (first ? Math.min(2, this.tickTiles) : this.tickTiles) && jb.cursor < cols * rows; n++, jb.cursor++) {
         const cx = jb.cursor % cols, cy = Math.floor(jb.cursor / cols);
         this.rt.scissor.set(rx + cx * T, ry + cy * T, Math.min(T, rw - cx * T), Math.min(T, rh - cy * T));
         // (three takes a target's scissor as it is set as the target)
@@ -2486,8 +2501,8 @@ void main() {
     };
     if (!jb.resume) {
       jb.resume = { phase: "start", rounds: 0, tiles: [], at: 0, stopped: null };
-      // (a job's first round: RESUME_START passes)
-      this.resumePasses = RESUME_START;
+      // (a job's first round: full tiles, not as the last job's last rays were)
+      this.resumeDrawMs = RESUME_DRAW_MS;
     }
     const r = jb.resume;
     const bg = this.bgCam || (this.bgCam = new THREE.Camera());
@@ -2518,7 +2533,7 @@ void main() {
       u.exResume.value = 1;
       // (globalThis.__marcam.exactResumeWork, for the tests: the resumed draws' budget apart, 0 none)
       const wmWas = u.exWorkMax.value;
-      if (globalThis.__marcam?.exactResumeWork != null) u.exWorkMax.value = globalThis.__marcam.exactResumeWork;
+      u.exWorkMax.value = globalThis.__marcam?.exactResumeWork ?? (wmWas > 0 ? Math.min(wmWas, RESUME_WORK) : wmWas);
       u.exResumeState.value = this.resumeSrc.texture[0];
       u.exResumeNrm.value = this.resumeSrc.texture[2];
       u.exResumePos.value = this.resumeSrc.texture[1];
@@ -2529,23 +2544,35 @@ void main() {
       // was the longest the GPU was given: on a big view several tiles' work at once)
       const timing = this.timeBegin(gl);
       this.drawKind = "resume";
+      // (a batch of about RESUME_MS: as many tile draws as that is at what one took last (resumeDrawMs), at
+      // least one: the tiles not yet done this round, one pass each, or if they fit in it, passes
+      // over them. A round of more tiles than fit goes on in the next batches, the look for the next
+      // round after the last)
+      const fit = Math.max(1, Math.min(32, Math.floor((globalThis.__marcam?.exactResumeMs ?? RESUME_MS) / (this.resumeDrawMs ?? RESUME_DRAW_MS))));
+      const left = r.tiles.length - r.at;
+      const todo = r.tiles.slice(r.at, r.at + fit);
+      // (all that are left fitting: passes over them, to the nearest whole one, so that little of the batch is wasted)
+      this.resumePasses = left <= fit ? Math.max(1, Math.min(64, Math.round(fit / left))) : 1;
+      this.resumeDraws = todo.length * this.resumePasses;
       for (let pass = 0; pass < this.resumePasses; pass++) {
         // (a pass after the first: from where the last left each ray, the targets copied and the
         // rays done marked again)
         if (pass > 0) this.resumeCopyMark(renderer, rt);
         rt.scissorTest = true;
-        for (const k of r.tiles) {
+        for (const k of todo) {
           rt.scissor.set(...tile(k));
           renderer.setRenderTarget(rt);
           this.withPose(camera, () => renderer.render(this.holeScene, camera));
         }
       }
       if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
-      r.at = r.tiles.length;
+      r.at += todo.length;
       rt.scissorTest = false;
       u.exResume.value = 0;
       u.exWorkMax.value = wmWas;
       [u.exReuse.value, u.exGridOn.value, u.exIdentity.value] = was;
+      // (tiles of this round still to do: the next batch)
+      if (r.at < r.tiles.length) return false;
       // (the next round looked for in the same batch)
       r.phase = "start";
     }

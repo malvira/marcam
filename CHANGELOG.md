@@ -115,6 +115,10 @@
 
 - New: a vise setup's Fixture details have a Jaws line to set how the vise stands: left to right with the fixed jaw on the left or the right, or front to back with the fixed jaw in front or behind. It changes at once: the jaws move in the view (the fixed jaw drawn darker, the one that closes lighter), and the jaw checks, roughing clearance and warnings follow. A project saved before orientations shows Front to back, fixed jaw front, as it has always been cut.
 
+### Fix: no 0.4 to 1 s frames after a turn in the sharp view (2026-12-19)
+
+- After an orbit ended, the frames took 0.4 to 1.0 s for a second or more (2560x1440: knob up to 1.0 s, impeller 0.68 s), also with Material left alone: the sharp view resumed its stopped rays in batches of 250 to 500 ms of GPU time. A batch is now sized to about 40 ms (a tile's draw takes what it took last; a round of more live tiles than fit goes on over several batches, else passes over them). A resumed ray does 2,000 of work a draw (was 20,000) over more passes, and a job's first batch is 2 tiles at a quarter of the work: the same march and picture, shorter draws. The settle is longer (the knob at 2560x1440 about 1.3 s to 2-3 s; the numbers are in the entry's commit). New check: `web/tests/post_orbit_frames.mjs` (worst frame after the orbit under 100 ms).
+
 ### Fix: the Part's size line shows only the size asked last (2026-12-19)
 
 - The size is asked of the engine each time the part changes; an answer for an older state arriving after a newer one was drawn over it (the turned part's size shown for a part no longer turned). Only the answer for the size asked last is drawn now; the others are kept for later. Found with the 0° check of "finish test and its profile"; not shown to be the cause of its failure.

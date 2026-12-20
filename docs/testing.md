@@ -1323,3 +1323,5 @@ no overloaded move.
 - State only what was read from logs: the command, its result line, the failing check's text.
 - A skip is reported as a skip, not a pass.
 - While fixing, rerun only what failed; run the whole gate once at the end.
+
+`web/tests/post_orbit_frames.mjs` (real GPU, `MARCAM_E2E_GPU=1`, pc-test-lock): Material left on, an orbit of 120 frames, then every frame's interval until the picture is whole: p50/p95/worst and the settle; `--assert 300` (main is 450 to 770 ms, the fix 140 to 290 on the knob at 2560x1440) fails on a frame over 100 ms after the orbit; `--size 2560x1440`. Resume batches are sized to about 40 ms of GPU time (docs/gpu.md).

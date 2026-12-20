@@ -356,11 +356,17 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   left (read a tick later, never waited for), then the holes' program drawn over each tile that
   has any, a draw a tile (`exResume` 1: each ray started from its kept march; the depth test lets
   only those pixels run), each ray `WORK_MAX` of work at most in it. A resumed ray out of the bar
-  writes nothing (w 0). A round makes 4 passes over its tiles at first (`RESUME_START`), the
-  targets copied and the finished pixels marked again between passes, doubled (`resumePasses`, up
-  to 16) while a round's batch takes under 0.25 s on the GPU's clock, and halved over 0.5 s: the
-  last rays are few, a pass over them far quicker than over tiles full, and each round costs a tick
-  or two besides.
+  writes nothing (w 0). A batch of resumed draws is sized to about 40 ms on the GPU's clock (`RESUME_MS`; it was 250 to 500
+  ms, and after a turn the frames took 0.4 to 1.0 s at 2560x1440): as many tile draws as that is at
+  what one took last (`resumeDrawMs`, half old, half new, 15 ms to begin with), at least one. A round
+  of more live tiles than fit goes on over several batches, one pass a tile, the look for the next
+  round after its last; with fewer, the batch makes passes over them (`resumePasses`, up to 32), the
+  targets copied and the finished pixels marked again between passes. The last rays are few and each
+  needs its passes in sequence, so they come in more, shorter batches. A resumed ray does `RESUME_WORK` (2,000) of work a draw at most, not `WORK_MAX`: a tile's draw of
+  the rays still going took up to 100 ms at 2126 x 1180 on the knob at 20,000, whatever the batch; the
+  march of a ray goes on over more passes, each from where the last stopped it (the same march and
+  picture). A job's first batch alone is gentle (2 tiles, a quarter of the work at most, the shared
+  scale left as it is): the scale and the tiles a tick from the last job's end made it 0.2 to 0.5 s as an orbit ended.
 - **No draw bigger than a tile** (v5.0.x). Every draw of the sharp picture's programs covers a
   128 x 128 tile's pixels at most (`DRAW_PIXELS`), each ray in it `WORK_MAX` of work at most: no
   draw longer than the longest tile, at any size of the view. Until then the resumed rays of a round
