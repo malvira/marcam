@@ -10,6 +10,10 @@
   and Custom in the picks exceptions; the counts come from the registry; and the "every parameter shown" check sets
   Style to Circular (Ring spacing shown) and Line (gone), as the form shows it (ec34690b; the default is Spiral).
 
+### Fix: a probe feature is for vise setups only (2026-12-20)
+
+- Fixed: the Add list offered Probe feature on indexed (3+1) and kindless bar setups, and the engine planned it there, against the design (vise setups only: [docs/probe-features.md](docs/probe-features.md)). The type now says it needs a `vise` (`machine_needs`): the Add list, the setup-kind change (which drops operations that no longer fit) and `ops::fits_setup` take it for vise setups only, and the project check refuses it on an indexed or rotary setup, and on a setup with no kind that holds a bar, with "probe_feature does not fit a indexed setup" / "probe_feature is for a vise setup". Vise projects, kindless or not, work as before. A probe feature already on an indexed setup shows a red problem and can be deleted. Scaling or re-importing the part drops it from such a setup without notice (as for any operation that does not fit the setup's kind; unchanged).
+
 ### Test fix: usereye's "visible" means rendered and on the screen (2026-12-20)
 
 - A code review found that `VISIBLE` (behind `where()` and `click()`) pulled the sample point back onto the

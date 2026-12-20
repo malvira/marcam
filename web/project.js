@@ -708,6 +708,8 @@ export function kindOf(setup) {
  * kind takes everything (older projects mix rotary and indexed operations).
  */
 export function fitsKind(type, kind, explicit = true) {
+  // a type that needs a vise (a probe feature) fits vise setups only, a bar without a kind too
+  if (type.machine_needs.includes("vise") && kind !== "vise") return false;
   if (!explicit && kind === "rotary") return true;
   if (kind === "rotary") return !type.machine_needs.includes("xyz");
   if (kind === "indexed") return type.machine_needs.includes("xyz");

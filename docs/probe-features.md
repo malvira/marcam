@@ -159,5 +159,5 @@ adjust) leaves the snap off. `web/probegizmo.js`; usereye "probe features".
 ## Open questions for Mar
 
 None. Settled: bosses stay; the anchor is the feature's centre in X and Y (Z the operator's);
-vise setups only (no 4th axis); removal is the user's; marcam writes no probe G-code; placement is
+vise setups only (no 4th axis: the Add list does not offer it on an indexed or rotary setup; `Project::check_operations` (so a project file, and CLI `run`) refuses it there, "probe_feature does not fit a indexed setup"; the web Generate and CLI simulate/toolpath still plan one already there, with that warning); removal is the user's; marcam writes no probe G-code; placement is
 by hand with handles; the WCS triad gets translation handles.

@@ -225,7 +225,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   faces picked (`faces`), `rotary_deburr` chamfers only their edges (one of an edge's two faces
   picked), and `rotary_pocket` clears only where the tool comes down on them (a channel's floor
   picked: that channel); no faces: every edge, the whole range.
-- 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill` (Kiri:Moto set K7: `mark`, a spot
+- 3-axis (vise, or indexed on the bar; `probe_feature`: vise only): `face`, `pocket`, `drill` (Kiri:Moto set K7: `mark`, a spot
   that deep at each hole instead of the depth, in one pass; `dwell`, seconds at the bottom, `G4`,
   or `G82` in a canned cycle without pecks), `bore`, `probe_feature` (a bore, pocket or boss cut where you
   put it, with handles in the 3D view, for the operator to probe and set the work zero on in a later
