@@ -105,16 +105,11 @@ Work zero pane shows the feature's centre and size and, for a bore or pocket, th
 relative to that zero (so the operator knows what the probe should read). The 44p branch is not
 needed.
 
-### 4. How it gets removed
+### 4. Removal is the user's
 
-By construction a feature sits in waste: outside the part's footprint and the jaws (checked in
-1). It then goes with the cut-out: the part's outside contour/outline/parting in the last setup
-removes the margin around the part, features included. The engine checks this with the simulation
-it already has (`verify.rs` and the final stock): after the last setup, material still in the
-feature's footprint outside the part's mesh -> "this probe feature is still on the stock after the
-last setup" with a "Remove it" button that adds an ordinary Pocket/face op over its footprint at
-the end of the last setup, editable like any op. A feature that sits in the stock the user keeps
-(a plate left as a block) is the user's call: the warning can be dismissed (`keep: true` on the op).
+marcam does nothing about removing a feature (Mar 12-20): no warning, no "Remove it" button, no
+automatic op. The feature is an ordinary op; the user adds whatever op removes it, when they like.
+The simulation shows what is left as it does for any cut.
 
 ## Also: translation handles on the WCS (Mar 12-20)
 
@@ -141,18 +136,16 @@ drag handles so the zero can be moved by hand, with or without a feature:
   `kind_of`, `check`.
 - `strategy/`: a thin `probe_feature.rs` delegating to `bore`/`pocket`.
 - `work_zero.rs`: `WorkZero::Feature`, `resolve`, `words`, `feature_points`; `describe` for the web.
-- `lib.rs` / `verify.rs`: probeable and removal checks; the zero comment.
+- `lib.rs` / `verify.rs`: the reachability warning; the zero comment.
 - web: `tree.js` (add-op menu entry + its fields), a handle via `dragsnap.js`, `wcs.js` (a "feature"
   kind of dot and one dropdown group), the feature's handles (position, size). No other layout change; no probe settings.
-- tests: core (zero follows a bore through a y180 carry within 1e-6; boss/pocket/bore cut as the Bore/Pocket ops they delegate to; the program writes no G38; probeable false for a blind pocket after a flip; removal warning), NC check on the
+- tests: core (zero follows a bore through a y180 carry within 1e-6; boss/pocket/bore cut as the Bore/Pocket ops they delegate to; the program writes no G38; probeable false for a blind pocket after a flip), NC check on the
   examples, `usereye` path (add a through bore in setup 1, flip, anchor setup 2's WCS to it, see
-  the probe block and no removal warning), a flip added to the `op_block` test part.
+  no probe code in the program), a flip added to the `op_block` test part.
 
 ## Open questions for Mar
 
-1. **Removal**: "goes away with the cut-out, warn otherwise" (with a Remove button), or an own
-   removal op per feature?
-2. **Zero anchor**: should the program's X0 Y0 sit on the feature's centre (Z is left to the operator, so it stays the setup's own)?
-3. **Boss**: a post is only reachable when the same face stays up. Keep it, or bores/pockets only
-   for now?
-4. **4th axis** (bar end face / radial bore): later, agreed?
+1. **Boss**: reachable only when the same face stays up. Keep it, or bores and pockets only for now?
+
+Settled: the anchor is the feature's centre in X and Y (Z the operator's); vise setups only (no 4th
+axis); removal is the user's.
