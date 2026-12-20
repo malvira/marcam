@@ -232,6 +232,21 @@ fn fit_arc_pts(pts: &[[f64; 3]], feed: f64, tol: f64) -> Option<Arc> {
     best
 }
 
+/// `tp` with its A words written from A0 at `a` degrees, and no zeroing of A at the start (the
+/// operator sets A0 on a probe feature).
+pub fn shift_a_zero(tp: &Toolpath, a: f64) -> Toolpath {
+    let mut t = tp.clone();
+    for m in &mut t.moves {
+        match m {
+            Move::Rapid { a: Some(v), .. } => *v -= a,
+            Move::Cut { a: v, .. } => *v -= a,
+            _ => {}
+        }
+    }
+    t.reset_a = false;
+    t
+}
+
 /// The toolpath with its work zero at `o` (in its own coordinates): every work XYZ position
 /// less `o` (its rapids, cuts, poses and drilling cycles, and the safe height). The rotary
 /// moves (X along the axis, the radius) only along X: a rotary setup's zero stays on its axis
@@ -527,6 +542,16 @@ pub fn post_lines(
             &shifted
         }
         _ => tp,
+    };
+    // (a zero on a probe feature of the bar: A0 where the operator probes it, so the A words
+    // are written from there and the program does not zero A where it starts)
+    let a_zeroed;
+    let tp = match tp.post.as_ref().and_then(|p| p.a_origin) {
+        Some(a) => {
+            a_zeroed = shift_a_zero(tp, a);
+            &a_zeroed
+        }
+        None => tp,
     };
     // (rotary parallel's tool offset in Y) its moves as the machine makes them
     let offset;

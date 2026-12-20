@@ -5497,6 +5497,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         post: job.post.clone().map(|p| job::PostOptions {
             origin: zero,
             zero: None,
+            a_origin: work_zero::zero_a(job),
             ..p
         }),
         origin_comment: work_zero::comment(job, zero).or_else(|| {

@@ -94,6 +94,11 @@ pub struct PostOptions {
     /// the G-code's numbers are written from there; nothing planned changes (Mar: the WCS).
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub origin: [f64; 3],
+    /// A work zero on a probe feature on the 4th axis: the A angle (deg, in this setup) the
+    /// operator probes and sets A0 at. The programs' A words are written from it, and the
+    /// program no longer zeroes A where it starts. Filled in when the job is planned; not saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a_origin: Option<f64>,
     /// (survey item 44) Fit the program's tools into a tool changer of this many slots (a
     /// Carvera's 6): each tool change to a slot, the tools loaded before it listed, and a stop
     /// (`M0`) before each tool to swap in by hand, the one wanted furthest ahead giving up its
@@ -1446,6 +1451,11 @@ pub struct ProbeFeature {
     pub plunge_feed: f64,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub in_process: bool,
+    /// Rotary setups: the A angle (deg) the bar is indexed to for it (3+1: a flat or a radial
+    /// hole on the bar, `x` along it, `y` across). A work zero on it puts X0 on its `x` and A0
+    /// on this angle.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub index_a: f64,
 }
 
 fn default_probe_shape() -> String {
@@ -1505,6 +1515,9 @@ impl ProbeFeature {
         });
         if let Some(t) = self.top {
             v["top"] = serde_json::json!(t);
+        }
+        if self.index_a != 0.0 {
+            v["index_a"] = serde_json::json!(self.index_a);
         }
         if self.shape == "bore" {
             v["type"] = "bore".into();
@@ -2462,7 +2475,7 @@ impl Operation {
             Operation::Pocket(o) => Some(o.index_a),
             Operation::Drill(o) => Some(o.index_a),
             Operation::Bore(o) => Some(o.index_a),
-            Operation::ProbeFeature(_) => Some(0.0),
+            Operation::ProbeFeature(o) => Some(o.index_a),
             Operation::Contour(o) => Some(o.index_a),
             Operation::Outline(o) => Some(o.index_a),
             Operation::Trace(o) => Some(o.index_a),
