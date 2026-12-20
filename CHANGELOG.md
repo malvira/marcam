@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a probe feature is offered on indexed and 4th-axis setups again (2026-12-20)
+
+- Fixed: v10.5.3 made Probe feature vise-only. At Mar's request that is lifted: it is offered on vise, indexed (3+1) and kindless bar setups again, and the engine plans it there (they can serve to establish A with the three-Z-probe method). A probe feature on an indexed or bar setup is cut at A0 (it has no `index_a`) as the bore or pocket it lowers to; a Rotary-kind setup still does not offer it (as before v10.5.3). The vise-only tests are removed, and the indexed test now checks that it plans at A0 (every `G0 A` a whole turn) with no `index_a` and cuts something. v10.5.4's "vise-only" wording no longer holds. The stepover default of v10.5.5 stays.
+
 ### Fix: a probe feature without a stepover in the file plans (2026-12-20)
 
 - Fixed: the PC stress run's "probe_feature refused after a round trip of types ... missing field `stepover`". The registry marks a probe feature's stepover optional (default 0.4) and the form leaves a value at its default out of the project, but the operation's struct had no serde default for it (the bore's has), so the engine refused the saved operation. It now defaults to 0.4 as the bore's does.

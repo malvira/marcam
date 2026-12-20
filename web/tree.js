@@ -243,8 +243,6 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   const INDEXED_ROUGH = "rough3d:indexed";
   const fits = (ty, s) => {
     const k = kindOfSetup(s);
-    // a type that needs the vise (a probe feature) is for vise setups only
-    if (ty.machine_needs.includes("vise")) return k === "vise";
     if (k === "rotary") return !s?.kind || !ty.machine_needs.includes("xyz");
     if (k === "indexed") return ty.machine_needs.includes("xyz");
     return !ty.machine_needs.includes("rotary_a");

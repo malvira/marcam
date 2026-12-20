@@ -938,7 +938,7 @@ fn types() -> Vec<OperationType> {
             ],
             tool_shapes: &["flat"],
             geometry: &["points"],
-            machine_needs: &["xyz", "vise"],
+            machine_needs: &["xyz"],
             shapes_part: false,
         },
         OperationType {
@@ -1263,13 +1263,11 @@ fn types() -> Vec<OperationType> {
 
 /// Whether an operation type fits a setup kind: "rotary" takes the operations that turn
 /// the part (and engrave/V-carve, wrapped), "indexed" the 3-axis ones (at a fixed A),
-/// "vise" everything that needs no rotary axis. A type that needs "vise" (a probe feature:
-/// the operator probes it with the part in the vise, a bar on the 4th axis has no such face)
-/// fits vise setups only. Unknown kinds take everything.
+/// "vise" everything that needs no rotary axis. Unknown kinds take everything.
 pub fn fits_setup(t: &OperationType, setup_kind: &str) -> bool {
     match setup_kind {
         "rotary" => !t.machine_needs.contains(&"xyz"),
-        "indexed" => t.machine_needs.contains(&"xyz") && !t.machine_needs.contains(&"vise"),
+        "indexed" => t.machine_needs.contains(&"xyz"),
         "vise" => !t.machine_needs.contains(&"rotary_a"),
         _ => true,
     }

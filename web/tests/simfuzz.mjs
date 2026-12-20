@@ -81,7 +81,7 @@ try {
     const r = rng(seed);
     const doc = project(r, seed);
     const kind = doc.setups[0].kind;
-    const fits = (t) => (kind === "indexed" ? t.needs.includes("xyz") && !t.needs.includes("vise") : !t.needs.includes("xyz"));
+    const fits = (t) => (kind === "indexed" ? t.needs.includes("xyz") : !t.needs.includes("xyz"));
     // operations: the engine's defaults for each type that fits (a tool it takes), pushed about
     const ops = [];
     for (const t of types.filter(fits)) {

@@ -114,8 +114,6 @@ fn every_3_axis_type_defaults_and_plans_on_a_rotary_setup() {
     let z1 = builtin_machine("makera-z1-4axis").unwrap();
     for t in registry()
         .iter()
-        // (the types an indexed setup takes, by the engine's own rule: a type tagged "vise" (a probe
-        // feature) is for vise setups, not an indexed type)
         .filter(|t| marcam::ops::fits_setup(t, "indexed"))
     {
         let cx = DefaultsContext {
@@ -128,8 +126,15 @@ fn every_3_axis_type_defaults_and_plans_on_a_rotary_setup() {
             part_z: None,
         };
         let mut v = defaults(t.kind, &cx).unwrap_or_else(|e| panic!("{}: {e}", t.kind));
-        assert_eq!(v["index_a"], 0.0, "{}", t.kind);
-        v["index_a"] = 45.0.into();
+        // (a probe feature has no index_a, by design: it is cut at A0 as the bore or pocket it
+        // lowers to, for the three-Z-probe method of establishing A (Mar, 2026-12-20); it must
+        // still default and plan on an indexed setup)
+        if t.kind == "probe_feature" {
+            assert!(v.get("index_a").is_none());
+        } else {
+            assert_eq!(v["index_a"], 0.0, "{}", t.kind);
+            v["index_a"] = 45.0.into();
+        }
         // (a trace once given an edge to follow: picked on the part, none by default, as
         // the registry's own test gives it one (ops.rs); with none it says "pick the edges")
         if t.kind == "trace" {
@@ -148,7 +153,24 @@ fn every_3_axis_type_defaults_and_plans_on_a_rotary_setup() {
                 .and_then(|a| a.trim().parse::<f64>().ok())
                 .is_some_and(|a| (a.rem_euclid(360.0) - 45.0).abs() < 1e-6)
         });
-        assert!(at_45, "{}", t.kind);
+        if t.kind == "probe_feature" {
+            // (cut at A0: every A word a whole turn, and something is cut)
+            let a_words: Vec<f64> = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("G0 A")?.trim().parse::<f64>().ok())
+                .collect();
+            assert!(
+                a_words.iter().all(|a| a.rem_euclid(360.0).abs() < 1e-6),
+                "{a_words:?}"
+            );
+            assert!(
+                text.lines()
+                    .any(|l| l.starts_with("G1 ") || l.starts_with("G2 ") || l.starts_with("G3 ")),
+                "a probe feature cuts nothing"
+            );
+        } else {
+            assert!(at_45, "{}", t.kind);
+        }
         let issues = verify_gcode(&text, &limits_for(&tps[0], &z1.post));
         assert!(
             issues.is_empty(),

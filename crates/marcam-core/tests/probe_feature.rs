@@ -121,55 +121,6 @@ fn the_fixture_the_app_test_opens_puts_the_zero_on_the_turned_over_hole() {
 }
 
 #[test]
-fn a_probe_feature_is_for_vise_setups_only() {
-    // (design: vise setups only, no 4th axis) refused on an indexed or a rotary setup, kind
-    // stated or not
-    let t = marcam::ops::find("probe_feature").unwrap();
-    assert!(marcam::ops::fits_setup(&t, "vise"));
-    assert!(!marcam::ops::fits_setup(&t, "indexed"));
-    assert!(!marcam::ops::fits_setup(&t, "rotary"));
-    let (p, _) = Project::from_json_any(
-        &std::fs::read_to_string(root().join("examples/plate/plate.marcam.toml")).unwrap(),
-    )
-    .unwrap();
-    let mut v = serde_json::to_value(&p).unwrap();
-    v["setups"][0]["operations"] = json!([{
-        "id": "p1", "type": "probe_feature", "tool": 1, "x": 50.0, "y": 15.0,
-        "width": 6.0, "depth": 3.0, "step_down": 1.5, "stepover": 0.4,
-        "feed": 300.0, "plunge_feed": 60.0
-    }]);
-    let check = |v: &Value| {
-        let p: Project = serde_json::from_value(v.clone()).unwrap();
-        p.check_operations()
-    };
-    // a block in a vise: fine, with the kind stated or left out
-    assert!(
-        check(&v).iter().all(|e| !e.contains("probe_feature")),
-        "{:?}",
-        check(&v)
-    );
-    v["setups"][0]["kind"] = json!("vise");
-    assert!(check(&v).iter().all(|e| !e.contains("probe_feature")));
-    v["setups"][0]["kind"] = json!("indexed");
-    assert!(
-        check(&v)
-            .iter()
-            .any(|e| e.contains("probe_feature does not fit")),
-        "{:?}",
-        check(&v)
-    );
-    // a bar on the 4th axis without a kind (an older project)
-    v["setups"][0]["kind"] = Value::Null;
-    v["setups"][0]["stock"] = json!({"shape": "cylinder", "radius": 10.0, "length": 60.0});
-    v["setups"][0]["holding"] = json!({"kind": "rotary_chuck", "tailstock": false});
-    let e = check(&v);
-    assert!(
-        e.iter().any(|e| e.contains("probe_feature is for a vise")),
-        "{e:?}"
-    );
-}
-
-#[test]
 fn a_probe_feature_without_a_stepover_takes_the_default() {
     // (the registry's optional 0.4, which the form leaves out of the project)
     let op: marcam::job::Operation = serde_json::from_value(json!({

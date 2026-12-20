@@ -750,20 +750,6 @@ impl Project {
                         ));
                     }
                 }
-                // (a setup without a kind is a vise setup when it holds a block; a probe feature
-                // is for those only, as for a stated kind above)
-                if s.kind.is_none() && matches!(o.op, Operation::ProbeFeature(_)) {
-                    let vise = matches!(s.stock, StockDef::Box { .. })
-                        || s.holding.kind == "vise"
-                        || (matches!(s.stock, StockDef::FromPrevious { .. })
-                            && self.setup_frame(s).is_ok_and(|f| f.stock_box.is_some()));
-                    if !vise {
-                        out.push(format!(
-                            "{} / {}: probe_feature is for a vise setup (a block in the vise), not a bar on the 4th axis",
-                            s.id, o.id
-                        ));
-                    }
-                }
                 let v = serde_json::to_value(&o.op).unwrap_or(Value::Null);
                 let has_inline = inline.iter().any(|t| t.number == o.op.tool());
                 for e in crate::ops::check(&v, has_inline.then_some(inline.as_slice())) {

@@ -149,8 +149,6 @@ console.log("project.js OK");
   assert.ok(fitsKind(t(["rotary_a"]), "rotary") && !fitsKind(t(["xyz"]), "rotary") && fitsKind(t(["xyz"]), "rotary", false));
   assert.ok(fitsKind(t(["xyz"]), "indexed") && !fitsKind(t([]), "indexed"));
   assert.ok(fitsKind(t([]), "vise") && !fitsKind(t(["rotary_a"]), "vise"));
-  // (a probe feature: needs a vise) vise setups only, a bar without a kind too
-  assert.ok(fitsKind(t(["xyz", "vise"]), "vise") && !fitsKind(t(["xyz", "vise"]), "indexed") && !fitsKind(t(["xyz", "vise"]), "rotary") && !fitsKind(t(["xyz", "vise"]), "rotary", false));
   assert.deepEqual(STARTERS.indexed.map((s) => s[2]), [0, 180, 0, 180]);
   console.log("setup kinds OK");
 }

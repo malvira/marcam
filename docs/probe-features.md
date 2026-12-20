@@ -46,7 +46,7 @@ top is hidden in the vise. What setup M can probe:
 | --- | --- |
 | flipped (x180 / y180) | **through** features only: a through bore, a through pocket or slot, a through notch at the stock's edge (its walls are seen from both faces) |
 | same face up (z180, a re-grip, a shift) | any: blind pocket, bore, boss |
-| 4th axis, turned about X | features on the bar's end face or a radial bore at index A (v2, not v1) |
+| 4th axis, turned about X (indexed or kindless bar; not a Rotary-kind setup) | a feature cut at A0 on the bar, and its X; one at another index A (an `index_a` on the feature) is not done |
 
 The engine can check this, not just document it: with the carried block (top and bottom per
 cell) it tests that at the probing depth below setup M's top the feature's wall cells are material
@@ -159,5 +159,5 @@ adjust) leaves the snap off. `web/probegizmo.js`; usereye "probe features".
 ## Open questions for Mar
 
 None. Settled: bosses stay; the anchor is the feature's centre in X and Y (Z the operator's);
-vise setups only (no 4th axis: the Add list does not offer it on an indexed or rotary setup; `Project::check_operations` (so a project file, and CLI `run`) refuses it there, "probe_feature does not fit a indexed setup"; the web Generate and CLI simulate/toolpath still plan one already there, with that warning); removal is the user's; marcam writes no probe G-code; placement is
+offered on vise, indexed (3+1) and kindless bar setups (not a Rotary-kind setup, which takes the turning operations only) (Mar, 2026-12-20: they may serve to establish A with the three-Z-probe method). On an indexed or bar setup it is cut at A0 as the bore or pocket it lowers to (it has no `index_a`), and the zero stays on the rotation axis, so only the feature's X is taken; removal is the user's; marcam writes no probe G-code; placement is
 by hand with handles; the WCS triad gets translation handles.
