@@ -47,7 +47,7 @@ smoothing = 0.005
 stepover_deg = 3.0
 tolerance = 0.005
 tool = 5
-type = "rotary_finish"
+type = "rotary_parallel"
 x_range = [-10.0, -2.0]
 
 [[setups.outputs]]

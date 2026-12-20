@@ -115,7 +115,7 @@ fn measure(mesh: &Mesh, ops: Value) -> marcam::left3d::Left3d {
 }
 
 fn finish(leave: f64) -> Value {
-    json!({"type": "rotary_finish", "tool": 3, "pattern": "along",
+    json!({"type": "rotary_parallel", "tool": 3, "pattern": "line",
         "x_range": [-30.5, 0.5], "stepover_deg": 3.0, "sample_mm": 0.25, "leave_radial": leave,
         "feed": 600.0, "plunge_feed": 100.0, "smoothing": 0.0})
 }

@@ -236,9 +236,9 @@ rest = true
 
 [[setups.operations]]
 id = "op3"
-type = "rotary_finish"
+type = "rotary_parallel"
 tool = 2
-pattern = "along"
+pattern = "line"
 x_range = [-30.0, 0.0]
 a_range = [0.0, 360.0]
 stepover_mm = 0.8

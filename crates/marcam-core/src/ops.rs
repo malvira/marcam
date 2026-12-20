@@ -287,7 +287,7 @@ pub fn registry() -> Vec<OperationType> {
                 lv("leave_radial", "Radial", "Stock to leave on the bar, radially (for a finish after it)."),
                 lv("leave_axial", "Axial (X)", "Stock to leave on the faces across the bar, along X."),
             ],
-            "rotary_rough" | "rotary_finish" | "rotary_parallel" | "rotary_flowline"
+            "rotary_rough" | "rotary_parallel" | "rotary_flowline"
             | "rotary_wall" => vec![lv("leave_axial", "Axial (X)", "Stock to leave on the faces across the bar, along X (a flat or ball tool).")],
             "helical_knurl" | "flank_chamfer" | "rotary_thread" => vec![lv("leave_radial", "Radial", "Stock to leave on the bar, radially (a shallower cut).")],
             "parting" => vec![lv("leave_axial", "Axial (X)", "Stock to leave on the part's face (the cut that much further back, the part longer).")],
@@ -318,7 +318,6 @@ pub fn registry() -> Vec<OperationType> {
     // (Mar) the finish slider: before the spacing it sets
     for t in all.iter_mut() {
         let (first, sets): (&str, &[&str]) = match t.kind {
-            "rotary_finish" => ("stepover_mm", &["stepover_mm"]),
             "rotary_parallel" => ("stepover_deg", &["stepover_deg", "stepover_mm"]),
             "rotary_flowline" => ("stepover_mm", &["stepover_mm"]),
             "raster3d" => ("scallop", &["scallop", "stepover"]),
@@ -412,37 +411,6 @@ fn types() -> Vec<OperationType> {
             shapes_part: false,
         },
         OperationType {
-            kind: "rotary_finish",
-            title: "Rotary finishing (mesh)",
-            description: "Finish the part with a radial drop-cutter: one helix around X. (Passes along X at constant A are Rotary parallel's Line style; an older project's Rotary finish 'along' loads as that.)",
-            group: "finishing",
-            params: vec![
-                tool(),
-                p("pattern", "choice", "", "One helix around X.").choices(&["around"]),
-                p("x_range", "vec2", "mm", "Axial extent of the tool tip [start, end]."),
-                p("a_range", "vec2", "deg", "Where the helix starts: the first angle.").opt(json!([0.0, 360.0])),
-                p("stepover_mm", "number", "mm", "X advance per turn.").opt(Value::Null).min(0.001),
-                p("stepover_deg", "number", "deg", "X advance per turn as an angle (that arc at the largest radius), when the stepover in mm is not set.").opt(Value::Null).min(0.01).adv(),
-                p("sample_mm", "number", "mm", "Point spacing along X (the helix does not use it; kept as the engine writes it).").opt(json!(0.1)).min(0.001).adv(),
-                p("sample_deg", "number", "deg", "Point spacing around X (and links).").opt(json!(2.0)).min(0.01),
-                p("leave_radial", "number", "mm", "Stock to leave on the bar, radially (for a finish after it).").opt(json!(0.0)).typical(0.1).label("Radial"),
-                p("tolerance", "number", "mm", "Largest dip of a straight move below the surface.").opt(json!(0.005)).min(0.0001),
-                p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0),
-                p("clean_walls", "boolean", "", "A full turn at the foot of each wall.").opt(json!(true)),
-                p("lead_in", "number", "mm", "Lead-in: each pass comes onto the surface turning, from this high above it (at 15 degrees), instead of a radial plunge (0: plunge).").opt(json!(0.0)).min(0.0),
-                p("on_faces_by", "choice", "", "With picked faces: how the tool counts as on them: by height (as before), or by the triangle it rests on (cleaner beside a tangent fillet).").choices(&["height", "contact"]).opt(json!("height")).adv(),
-                p("arc_fit", "boolean", "", "Write runs of moves at one A that lie on a circle (along X, in and out) as G2/G3 arcs in G18, within the tolerance: shorter programs, smoother motion.").opt(json!(false)).adv(),
-                feed(),
-                plunge(),
-                ramp(),
-                smoothing(),
-            ],
-            tool_shapes: &["flat", "ball", "vbit", "tapered_ball"],
-            geometry: &["mesh", "profile", "axial_range"],
-            machine_needs: &["rotary_a"],
-            shapes_part: false,
-        },
-        OperationType {
             kind: "rotary_parallel",
             title: "Rotary parallel (4-axis simultaneous)",
             description: "Finish the part turning while it cuts: lines along X at angles a stepover apart, rings round the axis at X positions a stepover apart (a full turn, or an A range back and forth), or one spiral with a full turn at each end.",
@@ -453,7 +421,7 @@ fn types() -> Vec<OperationType> {
                 p("ring_spacing", "choice", "", "'circular' only. constant: the rings 'stepover_mm' apart in X (plan view). mean: a stepover apart on the surface by the mean slope of the turn (closer where the part slopes). steepest: by the steepest slope of the turn, so no ring is further than the stepover from the next along the surface (the closest rings, the longest program).").choices(&["constant", "mean", "steepest"]).opt(json!("constant")).label("Ring spacing"),
                 p("x_range", "vec2", "mm", "Axial extent of the tool tip [front, back]."),
                 p("a_range", "vec2", "deg", "Angular extent: a full turn, or a range ('line', 'circular').").opt(json!([0.0, 360.0])),
-                p("stepover_deg", "number", "deg", "'line': angular stepover.").opt(Value::Null).min(0.01),
+                p("stepover_deg", "number", "deg", "'line': angular stepover. 'circular', 'spiral': the X step as that arc at the largest radius, when stepover_mm is not set (an older Rotary finish's).").opt(Value::Null).min(0.01),
                 p("stepover_mm", "number", "mm", "'line': stepover at the largest radius; 'circular': X between rings; 'spiral': X advance per turn.").opt(Value::Null).min(0.001),
                 p("sample_mm", "number", "mm", "Point spacing along X.").opt(json!(0.1)).min(0.001),
                 p("sample_deg", "number", "deg", "Point spacing round X.").opt(json!(2.0)).min(0.01),
@@ -1281,7 +1249,7 @@ pub fn indexed_on_rotary(op: &crate::job::Operation, setup_kind: &str) -> bool {
 }
 
 /// The pseudo-type a host asks [`crate::project::Project::op_defaults`] for to get a new rotary
-/// setup's finish: a flat tool the Rotary finish helix, any other tool Rotary parallel's Line.
+/// setup's finish: a flat tool Rotary parallel's Spiral (its defaults), any other tool its Line.
 pub const STARTER_FINISH: &str = "starter_finish";
 
 /// A Rotary parallel's defaults as Line (what Rotary finish "along" started as): passes along X
@@ -1300,13 +1268,31 @@ pub fn line_form(v: &mut Value) {
     }
 }
 
+/// An operation type's name as it is now: the retired `rotary_finish` is `rotary_parallel`
+/// (hidden for good, an alias), every other name as it is. Use it wherever a type name is kept
+/// or compared (a tool's `only`, a cutting-data row's operation, a pick's type), not only in an
+/// operation's JSON (see [`crate::job::migrate_operation`]).
+pub fn canonical_kind(kind: &str) -> &str {
+    if kind == crate::job::RETIRED_ROTARY_FINISH {
+        "rotary_parallel"
+    } else {
+        kind
+    }
+}
+
+/// The registry's type of `kind`. The retired `rotary_finish` is not listed, but still answers
+/// (an alias): with Rotary parallel's type.
 pub fn find(kind: &str) -> Option<OperationType> {
+    let kind = canonical_kind(kind);
     registry().into_iter().find(|t| t.kind == kind)
 }
 
 /// A tool that is for one operation type only, and not for `kind`.
 pub(crate) fn not_for(t: &crate::job::Tool, kind: &str) -> bool {
-    kind != "custom" && t.only.as_deref().is_some_and(|o| o != kind)
+    kind != "custom"
+        && t.only
+            .as_deref()
+            .is_some_and(|o| canonical_kind(o) != canonical_kind(kind))
 }
 
 fn tool_kind(s: &ToolShape) -> &'static str {
@@ -1361,6 +1347,15 @@ const PICKED_FACES: [&str; 3] = ["rotary_wall", "rotary_deburr", "rotary_pocket"
 /// and (if `tools` is given) the tool's shape. Returns readable problems (empty = fine).
 pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
     let mut out = Vec::new();
+    // (a retired Rotary finish is checked as the Rotary parallel it loads as)
+    let mut read;
+    let op = if op.get("type").and_then(Value::as_str) == Some(crate::job::RETIRED_ROTARY_FINISH) {
+        read = op.clone();
+        crate::job::migrate_operation(&mut read);
+        &read
+    } else {
+        op
+    };
     let Some(kind) = op.get("type").and_then(Value::as_str) else {
         return vec!["operation has no \"type\"".into()];
     };
@@ -1498,7 +1493,6 @@ pub fn kind_of(op: &Operation) -> &'static str {
         Operation::FlankChamfer(_) => "flank_chamfer",
         Operation::RotaryThread(_) => "rotary_thread",
         Operation::Parting(_) => "parting",
-        Operation::RotaryFinish(_) => "rotary_finish",
         Operation::RotaryParallel(_) => "rotary_parallel",
         Operation::RotaryFlowline(_) => "rotary_flowline",
         Operation::RotaryWall(_) => "rotary_wall",
@@ -1694,6 +1688,8 @@ fn carried_body(job: &crate::job::Job) -> Option<(f64, f64, f64)> {
 }
 
 pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
+    // (the retired Rotary finish, still asked for by old scripts: Rotary parallel's defaults)
+    let kind = canonical_kind(kind);
     let t = find(kind).ok_or(format!("unknown operation type {kind:?}"))?;
     let job = cx.job;
     // tool: the one asked for, else the first the operation accepts
@@ -1775,17 +1771,6 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             v.insert("leave_radial".into(), json!(0.15));
             v.insert("feed".into(), json!(feed));
             v.insert("plunge_feed".into(), json!(plunge));
-        }
-        "rotary_finish" => {
-            // (the one helix; passes along X are Rotary parallel's Line)
-            v.insert("pattern".into(), json!("around"));
-            v.insert("x_range".into(), json!([x_range[1], x_range[0]]));
-            v.insert("a_range".into(), json!(a_range));
-            v.insert("stepover_mm".into(), json!(fine));
-            v.insert("feed".into(), json!(nice(1.25 * feed, 5.0).min(0.75 * cap)));
-            v.insert("plunge_feed".into(), json!(plunge));
-            // onto each pass turning, from a little above the surface
-            v.insert("lead_in".into(), json!(0.3));
         }
         "rotary_parallel" => {
             // (a spiral: the A axis moving with X all the way, a full turn at each end)
@@ -2485,10 +2470,23 @@ mod tests {
             };
             m.insert(p.name.into(), v);
         }
-        if t.kind == "rotary_finish" || t.kind == "rotary_parallel" {
+        if t.kind == "rotary_parallel" {
             m.insert("stepover_mm".into(), json!(0.5));
         }
         Value::Object(m)
+    }
+
+    #[test]
+    fn a_tool_only_for_the_retired_rotary_finish_is_for_rotary_parallel() {
+        let mut t = crate::job::Tool::new(1, "t", ToolShape::Ball { diameter: 3.0 });
+        t.only = Some("rotary_finish".into());
+        assert!(!not_for(&t, "rotary_parallel"));
+        assert!(!not_for(&t, "rotary_finish"));
+        assert!(not_for(&t, "pocket"));
+        t.only = Some("rotary_parallel".into());
+        assert!(!not_for(&t, "rotary_finish"));
+        t.only = None;
+        assert!(!not_for(&t, "pocket"));
     }
 
     #[test]
@@ -2691,19 +2689,30 @@ G0 Z16
         ] {
             assert_eq!(defaults(kind, &cx).unwrap()["tool"], json!(3), "{kind}");
         }
+        // (the retired Rotary finish is not listed, and still answers with Rotary parallel's)
+        assert!(!registry().iter().any(|t| t.kind == "rotary_finish"));
+        assert_eq!(
+            defaults("rotary_finish", &cx).unwrap(),
+            defaults("rotary_parallel", &cx).unwrap()
+        );
+        assert_eq!(
+            defaults("rotary_finish", &cx).unwrap()["type"],
+            json!("rotary_parallel")
+        );
+        assert_eq!(find("rotary_finish").unwrap().kind, "rotary_parallel");
         assert_eq!(defaults("rotary_rough", &cx).unwrap()["tool"], json!(1));
         // (ops check flagged what the engine reads: picked faces on the rotary finishes,
         // rotary finishing's pattern "line"; read from the operations' own structs now) taken,
         // and a key nothing reads, a choice nobody takes, still flagged
-        for kind in ["rotary_finish", "rotary_flowline"] {
+        for kind in ["rotary_parallel", "rotary_flowline"] {
             let mut v = defaults(kind, &cx).unwrap();
             v["faces"] = json!(["f1"]);
-            if kind == "rotary_finish" {
+            if kind == "rotary_parallel" {
                 v["pattern"] = json!("line");
             }
             assert!(check(&v, None).is_empty(), "{kind}: {:?}", check(&v, None));
             v["no_such_field"] = json!(true);
-            if kind == "rotary_finish" {
+            if kind == "rotary_parallel" {
                 v["pattern"] = json!("nope");
             }
             let errs = check(&v, None).join("; ");
@@ -2712,7 +2721,7 @@ G0 Z16
                 "{errs}"
             );
             assert!(
-                kind != "rotary_finish" || errs.contains("pattern should be one of"),
+                kind != "rotary_parallel" || errs.contains("pattern should be one of"),
                 "{errs}"
             );
         }
@@ -2732,13 +2741,13 @@ G0 Z16
         assert_eq!(knurl["count"], json!(28));
         let chamfer = defaults("flank_chamfer", &cx).unwrap();
         assert_eq!(chamfer["edge"], json!([0.0, 7.2]));
-        // the helix, from the range's far end; a selection sets the range
+        // the spiral, from the range's far end; a selection sets the range
         let b = crate::geometry::Boundary {
             x: Some([-15.0, -1.0]),
             a: None,
         };
         let ball = defaults(
-            "rotary_finish",
+            "rotary_parallel",
             &DefaultsContext {
                 tool: Some(3),
                 boundary: Some(b),
@@ -2748,17 +2757,17 @@ G0 Z16
         .unwrap();
         assert_eq!(
             (ball["pattern"].as_str(), ball["x_range"].clone()),
-            (Some("around"), json!([-1.0, -15.0]))
+            (Some("spiral"), json!([-1.0, -15.0]))
         );
         let flat = defaults(
-            "rotary_finish",
+            "rotary_parallel",
             &DefaultsContext {
                 tool: Some(1),
                 ..cx
             },
         )
         .unwrap();
-        assert_eq!(flat["pattern"], "around");
+        assert_eq!(flat["pattern"], "spiral");
         // a slow machine caps the feeds
         let mut slow = z1.clone();
         slow.max_feed = Some(200.0);

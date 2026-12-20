@@ -382,3 +382,25 @@ fn plan_project_reads_only_inside_its_folder() {
     }
     assert!(plan_project(&json!({}), &read).is_err());
 }
+
+#[test]
+fn the_retired_rotary_finish_is_kept_as_an_entry_and_plans_a_rotary_parallel() {
+    // (its own entry stays for good; `plan`'s operation takes its name, spelt either way)
+    assert_eq!(
+        marcam_solidcraft::entry_kind("rotary-finish"),
+        Some("rotary_finish")
+    );
+    for name in [
+        "rotary_finish",
+        "rotary-finish",
+        "rotary_parallel",
+        "rotary-parallel",
+    ] {
+        assert_eq!(
+            marcam_solidcraft::operation_kind(name),
+            Some("rotary_parallel"),
+            "{name}"
+        );
+    }
+    assert_eq!(marcam_solidcraft::operation_kind("pocket"), Some("pocket"));
+}

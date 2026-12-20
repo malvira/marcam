@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Removed: Rotary finishing (mesh), the whole operation; Rotary parallel is its Line and its Spiral (2026-12-20)
+
+- Mar ("remove it; it duplicates Rotary parallel's spiral", then "remove the whole Rotary finish operation"):
+  Rotary finish's one helix ("around") and Rotary parallel's "spiral" are one toolpath (one struct, one code
+  path, a full turn at each end), and its "along" had gone into Rotary parallel's "line" the day before.
+  Rotary finish is gone from every list: Add operation, the operation types of the CLI (`ops list`), MCP
+  (`describe`), WASM (`opTypes`), C and Python, and the pickers.
+- Old files and scripts still work, for good: a saved project, job, CLI, MCP, C, Python or WASM call with a
+  `rotary_finish` loads as Rotary parallel, every field kept (the stepover in mm or in degrees, y_offset, faces,
+  leaves, links, smoothing, the finish slider, arc fit, ids, names, outputs, colours): "around" (and "spiral")
+  as "spiral", "along" (and "line") as "line", "circular" as it was. The G-code is identical, byte for byte
+  (the knob's two finishes, and the impeller's "fin" with only a `stepover_deg` set, were compared against the
+  build before). Saved again, the file says Rotary parallel.
+- `marcam ops defaults rotary_finish`, MCP `operation_defaults`, WASM `opDefaults` and `ops::defaults` still answer,
+  with Rotary parallel's defaults (its type `rotary_parallel`, a spiral); `ops show rotary_finish`, `ops check` and
+  `body_project` (the CAD adapters) take it too.
+- A new rotary setup's finish with a flat tool is Rotary parallel set to Spiral (the fields the Rotary finish
+  helix started with: a fine `stepover_mm`, the range far end first); with a ball, V-bit or tapered ball it is
+  Rotary parallel's Line, as the day before. The setup's starter operation, and its program's name, say Rotary parallel.
+- The engine reads it in one place (`Operation`'s `Deserialize`, `job::migrate_operation`); the `RotaryFinish`
+  operation kind is gone from the engine (`Operation::RotaryFinish`; the struct both used keeps its name, `job::RotaryFinish`).
+  The page's own reads use `migrateOperations` (`web/project.js`), the same rule. A migrated operation with only its
+  angular stepover set shows that stepover in its form (Rotary parallel hid it for the spiral).
+- This supersedes the 2026-12-19 entry below where it says "Rotary finish keeps its one helix" and "a flat tool the
+  Rotary finish helix": there is no Rotary finish, and a flat tool gets Rotary parallel's Spiral.
+- The name is kept wherever an operation type is stored, not only in an operation's JSON: a tool's "only", a cutting-data
+  row's operation (the tool form shows it as Rotary parallel, so saving it does not widen the row to any operation), the
+  pick types (`marcam pick --type`), the cut engagement, `ops::canonical_kind`; the SolidCraft plugin keeps its `rotary-finish`
+  entry (it plans a Rotary parallel) and takes `rotary_finish` as an operation name.
+- Tests: `finish_migration.rs` (it was `finish_along_migration.rs`; the old form, made from the knob's finish files, loads as
+  Rotary parallel with every field and plans the same G-code; `starter_finish`; the name read in presets, tools, picks and
+  engagement), and the old-form files in `tests/fixtures/old_knob_finish.*` must plan exactly the G-code the build before wrote,
+  kept in `tests/golden/knob_4_finish_along.nc` and `knob_5_finish_around.nc` (made by the CLI of 244b80a1), the CLI and MCP tests (not listed, still answers), the
+  e2e and usereye lists (28 operation types), the wasm test. Examples, tests and the op test parts' recipes now say
+  Rotary parallel. The goldens did not change.
+
 ### Fix: a rotary adaptive finish facing its walls stops at its work limit, not at 2 million moves (2026-12-20)
 
 - Fixed: fuzz seed 19 (a coarse 1600-triangle bar, finish 0.0005) was refused as too fine to plan at the operation's work limit, after minutes (over the CI fuzz's 240 s): facing its walls turned the tool back and forth about 80 degrees between points a hair apart, 100 moves a cut, and the 0.5 share of its work that stops the facing was never reached in good time, since the drops it counts are no measure of the time they take. Each wall move faced now counts 500 units of work (0.1 microsecond a unit, as the limit was set), and the facing stops part way along a chain too, not only between chains, with its warning said once; that seed now plans in 46 s with its walls faced part way. A smooth lean's walls are faced to 0.95 of the limit, so what it counts cannot refuse a plan that finished just under it. On Mar's impeller faced moves cost about a tenth of the limit; the plans are as they were, the drops a split turn no longer asks saving more than that. Also: a turn over 1 degree in a faced move split no longer asks the part's drops it did not use (same moves, fewer drops).

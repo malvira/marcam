@@ -701,7 +701,7 @@ const SCENARIOS = {
     () => A.loadExample({ pick: () => "knob" }),
     async () => {
       // Add, and at once open the project again (no waiting for the engine's defaults)
-      await js("document.getElementById('treeAddType').value = 'rotary_finish'; document.getElementById('treeAdd').click(); true");
+      await js("document.getElementById('treeAddType').value = 'rotary_parallel'; document.getElementById('treeAdd').click(); true");
       const r = await A.saveReopen();
       const draft = await js("!!window.__marcam.state.tree.draft");
       return { log: "add, reopen at once", extra: [...r.extra, ...(draft ? ["the new operation came into the reopened project"] : [])] };

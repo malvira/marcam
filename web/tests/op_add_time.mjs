@@ -21,7 +21,7 @@ try {
   out.firstPlanMs = Date.now() - t0;
   out.before = await js("JSON.stringify(window.__marcam.state.result.plan_cache)");
   await sleep(2000);
-  out.kind = await js(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.value === '${arg("--kind", "rotary_finish")}') || s.options[0]; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); window.__resBefore = window.__marcam.state.result; return o.value; })()`);
+  out.kind = await js(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.value === '${arg("--kind", "rotary_parallel")}') || s.options[0]; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); window.__resBefore = window.__marcam.state.result; return o.value; })()`);
   const t1 = Date.now();
   await js("document.getElementById('treeAdd').click(); true");
   // (--tool <regex>: the new operation's tool changed to the first matching, as a person does

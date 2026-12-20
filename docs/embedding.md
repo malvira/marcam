@@ -136,7 +136,7 @@ Operation fields come from the registry (`ops::registry()`, the `describe` tool)
 ```sh
 marcam run knob.marcam.toml --out out/          # G-code, previews, checks; exit code 1 on problems
 marcam simulate knob.marcam.toml --sim-res normal
-marcam ops defaults rotary_finish knob.marcam.toml
+marcam ops defaults rotary_parallel knob.marcam.toml
 ```
 
 ## Threads and memory

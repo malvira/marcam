@@ -107,6 +107,12 @@ pub fn entry_kind(entry: &str) -> Option<&'static str> {
 /// Operation type for a name as `plan` takes it (`pocket`, or `rotary-rough` spelled as an
 /// entry), if the plugin offers it.
 pub fn operation_kind(name: &str) -> Option<&'static str> {
+    // (the retired Rotary finish, `rotary_finish` or its entry's spelling `rotary-finish`, is Rotary parallel)
+    let name = if name.replace('-', "_") == marcam::job::RETIRED_ROTARY_FINISH {
+        "rotary_parallel"
+    } else {
+        name
+    };
     offered()
         .into_iter()
         .map(|t| t.kind)

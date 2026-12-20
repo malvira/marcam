@@ -527,7 +527,7 @@ pub fn pick_preset<'a>(
     let score = |p: &Preset| -> Option<u8> {
         let op_s = match p.op.as_deref() {
             None | Some("") => 0,
-            Some(o) if o == op => 1,
+            Some(o) if crate::ops::canonical_kind(o) == crate::ops::canonical_kind(op) => 1,
             _ => return None,
         };
         let mat = material_key(&p.material);

@@ -227,7 +227,7 @@ fn every_operation_that_follows_the_part_is_checked() {
         "leave_z": 0.0, "leave_xy": 0.0, "pattern": "adaptive", "index_count": 4,
         "feed": 300.0, "plunge_feed": 60.0});
     for (what, op) in [
-        ("rotary_finish", finish),
+        ("rotary_parallel", finish), // (written as the retired rotary_finish)
         ("rotary_parallel", par),
         ("rotary_rough", rough),
         ("rough3d", indexed),

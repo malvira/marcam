@@ -76,7 +76,7 @@ operations = [{list}]
 const FINISH: &str = r#"
 [[setups.operations]]
 id = "op1"
-type = "rotary_finish"
+type = "rotary_parallel"
 pattern = "line"
 tool = 1
 x_range = [-28.0, -2.0]

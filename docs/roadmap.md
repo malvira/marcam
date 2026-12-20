@@ -119,7 +119,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 
 | Material left face by face, reach by 4-axis lean, rest picks (survey item 11, `left3d --faces`; the colours in the view only if Mar asks) | on branch feature/survey-11-coverage, for Mar to review (2026-12-10) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
-| Descents fed by the stock (survey item 45; 3D finish, waterline, adaptive finish, rotary wall, flowline and adaptive finish; the helical and line rotary finishes not done) | on branch feature/survey-45-descent, for Mar to review (2026-12-10) |
+| Descents fed by the stock (survey item 45; 3D finish, waterline, adaptive finish, rotary wall, flowline and adaptive finish; rotary parallel's spiral and line not done: they were the helical and line rotary finishes, until 2026-12-20) | on branch feature/survey-45-descent, for Mar to review (2026-12-10) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |
 | Adaptive finishing on the bar (below) | done (2026-11-30) |
@@ -141,7 +141,7 @@ tool's profile), graded by eye, and turned into a finish profile kept with the t
 | 1. Vise version, finish slider, defaults only | done (2026-11-29) |
 | 2. Finish test, grades, finish profile | done (2026-11-29); **no real block has been cut and graded yet** |
 | The finish test's chart from Tools > Finish test chart and from its grades (Mar's #3) | done (2026-12-04, Mar asked) |
-| The finish slider on the other finishing operations (parallel, waterline, rotary finishing, rotary parallel, flowline, wall) | done (2026-11-30, Mar asked) |
+| The finish slider on the other finishing operations (parallel, waterline, rotary parallel, flowline, wall; rotary finishing was folded into rotary parallel, 2026-12-20) | done (2026-11-30, Mar asked) |
 | 3. Feed and speed adapted per move | not started |
 | 4. Rotary version (`rotary_adaptive_finish`: radial tool axis, off the axis in Y at the tip) | done (2026-11-30); its test piece is `tests/fixtures/dome_bar`, made and graded by Tools > Finish test since 2026-12-01; **no real bar has been cut and graded yet** |
 | 5. Even engagement from the in-process stock | not started |
@@ -153,6 +153,8 @@ Steps 3, 5 and 6 wait for Mar.
 
 - **M0:** the knurled-knob programs cut on a Makera Z1, reproduced byte for byte.
 - **M1:** rotary finishing from meshes (STL, 3MF), the radial drop-cutter, the LinuxCNC G93 post.
+  (Dropped as an operation of its own, 2026-12-20: Rotary finish was Rotary parallel's Spiral and Line,
+  one toolpath. It is Rotary parallel now; old files and scripts load as it, `rotary_finish` kept as a hidden alias.)
 - **M2:** mesh roughing, material-removal simulation, gouge checks, Python and WebAssembly packages.
 - **M3:** the web app on the WebAssembly build.
 - **Profiles:** machine profiles and tool libraries, Makera first; Fusion 360 importers; machine limits.

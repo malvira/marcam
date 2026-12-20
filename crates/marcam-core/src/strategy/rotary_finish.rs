@@ -483,7 +483,7 @@ pub fn rotary_finish_picked(
                 let step = match (op.stepover_deg, op.stepover_mm) {
                     (Some(d), _) => d,
                     (None, Some(mm)) => (mm / r_max.max(1e-9)).to_degrees(),
-                    (None, None) => return Err("along needs stepover_deg or stepover_mm".into()),
+                    (None, None) => return Err("line needs stepover_deg or stepover_mm".into()),
                 };
                 if step <= 0.0 {
                     return Err("stepover must be > 0".into());
@@ -557,8 +557,8 @@ pub fn rotary_finish_picked(
                 b.rapid_r(safe_r);
             }
             FinishPattern::Around | FinishPattern::Spiral => {
-                let step =
-                    x_step(op, r_max).ok_or("around needs stepover_mm (X advance per turn)")?;
+                let step = x_step(op, r_max)
+                    .ok_or("spiral needs stepover_mm or stepover_deg (X advance per turn)")?;
                 if step <= 0.0 {
                     return Err("stepover_mm must be > 0".into());
                 }
@@ -619,8 +619,8 @@ pub fn rotary_finish_picked(
         // X: a full turn each, the A axis going on round; or across `a_range`, back and forth.
         // From ring to ring along X at the angle it ended at.
         if op.pattern == FinishPattern::Circular {
-            let step =
-                x_step(op, r_max).ok_or("circular needs stepover_mm (X between the rings)")?;
+            let step = x_step(op, r_max)
+                .ok_or("circular needs stepover_mm or stepover_deg (X between the rings)")?;
             if step <= 0.0 {
                 return Err("stepover_mm must be > 0".into());
             }

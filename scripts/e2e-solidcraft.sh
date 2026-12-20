@@ -17,7 +17,8 @@ if [ -z "$SOLIDCRAFT_CLI" ]; then
   echo "SOLIDCRAFT_CLI not set: skipping the SolidCraft end-to-end check"
   exit 0
 fi
-OPS=${*:-"rotary_rough rotary_finish helical_knurl flank_chamfer parting face pocket drill bore contour raster3d waterline rough3d engrave vcarve"}
+OPS=${*:-"rotary_rough rotary_parallel helical_knurl flank_chamfer parting face pocket drill bore contour raster3d waterline rough3d engrave vcarve"}
+# (the own entries; rotary-finish is the retired Rotary finish's, kept for good: it plans a Rotary parallel)
 ALIASES="rotary_rough rotary_finish helical_knurl flank_chamfer"
 
 sh scripts/build-solidcraft-plugin.sh >/dev/null
@@ -85,8 +86,10 @@ for k in $OPS; do
 done
 for k in $ALIASES; do
   unz "own_$k" >/dev/null
-  case " $OPS " in *" $k "*) ;; *) continue ;; esac
-  if cmp -s "$WORK/out/own_$k.nc" "$WORK/out/knob_$k.nc"; then
+  want=$k
+  [ "$k" = rotary_finish ] && want=rotary_parallel
+  case " $OPS " in *" $want "*) ;; *) continue ;; esac
+  if cmp -s "$WORK/out/own_$k.nc" "$WORK/out/knob_$want.nc"; then
     echo "ok   $(echo "$k" | tr _ -): identical to plan's"
   else
     echo "FAIL $(echo "$k" | tr _ -): its G-code differs from plan's"; fail=1

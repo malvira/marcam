@@ -511,8 +511,9 @@ Pick from these and adapt; confirm the list with the user before planning.
    default) for the finish.
 2. `rotary_parallel` (ball, or flat for straight turned shapes): `pattern = "line"` (passes along
    X, stepping round), `"circular"` (rings) or `"spiral"` (one helix with a full turn at each
-   end); `rotary_finish` is the one helix (`"around"`, cleans walls). A project from before with
-   a `rotary_finish` `"along"` loads as `rotary_parallel` `"line"` (migrated; same G-code). Or,
+   end, cleans walls). A project or script from before with a `rotary_finish` loads as
+   `rotary_parallel` (`"along"` as `"line"`, `"around"` as `"spiral"`; migrated, same G-code); there is
+   no `rotary_finish` in the list any more. Or,
    for a part made of a revolved profile model (`kind = "profile"`, points of X and radius),
    `rotary_turning` does rough and finish in one.
 3. Details as needed: `helical_knurl` (V-bit), `flank_chamfer` (V-bit), `rotary_thread`

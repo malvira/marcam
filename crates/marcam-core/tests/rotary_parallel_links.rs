@@ -76,9 +76,7 @@ fn lifts_of(tps: &[Toolpath]) -> Vec<Lift> {
         let mut lift: Option<Up> = None;
         for m in &tp.moves {
             match m {
-                Move::Operation { kind, .. } => {
-                    on = kind == "rotary_parallel" || kind == "rotary_finish"
-                }
+                Move::Operation { kind, .. } => on = kind == "rotary_parallel",
                 Move::Rapid { x, r, a } if on => {
                     let (nx, nr, na) = (x.unwrap_or(at.0), r.unwrap_or(at.1), a.unwrap_or(at.2));
                     if nr > at.1 + 1e-6 && lift.is_none() && at.1 < safe_r - 1e-6 {
@@ -133,7 +131,7 @@ fn plan() -> &'static Planned {
         let rows = marcam::pick_check::pick_check(&job, &tps, &mesh, 0.2);
         let off_picks = rows
             .iter()
-            .filter(|r| r.kind == "rotary_parallel" || r.kind == "rotary_finish")
+            .filter(|r| r.kind == "rotary_parallel")
             .map(|r| r.off)
             .sum();
         let gouge = marcam::gouge_check(&job, &tps, Some(&mesh))

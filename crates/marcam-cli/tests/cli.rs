@@ -260,12 +260,26 @@ fn ops_registry_and_upgrade() {
     for k in [
         "rotary_turning",
         "rotary_rough",
-        "rotary_finish",
+        "rotary_parallel",
         "helical_knurl",
         "flank_chamfer",
     ] {
         assert!(s.contains(k), "{s}");
     }
+    // (the retired Rotary finish is not listed, and still answers: with Rotary parallel's defaults)
+    assert!(!s.contains("rotary_finish"), "{s}");
+    let o = bin()
+        .args([
+            "ops",
+            "defaults",
+            "rotary_finish",
+            "examples/knob/knob.marcam.toml",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let d: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(d["type"], "rotary_parallel");
     let o = bin()
         .args(["ops", "show", "helical_knurl"])
         .output()
@@ -452,7 +466,7 @@ fn ops_defaults_for_every_type_are_valid_and_plan() {
     for (k, kind) in [
         "rotary_turning",
         "rotary_rough",
-        "rotary_finish",
+        "rotary_parallel",
         "helical_knurl",
         "flank_chamfer",
     ]
@@ -496,7 +510,7 @@ fn ops_defaults_for_every_type_are_valid_and_plan() {
     for kind in [
         "rotary_turning",
         "rotary_rough",
-        "rotary_finish",
+        "rotary_parallel",
         "helical_knurl",
         "flank_chamfer",
     ] {

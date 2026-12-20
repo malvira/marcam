@@ -112,24 +112,26 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
     level never cuts more than one step and never into the allowance.
   - Levels alternate direction so A stays bounded.
   - `rest`: only where the operations before left stock (on the 3D stock), its bite limited.
-- `rotary_finish`: finishes the part mesh with a radial drop-cutter. The tool can be flat,
-  ball or V-bit. One pattern, `around`: one helix around the axis, advancing `stepover_mm` per
-  turn. (Its other patterns, `along` and `line`, rastered along X at a constant A: the same toolpath
-  as `rotary_parallel` with `pattern = "line"`, and were removed. A project with a
-  `rotary_finish` `along` or `line` loads as `rotary_parallel` `line`, every field kept, the same G-code.)
+- `rotary_parallel` finishes the part mesh with a radial drop-cutter (the tool can be flat,
+  ball or V-bit); see its entry below. Its `spiral` is one helix around the axis, advancing
+  `stepover_mm` per turn (or `stepover_deg`, that arc at the largest radius, when `stepover_mm` is not set),
+  and its `line` passes along X at a constant A. (There is no `rotary_finish` operation any more: it was these
+  two. A project, job or script with a `rotary_finish` loads as `rotary_parallel`, every field kept, `around` and
+  `along` as `spiral` and `line`, the same G-code; it is not listed, and `marcam ops defaults rotary_finish`
+  answers with Rotary parallel's.)
 
   Straight moves are split wherever the surface rises more than `tolerance` (default
-  0.005 mm) above them. At a vertical wall the tool climbs before it crosses. `around` adds
+  0.005 mm) above them. At a vertical wall the tool climbs before it crosses. `spiral` adds
   one full turn at the foot of each wall (`clean_walls`, on by default), because a helix only
   reaches a wall's foot at one angle per turn. If the job has
-  no `part.mesh`, `rotary_finish` uses `part.profile`, revolved into a 720-facet mesh.
-  With picked `faces`, `on_faces_by` (advanced, survey item 2; also `rotary_parallel`) says
+  no `part.mesh`, `rotary_parallel` uses `part.profile`, revolved into a 720-facet mesh.
+  With picked `faces`, `on_faces_by` (advanced, survey item 2) says
   how the tool counts as on them: `height` (the default, as before: dropped on them alone it
   sits as high as on the whole part) or `contact` (it rests on one of their triangles and on no
   other as high, so it does not roll over their edge down a tangent fillet; the moves between
   two points are tested along them too).
 
-  `arc_fit` (advanced, off by default; survey item 26; also `rotary_parallel`): runs of moves at
+  `arc_fit` (advanced, off by default; survey item 26): runs of moves at
   one A on a circle in X-Z (a bead's or a cove's profile), within `tolerance`, are written as
   G2/G3 arcs in G18 (back to G17 after), not straight segments.
 - `rotary_parallel`, `rotary_flowline`, `rotary_wall`: 4-axis simultaneous finishing (X and
@@ -181,13 +183,13 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   (0: from over the axis). With faces picked (`faces`), `rotary_wall` finishes only their walls,
   where the tool rests on them alone (not on their edges); off them it lifts and links low, as the
   flowline does. No faces: every wall in its X range.
-- With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
+- With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or
   with the tool's finish profile in the material the stepover and the feed that gives. Without
   it the spacing given is used.
 - `rotary_adaptive_finish`: 4-axis simultaneous finishing of the whole surface round the bar (or picked
-  faces, or a surface painted finer than its faces: Patches, Grow and Brush, as for `rotary_finish`) to one scallop height, with the same finish slider as `adaptive_finish`: rows along the bar or
+  faces, or a surface painted finer than its faces: Patches, Grow and Brush, as for `rotary_parallel`) to one scallop height, with the same finish slider as `adaptive_finish`: rows along the bar or
   round it (one helix), levels at constant radius on the walls, pencil passes in corners. Where the
   ball would cut with its tip, the tool stands off the axis in Y (`y_offset`: at most so far; empty:
   the ball's radius; 0: never), and no farther than its shank and holder stay clear of the part. On the

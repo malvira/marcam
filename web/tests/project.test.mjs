@@ -183,23 +183,25 @@ console.log("project.js OK");
   console.log("what is placed on the part follows it OK");
 }
 
-// a Rotary finish "along" or "line" is read as a Rotary parallel "line" (the engine's
-// project_file::migrate_operations, tests/finish_along_migration.rs: the same inputs); the helix and the
-// other Rotary parallel styles stay, in setups and in a 0.1 job's programs
+// a Rotary finish is read as a Rotary parallel, every field kept: "along" a "line", "around" a
+// "spiral" (the engine's job::migrate_operation, project_file::migrate_operations,
+// tests/finish_migration.rs: the same inputs); in setups and in a 0.1 job's programs
 {
   const ops = () => [
     { type: "rotary_finish", pattern: "along", tool: 3 },
     { type: "rotary_finish", pattern: "line" },
     { type: "rotary_finish", pattern: "spiral" },
-    { type: "rotary_finish", pattern: "around" },
-    { type: "rotary_parallel", pattern: "circular" },
+    { type: "rotary_finish", pattern: "around", stepover_deg: 3, y_offset: 0.4 },
+    { type: "rotary_finish", pattern: "circular" },
+    { type: "rotary_parallel", pattern: "around" },
   ];
-  const want = [["rotary_parallel", "line"], ["rotary_parallel", "line"], ["rotary_finish", "spiral"], ["rotary_finish", "around"], ["rotary_parallel", "circular"]];
+  const want = [["rotary_parallel", "line"], ["rotary_parallel", "line"], ["rotary_parallel", "spiral"], ["rotary_parallel", "spiral"], ["rotary_parallel", "circular"], ["rotary_parallel", "around"]];
   for (const doc of [{ setups: [{ operations: ops() }] }, { programs: [{ operations: ops() }] }]) {
     migrateOperations(doc);
     const got = (doc.setups || doc.programs)[0].operations;
     assert.deepEqual(got.map((o) => [o.type, o.pattern]), want);
     assert.equal(got[0].tool, 3, "its other fields kept");
+    assert.deepEqual([got[3].stepover_deg, got[3].y_offset], [3, 0.4]);
   }
   assert.deepEqual(migrateOperations({}), {});
   console.log("a retired Rotary finish is migrated OK");

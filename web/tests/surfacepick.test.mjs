@@ -29,7 +29,7 @@ const doc = (ids) => JSON.stringify({
   setups: [{
     id: "setup1", name: "s", machine: "makera-z1-4axis", kind: "rotary", clearance: 3, part: ["part"], spindle_rpm: 12000,
     stock: { shape: "cylinder", radius: 13, length: 60 },
-    operations: [{ id: "op1", type: "rotary_finish", tool: 1, pattern: "along", x_range: [-34, -4], a_range: [0, 360], stepover_mm: 0.8, sample_mm: 0.25, sample_deg: 2, feed: 375, plunge_feed: 60, ...(ids ? { geometry: [{ kind: "faces", model: "part", ids }] } : {}) }],
+    operations: [{ id: "op1", type: "rotary_parallel", tool: 1, pattern: "line", x_range: [-34, -4], a_range: [0, 360], stepover_mm: 0.8, sample_mm: 0.25, sample_deg: 2, feed: 375, plunge_feed: 60, ...(ids ? { geometry: [{ kind: "faces", model: "part", ids }] } : {}) }],
     outputs: [{ name: "o", title: "o", operations: ["op1"] }],
   }],
 });

@@ -160,7 +160,7 @@ fn flowline(extra: Value) -> Value {
 }
 
 fn parallel(pattern: &str, extra: Value) -> Value {
-    let mut op = json!({"type": "rotary_finish", "tool": 3, "pattern": pattern, "x_range": [-29.0, -1.0],
+    let mut op = json!({"type": "rotary_parallel", "tool": 3, "pattern": pattern, "x_range": [-29.0, -1.0],
         "a_range": [0.0, 360.0], "stepover_deg": 5.0, "stepover_mm": 0.6, "sample_mm": 0.3, "sample_deg": 3.0,
         "tolerance": 0.01, "min_radius": 0.0, "feed": 500.0, "plunge_feed": 80.0});
     for (k, x) in extra.as_object().unwrap() {

@@ -268,7 +268,7 @@ fn rotary_bands_on_the_knob() {
         !of(&p, "revolved_band").is_empty(),
         "the taper, chamfer and shoulders"
     );
-    let (v, _) = apply("rotary_finish", &cyl, &cx(3.175)).unwrap();
+    let (v, _) = apply("rotary_parallel", &cyl, &cx(3.175)).unwrap();
     assert_eq!(v["faces"].as_array().unwrap().len(), cyl.len());
     let (v, _) = apply("rotary_rough", &cyl[..1], &cx(3.175)).unwrap();
     assert!(v["x_range"].is_array());

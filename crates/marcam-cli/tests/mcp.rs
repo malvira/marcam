@@ -289,14 +289,20 @@ fn the_knob_plans_to_the_goldens() {
         .unwrap();
     let np = &new["setups"][0]["programs"][0];
     assert_eq!(np["name"], "finish");
-    assert_eq!(np["operations"][0]["type"], "rotary_finish");
+    // (the retired Rotary finish: read as the Rotary parallel it is now)
+    assert_eq!(np["operations"][0]["type"], "rotary_parallel");
     let d = c
         .tool(
             "operation_defaults",
             json!({"path": "knob/knob.marcam.toml", "type": "rotary_finish"}),
         )
         .unwrap();
-    assert_eq!(d["type"], "rotary_finish");
+    assert_eq!(d["type"], "rotary_parallel");
+    let types = c.tool("describe", json!({"topic": "operations"})).unwrap();
+    assert!(
+        !types.to_string().contains("rotary_finish"),
+        "listed: {types}"
+    );
     assert!(d["feed"].is_number() && d["tool"].is_number(), "{d}");
     // the stock simulated: rotary, each program's material left
     let s = c

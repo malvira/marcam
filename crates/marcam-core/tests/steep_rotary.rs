@@ -172,7 +172,7 @@ fn none_gouges(ty: &str, kinds: &[&str], extras: &[Value]) {
 }
 
 #[test]
-fn a_rotary_finish_keeps_out_of_steep_walls() {
+fn a_retired_rotary_finish_keeps_out_of_steep_walls() {
     none_gouges(
         "rotary_finish",
         &["ball", "flat"],

@@ -1729,7 +1729,7 @@ fn seg_meet(p: [f64; 2], q: [f64; 2], r: [f64; 2], s: [f64; 2]) -> bool {
 
 /// The kinds an operation type takes, in order of preference (empty: picking does not apply).
 pub fn accepts(op_type: &str) -> &'static [&'static str] {
-    match op_type {
+    match crate::ops::canonical_kind(op_type) {
         "drill" | "bore" => &["hole", "counterbore"],
         "thread_mill" => &["hole", "boss"],
         "chamfer" => &["hole", "pocket", "outline", "edge_loop"],
@@ -1740,7 +1740,7 @@ pub fn accepts(op_type: &str) -> &'static [&'static str] {
         "raster3d" | "rough3d" | "waterline" | "adaptive_finish" => {
             &["surface", "flat_face", "pocket", "hole", "side_face"]
         }
-        "rotary_finish" | "rotary_parallel" | "rotary_adaptive_finish" => {
+        "rotary_parallel" | "rotary_adaptive_finish" => {
             &["cylindrical_band", "revolved_band", "surface"]
         }
         "rotary_flowline" | "rotary_wall" | "rotary_pocket" | "rotary_deburr" => {

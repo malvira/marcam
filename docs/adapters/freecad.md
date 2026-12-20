@@ -36,12 +36,13 @@ to install, and no change to FreeCAD.
 
 ```python
 import marcam_freecad as fc
-result = fc.plan(App.ActiveDocument.Knob, "rotary_finish", out_dir="C:/cam/out", stepover_mm=0.3)
+result = fc.plan(App.ActiveDocument.Knob, "rotary_parallel", out_dir="C:/cam/out", stepover_mm=0.3)
 print(fc.summary(result))
 ```
 
-`rotary_finish` is one helix round the bar (`stepover_mm` is its X advance per turn). For passes along X
-stepping round, plan `rotary_parallel` (its `line` style).
+`rotary_parallel` is one helix round the bar by default (its `spiral` style: `stepover_mm` is its X advance
+per turn); for passes along X stepping round, pass `pattern="line"`. (`rotary_finish`, the operation this
+replaced, is not offered, but a script that plans it gets Rotary parallel's defaults.)
 
 ## Install
 
@@ -58,7 +59,7 @@ FreeCAD is not installed on the machine this was built on, so the tests run agai
 - fake `FreeCAD` and `FreeCADGui` modules for the macro (selection, report view).
 
 They check that:
-- four operations (rotary finish, rough, knurl, and a 3D raster with a tapered ball) give
+- four operations (rotary parallel, rough, knurl, and a 3D raster with a tapered ball) give
   G-code byte-identical to `marcam run` on the written project;
 - a body modelled along Z gives the same stock and G-code as along X;
 - bad inputs name the field;

@@ -127,9 +127,7 @@ pub fn plain(said: &str) -> String {
 /// The operation's picks, if it is checked.
 fn checked(op: &Operation) -> Option<&[String]> {
     let (faces, axial, radial) = match op {
-        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => {
-            (&o.faces, o.leave_axial, o.leave_radial)
-        }
+        Operation::RotaryParallel(o) => (&o.faces, o.leave_axial, o.leave_radial),
         Operation::RotaryFlowline(o) => (&o.faces, o.leave_axial, o.leave_radial),
         Operation::RotaryAdaptiveFinish(o) => (&o.faces, o.leave_axial, o.leave_radial),
         _ => return None,
@@ -356,7 +354,7 @@ fn key_with(job: &Job, tps: &[Toolpath], part: u64) -> u64 {
     part.hash(&mut h);
     for (p, id, op) in todo(job) {
         (p, id, crate::op_name(op), checked(op)).hash(&mut h);
-        if let Operation::RotaryFinish(o) | Operation::RotaryParallel(o) = op {
+        if let Operation::RotaryParallel(o) = op {
             (o.leave_axial.to_bits(), o.leave_radial.to_bits()).hash(&mut h);
         }
     }

@@ -3885,7 +3885,10 @@ async function loadOpTypeNames() {
 
 function cutRowHtml(p = {}) {
   const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const ops = (opTypeNames || []).map(([k, t]) => `<option value="${k}" ${p.op === k ? "selected" : ""}>${esc(t)}</option>`).join("");
+  // (a row for the retired Rotary finish is Rotary parallel's: the list has no Rotary finish, so saving the form
+  // must not widen the row to any operation; ops::canonical_kind)
+  const rowOp = p.op === "rotary_finish" ? "rotary_parallel" : p.op;
+  const ops = (opTypeNames || []).map(([k, t]) => `<option value="${k}" ${rowOp === k ? "selected" : ""}>${esc(t)}</option>`).join("");
   const val = (k) => (p[k] == null || (["rpm", "feed", "plunge"].includes(k) && !p[k]) ? "" : p[k]);
   return `<tr class="cut-row"><td><input class="cut-material" list="tfMaterials" placeholder="any material" aria-label="Material" value="${esc(p.material)}"></td>
     <td><select class="cut-op" aria-label="Operation type"><option value="">any operation</option>${ops}</select></td>

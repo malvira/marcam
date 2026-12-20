@@ -596,7 +596,7 @@ try {
   const typesAll = (await addTypes()).join(",");
   const allKinds = await js("window.__marcam.state.tree.types.map(t => t.kind).join(',')");
   // (this example has no setup kind: it gets the any-operation rule, every type, the 3-axis ones indexed)
-  check("a setup of no kind offers every operation type (3-axis ones indexed)", String(allKinds).split(",").length > 0 && [...String(allKinds).split(",")].sort().join() === [...String(typesAll).split(",")].sort().join(), `${typesAll}`);
+  check("a setup of no kind offers every operation type (3-axis ones indexed)", String(allKinds).split(",").length > 0 && [...String(allKinds).split(",")].sort().join() === [...String(typesAll).split(",")].sort().join() && !String(typesAll).includes("rotary_finish"), `${typesAll}`);
   const filled = [];
   const took = [];
   let autoSeen = null;
@@ -652,12 +652,12 @@ try {
   check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === String(allKinds).split(",").length && asked.join() === "rotary_adaptive_finish" && askedFor.join() === "ball" && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}; the library opened for ${asked.join()}: ${[...new Set(askedFor)].join()}`);
   check("rotary roughing's max bite: marked auto, empty and folded under More in a new form (worked out when planned)", !!autoSeen && autoSeen.there && autoSeen.empty && autoSeen.folded && autoSeen.auto, JSON.stringify(autoSeen));
   // changing the tool refreshes defaults the user hasn't edited
-  await js("document.getElementById('treeAddType').value = 'rotary_finish'; document.getElementById('treeAdd').click(); true");
-  await waitFor(() => js(`${SEL}?.type === 'rotary_finish'`), "the finish form", 60000);
+  await js("document.getElementById('treeAddType').value = 'rotary_parallel'; document.getElementById('treeAdd').click(); true");
+  await waitFor(() => js(`${SEL}?.type === 'rotary_parallel'`), "the finish form", 60000);
   // (the knob's T1 and T2 are alike in size, so no default shows the tool changed but the engine's: the form
   // is compared with opDefaults for T2, as the page asks for them)
   const pat1 = await js("document.getElementById('opForm').elements.stepover_mm.value");
-  const want2 = JSON.stringify(await js("const d = JSON.parse(document.getElementById('job').value); const r = await window.__marcam.engine('opDefaults', d, { type: 'rotary_finish', setup: d.setups[0].id, tool: 2 }); r.result.stepover_mm ?? null"));
+  const want2 = JSON.stringify(await js("const d = JSON.parse(document.getElementById('job').value); const r = await window.__marcam.engine('opDefaults', d, { type: 'rotary_parallel', setup: d.setups[0].id, tool: 2 }); r.result.stepover_mm ?? null"));
   await js("const f = document.getElementById('opForm'); f.elements.feed.value = '123'; f.elements.feed.dispatchEvent(new Event('input', { bubbles: true })); f.elements.tool.value = '2'; f.elements.tool.dispatchEvent(new Event('change', { bubbles: true })); true");
   await waitFor(() => js(`${SEL}?.tool === 2 && +document.getElementById('opForm').elements.stepover_mm.value === ${want2}`), `defaults for the V-bit (the engine says ${want2})`, 60000);
   await settle();
@@ -1235,9 +1235,9 @@ try {
       const v = await viewsOk();
       const offered = await addTypes();
       byKind[kind] = { d, offered };
-      const fitsOffered = kind === "rotary" ? !offered.includes("pocket") && offered.includes("rotary_finish")
-        : kind === "indexed" ? offered.includes("pocket") && !offered.includes("rotary_finish") && !offered.includes("helical_knurl")
-        : offered.includes("pocket") && !offered.includes("rotary_finish");
+      const fitsOffered = kind === "rotary" ? !offered.includes("pocket") && offered.includes("rotary_parallel")
+        : kind === "indexed" ? offered.includes("pocket") && !offered.includes("rotary_parallel") && !offered.includes("helical_knurl")
+        : offered.includes("pocket") && !offered.includes("rotary_parallel");
       check(`New ${kind} project with the STL: placed, ${kind === "vise" ? "block" : "bar"} stock, ${ops.split(",").length} starter operations, generated, only fitting types offered`,
         d.setups[0].kind === kind && d.setups[0].operations.map((o) => o.type).join() === ops && (kind !== "indexed" || d.setups[0].operations.map((o) => o.index_a).join() === "0,180,0,180") && v.tabs.length >= 2 && v.tabs.every((t) => t.endsWith("OK")) && v.part > 0 && v.path > 0 && fitsOffered,
         `${info}; ${d.setups[0].operations.map((o) => o.type + (o.index_a !== undefined ? "@" + o.index_a : "")).join(",")}; tabs ${v.tabs}; offered ${offered.length}`);
@@ -1319,7 +1319,7 @@ try {
     const undoShown = await js("!document.getElementById('undoBar').classList.contains('hidden')");
     const offeredC = await addTypes();
     check("Edit setup: rotary to 3-axis vise warns, removes the rotary operations, adds 3-axis ones, re-places the part in a block and regenerates",
-      editPre.kind === "rotary" && /removes op1 \(rotary_rough\), op2 \(rotary_parallel\)/.test(warned) && dc.setups[0].kind === "vise" && dc.setups[0].stock.shape === "box" && dc.setups[0].operations.map((o) => o.type).join() === "rough3d,raster3d" && dc.models.find((m) => m.kind === "mesh").axis === "x" && vc.tabs.every((t) => t.endsWith("OK")) && vc.part > 0 && undoShown && !offeredC.includes("rotary_finish") && /removed/.test(convertMsg),
+      editPre.kind === "rotary" && /removes op1 \(rotary_rough\), op2 \(rotary_parallel\)/.test(warned) && dc.setups[0].kind === "vise" && dc.setups[0].stock.shape === "box" && dc.setups[0].operations.map((o) => o.type).join() === "rough3d,raster3d" && dc.models.find((m) => m.kind === "mesh").axis === "x" && vc.tabs.every((t) => t.endsWith("OK")) && vc.part > 0 && undoShown && !offeredC.includes("rotary_parallel") && /removed/.test(convertMsg),
       `${JSON.stringify(editPre)}; ${warned.slice(0, 120)}; ${dc.setups[0].operations.map((o) => o.type)}; ${JSON.stringify(dc.setups[0].stock)}; axis ${dc.models.find((m) => m.kind === "mesh").axis}; tabs ${vc.tabs}; part ${vc.part}; undo ${undoShown}; error ${(await js("document.getElementById('error').textContent")).slice(0, 80)}`);
     await shot("15e_converted_to_vise");
     await js("document.getElementById('undoSetup').click(); true");

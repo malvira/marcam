@@ -16,7 +16,7 @@ fn hub() -> Mesh {
 
 /// A project with the hub and one rotary finishing limited to `ids`.
 fn project(ids: &[String]) -> String {
-    let mut op = json!({"id": "op1", "type": "rotary_finish", "tool": 1, "pattern": "along",
+    let mut op = json!({"id": "op1", "type": "rotary_parallel", "tool": 1, "pattern": "line",
         "x_range": [-30.0, 0.0], "a_range": [0.0, 360.0], "stepover_mm": 0.8, "sample_mm": 0.25,
         "sample_deg": 2.0, "feed": 375.0, "plunge_feed": 60.0});
     if !ids.is_empty() {

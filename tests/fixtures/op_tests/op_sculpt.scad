@@ -5,7 +5,7 @@
 //     drill         a Ø3 cross hole through the back section, along Z (A 0)
 //   setup 2, rotary, from what setup 1 left:
 //     rotary_rough            the whole part (flat end mill)
-//     rotary_finish           section 1: an elliptical prism 12 x 8, X -0..-9 (ball, along)
+//     rotary_parallel         section 1: an elliptical prism 12 x 8, X -0..-9 (ball, line)
 //     rotary_parallel         section 2: an ellipsoid bulb Ø13, X -10..-19 (ball, spiral)
 //     rotary_adaptive_finish  section 3: a twisted rounded triangle, X -20..-29 (ball)
 //     parting                 off the bar at X -37 (flat end mill), a neck to saw

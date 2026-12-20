@@ -278,7 +278,7 @@ fn apply_picks(
 }
 
 /// A one-setup project around a part mesh, for CAD adapters: `operation` (e.g.
-/// "rotary_finish"), the body's STL/3MF bytes (or a path), and inputs such as `axis`,
+/// "rotary_parallel"), the body's STL/3MF bytes (or a path), and inputs such as `axis`,
 /// `machine`, `tool_kind`, `tool_diameter`, `stock_radius`, `name` or any of the operation's
 /// fields (all defaulted). Returns `{"project": ..., "name": ...}`.
 #[pyfunction]

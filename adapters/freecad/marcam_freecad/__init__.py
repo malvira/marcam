@@ -3,7 +3,7 @@
 Uses the `marcam` Python package (the wheel). In FreeCAD's Python console or a macro:
 
     import marcam_freecad as fc
-    result = fc.plan(App.ActiveDocument.Knob, "rotary_finish", out_dir="C:/cam/out")
+    result = fc.plan(App.ActiveDocument.Knob, "rotary_parallel", out_dir="C:/cam/out")
     print(fc.summary(result))
 
 The body is tessellated (`Shape.tessellate`, FreeCAD's mm), and the engine builds the
@@ -52,7 +52,7 @@ def stl_bytes(shape, tolerance=DEFAULT_TOLERANCE):
 
 
 def plan(obj, operation, out_dir=None, tolerance=DEFAULT_TOLERANCE, **inputs):
-    """Plan `operation` (a marcam operation type, e.g. "rotary_finish") on a FreeCAD object.
+    """Plan `operation` (a marcam operation type, e.g. "rotary_parallel") on a FreeCAD object.
 
     Returns {"name", "project", "programs", "files"}: the project marcam built, its programs
     (G-code, issues, gouge and holder checks, time), and the files written to `out_dir`.

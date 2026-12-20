@@ -325,7 +325,7 @@ fn a_rotary_finish_comes_onto_the_surface_turning() {
             .1;
         for p in &mut job.programs {
             for o in &mut p.operations {
-                if let Operation::RotaryFinish(f) | Operation::RotaryParallel(f) = o {
+                if let Operation::RotaryParallel(f) = o {
                     f.lead_in = lead;
                 }
             }
@@ -340,7 +340,7 @@ fn a_rotary_finish_comes_onto_the_surface_turning() {
             .flat_map(|tp| &tp.moves)
             .filter(|m| {
                 if let Move::Operation { kind, .. } = m {
-                    on = kind == "rotary_finish";
+                    on = kind == "rotary_parallel";
                 }
                 on && matches!(m, Move::Plunge { .. })
             })
@@ -368,7 +368,7 @@ fn a_rotary_finish_comes_onto_the_surface_turning() {
             .flat_map(|tp| &tp.moves)
             .filter_map(|m| {
                 if let Move::Operation { kind, .. } = m {
-                    on = kind == "rotary_finish";
+                    on = kind == "rotary_parallel";
                 }
                 match m {
                     Move::Plunge { r, .. } if on => Some(*r),

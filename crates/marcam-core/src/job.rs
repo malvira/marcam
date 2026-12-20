@@ -872,30 +872,41 @@ impl Serialize for Operation {
     }
 }
 
-/// Every host reads operations here (project files, jobs, the CLI, MCP, the web app), so an
-/// old operation is migrated in one place: a Rotary finish with the "along" pattern (or "line":
-/// the same arm) is the same toolpath as Rotary parallel's "line" (identical G-code), and loads
-/// as that.
+/// Every host reads operations here (project files, jobs, the CLI, MCP, the web app), so a
+/// retired operation is migrated in one place: see [`migrate_operation`] (Rotary finish is read
+/// as Rotary parallel, the same toolpath, identical G-code).
 impl<'de> Deserialize<'de> for Operation {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Ok(Operation::deserialize(d)?.migrated())
+        use serde::de::Error;
+        let mut v = serde_json::Value::deserialize(d)?;
+        migrate_operation(&mut v);
+        Operation::deserialize(v).map_err(D::Error::custom)
     }
 }
 
-impl Operation {
-    /// The operation as it is now named: a retired form read as its replacement (the
-    /// Rotary finish "along" as Rotary parallel "line"). Every other operation as it is.
-    pub fn migrated(self) -> Operation {
-        match self {
-            Operation::RotaryFinish(mut o)
-                if matches!(o.pattern, FinishPattern::Along | FinishPattern::Line) =>
-            {
-                o.pattern = FinishPattern::Line;
-                Operation::RotaryParallel(o)
-            }
-            other => other,
-        }
+/// The type name of the retired Rotary finish (kept readable for good: old projects, jobs and
+/// scripts, and `ops defaults rotary_finish`, which answers with Rotary parallel's).
+pub const RETIRED_ROTARY_FINISH: &str = "rotary_finish";
+
+/// An operation's JSON with a retired form as the operation that replaced it: a `rotary_finish`
+/// is a `rotary_parallel` (they were one struct and one toolpath, identical G-code), its pattern
+/// "along" (and "line") its "line", "around" (and "spiral") its "spiral", "circular" as it was;
+/// every other field kept. Whether it changed. The same rule is `migrateOperations` in
+/// `web/project.js`.
+pub fn migrate_operation(op: &mut serde_json::Value) -> bool {
+    if op.get("type").and_then(|t| t.as_str()) != Some(RETIRED_ROTARY_FINISH) {
+        return false;
     }
+    op["type"] = serde_json::Value::from("rotary_parallel");
+    let now = match op.get("pattern").and_then(|p| p.as_str()) {
+        Some("along") => Some("line"),
+        Some("around") => Some("spiral"),
+        _ => None,
+    };
+    if let Some(now) = now {
+        op["pattern"] = serde_json::Value::from(now);
+    }
+    true
 }
 
 /// A waterline's fields: a [`Raster3d`]'s without the pass direction, pattern and spacing
@@ -919,7 +930,6 @@ pub enum Operation {
     /// Rotary thread milling: an outside screw thread round the bar, a V-bit standing over
     /// the axis while A turns and X advances a lead a turn (single-point threading).
     RotaryThread(RotaryThread),
-    RotaryFinish(RotaryFinish),
     /// Rotary parallel (simultaneous 4-axis finishing): lines along X, rings round the axis,
     /// or a spiral, the A axis moving with X and the radius.
     RotaryParallel(RotaryFinish),
@@ -2519,7 +2529,7 @@ impl Operation {
             Operation::HelicalKnurl(o) => Some(o.ramp_angle),
             Operation::FlankChamfer(o) => Some(o.ramp_angle),
             Operation::RotaryThread(o) => Some(o.ramp_angle),
-            Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => Some(o.ramp_angle),
+            Operation::RotaryParallel(o) => Some(o.ramp_angle),
             Operation::RotaryFlowline(o) => Some(o.ramp_angle),
             Operation::RotaryWall(o) => Some(o.ramp_angle),
             Operation::RotaryAdaptiveFinish(o) => Some(o.ramp_angle),
@@ -2541,7 +2551,7 @@ impl Operation {
             Operation::HelicalKnurl(o) => (o.smoothing, true),
             Operation::FlankChamfer(o) => (o.smoothing, true),
             Operation::RotaryThread(o) => (o.smoothing, true),
-            Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => (o.smoothing, true),
+            Operation::RotaryParallel(o) => (o.smoothing, true),
             Operation::RotaryFlowline(o) => (o.smoothing, true),
             Operation::RotaryWall(o) => (o.smoothing, true),
             Operation::RotaryPocket(o) => (o.smoothing, false),
@@ -2574,7 +2584,7 @@ impl Operation {
 
     pub fn tool(&self) -> u32 {
         match self {
-            Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => o.tool,
+            Operation::RotaryParallel(o) => o.tool,
             Operation::RotaryFlowline(o) => o.tool,
             Operation::RotaryWall(o) => o.tool,
             Operation::RotaryAdaptiveFinish(o) => o.tool,

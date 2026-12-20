@@ -75,7 +75,7 @@ def cli_gcode(project_path, program, out):
 def test_plans_match_the_cli():
     with tempfile.TemporaryDirectory() as tmp:
         for op, inputs in [
-            ("rotary_finish", {}),
+            ("rotary_parallel", {}),
             ("rotary_rough", {"step_down": 0.5}),
             ("helical_knurl", {"count": 20}),
             # (the bar is uncut, 10 mm down to the axis: flutes of 3 diameters must reach that, or
@@ -102,8 +102,8 @@ def test_plans_match_the_cli():
 
 
 def test_a_body_along_z_is_turned_onto_x():
-    on_x = fc.plan(knob(), "rotary_finish")
-    on_z = fc.plan(knob(perm=(1, 2, 0)), "rotary_finish", axis="Z")
+    on_x = fc.plan(knob(), "rotary_parallel")
+    on_z = fc.plan(knob(perm=(1, 2, 0)), "rotary_parallel", axis="Z")
     stock = lambda r: r["project"]["setups"][0]["stock"]  # noqa: E731
     assert stock(on_x) == stock(on_z) == {"shape": "cylinder", "radius": 10.5, "length": 37.0}
     assert on_x["programs"][0]["gcode"] == on_z["programs"][0]["gcode"]
@@ -112,9 +112,9 @@ def test_a_body_along_z_is_turned_onto_x():
 
 def test_bad_inputs_name_the_field():
     for op, inputs, field in [
-        ("rotary_finish", {"machine": "nope"}, "machine"),
-        ("rotary_finish", {"axis": "W"}, "axis"),
-        ("rotary_finish", {"count": 3}, "count"),
+        ("rotary_parallel", {"machine": "nope"}, "machine"),
+        ("rotary_parallel", {"axis": "W"}, "axis"),
+        ("rotary_parallel", {"count": 3}, "count"),
         ("rotary_turning", {}, "operation"),
         ("no_such_op", {}, "operation"),
     ]:
@@ -125,7 +125,7 @@ def test_bad_inputs_name_the_field():
         else:
             raise AssertionError(f"{op} {inputs}: accepted")
     try:
-        fc.plan(FakeObject("Empty", FakeShape([], [])), "rotary_finish")
+        fc.plan(FakeObject("Empty", FakeShape([], [])), "rotary_parallel")
     except ValueError as e:
         assert "no faces" in str(e)
     else:
@@ -145,7 +145,7 @@ def test_the_macro():
     macro = types.ModuleType(loader.name)
     macro.__file__ = loader.path
     loader.exec_module(macro)
-    assert "rotary_finish" in macro.OPERATIONS and "rotary_turning" not in macro.OPERATIONS
+    assert "rotary_parallel" in macro.OPERATIONS and "rotary_turning" not in macro.OPERATIONS
     with tempfile.TemporaryDirectory() as tmp:
         res = macro.run("helical_knurl", tmp)
         assert os.path.exists(os.path.join(tmp, "knob_helical_knurl.nc"))

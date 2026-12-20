@@ -725,16 +725,18 @@ export function fitsOp(op, type, kind) {
 
 /**
  * A project or job document with its retired operation forms read as the engine reads them
- * (`project_file::migrate_operations`; the engine does the same for TOML, bundles and everything it
- * plans): a Rotary finish "along" (or "line") is a Rotary parallel "line", the same G-code. In place.
+ * (`job::migrate_operation`, `project_file::migrate_operations`; the engine does the same for TOML,
+ * bundles and everything it plans): a Rotary finish is a Rotary parallel, the same G-code, every
+ * field kept; its pattern "along" is "line", "around" is "spiral" (the others as they were). In place.
  */
 export function migrateOperations(doc) {
   for (const key of ["setups", "programs"]) {
     for (const x of Array.isArray(doc?.[key]) ? doc[key] : []) {
       for (const op of Array.isArray(x?.operations) ? x.operations : []) {
-        if (op?.type === "rotary_finish" && (op.pattern === "along" || op.pattern === "line")) {
+        if (op?.type === "rotary_finish") {
           op.type = "rotary_parallel";
-          op.pattern = "line";
+          if (op.pattern === "along") op.pattern = "line";
+          else if (op.pattern === "around") op.pattern = "spiral";
         }
       }
     }
@@ -744,7 +746,7 @@ export function migrateOperations(doc) {
 
 /** The operations a new setup of each kind starts with: [type, tool, A, output]. */
 export const STARTERS = {
-  rotary: [["rotary_rough", 1, null, "rough"], ["rotary_finish", 2, null, "finish"]],
+  rotary: [["rotary_rough", 1, null, "rough"], ["rotary_parallel", 2, null, "finish"]],
   indexed: [["rough3d", 1, 0, "rough"], ["rough3d", 1, 180, "rough"], ["raster3d", 2, 0, "finish"], ["raster3d", 2, 180, "finish"]],
   vise: [["rough3d", 1, null, "rough"], ["raster3d", 2, null, "finish"]],
 };
@@ -1312,9 +1314,9 @@ export function setupProject(ctx) {
     };
     for (const [type, tool, a] of STARTERS[kindOf(s)].map((x) => x.slice(0, 3)).filter(([type]) => fits(type))) {
       const what = STARTERS[kindOf(s)].find((x) => x[0] === type)[3];
-      // (a rotary setup's finish: the engine says which, by the tool: a flat one the helix, any
-      // other Rotary parallel's Line)
-      const ask = type === "rotary_finish" && kindOf(s) === "rotary" ? "starter_finish" : type;
+      // (a rotary setup's finish: the engine says which, by the tool: a flat one Rotary parallel's
+      // Spiral, any other its Line)
+      const ask = type === "rotary_parallel" && kindOf(s) === "rotary" ? "starter_finish" : type;
       const { result } = await engine("opDefaults", doc, { type: ask, setup: s.id, tool, machine: engineMachine() }, state.mesh);
       const op = { id: nextOpId(doc), ...result };
       if (a !== null) {

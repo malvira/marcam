@@ -298,7 +298,7 @@ fn image_wrapped_round_the_bar_roughs_and_finishes_on_the_rotary() {
         .unwrap();
         serde_json::from_value(v).unwrap()
     };
-    let (rough, fin) = (op("rotary_rough", 1), op("rotary_finish", 3));
+    let (rough, fin) = (op("rotary_rough", 1), op("rotary_parallel", 3));
     job.programs = vec![
         Program {
             name: "rough".into(),

@@ -802,10 +802,10 @@ impl Project {
         carried: Option<std::sync::Arc<crate::carry::Carried>>,
     ) -> Result<Value, String> {
         let s = self.setup(setup).ok_or(format!("no setup {setup:?}"))?;
-        // (a new rotary setup's finish, as it was when Rotary finish had "along": a flat tool the
-        // helix, any other the lines along X, which are Rotary parallel's Line)
+        // (a new rotary setup's finish: a flat tool Rotary parallel's Spiral, any other tool its
+        // Line along X)
         if kind == crate::ops::STARTER_FINISH {
-            let probe = self.op_defaults_with(
+            let mut probe = self.op_defaults_with(
                 "rotary_parallel",
                 setup,
                 tool,
@@ -813,27 +813,16 @@ impl Project {
                 libraries,
                 machine,
                 meshes,
-                carried.clone(),
+                carried,
             )?;
             let n = probe["tool"].as_u64().map(|n| n as u32);
             let job = self.setup_job_raw(s, libraries)?;
             let flat = n
                 .and_then(|n| job.tool(n))
                 .is_some_and(|t| matches!(t.shape, job::ToolShape::Flat { .. }));
-            if flat {
-                return self.op_defaults_with(
-                    "rotary_finish",
-                    setup,
-                    n,
-                    geometry,
-                    libraries,
-                    machine,
-                    meshes,
-                    carried,
-                );
+            if !flat {
+                crate::ops::line_form(&mut probe);
             }
-            let mut probe = probe;
-            crate::ops::line_form(&mut probe);
             return Ok(probe);
         }
         let mut job = self.setup_job_raw(s, libraries)?;
@@ -905,7 +894,12 @@ impl Project {
         )?;
         // the tool's cutting data for this operation in the setup's material
         let n = v["tool"].as_u64().map_or(0, |n| n as u32);
-        if let Some(p) = self.cutting_preset(kind, n, s.material.as_deref(), libraries) {
+        if let Some(p) = self.cutting_preset(
+            crate::ops::canonical_kind(kind),
+            n,
+            s.material.as_deref(),
+            libraries,
+        ) {
             let d = job.tool(n).map_or(0.0, |t| match t.shape {
                 job::ToolShape::Flat { diameter } | job::ToolShape::Ball { diameter } => diameter,
                 job::ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(0.0),
@@ -1204,7 +1198,7 @@ impl Project {
                 }
             };
             match target {
-                Operation::RotaryFinish(f) | Operation::RotaryParallel(f) => {
+                Operation::RotaryParallel(f) => {
                     if let Some(x) = b.x {
                         f.x_range = clamp(f.x_range, x);
                     }

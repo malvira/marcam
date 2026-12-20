@@ -72,6 +72,11 @@ fn version_and_registry() {
         .as_array()
         .unwrap()
         .iter()
+        .any(|t| t["kind"] == "rotary_parallel"));
+    assert!(!types
+        .as_array()
+        .unwrap()
+        .iter()
         .any(|t| t["kind"] == "rotary_finish"));
 }
 

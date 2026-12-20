@@ -682,7 +682,7 @@ pub fn ball_radius(shape: &ToolShape) -> Option<f64> {
 fn finish_of(op: &Operation) -> Option<f64> {
     match op {
         Operation::Raster3d(o) | Operation::Waterline(o) => o.finish,
-        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => o.finish,
+        Operation::RotaryParallel(o) => o.finish,
         Operation::RotaryFlowline(o) => o.finish,
         Operation::RotaryWall(o) => o.finish,
         _ => None,
@@ -701,9 +701,7 @@ pub fn point_for(op: &Operation, tool: &Tool, finish: f64) -> Option<SliderPoint
     let tip_slope = profile.map_or(0.0, |p| p.tip_slope.to_radians());
     // (off its tip: the tool far enough off the axis in Y, or on walls)
     let on_tip = match op {
-        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => {
-            o.y_offset.abs() < r * tip_slope.dsin()
-        }
+        Operation::RotaryParallel(o) => o.y_offset.abs() < r * tip_slope.dsin(),
         Operation::Raster3d(_) | Operation::RotaryFlowline(_) => tip_slope > 0.0,
         Operation::Waterline(_) | Operation::RotaryWall(_) => false,
         _ => return None,
@@ -754,7 +752,7 @@ pub fn driven(op: &Operation, tool: &Tool, rpm: f64) -> Option<Result<Operation,
             (o.sample, o.tolerance) = (sample(o.sample), tolerance(o.tolerance));
             (o.feed, o.smoothing) = (feed(o.feed), smoothing);
         }
-        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => {
+        Operation::RotaryParallel(o) => {
             (o.stepover_deg, o.stepover_mm) = (None, Some(at.stepover));
             o.tolerance = tolerance_bar(o.tolerance);
             (o.feed, o.smoothing) = (feed(o.feed), smoothing);
@@ -873,7 +871,6 @@ mod tests {
         [
             ("raster3d", &raster),
             ("waterline", &raster),
-            ("rotary_finish", &rotary),
             ("rotary_parallel", &rotary),
             ("rotary_flowline", &rotary),
             ("rotary_wall", &rotary),
@@ -960,7 +957,7 @@ mod tests {
                 diameter: 3.175,
             },
         );
-        let o = driven(&each(1.0.into())[3], &tapered, 0.0)
+        let o = driven(&each(1.0.into())[2], &tapered, 0.0)
             .unwrap()
             .unwrap();
         assert!((spacing(&o) - af::spacing(0.02 / af::SCALLOP_FACTOR, 0.5)).abs() < 1e-9);
@@ -996,15 +993,15 @@ mod tests {
             }
             // the parallel finish cuts with its tip on flats, the wall finish never
             let raster = point_for(&all[0], &ball, at).unwrap();
-            let wall = point_for(&all[5], &ball, at).unwrap();
+            let wall = point_for(&all[4], &ball, at).unwrap();
             assert!((wall.cusp - pt.cusp).abs() < 1e-12);
             assert!((raster.cusp - pt.cusp * pt.tip).abs() < 1e-12);
             // a rotary parallel over the axis too; not with the tool off it in Y
-            let mut off = all[3].clone();
+            let mut off = all[2].clone();
             if let Operation::RotaryParallel(o) = &mut off {
                 o.y_offset = 0.8;
             }
-            let over = point_for(&all[3], &ball, at).unwrap();
+            let over = point_for(&all[2], &ball, at).unwrap();
             let off = point_for(&off, &ball, at).unwrap();
             assert!((over.cusp - raster.cusp).abs() < 1e-12);
             assert!((off.cusp - pt.cusp).abs() < 1e-12);

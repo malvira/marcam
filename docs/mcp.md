@@ -78,6 +78,8 @@ The project for a tool is `path` (a file) or `project` (TOML text or a JSON obje
 structured content); a refusal (a bad field, a path outside, an operation too fine to plan)
 comes back as the tool's error with the reason.
 
+The retired `rotary_finish` is not listed by `describe`; `operation_defaults` (and `plan`'s `operation`) still take it, as `rotary_parallel`, whose defaults it answers with.
+
 `describe` and `operation_defaults` list every field of an operation type, among them `rotary_parallel`'s `ring_spacing` (`constant`, the default; `mean`; `steepest`), the spacing of a circular style's rings.
 
 An example exchange, asking for an adaptive pocket on the plate:

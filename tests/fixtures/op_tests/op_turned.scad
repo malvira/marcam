@@ -1,7 +1,7 @@
 // op_turned: the turned-part op test for marcam's 4th axis (a mesh part: rotary_turning, which
 // works from a revolved profile, is the app's own knob example). A 27 mm long turned part, Ø13 at most:
 //   rotary_rough    the bar down to the part (flat end mill)
-//   rotary_finish   the turned diameters and shoulders, one helix round (flat end mill, around)
+//   rotary_parallel the turned diameters and shoulders, one helix round (flat end mill, spiral)
 //   rotary_thread   M10 x 1.5 on the front Ø10, X 0..-10 (60° engraving V-bit), running out in
 //                   the relief groove
 //   flank_chamfer   the front edge (90° chamfer bit)

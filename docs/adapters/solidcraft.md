@@ -51,7 +51,7 @@ the operations share one entry and the plugin describes them at run time:
 | `plan` | Any operation (`operation`, its fields in `params`) on one body; writes `<name>.nc`, `<name>.marcam.toml` and `<name>.stl` |
 | `describe` | The operations the plugin plans, each with its title, tool kinds and fields (unit, range, choices, help), the inputs, and the machines; `operation` limits it to one. Reads and writes nothing |
 | `plan-project` | The marcam project at `project` (a path in the `project` folder; its mesh files beside it): every setup's programs, written as `<program>.nc` |
-| `rotary-rough`, `rotary-finish`, `helical-knurl`, `flank-chamfer` | `plan` for that operation, its fields at the top level (as the earlier one-entry-per-operation plugin took them) |
+| `rotary-rough`, `rotary-finish`, `helical-knurl`, `flank-chamfer` | `plan` for that operation, its fields at the top level (as the earlier one-entry-per-operation plugin took them); `rotary-finish`, the retired Rotary finish, is kept for good and plans a Rotary parallel (`plan`'s `operation` takes `rotary_finish` or `rotary-finish` as `rotary_parallel` too) |
 
 `plan` takes every operation but `rotary_turning`, which needs a revolved profile (the
 plugin gets a mesh, and `rotary_rough` covers the same work on one), and `custom`, whose

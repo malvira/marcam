@@ -68,9 +68,9 @@ ramp_angle = 30.0
 [[setups.operations]]
 id = "op2"
 enabled = true
-type = "rotary_finish"
+type = "rotary_parallel"
 tool = 3
-pattern = "along"
+pattern = "line"
 x_range = [-21.0, 0.6]
 a_range = [0.0, 360.0]
 stepover_deg = 3.0
@@ -87,9 +87,9 @@ ramp_angle = 30.0
 [[setups.operations]]
 id = "op3"
 enabled = true
-type = "rotary_finish"
+type = "rotary_parallel"
 tool = 1
-pattern = "around"
+pattern = "spiral"
 x_range = [0.5, -20.0]
 a_range = [0.0, 360.0]
 stepover_mm = 0.4

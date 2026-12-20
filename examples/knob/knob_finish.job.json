@@ -92,9 +92,9 @@
       ],
       "operations": [
         {
-          "type": "rotary_finish",
+          "type": "rotary_parallel",
           "tool": 3,
-          "pattern": "along",
+          "pattern": "line",
           "x_range": [
             -21.0,
             0.6
@@ -114,9 +114,9 @@
       ],
       "operations": [
         {
-          "type": "rotary_finish",
+          "type": "rotary_parallel",
           "tool": 1,
-          "pattern": "around",
+          "pattern": "spiral",
           "x_range": [
             0.5,
             -20.0

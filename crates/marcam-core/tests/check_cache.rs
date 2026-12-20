@@ -144,10 +144,10 @@ fn cases() -> Vec<(String, Job, Option<Mesh>)> {
                 {"id": "op1", "type": "rough3d", "tool": 1, "x_range": [-21.0, 0.0], "y_range": [-13.0, 13.0],
                  "stepover": 1.2, "sample": 0.5, "step_down": 3.0, "floor": 0.0, "leave_z": 0.2, "leave_xy": 0.0,
                  "pattern": "adaptive", "index_count": 3, "feed": 600.0, "plunge_feed": 60.0, "ramp_angle": 3.0},
-                {"id": "op2", "type": "rotary_finish", "tool": 3, "pattern": "along", "x_range": [-21.0, 0.6],
+                {"id": "op2", "type": "rotary_parallel", "tool": 3, "pattern": "line", "x_range": [-21.0, 0.6],
                  "a_range": [0.0, 360.0], "stepover_deg": 6.0, "sample_mm": 0.3, "sample_deg": 4.0, "leave": 0.0,
                  "tolerance": 0.01, "min_radius": 0.0, "clean_walls": true, "feed": 400.0, "plunge_feed": 60.0, "ramp_angle": 30.0},
-                {"id": "op3", "type": "rotary_finish", "tool": 3, "pattern": "around", "x_range": [0.5, -20.0],
+                {"id": "op3", "type": "rotary_parallel", "tool": 3, "pattern": "spiral", "x_range": [0.5, -20.0],
                  "a_range": [0.0, 360.0], "stepover_mm": 0.8, "sample_mm": 0.3, "sample_deg": 6.0, "leave": 0.0,
                  "tolerance": 0.01, "min_radius": 0.0, "clean_walls": true, "feed": 300.0, "plunge_feed": 60.0, "ramp_angle": 30.0}
             ],

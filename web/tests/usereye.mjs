@@ -4138,8 +4138,8 @@ try {
   // Rotary parallel "line") an old project (tests/fixtures/old_finish_along.marcam.toml, its
   // finish "Old finish" a Rotary finish with the pattern along) opened from File > Open: the
   // operation is listed as Rotary parallel, its Style Line, its id, name and output as they
-  // were, its angular stepover (3) kept; the page makes the plan; and a Rotary finish added
-  // from the Add operation list has no "along" choice (the one helix, "around")
+  // were, its angular stepover (3) kept; the page makes the plan; and the Add operation list has no
+  // Rotary finish (Mar, 2026-12-20: it went too, its "around" being Rotary parallel's Spiral)
   if (want("a Rotary finish along in an old project")) {
     // the project with the knob's mesh in one .marcam, as File > Save writes it (a bare .toml has no mesh)
     const file = join(mkdtempSync(join(tmpdir(), "marcam-oldalong-")), "old_finish_along.marcam");
@@ -4171,16 +4171,12 @@ try {
       op.type === "rotary_parallel" && op.pattern === "line" && op.name === "Old finish" && op.stepover_deg === 3 && op.x_range?.[0] === -21 && op.output === "old_finish_along" &&
         form.pattern === "line" && /^line$/i.test(form.shown || "") && form.options.includes("circular") && form.options.includes("spiral") && !form.options.includes("along") && Number(form.stepover_deg) === 3 && +gcode.split(",")[0] > 100,
       JSON.stringify({ op, form, gcode }));
-    // the Add operation list: Rotary finish has no "along"
-    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
-    await click("#treeAdd");
-    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\\.175 x 22"), "the library", 8000).catch(() => null);
-    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\\.175 x 22");
-    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_finish')"), "a rotary finish added", 60000);
-    await settled();
-    const added = await read("JSON.stringify((() => { const sel = document.querySelector('#opForm [name=pattern]'); return { options: sel ? [...sel.options].map((o) => o.value) : null, value: sel?.value }; })())").then(JSON.parse);
-    check("Add operation > Rotary finish: its pattern has no along (the one helix, around)",
-      added.options && !added.options.includes("along") && added.value === "around", JSON.stringify(added));
+    // the Add operation list: no Rotary finish (Mar, 2026-12-20: it was Rotary parallel's Line and Spiral
+    // all along), and the engine still answers it, as Rotary parallel
+    const offered = await read("JSON.stringify([...document.getElementById('treeAddType').options].map((o) => o.value))").then(JSON.parse);
+    const alias = await read("(async () => { const d = JSON.parse(document.getElementById('job').value); const { result } = await window.__marcam.engine('opDefaults', d, { type: 'rotary_finish', setup: d.setups[0].id, tool: 3 }); return JSON.stringify({ type: result.type, pattern: result.pattern }); })()").then(JSON.parse);
+    check("Add operation: no Rotary finish (Rotary parallel is, with Line, Circular and Spiral); opDefaults 'rotary_finish' answers with Rotary parallel's",
+      offered.includes("rotary_parallel") && !offered.includes("rotary_finish") && alias.type === "rotary_parallel" && alias.pattern === "spiral", JSON.stringify({ offered, alias }));
     await clean("a Rotary finish along in an old project");
   }
   // ---------------------------------------------------------------- the holder check's near miss
@@ -10699,7 +10695,7 @@ try {
     const spaced = /(stepover|step down) [0-9.]+ mm/;
     const each = async (title, field, name, second) => {
       const ok = await add(title, "Ball nose 3\\.175 x 22");
-      if (second) check(`${title} added to a project with a ball: it comes with the ball, its slider in the form`, /ball/i.test(ok), ok);
+      if (second) check(`${title} added with the ball nose picked from the library: it comes with the ball, its slider in the form`, /ball/i.test(ok) && !!(await form()).shown, ok);
       const f0 = await form();
       const d0 = await doc();
       await shot(`finish_slider_${name}`);
@@ -10727,8 +10723,6 @@ try {
       await planned();
     };
     await opened(join(root, "tests", "fixtures", "overhang_ledge.stl"), "rotary");
-    await each("Rotary finishing (mesh)", "stepover_mm", "rotary_finish");
-    await off();
     await each("Rotary parallel (4-axis simultaneous)", "stepover_mm", "rotary_parallel", true);
     // the stepover typed: it is what is cut, the slider about where it puts it
     await typeIn("stepover_mm", "0.35");

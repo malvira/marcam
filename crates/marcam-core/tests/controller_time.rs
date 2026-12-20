@@ -42,12 +42,12 @@ fn job() -> Job {
             "sample_mm": 0.25, "wall_height": 1.0, "feed": 375.0, "plunge_feed": 60.0}),
         ),
         f(
-            json!({"type": "rotary_finish", "tool": 2, "pattern": "along", "x_range": [-4.0, -8.0],
+            json!({"type": "rotary_parallel", "tool": 2, "pattern": "line", "x_range": [-4.0, -8.0],
             "a_range": [0.0, 360.0], "stepover_mm": 1.5, "sample_mm": 0.25, "sample_deg": 2.0,
             "lead_in": 0.3, "feed": 375.0, "plunge_feed": 60.0}),
         ),
         f(
-            json!({"type": "rotary_finish", "tool": 2, "pattern": "around", "x_range": [-4.0, -8.0],
+            json!({"type": "rotary_parallel", "tool": 2, "pattern": "spiral", "x_range": [-4.0, -8.0],
             "stepover_mm": 0.5, "sample_mm": 0.25, "sample_deg": 5.0, "feed": 375.0, "plunge_feed": 60.0}),
         ),
         f(

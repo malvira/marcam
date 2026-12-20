@@ -3753,7 +3753,7 @@ pub mod api {
 
     /// Dispatch by name (what `fc_call` uses).
     /// A one-setup project around a part mesh, for CAD adapters (`marcam::body`):
-    /// `request` is `{"operation": "rotary_finish", ...inputs and the operation's fields}`,
+    /// `request` is `{"operation": "rotary_parallel", ...inputs and the operation's fields}`,
     /// `mesh` the body's STL/3MF bytes. Returns `{"project", "name"}`; the project's mesh
     /// model names `<name>.stl` (save the same bytes under that name to plan it again).
     pub fn body_project(request: &str, mesh: &[u8]) -> Value {

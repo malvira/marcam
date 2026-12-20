@@ -139,7 +139,7 @@ export const RECIPES = {
     await app.shot("imported");
     // (Rotary turning works from a revolved profile only, not a mesh: the app's own knob example has it)
     await op(app, "Rotary roughing (mesh)", T.flat);
-    await op(app, "Rotary finishing (mesh)", T.flat, [], { pattern: "around", stepover_mm: 0.4 });
+    await op(app, "Rotary parallel (4-axis simultaneous)", T.flat, [], { pattern: "spiral", stepover_mm: 0.4 });
     await op(app, "Knurl (diamond or straight)", T.vbit90, ["^Cylinder 13\\.00 mm"]);
     await op(app, "Rotary thread (4-axis)", T.thread60, ["^Cylinder 10\\.00 mm"]);
     // (its default edge: the front face's, X0 at 10 mm)
@@ -171,7 +171,7 @@ export const RECIPES = {
     await op(app, "Rotary roughing (mesh)", T.flat);
     // (the picks leave x_range at the whole part, and over the whole part the finish cuts 1.6 mm
     // into the neck at X-10: typed to the picked sections)
-    await op(app, "Rotary finishing (mesh)", T.ball, ["^Cylinder 12\\.[0-9]+ mm"], { x_range: "-9, 0" });
+    await op(app, "Rotary parallel (4-axis simultaneous)", T.ball, ["^Cylinder 12\\.[0-9]+ mm"], { pattern: "line", stepover_deg: 3, x_range: "-9, 0" });
     await op(app, "Rotary parallel (4-axis simultaneous)", T.ball, ["^Revolved surface X-18"], { x_range: "-19, -10" });
     await op(app, "Rotary adaptive finishing (surface finish)", T.ball, [], { x_range: "-29, -20" });
     await op(app, "Parting (cut-off)", T.flat, ["^Shoulder X-37\\.00"], { top: "" });

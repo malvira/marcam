@@ -74,7 +74,7 @@ char *marcam_op_types(void);
 
 /*
  A new operation with every field filled by the engine. `request`:
- `{"type": "rotary_finish", "setup": "id", "tool": 3, "geometry": [...], "machine": "id"}`.
+ `{"type": "rotary_parallel", "setup": "id", "tool": 3, "geometry": [...], "machine": "id"}`.
 
  # Safety
  As [`marcam_plan_and_post`].

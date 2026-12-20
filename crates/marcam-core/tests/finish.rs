@@ -91,12 +91,12 @@ fn finish_job(pattern: &str) -> Job {
     let mut job = knob_job();
     let op = match pattern {
         "along" => {
-            r#"{"type": "rotary_finish", "tool": 9, "pattern": "along",
+            r#"{"type": "rotary_parallel", "tool": 9, "pattern": "line",
             "x_range": [-21.0, 0.6], "stepover_deg": 15.0, "sample_mm": 0.2,
             "feed": 400.0, "plunge_feed": 60.0}"#
         }
         _ => {
-            r#"{"type": "rotary_finish", "tool": 9, "pattern": "around",
+            r#"{"type": "rotary_parallel", "tool": 9, "pattern": "spiral",
             "x_range": [0.5, -20.0], "stepover_mm": 1.0, "sample_deg": 6.0,
             "feed": 300.0, "plunge_feed": 60.0, "smoothing": 0.0}"#
         }
@@ -197,9 +197,7 @@ fn along_rasters_hold_a_per_pass_and_around_is_one_helix() {
     let mut job = finish_job("along");
     for p in &mut job.programs {
         for op in &mut p.operations {
-            if let marcam::job::Operation::RotaryFinish(o)
-            | marcam::job::Operation::RotaryParallel(o) = op
-            {
+            if let marcam::job::Operation::RotaryParallel(o) = op {
                 o.smoothing = Some(0.0);
             }
         }
@@ -433,7 +431,7 @@ fn around_without_stepover_mm_takes_the_degrees_as_an_arc() {
     let mut job = finish_job("around");
     for p in &mut job.programs {
         for op in &mut p.operations {
-            if let marcam::job::Operation::RotaryFinish(o) = op {
+            if let marcam::job::Operation::RotaryParallel(o) = op {
                 (o.stepover_mm, o.stepover_deg) = (None, Some(3.0));
             }
         }
@@ -448,7 +446,7 @@ fn around_without_stepover_mm_takes_the_degrees_as_an_arc() {
     let mut job_mm = finish_job("around");
     for p in &mut job_mm.programs {
         for op in &mut p.operations {
-            if let marcam::job::Operation::RotaryFinish(o) = op {
+            if let marcam::job::Operation::RotaryParallel(o) = op {
                 o.stepover_mm = Some(3f64.to_radians() * r_max);
             }
         }

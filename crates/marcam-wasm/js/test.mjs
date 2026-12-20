@@ -72,7 +72,7 @@ assert.ok(lim.limits.some((i) => i.message.includes("5209 deg/min") && i.message
 console.log(`profiles: ${reg.machines.length} machines, ${reg.libraries[0].tools.length} starter tools, limits ${lim.limits.length}`);
 // operation registry and 0.2 projects
 const types = cam.opTypes();
-assert.deepEqual(types.map((t) => t.kind).sort(), ["adaptive_finish", "bore", "chamfer", "contour", "custom", "drill", "engrave", "face", "flank_chamfer", "helical_knurl", "outline", "parting", "pocket", "probe_feature", "raster3d", "rotary_adaptive_finish", "rotary_deburr", "rotary_finish", "rotary_flowline", "rotary_parallel", "rotary_pocket", "rotary_rough", "rotary_thread", "rotary_turning", "rotary_wall", "rough3d", "thread_mill", "trace", "vcarve", "waterline"]);
+assert.deepEqual(types.map((t) => t.kind).sort(), ["adaptive_finish", "bore", "chamfer", "contour", "custom", "drill", "engrave", "face", "flank_chamfer", "helical_knurl", "outline", "parting", "pocket", "probe_feature", "raster3d", "rotary_adaptive_finish", "rotary_deburr", "rotary_flowline", "rotary_parallel", "rotary_pocket", "rotary_rough", "rotary_thread", "rotary_turning", "rotary_wall", "rough3d", "thread_mill", "trace", "vcarve", "waterline"]);
 const chk = cam.checkProject(JSON.parse(readFileSync(join(root, "examples", "knob", "knob.job.json"), "utf8")));
 assert.equal(chk.upgraded, true);
 assert.deepEqual(chk.problems, []);
@@ -380,15 +380,20 @@ console.log(`snapshots after an edit: ${differs} tiles changed by it, the jump p
   }
   console.log("rest material: pending, then asked, then in the program's warnings");
 }
-// a Rotary finish "along" (an old project) is read as Rotary parallel "line"; a new rotary setup's finish is
-// asked of the engine: a flat tool the helix, any other tool the lines
+// a Rotary finish (an old project: "along", "around") is read as Rotary parallel "line", "spiral", and is not
+// listed (it still answers opDefaults with Rotary parallel's); a new rotary setup's finish is asked of the
+// engine: a flat tool the spiral, any other tool the lines
 {
-  const old = readFileSync(join(root, "examples", "knob", "knob_finish.marcam.toml"), "utf8");
+  const now = readFileSync(join(root, "examples", "knob", "knob_finish.marcam.toml"), "utf8");
+  // (the old form, written back from the example)
+  const old = now.replace(/type = "rotary_parallel"\ntool = 3\npattern = "line"/, 'type = "rotary_finish"\ntool = 3\npattern = "along"').replace(/type = "rotary_parallel"\ntool = 1\npattern = "spiral"/, 'type = "rotary_finish"\ntool = 1\npattern = "around"');
+  assert.ok(old.includes('"along"') && old.includes('"around"'), "the old form was made");
   const read = cam.checkProject(old);
   const ops = read.project.setups[0].operations;
-  assert.deepEqual([ops[1].type, ops[1].pattern, ops[2].type, ops[2].pattern], ["rotary_parallel", "line", "rotary_finish", "around"]);
+  assert.deepEqual([ops[1].type, ops[1].pattern, ops[2].type, ops[2].pattern], ["rotary_parallel", "line", "rotary_parallel", "spiral"]);
+  assert.equal(cam.opDefaults(read.project, { type: "rotary_finish", setup: "setup1", tool: 3 }).type, "rotary_parallel");
   const starter = (tool) => cam.opDefaults(read.project, { type: "starter_finish", setup: "setup1", tool });
-  assert.deepEqual([starter(1).type, starter(1).pattern], ["rotary_finish", "around"]);
+  assert.deepEqual([starter(1).type, starter(1).pattern], ["rotary_parallel", "spiral"]);
   const ball = starter(3);
   assert.deepEqual([ball.type, ball.pattern, ball.stepover_deg], ["rotary_parallel", "line", 3]);
   assert.ok(ball.x_range[0] < ball.x_range[1] && ball.stepover_mm === undefined);

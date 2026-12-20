@@ -109,14 +109,13 @@ impl Engagement {
         if adaptive || op == "rotary_pocket" {
             return Engagement::Adaptive;
         }
-        match op {
+        match crate::ops::canonical_kind(op) {
             "drill" => Engagement::Drill,
             "contour" | "engrave" | "vcarve" | "parting" | "bore" | "flank_chamfer"
             | "helical_knurl" | "rotary_deburr" | "rotary_thread" => Engagement::Slot,
             "raster3d"
             | "waterline"
             | "adaptive_finish"
-            | "rotary_finish"
             | "rotary_parallel"
             | "rotary_flowline"
             | "rotary_adaptive_finish"

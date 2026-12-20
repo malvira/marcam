@@ -32,7 +32,7 @@ fn with_smoothing(mut job: Job, tol: Option<f64>) -> Job {
                 Operation::RotaryTurning(o) => &mut o.smoothing,
                 Operation::HelicalKnurl(o) => &mut o.smoothing,
                 Operation::FlankChamfer(o) => &mut o.smoothing,
-                Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => &mut o.smoothing,
+                Operation::RotaryParallel(o) => &mut o.smoothing,
                 Operation::RotaryRough(o) => &mut o.smoothing,
                 Operation::Raster3d(o) | Operation::Rough3d(o) => &mut o.smoothing,
                 Operation::Engrave(o) => &mut o.smoothing,

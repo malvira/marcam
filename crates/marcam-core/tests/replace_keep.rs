@@ -93,7 +93,6 @@ fn a_picks_signature_gives_what_the_pick_gave() {
         "adaptive_finish",
         "rough3d",
         "waterline",
-        "rotary_finish",
         "rotary_parallel",
         "rotary_adaptive_finish",
         "rotary_flowline",

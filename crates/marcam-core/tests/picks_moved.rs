@@ -170,7 +170,7 @@ fn the_knobs_bands_and_painted_faces_follow_it_onto_the_axis() {
     let band = list.iter().find(|p| p.kind == "cylindrical_band").unwrap();
     let mut before = picked(
         base,
-        json!([{"id": "op1", "type": "rotary_finish", "tool": 2, "picks": [band.signature]}]),
+        json!([{"id": "op1", "type": "rotary_parallel", "tool": 2, "picks": [band.signature]}]),
         &dir,
     );
     // painted faces (their triangles' numbers) and faces picked by their ids alone
@@ -188,7 +188,7 @@ fn the_knobs_bands_and_painted_faces_follow_it_onto_the_axis() {
     );
     let o3 = filled(
         &before,
-        json!({"id": "op3", "type": "rotary_finish", "tool": 2,
+        json!({"id": "op3", "type": "rotary_parallel", "tool": 2,
             "geometry": [{"kind": "faces", "model": "part", "ids": lone.clone()}]}),
         &dir,
     );

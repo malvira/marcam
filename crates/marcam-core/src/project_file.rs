@@ -15,9 +15,7 @@ pub fn to_json_text(text: &str) -> Result<Cow<'_, str>, String> {
     let t = text.trim_start_matches('\u{feff}').trim_start();
     if t.starts_with('{') || t.is_empty() {
         // (JSON with a retired operation form: read, migrated and written again)
-        if text.contains("rotary_finish")
-            && (text.contains("\"along\"") || text.contains("\"line\""))
-        {
+        if text.contains(crate::job::RETIRED_ROTARY_FINISH) {
             if let Ok(mut j) = serde_json::from_str::<Value>(t) {
                 if migrate_operations(&mut j) {
                     return Ok(Cow::Owned(j.to_string()));
@@ -34,22 +32,11 @@ pub fn to_json_text(text: &str) -> Result<Cow<'_, str>, String> {
 }
 
 /// The retired operation forms of a project or job document, as the engine reads them (see
-/// `Operation::migrated`): a Rotary finish with the pattern "along" or "line" becomes a Rotary
-/// parallel "line". Whether any was changed. The web app reads files through here (and through
-/// the engine), so it shows what the engine plans.
+/// [`crate::job::migrate_operation`]): a Rotary finish becomes a Rotary parallel (its pattern
+/// "along" a "line", "around" a "spiral"), every field kept. Whether any was changed. The web
+/// app reads files through here (and through the engine), so it shows what the engine plans.
 pub fn migrate_operations(doc: &mut Value) -> bool {
     let mut changed = false;
-    let mut each = |ops: Option<&mut Value>| {
-        for op in ops.and_then(Value::as_array_mut).into_iter().flatten() {
-            let old = op["type"] == "rotary_finish"
-                && matches!(op["pattern"].as_str(), Some("along" | "line"));
-            if old {
-                op["type"] = Value::from("rotary_parallel");
-                op["pattern"] = Value::from("line");
-                changed = true;
-            }
-        }
-    };
     for key in ["setups", "programs"] {
         for x in doc
             .get_mut(key)
@@ -57,7 +44,14 @@ pub fn migrate_operations(doc: &mut Value) -> bool {
             .into_iter()
             .flatten()
         {
-            each(x.get_mut("operations"));
+            for op in x
+                .get_mut("operations")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                changed |= crate::job::migrate_operation(op);
+            }
         }
     }
     changed

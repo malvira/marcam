@@ -94,9 +94,9 @@ fn raster_on_the_dome_cap_only() {
 }
 
 #[test]
-fn rotary_finish_on_one_cone_of_the_knob() {
+fn rotary_parallel_on_one_cone_of_the_knob() {
     // the knob's 814.9 mm2 cone, X -15..-0.8, radius 10 down to 8.107
-    for (op, pattern) in [("op2", "along"), ("op3", "around")] {
+    for (op, pattern) in [("op2", "line"), ("op3", "spiral")] {
         let (job, mesh) = with_faces(
             "examples/knob/knob_finish.marcam.toml",
             op,
@@ -115,7 +115,7 @@ fn rotary_finish_on_one_cone_of_the_knob() {
                     .unwrap()
                     .operations
                     .iter()
-                    .any(|o| matches!(o, marcam::job::Operation::RotaryFinish(f) | marcam::job::Operation::RotaryParallel(f) if !f.faces.is_empty()))
+                    .any(|o| matches!(o, marcam::job::Operation::RotaryParallel(f) if !f.faces.is_empty()))
             })
             .expect("a finish with faces");
         let grid = marcam::sim::Grid::new(-25.0, 3.0, 0.1, 360);

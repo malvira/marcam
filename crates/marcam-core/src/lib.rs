@@ -133,7 +133,6 @@ fn op_name(op: &Operation) -> &'static str {
         Operation::HelicalKnurl(_) => "helical_knurl",
         Operation::FlankChamfer(_) => "flank_chamfer",
         Operation::RotaryThread(_) => "rotary_thread",
-        Operation::RotaryFinish(_) => "rotary_finish",
         Operation::RotaryParallel(_) => "rotary_parallel",
         Operation::RotaryFlowline(_) => "rotary_flowline",
         Operation::RotaryWall(_) => "rotary_wall",
@@ -2094,9 +2093,7 @@ fn x_on_part(
     // (its range, whether it follows the part, and what stops it: a least radius)
     let mut out = op.clone();
     let (range, follows, stop) = match &mut out {
-        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => {
-            (&mut o.x_range, true, Some(o.min_radius))
-        }
+        Operation::RotaryParallel(o) => (&mut o.x_range, true, Some(o.min_radius)),
         Operation::RotaryFlowline(o) => (&mut o.x_range, true, Some(o.min_radius)),
         Operation::RotaryWall(o) => (&mut o.x_range, true, Some(o.min_radius)),
         Operation::RotaryAdaptiveFinish(o) => (&mut o.x_range, true, Some(o.min_radius)),
@@ -2189,7 +2186,7 @@ pub fn cutter_for(number: u32, shape: ToolShape) -> Result<Cutter, Error> {
         },
         ToolShape::Vbit { diameter: None, .. } => {
             return Err(Error::Invalid(format!(
-                "T{number}: rotary_finish with a V-bit needs the tool's diameter"
+                "T{number}: rotary_parallel with a V-bit needs the tool's diameter"
             )))
         }
         ToolShape::TaperedBall {
@@ -2757,8 +2754,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::Parting(_), ToolShape::Flat { .. } | ToolShape::Vbit { .. }) => None,
             (Operation::Parting(_), _) => return Err(wrong("flat or vbit")),
             (
-                Operation::RotaryFinish(_)
-                | Operation::RotaryParallel(_)
+                Operation::RotaryParallel(_)
                 | Operation::RotaryFlowline(_)
                 | Operation::RotaryWall(_)
                 | Operation::RotaryAdaptiveFinish(_)
@@ -2803,8 +2799,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         let op = if job.stock_box.is_none() {
             let follows = matches!(
                 op,
-                Operation::RotaryFinish(_)
-                    | Operation::RotaryParallel(_)
+                Operation::RotaryParallel(_)
                     | Operation::RotaryFlowline(_)
                     | Operation::RotaryWall(_)
                     | Operation::RotaryAdaptiveFinish(_)
@@ -2914,9 +2909,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Some(key),
                     );
                 }
-                if let (Operation::RotaryFinish(o) | Operation::RotaryParallel(o), true) =
-                    (op, kept)
-                {
+                if let (Operation::RotaryParallel(o), true) = (op, kept) {
                     finish_links(
                         job,
                         &ctx.prior,
@@ -2963,7 +2956,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             *from = on_stock_from;
         }
         // (survey item 26) rotary finishing's runs at one A on a circle in X-Z: arcs
-        if let Operation::RotaryFinish(o) | Operation::RotaryParallel(o) = op {
+        if let Operation::RotaryParallel(o) = op {
             if o.arc_fit {
                 if let Some(Move::Operation { arcs, .. }) = b.moves.last_mut() {
                     *arcs = Some(o.tolerance.max(1e-4));
@@ -3721,7 +3714,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }
-            (Operation::RotaryFinish(o) | Operation::RotaryParallel(o), _) => {
+            (Operation::RotaryParallel(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 // (its axial stock to leave: the tool wider by it)
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
@@ -5447,7 +5440,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 key,
             );
         }
-        if let (Operation::RotaryFinish(o) | Operation::RotaryParallel(o), true) = (op, kept) {
+        if let (Operation::RotaryParallel(o), true) = (op, kept) {
             finish_links(
                 job,
                 &ctx.prior,
@@ -6929,7 +6922,6 @@ fn gouge_check_with(
             matches!(
                 o,
                 Operation::RotaryTurning(_)
-                    | Operation::RotaryFinish(_)
                     | Operation::RotaryParallel(_)
                     | Operation::RotaryFlowline(_)
                     | Operation::RotaryWall(_)
@@ -7284,7 +7276,6 @@ fn gouge_ahead(
         matches!(
             o,
             Operation::RotaryTurning(_)
-                | Operation::RotaryFinish(_)
                 | Operation::RotaryParallel(_)
                 | Operation::RotaryFlowline(_)
                 | Operation::RotaryWall(_)

@@ -9,14 +9,14 @@ fn which_operations_fit_each_kind() {
     let fits = |op: &str, kind: &str| fits_setup(&find(op).unwrap(), kind);
     // rotary: what turns the part, and engraving wrapped round it
     assert!(
-        fits("rotary_finish", "rotary")
+        fits("rotary_parallel", "rotary")
             && fits("helical_knurl", "rotary")
             && fits("engrave", "rotary")
     );
     assert!(!fits("pocket", "rotary") && !fits("raster3d", "rotary"));
     // indexed 3+1: the 3-axis types at fixed angles
     assert!(fits("pocket", "indexed") && fits("raster3d", "indexed") && fits("drill", "indexed"));
-    assert!(!fits("rotary_finish", "indexed") && !fits("engrave", "indexed"));
+    assert!(!fits("rotary_parallel", "indexed") && !fits("engrave", "indexed"));
     // vise: everything without the rotary axis
     assert!(fits("pocket", "vise") && fits("engrave", "vise") && fits("vcarve", "vise"));
     assert!(!fits("rotary_rough", "vise") && !fits("helical_knurl", "vise"));
