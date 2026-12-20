@@ -79,7 +79,7 @@ setup (see the flip rule above).
 New anchor variant, nothing else in `resolve` changes:
 
 ```
-WorkZero::Feature { op: "<op id>", z: "top" | "floor" }
+WorkZero::Feature { op: "<op id>" }   // X and Y only: Z is the operator's (Mar 12-20)
 ```
 
 `resolve` finds the op in its source setup, takes the feature's centre, and maps it through the
@@ -133,9 +133,7 @@ the end of the last setup, editable like any op. A feature that sits in the stoc
 
 1. **Removal**: "goes away with the cut-out, warn otherwise" (with a Remove button), or an own
    removal op per feature?
-2. **Zero anchor**: do you want `WorkZero::Feature` (the program's X0 Y0 on the feature's centre)
-   or should the program's zero stay where it is and the features only be machined? Z from the stock
-   top, or the pocket floor as an option?
+2. **Zero anchor**: should the program's X0 Y0 sit on the feature's centre (Z is left to the operator, so it stays the setup's own)?
 3. **Boss**: a post is only reachable when the same face stays up. Keep it, or bores/pockets only
    for now?
 4. **4th axis** (bar end face / radial bore): later, agreed?
