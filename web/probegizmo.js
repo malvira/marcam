@@ -7,11 +7,17 @@
 // it (the body's class "handle-dragging", as the operations' limit handles do), so a drag is one
 // edit and one plan, on release. Lengths snap as the other handles do (dragsnap.js): 0.1 mm,
 // Shift held 0.01 mm and a tenth of the travel.
+// (Mar: "snap position the feature on center to one of the axes of the part") dragging the centre,
+// each of X and Y snaps to the middle of the part's box (the stock's, with no part in the setup) when
+// it comes within 1 mm of it; faint lines across the stock at those middles are drawn while it is
+// dragged, the one snapped to brighter, and the readout says "part centre" (or "stock centre").
+// Shift (fine adjust) leaves it off.
 
 import { dragSnap } from "./dragsnap.js";
 
 const WHITE = 0xffffff, X = 0xff5a3c, Y = 0x35c46a, EDGE = 0xffd37a;
 const r2 = (x) => Math.round(x * 100) / 100;
+const SNAP_MM = 1;
 
 export function probeHandles({ state, $ }) {
   const g = { root: null, drag: null, handles: {}, now: null, outline: null, key: "" };
@@ -219,6 +225,41 @@ export function probeHandles({ state, $ }) {
     if (done) el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  /** The middle of the part's box (the stock's with no part): { x, y, z0, z1, of }, or null. */
+  function middle() {
+    const v = state.three;
+    const part = boxOf(v.groups.part), stock = boxOf(v.groups.stock);
+    const b = part || stock;
+    if (!b) return null;
+    return { x: r2((b.min.x + b.max.x) / 2), y: r2((b.min.y + b.max.y) / 2), box: stock || b, of: part ? "part" : "stock" };
+  }
+
+  /** The faint lines across the stock at the middle (the snapped one lit), made as a drag starts. */
+  function guides(m, lit) {
+    const T = state.three.THREE;
+    if (!g.guides) {
+      g.guides = new T.Group();
+      g.root.add(g.guides);
+    }
+    for (const o of [...g.guides.children]) {
+      g.guides.remove(o);
+      o.geometry.dispose();
+      o.material.dispose();
+    }
+    if (!m) return;
+    const z = (g.now?.top ?? m.box.max.z) + 0.1;
+    const { min, max } = m.box;
+    const mk = (a, b, on) => {
+      const l = new T.Line(new T.BufferGeometry().setFromPoints([a, b]), new T.LineBasicMaterial({ color: on ? 0xffffff : 0x8aa0c8, transparent: true, opacity: on ? 1 : 0.55, depthTest: false, depthWrite: false }));
+      l.renderOrder = 888;
+      l.userData.guide = true;
+      g.guides.add(l);
+    };
+    mk(new T.Vector3(m.x, min.y - 4, z), new T.Vector3(m.x, max.y + 4, z), lit.x);
+    mk(new T.Vector3(min.x - 4, m.y, z), new T.Vector3(max.x + 4, m.y, z), lit.y);
+    window.__marcam.kickView?.();
+  }
+
   function down(ev) {
     if (!g.root?.visible || ev.button !== 0) return;
     rayAt(ev);
@@ -238,7 +279,7 @@ export function probeHandles({ state, $ }) {
     if (key === "centre") {
       const p0 = onPlane(ev, c.top);
       if (!p0) return up();
-      g.drag = { key, c, dx: { from: c.x, t0: p0[0], k: 1, fine }, dy: { from: c.y, t0: p0[1], k: 1, fine }, was: { x: c.x, y: c.y }, now: {} };
+      g.drag = { key, c, mid: middle(), dx: { from: c.x, t0: p0[0], k: 1, fine }, dy: { from: c.y, t0: p0[1], k: 1, fine }, was: { x: c.x, y: c.y }, now: {} };
     } else {
       const d = new T.Vector3(key === "width" ? 1 : 0, key === "height" ? 1 : 0, 0);
       const p = g.handles[key].position.clone();
@@ -257,12 +298,18 @@ export function probeHandles({ state, $ }) {
     if (dr.key === "centre") {
       const p = onPlane(ev, dr.c.top);
       if (!p) return;
-      const x = r2(dragSnap(dr.dx, p[0], ev.shiftKey)), y = r2(dragSnap(dr.dy, p[1], ev.shiftKey));
+      let x = r2(dragSnap(dr.dx, p[0], ev.shiftKey)), y = r2(dragSnap(dr.dy, p[1], ev.shiftKey));
+      // (on the part's middle lines: snapped, unless Shift is held for fine adjust)
+      const m = dr.mid;
+      const lit = { x: !!m && !ev.shiftKey && Math.abs(x - m.x) < SNAP_MM, y: !!m && !ev.shiftKey && Math.abs(y - m.y) < SNAP_MM };
+      if (lit.x) x = m.x;
+      if (lit.y) y = m.y;
+      guides(m, lit);
       dr.now = { x, y };
       write("x", x);
       write("y", y);
       Object.assign(dr.c, { x, y });
-      text = `X ${x}  Y ${y}`;
+      text = `X ${x}${lit.x ? ` (${m.of} centre)` : ""}  Y ${y}${lit.y ? ` (${m.of} centre)` : ""}`;
     } else {
       const t = along(ev, dr.p, dr.d);
       if (t == null) return;
@@ -287,6 +334,7 @@ export function probeHandles({ state, $ }) {
     document.body.classList.remove("handle-dragging");
     state.three.controls.enabled = true;
     g.readout?.classList.add("hidden");
+    if (g.guides) guides(null);
     if (!dr) return;
     g.drag = null;
     const keys = Object.keys(dr.now);

@@ -14073,6 +14073,26 @@ try {
       await read("(() => { clearInterval(window.__probeWatch); return true; })()");
       // (the program: no probing code, only the cut)
       await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      // (Mar: snap the feature on the part's centre axes) dragged on towards the middle of the stock (no part in
+      // this setup: X 30, 7 px to the mm), it lands on it exactly, the readout says so; Shift off the snap
+      const c2 = await read("(() => { const p = window.__marcam.probeHandles.screenOf('centre'); const f = document.getElementById('opForm').elements; return { p, x: +f.x.value, y: +f.y.value }; })()");
+      const pxmm = (await read("(() => { const v = window.__marcam.state.three; const a = window.__marcam.probeHandles.state.handles.centre.position.clone(); const b = a.clone(); b.x += 10; const r = v.renderer.domElement.getBoundingClientRect(); const s = (q) => { q = q.clone().project(v.camera); return [((q.x + 1) / 2) * r.width, ((1 - q.y) / 2) * r.height]; }; const p = s(a), q = s(b); return Math.hypot(q[0] - p[0], q[1] - p[1]) / 10; })()"));
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c2.p[0], y: c2.p[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c2.p[0], y: c2.p[1], button: "left", clickCount: 1 });
+      // (to about 0.4 mm short of X 30 along the screen's X: the drag's own steps are 0.1 mm)
+      const dirX = await read("(() => { const v = window.__marcam.state.three; const a = window.__marcam.probeHandles.state.handles.centre.position.clone(); const b = a.clone(); b.x += 10; const r = v.renderer.domElement.getBoundingClientRect(); const s = (q) => { q = q.clone().project(v.camera); return [((q.x + 1) / 2) * r.width, ((1 - q.y) / 2) * r.height]; }; const p = s(a), q = s(b); const n = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[0] - p[0]) / n, (q[1] - p[1]) / n]; })()");
+      const goMm = 30.4 - c2.x;
+      let lastText = "";
+      for (let i = 1; i <= 12; i++) {
+        const mm = (goMm * i) / 12;
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c2.p[0] + dirX[0] * pxmm * mm, y: c2.p[1] + dirX[1] * pxmm * mm, button: "left", buttons: 1 });
+      }
+      lastText = await read("document.getElementById('probeReadout')?.textContent || ''");
+      const snapped = await read("+document.getElementById('opForm').elements.x.value");
+      check("probe features: dragged to within 1 mm of the middle, X lands exactly on it and the readout says so", snapped === 30 && /centre/.test(lastText), JSON.stringify({ snapped, lastText, c2, pxmm }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c2.p[0] + dirX[0] * pxmm * goMm, y: c2.p[1] + dirX[1] * pxmm * goMm, button: "left", clickCount: 1 });
+      await sleep(1200);
+      await settled();
       const g = await read("document.getElementById('gcode').value");
       check("probe features: the G-code is the cut, no probing code", /G1/.test(g) && !/G38|G10 L20/.test(g), g.slice(0, 200));
     }

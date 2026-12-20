@@ -136,6 +136,13 @@ drag handles so the zero can be moved by hand, with or without a feature:
 - Test: usereye path (select a setup, drag the X arrow, the X box and the program's `Zero:` comment
   follow, one undo restores it).
 
+## Snapping to the part's centre lines (Mar, 2026-12-20)
+
+Dragging a feature's centre snaps X and Y, each on its own, to the middle of the part's box (the
+stock's when the setup has no part) when within 1 mm of it. Faint lines across the stock at those
+middles are drawn during the drag, the snapped one lit; the readout says "part centre". Shift (fine
+adjust) leaves the snap off. `web/probegizmo.js`; usereye "probe features".
+
 ## Where it touches the code
 
 - `job.rs`: `Operation::ProbeFeature`; serde, `ops.rs` registry + `defaults`,
