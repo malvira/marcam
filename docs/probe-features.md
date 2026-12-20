@@ -46,7 +46,7 @@ top is hidden in the vise. What setup M can probe:
 | --- | --- |
 | flipped (x180 / y180) | **through** features only: a through bore, a through pocket or slot, a through notch at the stock's edge (its walls are seen from both faces) |
 | same face up (z180, a re-grip, a shift) | any: blind pocket, bore, boss |
-| 4th axis, turned about X (indexed or kindless bar; not a Rotary-kind setup) | a feature cut at A0 on the bar, and its X; one at another index A (an `index_a` on the feature) is not done |
+| 4th axis, turned about X (indexed or kindless bar; not a Rotary-kind setup) | a feature indexed to an angle `index_a` on the bar (3+1: a flat or radial hole); a work zero on it puts X0 on it and A0 at its angle (Mar, 2026-12-20: "X and A zero"), see [4th axis](#4th-axis-indexed-x-and-a-zero) |
 
 The engine can check this, not just document it: with the carried block (top and bottom per
 cell) it tests that at the probing depth below setup M's top the feature's wall cells are material
@@ -143,6 +143,33 @@ stock's when the setup has no part) when within 1 mm of it. Faint lines across t
 middles are drawn during the drag, the snapped one lit; the readout says "part centre". Shift (fine
 adjust) leaves the snap off. `web/probegizmo.js`; usereye "probe features".
 
+## 4th axis: indexed, X and A zero (Mar, 2026-12-20)
+
+On a bar (a rotary setup, 3+1) a probe feature has `index_a`: the A angle the bar is turned to while
+it is cut, as every indexed 3-axis operation has (`x` along the bar, `y` across; the tool comes down
+on the bar's top at that angle). It is cut as the Bore or Pocket it lowers to, with that index.
+
+A later setup's work zero on it, on a bar setup:
+
+- **X0** is the feature's X, carried through the setups' stock: a bar turned end for end flips X.
+- **A0** is the angle the feature faces out at in that setup, carried the same way: the angle is
+  measured from up, so a turn end for end about Y mirrors it (60 becomes 120). The operator probes
+  the feature at the machine and sets A0 there. The program's A words are written from that zero (an
+  op indexed to A 90 in the setup posts as A -30 with A0 at 120), and the program no longer zeroes A
+  where it starts (`G92 A0`), since the operator has set it. The header comment says so ("probe it
+  and set A0 at its angle"). Y0 and Z0 stay on the rotation axis, as they always do on a bar.
+- A carry that leaves the feature not facing straight out from the axis (a bar turned about Z, say)
+  is refused for the zero ("does not face out from the rotation axis in this setup").
+- The Work zero list names it with its angle ("probe bore centre (probe1, A 120°)").
+
+In the 3D view the feature's centre handle rides on the bar: dragged, its X moves along the bar
+(0.1 mm steps, Shift 0.01 mm, snapping to the part's middle within 1 mm with a ring round the bar at
+the middle) and its angle round it (whole degrees, Shift 0.1°, snapping to a quarter turn within 2°);
+the outline and the size handles stand where the tool comes down. Engine: `Project::probe_axis`,
+`work_zero::zero_a`, `post::shift_a_zero`, `PostOptions.a_origin`. Tests:
+`crates/marcam-core/tests/probe_feature.rs` (the bar fixture
+`tests/fixtures/probe_feature/probe_bar.marcam.toml`) and usereye "probe features on the bar".
+
 ## Where it touches the code
 
 - `job.rs`: `Operation::ProbeFeature`; serde, `ops.rs` registry + `defaults`,
@@ -159,5 +186,5 @@ adjust) leaves the snap off. `web/probegizmo.js`; usereye "probe features".
 ## Open questions for Mar
 
 None. Settled: bosses stay; the anchor is the feature's centre in X and Y (Z the operator's);
-offered on vise, indexed (3+1) and kindless bar setups (not a Rotary-kind setup, which takes the turning operations only) (Mar, 2026-12-20: they may serve to establish A with the three-Z-probe method). On an indexed or bar setup it is cut at A0 as the bore or pocket it lowers to (it has no `index_a`), and the zero stays on the rotation axis, so only the feature's X is taken; removal is the user's; marcam writes no probe G-code; placement is
+offered on vise, indexed (3+1) and kindless bar setups (not a Rotary-kind setup, which takes the turning operations only) (Mar, 2026-12-20: they may serve to establish A with the three-Z-probe method). On an indexed or bar setup it is cut at its `index_a` (0 unless set) as the bore or pocket it lowers to; the zero stays on the rotation axis, so a work zero on it takes its X and A (see [4th axis](#4th-axis-indexed-x-and-a-zero)); removal is the user's; marcam writes no probe G-code; placement is
 by hand with handles; the WCS triad gets translation handles.

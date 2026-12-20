@@ -18,6 +18,13 @@ import { dragSnap } from "./dragsnap.js";
 const WHITE = 0xffffff, X = 0xff5a3c, Y = 0x35c46a, EDGE = 0xffd37a;
 const r2 = (x) => Math.round(x * 100) / 100;
 const SNAP_MM = 1;
+const DEG = Math.PI / 180;
+// (Mar: "build the 4th axis probe pocket", indexed, X and A zero) on a bar (a rotary setup) the feature
+// is indexed to an A angle: its centre handle rides on the bar, sliding along X and, dragged round
+// it, setting the A angle (1 degree steps, Shift 0.1; X snaps to the part's middle within 1 mm,
+// A to a quarter turn within 2 degrees); the outline and the size handles stand on the bar where
+// the tool comes down on it (the whole set turned to the angle about the axis).
+const isBox = (s) => s?.stock?.shape === "box" || s?.kind === "vise" || s?.holding?.kind === "vise";
 
 export function probeHandles({ state, $ }) {
   const g = { root: null, drag: null, handles: {}, now: null, outline: null, key: "" };
@@ -35,12 +42,15 @@ export function probeHandles({ state, $ }) {
     };
     const s = t.doc.setups?.find((x) => x.id === t.setup);
     const box = boxOf(v.groups.stock);
+    if (!s) return null;
+    const bar = !isBox(s) && !!f.elements.index_a;
+    // (a bar: its radius is the top the tool comes down to)
+    const R = bar && box ? Math.max(box.max.y, box.max.z) : 0;
     const top = (() => {
       const n = parseFloat(f.elements.top?.value);
-      return Number.isFinite(n) ? n : box ? box.max.z : 0;
+      return Number.isFinite(n) ? n : bar ? R : box ? box.max.z : 0;
     })();
-    if (!s) return null;
-    return { shape: f.elements.shape.value || "bore", x: num("x", 0), y: num("y", 0), width: num("width", 6), height: num("height", 10), ring: num("ring", 6), top };
+    return { shape: f.elements.shape.value || "bore", x: num("x", 0), y: num("y", 0), width: num("width", 6), height: num("height", 10), ring: num("ring", 6), top, bar, R, index: bar ? num("index_a", 0) : 0 };
   }
 
   function boxOf(group) {
@@ -166,6 +176,9 @@ export function probeHandles({ state, $ }) {
       }
     }
     const z = c.top;
+    // (a bar: the set turned to the A angle about the axis)
+    g.root.rotation.set(c.bar ? -c.index * DEG : 0, 0, 0);
+    g.root.updateMatrixWorld(true);
     g.handles.centre.position.set(c.x, c.y, z);
     g.handles.width.position.set(c.x + c.width / 2, c.y, z);
     g.handles.height.position.set(c.x, c.y + c.height / 2, z);
@@ -225,6 +238,21 @@ export function probeHandles({ state, $ }) {
     if (done) el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  /** Where the pointer's ray meets the bar's surface (radius R about the X axis): [x, A degrees], or null. */
+  function onBar(ev, R) {
+    const ray = rayAt(ev);
+    const { origin: o, direction: d } = ray;
+    const a = d.y * d.y + d.z * d.z;
+    if (a < 1e-9) return null;
+    const b = 2 * (o.y * d.y + o.z * d.z), c = o.y * o.y + o.z * o.z - R * R;
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return null;
+    const t = (-b - Math.sqrt(disc)) / (2 * a);
+    if (t < 0) return null;
+    const y = o.y + t * d.y, z = o.z + t * d.z;
+    return [o.x + t * d.x, Math.atan2(y, z) / DEG];
+  }
+
   /** The middle of the part's box (the stock's with no part): { x, y, z0, z1, of }, or null. */
   function middle() {
     const v = state.three;
@@ -255,6 +283,17 @@ export function probeHandles({ state, $ }) {
       l.userData.guide = true;
       g.guides.add(l);
     };
+    if (g.now?.bar) {
+      // (a bar: a ring round it at the middle X)
+      const R = g.now.R + 0.1;
+      const ring = Array.from({ length: 73 }, (_, k) => new T.Vector3(m.x, R * Math.sin(k * 5 * DEG), R * Math.cos(k * 5 * DEG)));
+      const l = new T.Line(new T.BufferGeometry().setFromPoints(ring), new T.LineBasicMaterial({ color: lit.x ? 0xffffff : 0x8aa0c8, transparent: true, opacity: lit.x ? 1 : 0.55, depthTest: false, depthWrite: false }));
+      l.renderOrder = 888;
+      l.userData.guide = true;
+      g.guides.add(l);
+      window.__marcam.kickView?.();
+      return;
+    }
     mk(new T.Vector3(m.x, min.y - 4, z), new T.Vector3(m.x, max.y + 4, z), lit.x);
     mk(new T.Vector3(min.x - 4, m.y, z), new T.Vector3(max.x + 4, m.y, z), lit.y);
     window.__marcam.kickView?.();
@@ -276,13 +315,18 @@ export function probeHandles({ state, $ }) {
     document.body.classList.add("handle-dragging");
     g.dragged = false;
     const fine = ev.shiftKey;
-    if (key === "centre") {
+    if (key === "centre" && c.bar) {
+      const p0 = onBar(ev, c.R);
+      if (!p0) return up();
+      g.drag = { key, c, bar: true, mid: middle(), dx: { from: c.x, t0: p0[0], k: 1, fine }, da: { from: c.index, t0: p0[1], k: 1, fine }, last: p0[1], was: { x: c.x, index_a: c.index }, now: {} };
+    } else if (key === "centre") {
       const p0 = onPlane(ev, c.top);
       if (!p0) return up();
       g.drag = { key, c, mid: middle(), dx: { from: c.x, t0: p0[0], k: 1, fine }, dy: { from: c.y, t0: p0[1], k: 1, fine }, was: { x: c.x, y: c.y }, now: {} };
     } else {
-      const d = new T.Vector3(key === "width" ? 1 : 0, key === "height" ? 1 : 0, 0);
-      const p = g.handles[key].position.clone();
+      const d = new T.Vector3(key === "width" ? 1 : 0, key === "height" ? 1 : 0, 0).applyQuaternion(g.root.quaternion);
+      const p = new T.Vector3();
+      g.handles[key].getWorldPosition(p);
       const t0 = along(ev, p, d);
       if (t0 == null) return up();
       const from = key === "width" ? c.width : c.height;
@@ -295,7 +339,29 @@ export function probeHandles({ state, $ }) {
     if (!dr) return;
     const v = state.three;
     let text;
-    if (dr.key === "centre") {
+    if (dr.bar) {
+      const p = onBar(ev, dr.c.R);
+      if (!p) return;
+      // (the angle kept continuous across the seam at 180)
+      let th = p[1];
+      while (th - dr.last > 180) th -= 360;
+      while (th - dr.last < -180) th += 360;
+      dr.last = th;
+      let x = r2(dragSnap(dr.dx, p[0], ev.shiftKey));
+      let a = r2(dragSnap(dr.da, th, ev.shiftKey, -Infinity, 1, 0.1));
+      const m = dr.mid;
+      const lit = { x: !!m && !ev.shiftKey && Math.abs(x - m.x) < SNAP_MM, y: false };
+      if (lit.x) x = m.x;
+      const q = Math.round(a / 90) * 90;
+      const quarter = !ev.shiftKey && Math.abs(a - q) < 2;
+      if (quarter) a = q;
+      guides(m, lit);
+      dr.now = { x, index_a: a };
+      write("x", x);
+      write("index_a", a);
+      Object.assign(dr.c, { x, index: a });
+      text = `X ${x}${lit.x ? ` (${m.of} centre)` : ""}  A ${a}\u00b0`;
+    } else if (dr.key === "centre") {
       const p = onPlane(ev, dr.c.top);
       if (!p) return;
       let x = r2(dragSnap(dr.dx, p[0], ev.shiftKey)), y = r2(dragSnap(dr.dy, p[1], ev.shiftKey));
@@ -322,7 +388,9 @@ export function probeHandles({ state, $ }) {
     g.dragged = true;
     draw(dr.c);
     g.readout.textContent = text;
-    const q = g.handles[dr.key].position.clone().project(v.camera);
+    const q = new v.THREE.Vector3();
+    g.handles[dr.key].getWorldPosition(q);
+    q.project(v.camera);
     const r = v.renderer.domElement.getBoundingClientRect();
     g.readout.style.left = `${((q.x + 1) / 2) * r.width + 16}px`;
     g.readout.style.top = `${((1 - q.y) / 2) * r.height - 26}px`;
