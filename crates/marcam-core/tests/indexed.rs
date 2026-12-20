@@ -114,7 +114,9 @@ fn every_3_axis_type_defaults_and_plans_on_a_rotary_setup() {
     let z1 = builtin_machine("makera-z1-4axis").unwrap();
     for t in registry()
         .iter()
-        .filter(|t| t.machine_needs.contains(&"xyz"))
+        // (the types an indexed setup takes, by the engine's own rule: a type tagged "vise" (a probe
+        // feature) is for vise setups, not an indexed type)
+        .filter(|t| marcam::ops::fits_setup(t, "indexed"))
     {
         let cx = DefaultsContext {
             job: &job,

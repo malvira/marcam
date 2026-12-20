@@ -196,12 +196,13 @@ fn pocketing_contouring_and_facing() {
         "floor and walls: {v:?}"
     );
     // every operation type takes picks (Mar: picking on all operations), but a custom
-    // toolpath (its geometry is its program) and Outline (Kiri:Moto's: the whole part's
-    // walls, nothing to pick)
+    // toolpath (its geometry is its program), Outline (Kiri:Moto's: the whole part's
+    // walls, nothing to pick) and a probe feature (placed by hand with handles, no picks:
+    // docs/probe-features.md)
     let without: Vec<&str> = marcam::ops::registry()
         .iter()
         .map(|t| t.kind)
-        .filter(|k| accepts(k).is_empty() && !["custom", "outline"].contains(k))
+        .filter(|k| accepts(k).is_empty() && !["custom", "outline", "probe_feature"].contains(k))
         .collect();
     assert!(without.is_empty(), "types without picking: {without:?}");
     assert!(accepts("no_such_type").is_empty());

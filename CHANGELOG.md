@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: the engine tests know a probe feature is for vise setups and takes no picks (2026-12-20)
+
+- Test fix: the PC full suite's `every_3_axis_type_defaults_and_plans_on_a_rotary_setup` (indexed.rs) failed at `probe_feature` (it has no `index_a`, so the test's `v["index_a"]` read null: not a defaults bug, since a vise setup never has one) and `pickables.rs` listed it under "types without picking". The indexed test now takes the types by the engine's own rule (`fits_setup(t, "indexed")`, which leaves out the vise-only probe feature), and the picking test names `probe_feature` beside `custom` and `outline`: it is placed by hand with handles, no picks (docs/probe-features.md).
+
 ### Test fix: e2e knows probe_feature and rotary parallel's Ring spacing (2026-12-20)
 
 - The PC full run on 85031dc6 failed five e2e checks, all out-of-date expectations (the app is as designed):
