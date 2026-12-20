@@ -167,7 +167,6 @@ impl KnurlWizard {
                 picks: None,
                 feature: None,
                 error: None,
-                probe: None,
                 op: Operation::RotaryTurning(RotaryTurning {
                     a_range: [0.0, 360.0],
                     leave_radial: 0.0,
@@ -201,7 +200,6 @@ impl KnurlWizard {
             picks: None,
             feature: None,
             error: None,
-            probe: None,
             op: Operation::HelicalKnurl(HelicalKnurl {
                 a_range: [0.0, 360.0],
                 leave_radial: 0.0,
@@ -241,7 +239,6 @@ impl KnurlWizard {
                 picks: None,
                 feature: None,
                 error: None,
-                probe: None,
                 op: Operation::FlankChamfer(FlankChamfer {
                     a_range: [0.0, 360.0],
                     leave_radial: 0.0,

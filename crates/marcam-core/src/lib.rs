@@ -144,6 +144,7 @@ fn op_name(op: &Operation) -> &'static str {
         Operation::Pocket(_) => "pocket",
         Operation::Drill(_) => "drill",
         Operation::Bore(_) => "bore",
+        Operation::ProbeFeature(_) => "probe_feature",
         Operation::Chamfer(_) => "chamfer",
         Operation::ThreadMill(_) => "thread_mill",
         Operation::Contour(_) => "contour",
@@ -2527,6 +2528,29 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
     // (where the plan is, for the steps within it: forgotten when it is over, however it ends)
     let _plan_phase = PlanPhaseEnd;
     let job = ctx.job;
+    // (a probe feature is cut as the bore or pocket it stands for; a project's jobs have them
+    // lowered already, a job written by hand not)
+    let lowered;
+    let prog = if prog
+        .operations
+        .iter()
+        .any(|o| matches!(o, Operation::ProbeFeature(_)))
+    {
+        let mut ops = Vec::new();
+        for o in &prog.operations {
+            ops.push(match o {
+                Operation::ProbeFeature(p) => p.lower().map_err(Error::Invalid)?,
+                o => o.clone(),
+            });
+        }
+        lowered = Program {
+            operations: ops,
+            ..prog.clone()
+        };
+        &lowered
+    } else {
+        prog
+    };
     // where the programs' zero is (the G-code is written from there; nothing planned changes)
     let zero = work_zero::resolve(job, ctx.mesh).map_err(Error::Invalid)?;
     // a vise setup (box stock) runs only 3-axis operations; a rotary setup runs both, the
@@ -2658,6 +2682,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         let op = by_finish.as_ref().unwrap_or(op);
         // validate before emitting anything
         let cutter = match (op, tool.shape) {
+            (Operation::ProbeFeature(_), _) => {
+                return Err(Error::Invalid(
+                    "a probe feature is planned as its bore or pocket".into(),
+                ))
+            }
             (Operation::RotaryTurning(_), ToolShape::Flat { .. }) => {
                 if ctx.profile.is_none() {
                     return Err(Error::Invalid(format!(

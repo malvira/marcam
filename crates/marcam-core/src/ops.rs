@@ -335,7 +335,7 @@ pub fn registry() -> Vec<OperationType> {
     }
     // (Mar) in-process stock: the 2D vise operations start at the material left
     for t in all.iter_mut() {
-        if ["face", "pocket", "contour", "outline", "drill", "bore"].contains(&t.kind) {
+        if ["face", "pocket", "contour", "outline", "drill", "bore", "probe_feature"].contains(&t.kind) {
             t.params.push(p("in_process", "boolean", "", "Start where the operations before it in the setup (and a stock carried in) left the material: no passes in the air above it. Off: from the stock's top.").opt(json!(true)).adv());
         }
     }
@@ -900,6 +900,31 @@ fn types() -> Vec<OperationType> {
             shapes_part: false,
         },
         OperationType {
+            kind: "probe_feature",
+            title: "Probe feature (3-axis)",
+            description: "A bore, pocket or boss cut into the stock for the operator to probe at the machine (after a flip, say) and set the work zero on: a later setup's work zero can sit on its centre. Place it with the handles in the 3D view. It is machined away afterwards by what you add; marcam writes no probing code.",
+            group: "feature",
+            params: vec![
+                tool(),
+                p("shape", "choice", "", "A bore (a round hole), a pocket (a rectangle) or a boss (a round post with a ring cleared round it).").choices(&["bore", "pocket", "boss"]).opt(json!("bore")),
+                p("x", "number", "mm", "Its centre, X (in the setup's work coordinates)."),
+                p("y", "number", "mm", "Its centre, Y."),
+                p("width", "number", "mm", "A bore's or a boss's diameter; a pocket's width (X).").min(0.1),
+                p("height", "number", "mm", "A pocket's height (Y).").opt(json!(10.0)).min(0.1),
+                p("ring", "number", "mm", "A boss: the width of the ring cleared round it.").opt(json!(6.0)).min(0.1),
+                p("depth", "number", "mm", "Depth below the top (through: a little past the bottom, for a feature to be probed from the other face).").min(0.01),
+                p("top", "number", "mm", "Top (default: stock top).").opt(Value::Null),
+                p("step_down", "number", "mm", "Depth per pass.").min(0.01),
+                p("stepover", "number", "", "Fraction of the tool diameter.").opt(json!(0.4)).min(0.05).max(1.0),
+                feed(),
+                plunge(),
+            ],
+            tool_shapes: &["flat"],
+            geometry: &["points"],
+            machine_needs: &["xyz"],
+            shapes_part: false,
+        },
+        OperationType {
             kind: "contour",
             title: "2D contour (3-axis)",
             description: "Follow a closed outline outside, inside or on it, in step-down passes.",
@@ -1448,6 +1473,7 @@ pub fn kind_of(op: &Operation) -> &'static str {
         Operation::Pocket(_) => "pocket",
         Operation::Drill(_) => "drill",
         Operation::Bore(_) => "bore",
+        Operation::ProbeFeature(_) => "probe_feature",
         Operation::Chamfer(_) => "chamfer",
         Operation::ThreadMill(_) => "thread_mill",
         Operation::Contour(_) => "contour",
@@ -2002,15 +2028,17 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             v.insert("feed".into(), json!(feed));
             v.insert("plunge_feed".into(), json!(plunge));
         }
-        "face" | "pocket" | "drill" | "bore" | "contour" | "outline" | "trace" | "raster3d"
-        | "rough3d" | "waterline" | "adaptive_finish" | "chamfer" | "thread_mill" => {
+        "face" | "pocket" | "drill" | "bore" | "probe_feature" | "contour" | "outline" | "trace"
+        | "raster3d" | "rough3d" | "waterline" | "adaptive_finish" | "chamfer" | "thread_mill" => {
             // the vise block, or around the bar over the part (indexed 3+1 on a rotary setup)
             let rad = job.stock.radius;
             let sb = job.stock_box.unwrap_or(crate::job::StockBox {
                 min: [x_range[0], -rad, -rad],
                 max: [x_range[1], rad, rad],
             });
-            v.insert("index_a".into(), json!(0.0));
+            if kind != "probe_feature" {
+                v.insert("index_a".into(), json!(0.0));
+            }
             let (w, h, hz) = (
                 sb.max[0] - sb.min[0],
                 sb.max[1] - sb.min[1],
@@ -2019,7 +2047,7 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             let (mx, my) = ((sb.min[0] + sb.max[0]) / 2.0, (sb.min[1] + sb.max[1]) / 2.0);
             if matches!(
                 kind,
-                "pocket" | "drill" | "bore" | "contour" | "chamfer" | "thread_mill"
+                "pocket" | "drill" | "bore" | "probe_feature" | "contour" | "chamfer" | "thread_mill"
             ) {
                 v.insert("top".into(), json!(sb.max[2]));
             }
@@ -2084,6 +2112,17 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                     // ISO metric's for the pitch when planned, following the pitch as it changes
                     v.insert("passes".into(), json!(2));
                     v.insert("spring_passes".into(), json!(0));
+                }
+                "probe_feature" => {
+                    // a bore twice the tool's size in the middle of the stock, which the user
+                    // moves with the handles; through-ish depth is theirs to set
+                    v.insert("shape".into(), json!("bore"));
+                    v.insert("x".into(), json!(nice(mx, 0.01)));
+                    v.insert("y".into(), json!(nice(my, 0.01)));
+                    v.insert("width".into(), json!(nice((2.0 * d).max(6.0), 0.1)));
+                    v.insert("depth".into(), json!(nice((0.3 * hz).max(0.5), 0.05)));
+                    v.insert("step_down".into(), json!(depth));
+                    v.insert("stepover".into(), json!(0.4));
                 }
                 "bore" => {
                     // a hole twice the tool's size, half the block deep

@@ -1072,7 +1072,26 @@ pub mod api {
             },
             None => None,
         };
-        marcam::work_zero::describe(&job, m.as_ref(), opts["faces"].as_bool() == Some(true))
+        let mut out =
+            marcam::work_zero::describe(&job, m.as_ref(), opts["faces"].as_bool() == Some(true));
+        // (the probe features it can be put on: their centres in this setup, at its top)
+        if let Ok((p, _)) = marcam::project::Project::from_json_any(job_json) {
+            let setup = match opts["setup"].as_str() {
+                Some(id) => p.setup(id),
+                None => p.setups.first(),
+            };
+            if let (Some(setup), Some(points)) = (setup, out["points"].as_array_mut()) {
+                for (op, kind, at) in p.probe_points(setup) {
+                    points.push(json!({
+                        "kind": "feature",
+                        "label": format!("probe {kind} centre ({op})"),
+                        "at": [at[0], at[1], 0.0],
+                        "zero": {"on": "feature", "op": op},
+                    }));
+                }
+            }
+        }
+        out
     }
 
     /// The stock a setup starts with when it takes what a setup before left (`opts.setup`):
