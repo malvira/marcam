@@ -84,6 +84,12 @@
   there at any lead-in. It helps where there is room beside the pass.
   The only UI is the two number rows in the flowline's advanced fields.
 
+### Probe features, and handles on the work zero (Mar, 2026-12-20)
+
+- New operation `probe_feature` (3-axis, a vise): a bore, a pocket or a boss cut into the stock where you put it, for the operator to probe at the machine (after a flip, say) and set the origin on. You place it with handles in the 3D view (its centre across the stock, its diameter or width, a pocket's height; 0.1 mm steps, Shift 0.01 mm) and its fields follow. It is planned as the Bore or Pocket it stands for (a boss: the ring round it cleared, the post an island). marcam writes no probing code, and nothing about removing the feature: that is yours to add.
+- A setup's work zero can be put on a probe feature's centre (Work zero pane: "Probe features", or a dot in the 3D view while picking): X and Y follow the feature through the setups' turns and moves (a block turned over about Y shows it mirrored), Z stays the setup's own. The program's X0 Y0 are then the operator's probed zero.
+- The work zero's triad has translation handles: an arm drags the zero along its axis, the middle ball across X and Y, changing the typed offset (the pane's X Y Z); 0.1 mm snaps, Shift 0.01 mm; a double click puts that axis's offset back to 0. Design: docs/probe-features.md. `crates/marcam-core/tests/probe_feature.rs` checks the engine; usereye's "probe features" drives the handles.
+
 ### Test fix: usereye's playback Space check sets the speed first (2026-12-19)
 
 - "playback operation marks: Space plays and pauses with the pointer off the view" failed in some full runs (p1 false, p2 true, playing, speed "3") and never alone. The speed slider keeps what the sections before it left; at x1000 the plate's playback runs to its end in under a second and stops by itself, so the first Space had played and finished before it was read, and the second Space played it again from the start. Reproduced alone by setting the slider to x1000 first (playing true at 300 ms, false at 800 ms). Not an app fault: Space on the focused bar played and paused as it should at x10 (three runs, one beside three other sections). The check now sets the default speed, x10, before it presses Space; it also checks that the playhead moved while it played and stood still after the second Space, so a run to the end cannot pass as a pause.

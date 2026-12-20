@@ -5,16 +5,17 @@
 // Where it is, and every point it can be put at, is the engine's (workZero).
 
 import { kindOf, VISE_ZERO } from "./project.js";
+import { dragSnap } from "./dragsnap.js";
 
 const REGISTERS = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3", "G54.1 P1", "G54.1 P2", "G54.1 P3"];
 const AXES = ["X", "Y", "Z"];
 // (not the pure colours of the part's handles)
 const COLOURS = [0xe5484d, 0x46a758, 0x3e8fff];
-const STOCK_DOT = 0xffb020, PART_DOT = 0x2dd4bf, HOT = 0xffffff;
+const STOCK_DOT = 0xffb020, PART_DOT = 0x2dd4bf, FEATURE_DOT = 0xff6ad5, HOT = 0xffffff;
 const r3 = (x) => Math.round(x * 1000) / 1000 || 0;
 const isRotary = (s) => kindOf(s) !== "vise";
 // (whatever order their fields were saved in)
-const plain = (z) => (z ? JSON.stringify([z.on, z.at, z.label ?? ""]) : "");
+const plain = (z) => (z ? JSON.stringify([z.on, z.at, z.label ?? "", z.op ?? ""]) : "");
 const same = (a, b) => plain(a) === plain(b);
 const cap = (x) => x[0].toUpperCase() + x.slice(1);
 
@@ -30,7 +31,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
   function keyOf(s) {
     const i = t.doc.setups.indexOf(s);
     const carried = s.stock?.shape === "from_previous";
-    return JSON.stringify([s.id, s.kind, s.stock, s.holding, s.part, s.post?.zero, s.post?.origin, t.doc.models, state.meshesGen, state.mesh?.length || 0, carried ? t.doc.setups.slice(0, i).map((x) => [x.id, x.stock, x.kind, x.holding, x.part]) : null]);
+    return JSON.stringify([s.id, s.kind, s.stock, s.holding, s.part, s.post?.zero, s.post?.origin, t.doc.models, state.meshesGen, state.mesh?.length || 0, carried ? t.doc.setups.slice(0, i).map((x) => [x.id, x.stock, x.kind, x.holding, x.part]) : null, t.doc.setups.map((x) => (x.operations || []).filter((o) => o.type === "probe_feature").map((o) => [o.id, o.x, o.y]))]);
   }
 
   /** Where setup `s`'s zero is, as far as it is known. */
@@ -82,7 +83,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
       const list = points.filter((p) => p.kind === kind && !(!rotary && same(p.zero, VISE_ZERO)) && (same(p.zero, cur) || !(rotary && kind === "stock" && p.at[0] === 0)));
       return list.length ? `<optgroup label="${name}">${list.map((p) => opt(p.zero, cap(p.label))).join("")}</optgroup>` : "";
     };
-    html += group("stock", "Stock") + group("part", "Part");
+    html += group("stock", "Stock") + group("part", "Part") + group("feature", "Probe features");
     if (cur && !(!rotary && same(cur, VISE_ZERO)) && !points.some((p) => same(p.zero, cur))) html += `<optgroup label="Picked">${opt(cur, cur.on === "point" ? cap(cur.label || "a picked point") : cap(got?.words || cur.on))}</optgroup>`;
     return html;
   }
@@ -255,6 +256,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     });
     layer(v).add(root);
     triad = { root, reg: null, regText: null };
+    addTriadHandles(v, root);
     // (as big on the screen however far the view is)
     const tick = () => {
       requestAnimationFrame(tick);
@@ -267,6 +269,179 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
       if (pick) for (const d of pick.dots) d.scale.setScalar((d === pick.hot?.dot ? 8 : 5) * mmPerPx(v, d.position));
     };
     requestAnimationFrame(tick);
+  }
+  // ---------------------------------------------------------------- translation handles
+  // (Mar: "the WCS needs translation handles in the UI") the triad's arms and its middle are handles:
+  // an arm drags the zero along its axis, the middle ball across X and Y. What moves is the typed offset
+  // (post.origin, what the X Y Z fields in the pane say), so the anchor stays; lengths snap as the other
+  // handles do (dragsnap.js: 0.1 mm, Shift 0.01 mm). The triad follows live and the pane's fields with
+  // it; let go, one edit. A double click on a handle puts that axis's offset back to 0. A 4th-axis setup
+  // has the X arm only.
+  const tdr = { drag: null, ray: null, picks: [] };
+  function addTriadHandles(v, root) {
+    const { THREE } = v;
+    const ghost = () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+    const mk = (key, at, r) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), ghost());
+      m.position.set(...at);
+      m.userData = { guide: true, handle: key };
+      m.renderOrder = 951;
+      root.add(m);
+      tdr.picks.push(m);
+    };
+    mk("x", [0.98, 0, 0], 0.24);
+    mk("y", [0, 0.98, 0], 0.24);
+    mk("z", [0, 0, 0.98], 0.24);
+    mk("xy", [0, 0, 0], 0.16);
+    tdr.ray = new THREE.Raycaster();
+    const el = v.renderer.domElement;
+    el.addEventListener("pointerdown", tDown, true);
+    el.addEventListener("pointermove", tMove);
+    el.addEventListener("pointerup", tUp);
+    el.addEventListener("pointercancel", tUp);
+    el.addEventListener("dblclick", tReset, true);
+    $("view3d").addEventListener(
+      "click",
+      (ev) => {
+        if (!tdr.dragged) return;
+        tdr.dragged = false;
+        ev.stopImmediatePropagation();
+      },
+      true,
+    );
+  }
+  function tRay(ev) {
+    const v = state.three;
+    const r = v.renderer.domElement.getBoundingClientRect();
+    tdr.ray.setFromCamera(new v.THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, 1 - ((ev.clientY - r.top) / r.height) * 2), v.camera);
+    return tdr.ray.ray;
+  }
+  /** The handle under the pointer ("x", "y", "z" or "xy") or null; only where the triad is live. */
+  function tHit(ev) {
+    const s = setup();
+    if (!triad?.root.visible || pick || !s) return null;
+    tRay(ev);
+    const hit = tdr.ray.intersectObjects(tdr.picks, false)[0];
+    const key = hit?.object.userData.handle;
+    if (!key) return null;
+    if (isRotary(s) && key !== "x") return null;
+    return key;
+  }
+  function tAlong(ev, p, d) {
+    const ray = tRay(ev);
+    const w = p.clone().sub(ray.origin);
+    const b = d.dot(ray.direction), k = 1 - b * b;
+    if (k < 1e-4) return null;
+    return (b * ray.direction.dot(w) - d.dot(w)) / k;
+  }
+  function tPlane(ev, z) {
+    const ray = tRay(ev);
+    if (Math.abs(ray.direction.z) < 1e-4) return null;
+    const t = (z - ray.origin.z) / ray.direction.z;
+    return t > 0 ? [ray.origin.x + t * ray.direction.x, ray.origin.y + t * ray.direction.y] : null;
+  }
+  function tDown(ev) {
+    if (ev.button !== 0) return;
+    const key = tHit(ev);
+    const s = setup();
+    if (!key || !s) return;
+    const v = state.three;
+    const p = triad.root.position.clone();
+    const off = [...(s.post?.origin || [0, 0, 0])];
+    const fine = ev.shiftKey;
+    let d;
+    if (key === "xy") {
+      const q = tPlane(ev, p.z);
+      if (!q) return;
+      d = { key, s, off, was: [...off], origin: [...originOf(s)], dx: { from: off[0], t0: q[0], k: 1, fine }, dy: { from: off[1], t0: q[1], k: 1, fine } };
+    } else {
+      const dir = new v.THREE.Vector3(key === "x" ? 1 : 0, key === "y" ? 1 : 0, key === "z" ? 1 : 0);
+      const k = AXES.findIndex((a) => a.toLowerCase() === key);
+      const t0 = tAlong(ev, p, dir);
+      if (t0 == null) return;
+      d = { key, s, off, was: [...off], origin: [...originOf(s)], p, dir, k, dr: { from: off[k], t0, k: 1, fine, at: t0 } };
+    }
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+    v.renderer.domElement.setPointerCapture?.(ev.pointerId);
+    v.controls.enabled = false;
+    document.body.classList.add("handle-dragging");
+    tdr.drag = d;
+    tdr.dragged = false;
+  }
+  function tShow(d, vals, ev) {
+    const o = d.origin.map((x, k) => (vals[k] === undefined ? x : r3(x + vals[k] - d.was[k])));
+    known.set(d.s.id, { key: null, result: { ...(known.get(d.s.id)?.result || {}), error: undefined, origin: o } });
+    place();
+    for (const k of [0, 1, 2]) {
+      const f = $(`wcs${AXES[k]}`);
+      if (f && vals[k] !== undefined) f.value = vals[k];
+    }
+    const r = state.three.renderer.domElement.getBoundingClientRect();
+    chip(`offset ${AXES.map((a, k) => (vals[k] === undefined ? "" : `${a} ${vals[k]}`)).filter(Boolean).join("  ")} mm`, ev.clientX - r.left, ev.clientY - r.top);
+  }
+  function tMove(ev) {
+    const d = tdr.drag;
+    if (!d) return;
+    const vals = [];
+    if (d.key === "xy") {
+      const q = tPlane(ev, triad.root.position.z);
+      if (!q) return;
+      vals[0] = r3(dragSnap(d.dx, q[0], ev.shiftKey));
+      vals[1] = r3(dragSnap(d.dy, q[1], ev.shiftKey));
+    } else {
+      const t = tAlong(ev, d.p, d.dir);
+      if (t == null) return;
+      vals[d.k] = r3(dragSnap(d.dr, t, ev.shiftKey));
+    }
+    d.now = vals;
+    tdr.dragged = true;
+    tShow(d, vals, ev);
+  }
+  async function tUp() {
+    const d = tdr.drag;
+    document.body.classList.remove("handle-dragging");
+    if (state.three) state.three.controls.enabled = true;
+    chip(null);
+    if (!d) return;
+    tdr.drag = null;
+    if (!d.now) return;
+    const origin = [...d.was];
+    d.now.forEach((v, k) => {
+      if (v !== undefined) origin[k] = v;
+    });
+    if (origin.every((v, k) => v === d.was[k])) return refresh();
+    const s = d.s;
+    s.post = { ...s.post, origin };
+    clean(s);
+    place();
+    await commit({ label: `Setup "${s.name || s.id}": the work zero's offset.` });
+  }
+  async function tReset(ev) {
+    const key = tHit(ev);
+    const s = setup();
+    if (!key || !s) return;
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+    const was = [...(s.post?.origin || [0, 0, 0])];
+    const origin = [...was];
+    for (const k of key === "xy" ? [0, 1] : [AXES.findIndex((a) => a.toLowerCase() === key)]) origin[k] = 0;
+    if (origin.every((v, k) => v === was[k])) return;
+    s.post = { ...s.post, origin };
+    clean(s);
+    place();
+    await commit({ label: `Setup "${s.name || s.id}": the work zero's offset back to 0.` });
+  }
+  /** (tests) Where a triad handle ("x", "y", "z", "xy") is on the screen, or null. */
+  function handleAt(key) {
+    const m = triad?.root.visible && tdr.picks.find((x) => x.userData.handle === key);
+    if (!m) return null;
+    const v = state.three;
+    const q = new v.THREE.Vector3();
+    m.getWorldPosition(q);
+    q.project(v.camera);
+    const r = v.renderer.domElement.getBoundingClientRect();
+    return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height];
   }
   function mmPerPx(v, p) {
     const h = v.renderer.domElement.clientHeight || 1;
@@ -353,7 +528,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     // (a part as big as its stock: the stock's point stands for both)
     const at = (p) => p.at.map(r3).join();
     const of = new Set(result.points.filter((p) => p.kind === "stock").map(at));
-    const dots = result.points.filter((p) => p.kind === "stock" || !of.has(at(p))).map((p) => dot(p, p.kind === "stock" ? STOCK_DOT : PART_DOT));
+    const dots = result.points.filter((p) => p.kind === "stock" || p.kind === "feature" || !of.has(at(p))).map((p) => dot(p, p.kind === "stock" ? STOCK_DOT : p.kind === "feature" ? FEATURE_DOT : PART_DOT));
     pick = { setup: s.id, key: keyOf(s), dots, hot: null, byFace: new Map((result.faces || []).map((f) => [f.face, f])) };
     if (regions) {
       pick.list = regions.regions;
@@ -520,5 +695,5 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     asking = null;
   }
 
-  return { pane, fill, refresh, place, onField, startPick, endPick, check, reset, originOf: () => (setup() ? originOf(setup()) : null), get picking() { return !!pick; } };
+  return { pane, fill, refresh, place, onField, handleAt, startPick, endPick, check, reset, originOf: () => (setup() ? originOf(setup()) : null), get picking() { return !!pick; } };
 }

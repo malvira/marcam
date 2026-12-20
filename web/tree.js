@@ -1324,7 +1324,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const kept = t.keepEd;
     t.keepEd = null;
     const op = t.selected && opById(t.selected);
-    queueMicrotask(() => (window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh(), window.__marcam.stockHandles?.refresh()));
+    queueMicrotask(() => (window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh(), window.__marcam.stockHandles?.refresh(), window.__marcam.probeHandles?.refresh()));
     if (!op) {
       if (t.picking) endPicking(false);
       ed.innerHTML = "";

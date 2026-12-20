@@ -1,4 +1,10 @@
-# Probe features (design, step 1: nothing built yet)
+# Probe features
+
+Built 2026-12-20 as designed below, with these differences: the feature is its own operation type
+`probe_feature` (its fields `shape`, `x`, `y`, `width`, `height`, `ring`, ...; `job::ProbeFeature`,
+lowered to a Bore or Pocket when the job is made), `WorkZero::Feature { op, at }`, and handles in
+`web/probegizmo.js` and on the work zero's triad (`web/wcs.js`). The warning checks and the
+reachability test described below are not built yet.
 
 Sacrificial bores, pockets and bosses machined into the stock in an early setup, probed at the
 start of a later setup (after a flip, a turn, a re-grip) to put that setup's work zero (WCS) on
