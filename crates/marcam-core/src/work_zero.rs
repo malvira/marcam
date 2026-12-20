@@ -58,6 +58,10 @@ pub enum WorkZero {
         op: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<[f64; 2]>,
+        /// On the 4th axis: the A angle (deg) the feature is at in this setup, where the
+        /// operator sets A0 (`at` is then `[x, 0]`). Filled in with `at`; not saved.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        a: Option<f64>,
     },
 }
 
@@ -192,6 +196,17 @@ pub fn resolve(job: &Job, mesh: Option<&Mesh>) -> Result<Vec3, String> {
     Ok(o)
 }
 
+/// The A angle the work zero puts A0 at: a zero on a probe feature of the bar (4th axis).
+pub fn zero_a(job: &Job) -> Option<f64> {
+    if !on_axis(job) {
+        return None;
+    }
+    match job.post.as_ref()?.zero.as_ref()? {
+        WorkZero::Feature { a: Some(a), .. } => Some(((*a) * 1e4).round() / 1e4 + 0.0),
+        _ => None,
+    }
+}
+
 /// A box's point in words: "top, centre", "bottom, X- Y+ corner", "X+ side, centre".
 fn box_words(at: [Side; 3]) -> String {
     use Side::*;
@@ -258,6 +273,12 @@ pub fn comment(job: &Job, o: Vec3) -> Option<String> {
     } else {
         ""
     };
+    if let Some(a) = zero_a(job) {
+        return Some(format!(
+            "Zero: {w}{off}, X{:.3} from the setup's; probe it and set A0 at its angle ({a:.3} deg in the setup); Y0/Z0 rotation axis, A rotates about X",
+            o[0]
+        ));
+    }
     Some(if axis {
         format!(
             "Zero: {w}{off}, X{:.3} from the setup's, Y0/Z0 rotation axis, A rotates about X",

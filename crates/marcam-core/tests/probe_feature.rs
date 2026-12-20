@@ -130,3 +130,62 @@ fn a_probe_feature_without_a_stepover_takes_the_default() {
     .unwrap();
     assert!(matches!(op, marcam::job::Operation::ProbeFeature(p) if p.stepover == 0.4));
 }
+
+/// The bar fixture: setup 1 mills a probe hole at A 60, 20 mm from the front; setup 2 is the bar
+/// turned end for end, its zero on that hole.
+fn bar(extra_op: bool) -> Value {
+    let text =
+        std::fs::read_to_string(root().join("tests/fixtures/probe_feature/probe_bar.marcam.toml"))
+            .unwrap();
+    let (p, _) = Project::from_json_any(&text).unwrap();
+    let mut v = serde_json::to_value(&p).unwrap();
+    if extra_op {
+        // a second hole, cut in setup 2 at A 90 (the program there is written from A0 at the
+        // first hole's angle)
+        v["setups"][1]["operations"] = json!([{
+            "id": "p2", "type": "probe_feature", "shape": "bore", "tool": 1, "x": -20.0, "y": 0.0,
+            "index_a": 90.0, "width": 4.0, "depth": 3.0, "step_down": 1.0, "stepover": 0.4,
+            "feed": 300.0, "plunge_feed": 60.0
+        }]);
+        v["setups"][1]["outputs"] =
+            json!([{"name": "second", "title": "second", "reset_a": true, "operations": ["p2"]}]);
+    }
+    v
+}
+
+#[test]
+fn on_the_bar_the_zero_follows_the_hole_in_x_and_angle() {
+    let dir = root().join("tests/fixtures/probe_feature");
+    let js = jobs(&bar(false), &dir);
+    // setup 1: the hole's own X, and A0 at A 60
+    let z = marcam::work_zero::resolve(&js[0].1, None).unwrap();
+    assert_eq!(z, [0.0; 3], "no zero said there: the bar's front");
+    // setup 2: the bar turned end for end about Y: the hole 20 mm from the old front is 20 mm
+    // from the old back, which is now at X -60; the angle (60 from up) is mirrored (120)
+    let z = marcam::work_zero::resolve(&js[1].1, None).unwrap();
+    assert_eq!(z, [-40.0, 0.0, 0.0]);
+    assert_eq!(marcam::work_zero::zero_a(&js[1].1), Some(120.0));
+}
+
+#[test]
+fn on_the_bar_the_program_is_written_from_a_zero_at_the_hole() {
+    let dir = root().join("tests/fixtures/probe_feature");
+    let js = jobs(&bar(true), &dir);
+    let tps = marcam::plan(&js[1].1).unwrap();
+    let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let g: String = tps.iter().map(|tp| marcam::post(tp, &m.post)).collect();
+    // A 90 in the setup is A -30 from the zero at A 120; X from X0 at the hole; A is not
+    // zeroed where the program starts (the operator sets A0 on the hole)
+    assert!(g.contains("A-30.000"), "{g}");
+    assert!(!g.contains("G92 A0"), "{g}");
+    assert!(g.contains("set A0 at its angle"), "{g}");
+    assert!(!g.contains("G38") && !g.contains("G10 L20"));
+}
+
+#[test]
+fn a_zero_on_a_bar_hole_in_a_vise_setup_is_left_to_the_vise() {
+    // (the vise fixture still resolves as before: an X and Y, no A)
+    let dir = root().join("examples/plate");
+    let js = jobs(&project("bore"), &dir);
+    assert_eq!(marcam::work_zero::zero_a(&js[1].1), None);
+}

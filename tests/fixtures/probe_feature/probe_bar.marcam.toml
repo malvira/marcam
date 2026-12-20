@@ -1,0 +1,76 @@
+# marcam project (TOML). Lengths in mm, angles in degrees, feeds in mm/min.
+#
+# Probe features on the 4th axis (docs/probe-features.md): setup 1 mills a probe hole into a
+# 25 mm bar indexed to A 60, 20 mm from the bar's front; setup 2 is the bar turned end for end,
+# its work zero on that hole: X0 at the hole (X -40 over there) and A0 at its angle (A 120).
+# The engine's own check is crates/marcam-core/tests/probe_feature.rs.
+
+schema_version = "0.2"
+name = "probe bar"
+models = []
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[setups]]
+id = "bar1"
+name = "Bar, hole at A60"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "cylinder"
+radius = 12.5
+length = 60.0
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+
+[[setups.operations]]
+id = "probe1"
+name = "Probe hole"
+enabled = true
+type = "probe_feature"
+shape = "bore"
+tool = 1
+index_a = 60.0
+x = -20.0
+y = 0.0
+width = 4.0
+depth = 3.0
+step_down = 1.0
+stepover = 0.4
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "probe_bar"
+title = "Probe hole (T1 flat)"
+reset_a = true
+operations = ["probe1"]
+
+[[setups]]
+id = "bar2"
+name = "Bar, turned end for end"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+operations = []
+outputs = []
+
+[setups.stock]
+shape = "from_previous"
+turn = "y180"
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+
+[setups.post]
+zero = { on = "feature", op = "probe1" }

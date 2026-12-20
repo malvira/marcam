@@ -917,11 +917,12 @@ fn types() -> Vec<OperationType> {
         },
         OperationType {
             kind: "probe_feature",
-            title: "Probe feature (3-axis)",
+            title: "Probe feature (3-axis, or indexed on the bar)",
             description: "A bore, pocket or boss cut into the stock for the operator to probe at the machine (after a flip, say) and set the work zero on: a later setup's work zero can sit on its centre. Place it with the handles in the 3D view. It is machined away afterwards by what you add; marcam writes no probing code.",
             group: "feature",
             params: vec![
                 tool(),
+                p("index_a", "number", "deg", "Rotary setups: the A angle the bar is turned to for it (indexed 3+1: a flat or a radial hole on the bar; X0 and A0 of a later setup's work zero go on it); 0 on a vise.").opt(json!(0.0)),
                 p("shape", "choice", "", "A bore (a round hole), a pocket (a rectangle) or a boss (a round post with a ring cleared round it).").choices(&["bore", "pocket", "boss"]).opt(json!("bore")),
                 p("x", "number", "mm", "Its centre, X (in the setup's work coordinates)."),
                 p("y", "number", "mm", "Its centre, Y."),
@@ -2059,9 +2060,7 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                 min: [x_range[0], -rad, -rad],
                 max: [x_range[1], rad, rad],
             });
-            if kind != "probe_feature" {
-                v.insert("index_a".into(), json!(0.0));
-            }
+            v.insert("index_a".into(), json!(0.0));
             let (w, h, hz) = (
                 sb.max[0] - sb.min[0],
                 sb.max[1] - sb.min[1],

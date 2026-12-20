@@ -1442,6 +1442,70 @@ impl Project {
         ])
     }
 
+    /// Whether `setup` is a bar on the rotary axis (4th axis, indexed or turning), not a block.
+    pub fn is_bar_setup(&self, setup: &Setup) -> bool {
+        self.setup_frame(setup).is_ok_and(|f| f.stock_box.is_none())
+    }
+
+    /// A probe feature on a bar (indexed 3+1) in a bar setup's terms: where X0 goes (the
+    /// feature's X) and the A angle (deg) it faces out at, carried through the setups' stock
+    /// (a turn end for end flips X and the angle). An error when it does not face straight out
+    /// from the axis there.
+    pub fn probe_axis(&self, target: &Setup, op: &str) -> Result<(f64, f64), String> {
+        let (src, pf) = self
+            .probe_feature(op)
+            .ok_or_else(|| format!("no probe feature {op:?}"))?;
+        let f = self.setup_frame(src)?;
+        let r = if f.stock_box.is_some() {
+            0.0
+        } else {
+            f.stock.radius
+        };
+        // (the part's frame is the machine's turned back by A: pose() in dexel.rs)
+        let (s, c) = (-pf.index_a).to_radians().sin_cos();
+        let rot = |v: [f64; 3]| [v[0], c * v[1] - s * v[2], s * v[1] + c * v[2]];
+        let (p, d) =
+            self.carry_pose(target, &src.id, rot([pf.x, pf.y, r]), rot([0.0, 0.0, 1.0]))?;
+        if d[0].abs() > 1e-6 {
+            return Err(format!(
+                "the probe feature {op:?} does not face out from the rotation axis in this setup"
+            ));
+        }
+        let a = d[1].atan2(d[2]).to_degrees();
+        let a = if a.abs() < 1e-9 { 0.0 } else { a };
+        Ok((
+            (p[0] * 1e4).round() / 1e4 + 0.0,
+            (a * 1e4).round() / 1e4 + 0.0,
+        ))
+    }
+
+    /// A point and a direction of the setup `src` in `target`'s coordinates.
+    fn carry_pose(
+        &self,
+        target: &Setup,
+        src: &str,
+        p: [f64; 3],
+        d: [f64; 3],
+    ) -> Result<([f64; 3], [f64; 3]), String> {
+        if target.id == src {
+            return Ok((p, d));
+        }
+        let frame = self.setup_frame(target)?;
+        let c = frame.carry.ok_or_else(|| {
+            format!(
+                "setup {:?} does not take its stock from the one with the probe feature",
+                target.id
+            )
+        })?;
+        let prev = self
+            .setup(&c.from)
+            .ok_or_else(|| format!("no setup {:?}", c.from))?;
+        let (q, e) = self.carry_pose(prev, src, p, d)?;
+        let o = c.map([0.0; 3]);
+        let e = c.map(e);
+        Ok((c.map(q), [e[0] - o[0], e[1] - o[1], e[2] - o[2]]))
+    }
+
     fn carry_point(&self, target: &Setup, src: &str, p: [f64; 3]) -> Result<[f64; 3], String> {
         if target.id == src {
             return Ok(p);
@@ -1462,13 +1526,19 @@ impl Project {
 
     /// The probe features a setup's work zero can be put on: those of its own and of the setups
     /// its stock comes from, with their centres in its coordinates: (op id, shape, centre).
-    pub fn probe_points(&self, target: &Setup) -> Vec<(String, String, [f64; 2])> {
+    /// On a bar (4th axis) the centre is `[x, 0]` and the last item is the A angle (deg).
+    pub fn probe_points(&self, target: &Setup) -> Vec<(String, String, [f64; 2], Option<f64>)> {
         let mut out = Vec::new();
+        let bar = self.is_bar_setup(target);
         for s in &self.setups {
             for o in &s.operations {
                 if let Operation::ProbeFeature(pf) = &o.op {
-                    if let Ok(a) = self.probe_at(target, &o.id) {
-                        out.push((o.id.clone(), pf.shape.clone(), a));
+                    if bar {
+                        if let Ok((x, a)) = self.probe_axis(target, &o.id) {
+                            out.push((o.id.clone(), pf.shape.clone(), [x, 0.0], Some(a)));
+                        }
+                    } else if let Ok(a) = self.probe_at(target, &o.id) {
+                        out.push((o.id.clone(), pf.shape.clone(), a, None));
                     }
                 }
             }
@@ -1745,7 +1815,13 @@ impl Project {
             v["post"] = serde_json::to_value(p).map_err(|e| e.to_string())?;
             // (a zero on a probe feature: where its centre is in this setup)
             if let Some(crate::work_zero::WorkZero::Feature { op, .. }) = &p.zero {
-                if let Ok(a) = self.probe_at(setup, op) {
+                if self.is_bar_setup(setup) {
+                    // (the 4th axis: X0 on the feature, A0 at its angle)
+                    if let Ok((x, a)) = self.probe_axis(setup, op) {
+                        v["post"]["zero"]["at"] = serde_json::json!([x, 0.0]);
+                        v["post"]["zero"]["a"] = serde_json::json!(a);
+                    }
+                } else if let Ok(a) = self.probe_at(setup, op) {
                     v["post"]["zero"]["at"] = serde_json::json!(a);
                 }
             }

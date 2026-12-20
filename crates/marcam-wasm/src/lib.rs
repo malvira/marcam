@@ -1191,10 +1191,11 @@ pub mod api {
                 None => p.setups.first(),
             };
             if let (Some(setup), Some(points)) = (setup, out["points"].as_array_mut()) {
-                for (op, kind, at) in p.probe_points(setup) {
+                for (op, kind, at, a) in p.probe_points(setup) {
+                    let on = a.map_or(String::new(), |a| format!(", A {a}\u{b0}"));
                     points.push(json!({
                         "kind": "feature",
-                        "label": format!("probe {kind} centre ({op})"),
+                        "label": format!("probe {kind} centre ({op}{on})"),
                         "at": [at[0], at[1], 0.0],
                         "zero": {"on": "feature", "op": op},
                     }));
