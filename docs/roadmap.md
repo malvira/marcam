@@ -166,6 +166,7 @@ Steps 3, 5 and 6 wait for Mar.
   their rim and cleared level by level down to the part ([architecture.md](architecture.md),
   "Pockets by their rim"). Open at the part's side (slots, notches) and
   with a rim over a step since 2026-11-30, through or into another cavity since 2026-11-30.
+- **Probe features** (2026-12-20): `probe_feature` (bore, pocket, boss) placed by handles, the work zero on its centre through the carries, handles on the work zero's triad; no probing code, removal left to the user (docs/probe-features.md).
 - **Carried stock** between vise and 4th axis, turned any way; work offsets (G54 and on), a work zero picked on the
   stock or the model (2026-11-29), canned
   drilling cycles and per-setup G-code options.

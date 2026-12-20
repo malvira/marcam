@@ -224,7 +224,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   picked: that channel); no faces: every edge, the whole range.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill` (Kiri:Moto set K7: `mark`, a spot
   that deep at each hole instead of the depth, in one pass; `dwell`, seconds at the bottom, `G4`,
-  or `G82` in a canned cycle without pecks), `bore`, `contour`, `outline`
+  or `G82` in a canned cycle without pecks), `bore`, `probe_feature` (a bore, pocket or boss cut where you
+  put it, with handles in the 3D view, for the operator to probe and set the work zero on in a later
+  setup; marcam writes no probing code, see [docs/probe-features.md](docs/probe-features.md)), `contour`, `outline`
   (Kiri:Moto's Outline: the part's walls cut with the side of the mill at every step-down, nothing
   picked; at each level the tool keeps clear of everything of the part above it, so a draft or a
   foot fillet is followed level by level and never undercut; `side` outside, inside or both,

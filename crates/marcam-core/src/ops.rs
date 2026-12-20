@@ -335,7 +335,17 @@ pub fn registry() -> Vec<OperationType> {
     }
     // (Mar) in-process stock: the 2D vise operations start at the material left
     for t in all.iter_mut() {
-        if ["face", "pocket", "contour", "outline", "drill", "bore", "probe_feature"].contains(&t.kind) {
+        if [
+            "face",
+            "pocket",
+            "contour",
+            "outline",
+            "drill",
+            "bore",
+            "probe_feature",
+        ]
+        .contains(&t.kind)
+        {
             t.params.push(p("in_process", "boolean", "", "Start where the operations before it in the setup (and a stock carried in) left the material: no passes in the air above it. Off: from the stock's top.").opt(json!(true)).adv());
         }
     }
@@ -2028,8 +2038,9 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             v.insert("feed".into(), json!(feed));
             v.insert("plunge_feed".into(), json!(plunge));
         }
-        "face" | "pocket" | "drill" | "bore" | "probe_feature" | "contour" | "outline" | "trace"
-        | "raster3d" | "rough3d" | "waterline" | "adaptive_finish" | "chamfer" | "thread_mill" => {
+        "face" | "pocket" | "drill" | "bore" | "probe_feature" | "contour" | "outline"
+        | "trace" | "raster3d" | "rough3d" | "waterline" | "adaptive_finish" | "chamfer"
+        | "thread_mill" => {
             // the vise block, or around the bar over the part (indexed 3+1 on a rotary setup)
             let rad = job.stock.radius;
             let sb = job.stock_box.unwrap_or(crate::job::StockBox {
@@ -2047,7 +2058,13 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             let (mx, my) = ((sb.min[0] + sb.max[0]) / 2.0, (sb.min[1] + sb.max[1]) / 2.0);
             if matches!(
                 kind,
-                "pocket" | "drill" | "bore" | "probe_feature" | "contour" | "chamfer" | "thread_mill"
+                "pocket"
+                    | "drill"
+                    | "bore"
+                    | "probe_feature"
+                    | "contour"
+                    | "chamfer"
+                    | "thread_mill"
             ) {
                 v.insert("top".into(), json!(sb.max[2]));
             }

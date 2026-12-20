@@ -17,6 +17,7 @@ import { setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
 import { rangeHandles } from "./rangegizmo.js";
 import { stockHandles } from "./stockgizmo.js";
+import { probeHandles } from "./probegizmo.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { color, colorNum, colorRgb, overcut, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
 import { startSegmented } from "./segmented.js";
@@ -2910,7 +2911,7 @@ async function drawModel(opts) {
   const carriedLater = !!(carried && frame);
   clear(groups.stock);
   if (!preview) clear(groups.part);
-  setTimeout(() => (window.__marcam.handles?.refresh?.(), window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh(), window.__marcam.stockHandles?.refresh()), 0);
+  setTimeout(() => (window.__marcam.handles?.refresh?.(), window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh(), window.__marcam.stockHandles?.refresh(), window.__marcam.probeHandles?.refresh()), 0);
   if (!preview) for (const o of partNew) groups.part.add(o);
   for (const o of stockNew) groups.stock.add(o);
   if (carriedLater) {
@@ -4023,6 +4024,7 @@ window.__marcam.handles = setupHandles({ state, edit: (fn) => window.__marcam.tr
 window.__marcam.partingHandles = partingHandles({ state, $, opInfo: () => window.__marcam.tree?.opInfo() ?? null });
 window.__marcam.rangeHandles = rangeHandles({ state, $, rangeInfo: () => window.__marcam.tree?.rangeInfo?.() ?? null });
 window.__marcam.stockHandles = stockHandles({ state, $ });
+window.__marcam.probeHandles = probeHandles({ state, $ });
 window.__marcam.tree = setupTree({
   engine, $, state, readJob, writeJob, showError, getThree,
   machineArg: () => (typeof machineArg() === "string" && machineArg() !== "custom" ? machineArg() : null),

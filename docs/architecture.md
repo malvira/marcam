@@ -62,7 +62,7 @@ finishing's pattern `line`). So the check cannot drift from what the engine read
 | --- | --- |
 | Rotary, the part turning | `rotary_turning`, `rotary_rough`, `rotary_finish`, `helical_knurl`, `flank_chamfer`, `rotary_thread` (single-point threading, X and A together: `strategy/rotary_thread.rs`), `parting` |
 | 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_adaptive_finish`, `rotary_pocket`, `rotary_deburr` |
-| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `trace`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
+| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `probe_feature`, `contour`, `outline`, `trace`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
 
 Setup tabs (Kiri:Moto set, plan item K8): `Job::tabs` (`SetupTabs`, from the project setup's

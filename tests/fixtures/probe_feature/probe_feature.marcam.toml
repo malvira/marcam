@@ -1,0 +1,73 @@
+# marcam project (TOML). Lengths in mm, angles in degrees, feeds in mm/min.
+#
+# Probe features (docs/probe-features.md): setup 1 bores a through-ish probe hole in the waste
+# corner of a 60 x 40 x 10 block (X 50, Y 15); setup 2 is the block turned over about Y, its work
+# zero on that hole's centre (it is at X 10, Y 15 over there). Opened by usereye's "probe
+# features"; the engine's own check is crates/marcam-core/tests/probe_feature.rs.
+
+schema_version = "0.2"
+name = "probe features"
+models = []
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[setups]]
+id = "vise1"
+name = "Vise, top side"
+machine = "makera-carvera-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "probe1"
+name = "Probe hole"
+enabled = true
+type = "probe_feature"
+shape = "bore"
+tool = 1
+x = 50.0
+y = 15.0
+width = 8.0
+depth = 9.0
+step_down = 1.0
+stepover = 0.4
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "probe_top"
+title = "Probe hole (T1 flat)"
+reset_a = false
+operations = ["probe1"]
+
+[[setups]]
+id = "vise2"
+name = "Vise, bottom side"
+machine = "makera-carvera-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "from_previous"
+turn = "y180"
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[setups.post]
+zero = { on = "feature", op = "probe1" }

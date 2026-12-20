@@ -106,3 +106,16 @@ fn a_bad_feature_is_refused() {
         .unwrap_err();
     assert!(e.contains("diameter"), "{e}");
 }
+
+#[test]
+fn the_fixture_the_app_test_opens_puts_the_zero_on_the_turned_over_hole() {
+    let path = root().join("tests/fixtures/probe_feature/probe_feature.marcam.toml");
+    let text = std::fs::read_to_string(path).unwrap();
+    let libs = marcam::profiles::builtin_libraries();
+    let js = marcam::project::jobs_from_any_with(&text, &libs, &|_| None).unwrap();
+    assert_eq!(js.len(), 2);
+    assert_eq!(
+        marcam::work_zero::resolve(&js[1].1, None).unwrap(),
+        [10.0, 15.0, 0.0]
+    );
+}

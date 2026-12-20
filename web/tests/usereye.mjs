@@ -13735,6 +13735,69 @@ try {
     }
     await clean("stock snaps");
   }
+  // ---------------------------------------------------------------- probe features
+  // (Mar: "the features should be manually placed and moved with gizmo handles ... the operator will use
+  // these features to establish the machine origin") a probe feature added from the tree's Add
+  // operation, moved with its handle (the real mouse): the fields follow in 0.1 mm steps, one edit on
+  // release, the G-code carries no probing; then tests/fixtures/probe_feature (a hole in setup 1, the
+  // block turned over in setup 2): the second setup's Work zero lists the feature and puts the zero on it
+  if (want("probe features")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "probe_feature", "probe_feature.marcam.toml");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=probe1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    const opCss = "#tree .tree-op[data-op=probe1] .tree-label";
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the probe feature's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await sleep(800);
+    const proj = () => read("(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((x) => x.id === 'probe1'); return { x: o.x, y: o.y, width: o.width }; })()");
+    const was = await proj();
+    const h = await read("(() => { const p = window.__marcam.probeHandles?.screenOf('centre'); return p ? { p, top: document.elementFromPoint(p[0], p[1])?.tagName } : null; })()");
+    check("probe features: the feature selected, its centre handle in the view", !!h && h.top === "CANVAS", JSON.stringify(h));
+    const w = await read("(() => { const p = window.__marcam.probeHandles?.screenOf('width'); return p ? { p } : null; })()");
+    check("probe features: its size handle too", !!w, JSON.stringify(w));
+    if (h) {
+      const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+      await read("(() => { const j = document.getElementById('job'); const seen = window.__probeSeen = []; const at = () => { try { return JSON.stringify(JSON.parse(j.value).setups[0].operations.find((x) => x.id === 'probe1')); } catch { return null; } }; let last = at(); clearInterval(window.__probeWatch); window.__probeWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()");
+      const [px, py] = h.p;
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      const seen = [];
+      for (let i = 1; i <= 20; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px - 1.7 * i, y: py + 1.1 * i, button: "left", buttons: 1 });
+        seen.push(await read("[+document.getElementById('opForm').elements.x.value, +document.getElementById('opForm').elements.y.value]"));
+      }
+      await sleep(300);
+      const mid = await read("(() => ({ edits: window.__probeSeen.length, ro: document.getElementById('probeReadout')?.textContent || '' }))()");
+      await shot("probe_feature_drag");
+      check("probe features: dragged, X and Y follow in 0.1 mm steps and move, the readout says so, nothing applied yet",
+        seen.every(([x, y]) => tenth(x) && tenth(y)) && seen[19][0] !== was.x && seen[19][1] !== was.y && mid.edits === 0 && /X .* Y /.test(mid.ro), JSON.stringify({ was, last: seen[19], ...mid }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: px - 1.7 * 20, y: py + 1.1 * 20, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = await read("(() => ({ edits: window.__probeSeen.length, o: JSON.parse(document.getElementById('job').value).setups[0].operations.find((x) => x.id === 'probe1') }))()");
+      check("probe features: let go, the operation takes the place shown, once", after.edits === 1 && Math.abs(after.o.x - seen[19][0]) < 1e-6 && Math.abs(after.o.y - seen[19][1]) < 1e-6, JSON.stringify({ after, shown: seen[19] }));
+      await read("(() => { clearInterval(window.__probeWatch); return true; })()");
+      // (the program: no probing code, only the cut)
+      await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      const g = await read("document.getElementById('gcode').value");
+      check("probe features: the G-code is the cut, no probing code", /G1/.test(g) && !/G38|G10 L20/.test(g), g.slice(0, 200));
+    }
+    // setup 2: its Work zero lists the feature and sits on it
+    await click("#tree [data-setup=vise2] .tree-label").catch(() => {});
+    await sleep(600);
+    const sel = await read("(() => { const z = document.getElementById('wcsZero'); return z ? [...z.options].map((o) => o.textContent) : null; })()");
+    check("probe features: the second setup's Work zero lists the probe feature", !!sel && sel.some((x) => /probe/i.test(x)), JSON.stringify(sel));
+    const zero = await read("(() => JSON.parse(document.getElementById('job').value).setups[1].post?.zero)()");
+    check("probe features: its zero is on that feature", zero?.on === "feature" && zero.op === "probe1", JSON.stringify(zero));
+    await clean("probe features");
+  }
   // ---------------------------------------------------------------- facing after a deeper cut
   // (Mar: "it doesn't seem like 3axis facing or pocket takes previous cuts into consideration and
   // recuts them") tests/fixtures/rest_facing: a pocket clears [8, 8, 32, 32] to -5, then the
