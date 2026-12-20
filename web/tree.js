@@ -1448,7 +1448,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       field(p);
       if (p.name === "stop_radius" && t.neckNote?.id === op.id) html += neckNoteHtml();
       // (Mar: a parting's X in its form, not under Advanced)
-      if (TYPED_GEOMETRY.has(p.name) && !(op.type === "parting" && p.name === "x")) {
+      if (TYPED_GEOMETRY.has(p.name) && !((op.type === "parting" || op.type === "probe_feature") && p.name === "x")) {
         adv += html.slice(at);
         html = html.slice(0, at);
       } else if (p.advanced) {
