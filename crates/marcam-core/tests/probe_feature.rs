@@ -19,23 +19,16 @@ fn project(kind: &str) -> Value {
     let (p, _) = Project::from_json_any(&text).unwrap();
     let mut v = serde_json::to_value(&p).unwrap();
     let s1 = v["setups"][0].clone();
-    let (ty, size) = match kind {
-        "bore" => ("bore", json!([6.0, 6.0])),
-        "boss" => ("pocket", json!([8.0, 8.0])),
-        _ => ("pocket", json!([10.0, 7.0])),
+    let (w, h) = match kind {
+        "bore" => (6.0, 6.0),
+        "boss" => (8.0, 8.0),
+        _ => (10.0, 7.0),
     };
-    let mut op = json!({
-        "id": "p1", "type": ty, "tool": 1, "depth": 3.0, "step_down": 1.5, "stepover": 0.4,
-        "feed": 300.0, "plunge_feed": 60.0, "diameter": size[0], "points": [[0.0, 0.0]],
-        "probe": {"kind": kind, "at": [50.0, 15.0], "size": size}
+    let op = json!({
+        "id": "p1", "type": "probe_feature", "shape": kind, "tool": 1, "x": 50.0, "y": 15.0,
+        "width": w, "height": h, "depth": 3.0, "step_down": 1.5, "stepover": 0.4,
+        "feed": 300.0, "plunge_feed": 60.0
     });
-    if ty == "bore" {
-        op.as_object_mut().unwrap().remove("step_down");
-    } else {
-        op.as_object_mut().unwrap().remove("diameter");
-        op.as_object_mut().unwrap().remove("points");
-        op["rect"] = json!([0.0, 0.0, 1.0, 1.0]);
-    }
     v["setups"][0]["operations"] = json!([op]);
     v["setups"][0]["outputs"] = json!([{"name": "top", "title": "top", "operations": ["p1"]}]);
     let mut s2 = s1.clone();
@@ -96,7 +89,8 @@ fn the_zero_follows_the_feature_through_a_turn_over() {
 fn a_zero_on_a_feature_that_is_gone_says_so() {
     let dir = root().join("examples/plate");
     let mut v = project("bore");
-    v["setups"][0]["operations"][0]["probe"] = Value::Null;
+    v["setups"][0]["operations"] = json!([]);
+    v["setups"][0]["outputs"] = json!([]);
     let js = jobs(&v, &dir);
     let e = marcam::work_zero::resolve(&js[1].1, None).unwrap_err();
     assert!(e.contains("probe feature"), "{e}");
@@ -106,7 +100,7 @@ fn a_zero_on_a_feature_that_is_gone_says_so() {
 fn a_bad_feature_is_refused() {
     let dir = root().join("examples/plate");
     let mut v = project("bore");
-    v["setups"][0]["operations"][0]["probe"]["size"] = json!([0.0, 0.0]);
+    v["setups"][0]["operations"][0]["width"] = json!(0.0);
     let libs = marcam::profiles::builtin_libraries();
     let e = marcam::project::jobs_from_any_with(&v.to_string(), &libs, &|s| s.load(&dir).ok())
         .unwrap_err();

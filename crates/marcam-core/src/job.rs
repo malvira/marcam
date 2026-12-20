@@ -903,6 +903,9 @@ pub enum Operation {
     Pocket(Pocket),
     Drill(Drill),
     Bore(Bore),
+    /// A bore, pocket or boss machined into the stock for the operator to probe in a later
+    /// setup (the work zero can sit on its centre): cut as the Bore or Pocket it stands for.
+    ProbeFeature(ProbeFeature),
     Contour(Contour),
     /// Outline (Kiri:Moto's): the part's walls profiled at every step-down with nothing picked,
     /// outside, inside or both, following walls that change with depth.
@@ -1376,6 +1379,115 @@ pub struct Drill {
     /// finished); written as G82 in a canned cycle without pecks, else as a G4 dwell. 0: none.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub dwell: f64,
+}
+
+/// A probe feature (docs/probe-features.md): a bore, pocket or boss cut into the stock where
+/// the user puts it, for the operator to probe at the machine. marcam writes no probing code.
+/// It is planned as the [`Bore`] or [`Pocket`] it stands for ([`ProbeFeature::lower`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProbeFeature {
+    pub tool: u32,
+    /// "bore" (a round hole), "pocket" (a rectangle) or "boss" (a round post, a ring cleared
+    /// round it).
+    #[serde(default = "default_probe_shape")]
+    pub shape: String,
+    /// Its centre, in the setup's work coordinates.
+    pub x: f64,
+    pub y: f64,
+    /// A bore's or a boss's diameter; a pocket's width (along X).
+    pub width: f64,
+    /// A pocket's height (along Y).
+    #[serde(default = "default_probe_height")]
+    pub height: f64,
+    /// A boss: how wide the ring cleared round it is.
+    #[serde(default = "default_probe_ring")]
+    pub ring: f64,
+    pub depth: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<f64>,
+    pub step_down: f64,
+    pub stepover: f64,
+    pub feed: f64,
+    pub plunge_feed: f64,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub in_process: bool,
+}
+
+fn default_probe_shape() -> String {
+    "bore".into()
+}
+fn default_probe_height() -> f64 {
+    10.0
+}
+fn default_probe_ring() -> f64 {
+    6.0
+}
+
+impl ProbeFeature {
+    /// Why it cannot be cut, if so.
+    pub fn check(&self) -> Result<(), String> {
+        let pos = |v: f64| v.is_finite() && v > 0.0;
+        if !(self.x.is_finite() && self.y.is_finite()) {
+            return Err("a probe feature's centre must be numbers".into());
+        }
+        match self.shape.as_str() {
+            "bore" | "boss" if !pos(self.width) => {
+                Err("a probe bore or boss needs a diameter above 0".into())
+            }
+            "pocket" if !(pos(self.width) && pos(self.height)) => {
+                Err("a probe pocket needs a width and a height above 0".into())
+            }
+            "boss" if !pos(self.ring) => Err("a probe boss needs a ring above 0 wide".into()),
+            "bore" | "pocket" | "boss" => Ok(()),
+            k => Err(format!(
+                "a probe feature is a bore, a pocket or a boss, not {k:?}"
+            )),
+        }
+    }
+
+    /// A polygon of a circle about its centre (the paths are even-odd).
+    fn circle(&self, r: f64) -> Vec<[f64; 2]> {
+        let n = 96;
+        (0..n)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / n as f64;
+                [
+                    ((self.x + r * a.cos()) * 1e5).round() / 1e5,
+                    ((self.y + r * a.sin()) * 1e5).round() / 1e5,
+                ]
+            })
+            .collect()
+    }
+
+    /// The operation that cuts it: a Bore, or a Pocket (a rectangle; for a boss the ring
+    /// round it as an outline with the post as an island).
+    pub fn lower(&self) -> Result<Operation, String> {
+        self.check()?;
+        let mut v = serde_json::json!({
+            "tool": self.tool, "depth": self.depth, "feed": self.feed,
+            "plunge_feed": self.plunge_feed, "in_process": self.in_process,
+            "stepover": self.stepover,
+        });
+        if let Some(t) = self.top {
+            v["top"] = serde_json::json!(t);
+        }
+        if self.shape == "bore" {
+            v["type"] = "bore".into();
+            v["points"] = serde_json::json!([[self.x, self.y]]);
+            v["diameter"] = serde_json::json!(self.width);
+        } else {
+            v["type"] = "pocket".into();
+            v["step_down"] = serde_json::json!(self.step_down);
+            if self.shape == "boss" {
+                let r = 0.5 * self.width;
+                v["paths"] = serde_json::json!([self.circle(r + self.ring), self.circle(r)]);
+            } else {
+                let (hw, hh) = (0.5 * self.width, 0.5 * self.height);
+                v["rect"] = serde_json::json!([self.x - hw, self.y - hh, self.x + hw, self.y + hh]);
+            }
+        }
+        serde_json::from_value(v).map_err(|e| format!("a probe feature: {e}"))
+    }
 }
 
 /// 3-axis: bore round holes at `points` to `diameter` with an end mill smaller than them:
@@ -2315,6 +2427,7 @@ impl Operation {
             Operation::Pocket(o) => Some(o.index_a),
             Operation::Drill(o) => Some(o.index_a),
             Operation::Bore(o) => Some(o.index_a),
+            Operation::ProbeFeature(_) => Some(0.0),
             Operation::Contour(o) => Some(o.index_a),
             Operation::Outline(o) => Some(o.index_a),
             Operation::Trace(o) => Some(o.index_a),
@@ -2424,6 +2537,7 @@ impl Operation {
             Operation::Pocket(o) => o.tool,
             Operation::Drill(o) => o.tool,
             Operation::Bore(o) => o.tool,
+            Operation::ProbeFeature(o) => o.tool,
             Operation::Contour(o) => o.tool,
             Operation::Outline(o) => o.tool,
             Operation::Trace(o) => o.tool,
