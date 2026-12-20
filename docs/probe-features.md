@@ -145,7 +145,6 @@ drag handles so the zero can be moved by hand, with or without a feature:
 
 ## Open questions for Mar
 
-1. **Boss**: reachable only when the same face stays up. Keep it, or bores and pockets only for now?
-
-Settled: the anchor is the feature's centre in X and Y (Z the operator's); vise setups only (no 4th
-axis); removal is the user's.
+None. Settled: bosses stay; the anchor is the feature's centre in X and Y (Z the operator's);
+vise setups only (no 4th axis); removal is the user's; marcam writes no probe G-code; placement is
+by hand with handles; the WCS triad gets translation handles.
