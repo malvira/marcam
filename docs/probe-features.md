@@ -31,7 +31,7 @@ rewritten for this; the old probe-G-code design is dropped (survey 44p is no lon
   firmware: G38.2/G38.3 work, `[PRB:x,y,z:1]` is printed, **no variables or math**) shows the
   touch pattern (fast F600, back off 1 mm, slow F30) and the paste-back-into-a-page approach.
 
-## The one geometric rule that shapes it
+## The one geometric rule to know (Mar 12-20: the user chooses where features go; this is only a warning, never a restriction)
 
 After a **flip**, the face cut in setup N faces down. A blind pocket or a boss cut from the old
 top is hidden in the vise. What setup M can probe:
@@ -131,13 +131,11 @@ the end of the last setup, editable like any op. A feature that sits in the stoc
 
 ## Open questions for Mar
 
-1. **Flip = through features only** (above). OK? Can the Z1 cut through the stock in the vise
-   (parallels / spoilboard clearance), or should a flip use a through *notch at the stock's edge*?
-2. **Removal**: "goes away with the cut-out, warn otherwise" (with a Remove button), or an own
+1. **Removal**: "goes away with the cut-out, warn otherwise" (with a Remove button), or an own
    removal op per feature?
-3. **Zero anchor**: do you want `WorkZero::Feature` (the program's X0 Y0 on the feature's centre)
+2. **Zero anchor**: do you want `WorkZero::Feature` (the program's X0 Y0 on the feature's centre)
    or should the program's zero stay where it is and the features only be machined? Z from the stock
    top, or the pocket floor as an option?
-4. **Boss**: a post is only reachable when the same face stays up. Keep it, or bores/pockets only
+3. **Boss**: a post is only reachable when the same face stays up. Keep it, or bores/pockets only
    for now?
-5. **4th axis** (bar end face / radial bore): later, agreed?
+4. **4th axis** (bar end face / radial bore): later, agreed?
