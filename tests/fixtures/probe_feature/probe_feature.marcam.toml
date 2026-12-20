@@ -60,6 +60,8 @@ machine = "makera-carvera-4axis"
 clearance = 3.0
 part = []
 spindle_rpm = 12000
+operations = []
+outputs = []
 
 [setups.stock]
 shape = "from_previous"
