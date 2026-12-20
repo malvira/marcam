@@ -3800,6 +3800,9 @@ try {
   // shown: the stock is the one in 3D (made in tiles as the tool goes), and at the end of the
   // finish it is round (the knob is turned: the same radius all round at each X, no fins)
   if (want("the playback in 3D")) {
+    // (what the sections before left in the browser's storage -- a resolution, the view's toggles --
+    // is not this section's: it starts from the app's own defaults, as a first visit does)
+    await read("(() => { for (const k of Object.keys(localStorage)) if (/^marcam[.](simRes|view[.])/.test(k)) localStorage.removeItem(k); return true; })()");
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);

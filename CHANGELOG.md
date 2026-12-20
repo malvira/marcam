@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: usereye's "the playback in 3D" starts from the app's own view settings (2026-12-20)
+
+- Test fix: run after "under an overhang", "picking finer than faces", "an overloaded operation" and "the stock without a click" (as a ship's MARCAM_USEREYE_SECTIONS list runs them), "the playback in 3D" waited out its 5-minute cap for the knob_finish playback's stock and failed, on main 85031dc6 as on a branch: the earlier sections leave the stock resolution and view toggles in localStorage, and with them the stock in 3D was not made in time. The section now clears `marcam.simRes` and `marcam.view.*` before it loads its page, as a first visit. Alone, or in the full run's order, it passed before and passes now.
+
 ### Fix: a probe feature is offered on indexed and 4th-axis setups again (2026-12-20)
 
 - Fixed: v10.5.3 made Probe feature vise-only. At Mar's request that is lifted: it is offered on vise, indexed (3+1) and kindless bar setups again, and the engine plans it there (they can serve to establish A with the three-Z-probe method). A probe feature on an indexed or bar setup is cut at A0 (it has no `index_a`) as the bore or pocket it lowers to; a Rotary-kind setup still does not offer it (as before v10.5.3). The vise-only tests are removed, and the indexed test now checks that it plans at A0 (every `G0 A` a whole turn) with no `index_a` and cuts something. v10.5.4's "vise-only" wording no longer holds. The stepover default of v10.5.5 stays.
