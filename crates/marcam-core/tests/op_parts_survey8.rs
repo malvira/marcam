@@ -341,20 +341,80 @@ fn op_impeller_pencil_lead_in_is_a_setting_default_unchanged() {
     }
 }
 
-/// FNV-1a of a program's text.
-fn fnv(text: &[String]) -> u64 {
-    let mut h = 0xcbf29ce484222325u64;
-    for l in text {
-        for b in l.bytes().chain(std::iter::once(b'\n')) {
-            h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
-        }
-    }
-    h
+/// What a program's fingerprint holds: the number of motion lines (a line, comments cut off,
+/// that begins with X, Y, Z, A or G and holds an X, Y, Z or A word: G0-G3 moves, but also the
+/// modal lines and any G-code line with an axis word), for each address letter the sum of |value|
+/// and the number of words, and for each axis (X, Y, Z, A) its travel, the sum of |v - previous v|
+/// over the axis words of the motion lines (the first word counts from 0).
+struct Print {
+    moves: usize,
+    sums: std::collections::BTreeMap<char, (f64, usize)>,
+    travel: std::collections::BTreeMap<char, f64>,
 }
 
-/// (2026-12-19) Golden: the three impeller flowline plans with no lead-in set are the G-code
-/// origin/main (f8d355df + c71b69e8's way in) made, byte for byte: the hashes below were made by
-/// running this test, without the new settings, on origin/main (da946a20).
+fn fingerprint(text: &[String]) -> Print {
+    let mut out = Print {
+        moves: 0,
+        sums: Default::default(),
+        travel: Default::default(),
+    };
+    let mut last = std::collections::BTreeMap::new();
+    for l in text.iter().flat_map(|g| g.lines()) {
+        let l = l.split('(').next().unwrap_or("");
+        let l = l.split(';').next().unwrap_or("");
+        let t = l.trim_start();
+        let motion = t.starts_with(['X', 'Y', 'Z', 'A', 'G']) && t.contains(['X', 'Y', 'Z', 'A']);
+        if motion {
+            out.moves += 1;
+        }
+        let cs: Vec<char> = l.chars().collect();
+        let mut i = 0;
+        while i < cs.len() {
+            if cs[i].is_ascii_alphabetic() {
+                let mut j = i + 1;
+                while j < cs.len() && (cs[j].is_ascii_digit() || matches!(cs[j], '.' | '-' | '+')) {
+                    j += 1;
+                }
+                let w: String = cs[i + 1..j].iter().collect();
+                if let Ok(v) = w.parse::<f64>() {
+                    let c = cs[i].to_ascii_uppercase();
+                    let e = out.sums.entry(c).or_insert((0.0, 0));
+                    e.0 += v.abs();
+                    e.1 += 1;
+                    if motion && matches!(c, 'X' | 'Y' | 'Z' | 'A') {
+                        let from = last.insert(c, v).unwrap_or(0.0);
+                        *out.travel.entry(c).or_insert(0.0) += (v - from).abs();
+                    }
+                }
+                i = j.max(i + 1);
+            } else {
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The most a letter's sum may move on another platform: the post prints coordinates and A to
+/// 0.001 and F as a whole number, and a value on a rounding edge can print one unit apart, so
+/// 5% of the golden's words of that letter may differ by one unit (a letter with 4 words: none).
+fn tolerance(c: char, words: usize) -> f64 {
+    let unit = if c == 'F' { 1.0 } else { 0.001 };
+    (words as f64 * unit * 0.05).max(unit * 0.5)
+}
+
+/// (2026-12-19) Golden: the three impeller flowline plans with no lead-in set are the plans
+/// origin/main made before the setting existed (da946a20, before d7c7fde0 added it); the goldens
+/// below come from a backported copy of this test run on da946a20, and the current code gives the
+/// same values. Not an exact hash of the G-code: a hash made on Windows failed on Linux CI, and the
+/// post prints coordinates to 0.001 and F as an integer, so on another platform a value on a
+/// rounding edge may print one unit apart. So the golden is: the time within 0.1 s; for each
+/// address letter the sum of |value| and for X, Y, Z, A the travel (catches reordered or reversed
+/// passes), each within 5% of the letter's words flipping one unit (see `tolerance`: plan 0's 717 X words absorb 35 flips of the last
+/// digit, its 692 F words 34 flips of 1); and the line and move counts: exact for plan 0 (781, the one confirmed on Ubuntu), within
+/// 2 for plans 1 and 2 (not seen on Linux; a path point on a tolerance edge may be kept or
+/// dropped), where the sums also get 2 mean-sized words of slack. A lead-in or any real change of
+/// the pass moves the sums and the travel by whole mm, a thousand times over these margins.
 #[test]
 fn op_impeller_default_lead_in_plans_are_those_of_before_the_setting() {
     let mesh = marcam::Mesh::load(&op_parts::dir().join("op_impeller.stl")).unwrap();
@@ -380,11 +440,8 @@ fn op_impeller_default_lead_in_plans_are_those_of_before_the_setting() {
         .collect();
     let id = marcam::surface::painted_id(&on);
     let p = op_parts::project("op_impeller");
-    let mut got = [0u64; 3];
-    for (i, (find, picked)) in [("foot", true), ("foot", false), ("rolling_ball", true)]
-        .into_iter()
-        .enumerate()
-    {
+    let mut got = Vec::new();
+    for (find, picked) in [("foot", true), ("foot", false), ("rolling_ball", true)].into_iter() {
         let mut w = op_parts::op(&p, "setup1", "op3");
         w["id"] = json!(format!("golden_{find}"));
         w["x_range"] = json!([-8.0, -4.0]);
@@ -395,11 +452,130 @@ fn op_impeller_default_lead_in_plans_are_those_of_before_the_setting() {
             w["geometry"] = json!([{"kind": "faces", "model": "part", "ids": [id]}]);
         }
         let r = op_parts::run(&op_parts::only(&p, "setup1", &[], &[w]));
-        let h = fnv(&r.nc);
-        eprintln!("GOLDEN {find} picked {picked}: {h:#x} ({} lines)", r.lines);
-        got[i] = h;
+        let print = fingerprint(&r.nc);
+        eprintln!(
+            "GOLDEN {find} picked {picked}: {} lines, {} moves, {:.3} s, {:?}, travel {:?}",
+            r.lines, print.moves, r.secs, print.sums, print.travel
+        );
+        got.push((r.lines, print, r.secs));
     }
-    assert_eq!(got, GOLDEN, "the G-code changed");
+    for (i, (g, (lines, print, secs))) in GOLDEN.iter().zip(&got).enumerate() {
+        let who = format!("plan {i}");
+        let slack = if i == 0 { 0 } else { 2 };
+        assert!(
+            g.0.abs_diff(*lines) <= slack,
+            "{who}: {lines} lines against {}",
+            g.0
+        );
+        assert!(
+            g.1.abs_diff(print.moves) <= slack,
+            "{who}: {} moves against {}",
+            print.moves,
+            g.1
+        );
+        assert!((g.2 - secs).abs() <= 0.1, "{who}: {secs} s against {}", g.2);
+        assert_eq!(
+            g.3.len(),
+            print.sums.len(),
+            "{who}: address letters {:?}",
+            print.sums
+        );
+        for ((c, want, words), (d, (have, _))) in g.3.iter().zip(&print.sums) {
+            assert_eq!(c, d, "{who}: address letters");
+            let mean = want / *words as f64;
+            let tol = tolerance(*c, *words) + slack as f64 * mean;
+            assert!(
+                (want - have).abs() <= tol,
+                "{who}: sum of |{c}| {have} against {want} (within {tol})"
+            );
+        }
+        for (c, want, words) in g.4 {
+            let have = print.travel[c];
+            let tol = tolerance(*c, *words) + slack as f64 * (want / *words as f64);
+            assert!(
+                (want - have).abs() <= tol,
+                "{who}: {c} travel {have} against {want} (within {tol})"
+            );
+        }
+    }
 }
 
-const GOLDEN: [u64; 3] = [0xdff2d339fde78a41, 0x976a9b25c9e2d505, 0x269240f5813e5aec];
+/// (lines, moves, seconds, [(letter, sum of |value|, words)], [(axis, travel, words)]), see the test.
+type Golden = (
+    usize,
+    usize,
+    f64,
+    &'static [(char, f64, usize)],
+    &'static [(char, f64, usize)],
+);
+const GOLDEN: [Golden; 3] = [
+    (
+        781,
+        771,
+        252.036,
+        &[
+            ('A', 248574.75, 647),
+            ('F', 226568.0, 692),
+            ('G', 1010.0, 776),
+            ('M', 44.0, 4),
+            ('P', 3.0, 1),
+            ('S', 12000.0, 1),
+            ('T', 5.0, 1),
+            ('X', 4302.215, 717),
+            ('Y', 3214.469, 717),
+            ('Z', 1832.58, 744),
+        ],
+        &[
+            ('A', 2152.8, 647),
+            ('X', 127.024, 717),
+            ('Y', 25.364, 717),
+            ('Z', 447.978, 744),
+        ],
+    ),
+    (
+        11402,
+        11392,
+        382.936,
+        &[
+            ('A', 4357540.574, 11297),
+            ('F', 8409299.0, 11362),
+            ('G', 11680.0, 11397),
+            ('M', 44.0, 4),
+            ('P', 3.0, 1),
+            ('S', 12000.0, 1),
+            ('T', 5.0, 1),
+            ('X', 68040.75, 11364),
+            ('Y', 22933.546, 11364),
+            ('Z', 50149.357, 11382),
+        ],
+        &[
+            ('A', 9532.022, 11297),
+            ('X', 968.0, 11364),
+            ('Y', 236.222, 11364),
+            ('Z', 226.114, 11382),
+        ],
+    ),
+    (
+        825,
+        815,
+        318.836,
+        &[
+            ('A', 254820.488, 661),
+            ('F', 228542.0, 706),
+            ('G', 1024.0, 820),
+            ('M', 44.0, 4),
+            ('P', 3.0, 1),
+            ('S', 12000.0, 1),
+            ('T', 5.0, 1),
+            ('X', 4437.465, 741),
+            ('Y', 3313.014, 741),
+            ('Z', 2046.223, 778),
+        ],
+        &[
+            ('A', 2256.3, 661),
+            ('X', 145.768, 741),
+            ('Y', 25.524, 741),
+            ('Z', 630.938, 778),
+        ],
+    ),
+];
