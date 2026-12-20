@@ -116,6 +116,25 @@ last setup" with a "Remove it" button that adds an ordinary Pocket/face op over 
 the end of the last setup, editable like any op. A feature that sits in the stock the user keeps
 (a plate left as a block) is the user's call: the warning can be dismissed (`keep: true` on the op).
 
+## Also: translation handles on the WCS (Mar 12-20)
+
+The work zero's triad in the 3D view (`web/wcs.js`: `makeTriad`, `place`, drawn at `originOf`) gets
+drag handles so the zero can be moved by hand, with or without a feature:
+
+- One arrow handle per axis (X red, Y green, Z blue, the colours the triad has) and a small centre
+  handle that drags in the view's plane (X and Y). Dragging along an axis changes that axis of the
+  setup's typed offset, `post.origin[k]` (the same field the pane's X/Y/Z boxes edit through
+  `onField`, so the boxes, the G-code comment and the triad stay in step); the anchor does not
+  change. Moved by hand off a feature anchor, the offset is what is typed from it.
+- Snaps by the one rule (`dragsnap.js`): 0.1 mm, Shift = 0.01 mm at a tenth of the travel.
+- Rotary setups: only the X arrow (the zero stays on the rotation axis; Y and Z are refused as now).
+- A drag is a live edit of the offset (no replan: nothing planned depends on the zero; only the
+  G-code's numbers change), committed on release as one undo step; double-click on a handle resets
+  that axis's offset to 0 (as the range handles' double-click reset).
+- Not shown while picking an anchor (`pick`), and the handles do not hide the pick dots.
+- Test: usereye path (select a setup, drag the X arrow, the X box and the program's `Zero:` comment
+  follow, one undo restores it).
+
 ## Where it touches the code
 
 - `job.rs`: `Operation::ProbeFeature`; serde, `ops.rs` registry + `defaults`,
