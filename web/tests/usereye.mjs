@@ -13796,6 +13796,32 @@ try {
     check("probe features: the second setup's Work zero lists the probe feature", !!sel && sel.some((x) => /probe/i.test(x)), JSON.stringify(sel));
     const zero = await read("(() => JSON.parse(document.getElementById('job').value).setups[1].post?.zero)()");
     check("probe features: its zero is on that feature", zero?.on === "feature" && zero.op === "probe1", JSON.stringify(zero));
+    // (Mar: "the WCS needs translation handles") the triad's X arm dragged: the offset field follows in 0.1 mm
+    // steps, one edit on release, the offset in the project
+    await waitFor(() => read("!!window.__marcam.tree.state.wcs.handleAt('x')"), "the triad's handles", 20000 * SLACK).catch(() => {});
+    const th = await read("(() => { const p = window.__marcam.tree.state.wcs.handleAt('x'); return p ? { p, top: document.elementFromPoint(p[0], p[1])?.tagName } : null; })()");
+    check("probe features: the zero's triad has its X handle in the view", !!th && th.top === "CANVAS", JSON.stringify(th));
+    if (th) {
+      const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+      await read("(() => { const j = document.getElementById('job'); const seen = window.__triadSeen = []; const at = () => { try { return JSON.stringify(JSON.parse(j.value).setups[1].post); } catch { return null; } }; let last = at(); clearInterval(window.__triadWatch); window.__triadWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()");
+      const [qx, qy] = th.p;
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: qx, y: qy });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: qx, y: qy, button: "left", clickCount: 1 });
+      const vals = [];
+      for (let i = 1; i <= 16; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: qx + 2.3 * i, y: qy, button: "left", buttons: 1 });
+        vals.push(await read("+document.getElementById('wcsX').value"));
+      }
+      const midTriad = await read("window.__triadSeen.length");
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: qx + 2.3 * 16, y: qy, button: "left", clickCount: 1 });
+      await sleep(1200);
+      await settled();
+      const fin = await read("(() => ({ edits: window.__triadSeen.length, origin: JSON.parse(document.getElementById('job').value).setups[1].post?.origin, field: +document.getElementById('wcsX').value }))()");
+      check("probe features: the triad's X arm dragged, the offset field follows in 0.1 mm steps and moves, nothing applied until let go",
+        vals.every(tenth) && vals[15] !== 0 && midTriad === 0, JSON.stringify({ vals, midTriad }));
+      check("probe features: let go, the setup's offset is the one shown, in one edit", fin.edits === 1 && Math.abs((fin.origin?.[0] ?? NaN) - vals[15]) < 1e-6 && fin.field === vals[15], JSON.stringify({ fin, shown: vals[15] }));
+      await read("(() => { clearInterval(window.__triadWatch); return true; })()");
+    }
     await clean("probe features");
   }
   // ---------------------------------------------------------------- facing after a deeper cut
