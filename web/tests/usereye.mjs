@@ -472,7 +472,7 @@ const check = (name, ok, detail = "") => {
 };
 
 // ---- visible things, by what a person sees
-const VISIBLE = `(e) => { if (!e) return false; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity === 0) return false; const c = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2))); return !!c && (c === e || e.contains(c) || c.contains(e)); }`;
+const VISIBLE = `(e) => { if (!e) return false; if (e.checkVisibility && !e.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true })) return false; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity === 0) return false; const x = r.left + r.width / 2, y = r.top + r.height / 2, on = x >= 0 && x < innerWidth && y >= 0 && y < innerHeight, x0 = Math.max(0, r.left), x1 = Math.min(innerWidth, r.right), y0 = Math.max(0, r.top), y1 = Math.min(innerHeight, r.bottom); if (x1 - x0 < 1 || y1 - y0 < 1) return false; const cx = on ? x : Math.min(innerWidth - 1, (x0 + x1) / 2), cy = on ? y : Math.min(innerHeight - 1, (y0 + y1) / 2); const c = document.elementFromPoint(cx, cy); return !!c && (c === e || e.contains(c) || (on && c.contains(e))); }`;
 // (the warnings and errors went to the bar under the views, Mar 2026-12-16) the summary's visible
 // lines and the bar's, read as a person reads them with the bar unfolded, then left as it was
 const SUMMARY_LINES = `(() => { const v = ${VISIBLE}; const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const box = (e) => { const r = e.getBoundingClientRect(); return r.width >= 2 && r.height >= 2; }; const t = [...document.querySelectorAll('#summary *')].filter((e) => v(e)).concat([...document.querySelectorAll('#issuesList *')].filter(box)).map((e) => e.textContent.trim()); if (d) d.open = was; return t; })()`;
@@ -480,7 +480,7 @@ const SUMMARY_LINES = `(() => { const v = ${VISIBLE}; const d = document.getElem
 // folded boxes their headline alone, as they were in the summary)
 const RESULT_TEXT = `(() => { const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const t = document.getElementById('summary').innerText + (d && !d.classList.contains('hidden') ? String.fromCharCode(10) + document.getElementById('issuesList').innerText : ''); if (d) d.open = was; return t; })()`;
 /** The centre of the visible element (`css` selector, its text matching `text`). */
-const where = (css, text) => read(`(() => { const vis = ${VISIBLE}; const re = ${text ? `new RegExp(${JSON.stringify(text)}, 'i')` : "null"}; for (const e of document.querySelectorAll(${JSON.stringify(css)})) { if (re && !re.test(e.textContent.trim() || e.value || e.title || '')) continue; if (e.getBoundingClientRect().width < 2) continue; e.scrollIntoView({ block: 'nearest' }); if (!vis(e)) continue; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; } return null; })()`);
+const where = (css, text) => read(`(() => { const vis = ${VISIBLE}; const re = ${text ? `new RegExp(${JSON.stringify(text)}, 'i')` : "null"}; for (const e of document.querySelectorAll(${JSON.stringify(css)})) { if (re && !re.test(e.textContent.trim() || e.value || e.title || '')) continue; if (e.getBoundingClientRect().width < 2) continue; e.scrollIntoView({ block: 'nearest' }); if (!vis(e)) continue; const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; if (x >= 0 && x < innerWidth && y >= 0 && y < innerHeight) return [x, y]; return [Math.min(innerWidth - 1, (Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2), Math.min(innerHeight - 1, (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2)]; } return null; })()`);
 const click = async (css, text) => {
   const p = await where(css, text);
   if (!p) throw new Error(`nothing visible to click: ${css} ${text ?? ""}`);
@@ -6633,7 +6633,6 @@ try {
         await click("#tree .tree-op .tree-label", "Parting");
         await sleep(500);
       }
-      if (!(await where("#opForm input[name=top]"))) await click("#opMore > summary");
       await click("#opForm input[name=top]");
       await key("a", 2);
       for (const ch of v) await type(ch);
@@ -9694,7 +9693,6 @@ try {
     if (faced) {
       // the bar faced down to the block's top first (7.5 of its 14.5)
       await addOp("Facing (3-axis)", flatTool, "flat_face");
-      if (!(await where("#opForm input[name=index_a]"))) await click("#opMore > summary");
       for (const [name, v] of [["index_a", index], ["depth", 7.5]]) {
         await click(`#opForm input[name=${name}]`);
         await key("a", 2);
@@ -9705,7 +9703,6 @@ try {
     }
     for (const [tag, label] of kinds) {
       await addOp("Pocket (3-axis)", flatTool, "pocket");
-      if (!(await where("#opForm input[name=index_a]"))) await click("#opMore > summary");
       await click("#opForm input[name=index_a]");
       await key("a", 2);
       for (const ch of String(index)) await type(ch);
@@ -9903,7 +9900,6 @@ try {
     await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_rough')"), "rotary roughing added", 60000);
     await settled();
     // (down to the part: nothing left on it, half a millimetre a level)
-    if (!(await where("#opForm [name=leave_radial]"))) await click("#treeDetails details.op-more > summary").catch(() => {});
     await typeInto("#opForm [name=leave_radial]", "0");
     await settled();
     await typeInto("#opForm [name=step_down]", "0.5");
@@ -10420,7 +10416,7 @@ try {
       await settled();
       // (optional fields: folded under the form's More)
       await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
-      return read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=lean]'); const lab = e?.closest('label'); const sg = document.querySelector('#opForm [data-seg-for=lean]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
+      return read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=lean]'); const lab = e?.closest('label'); const sg = document.querySelector('#opForm [data-seg-for=lean]'); (sg || e)?.scrollIntoView({ block: 'center' }); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
     };
     const l1 = await lean("op1");
     const l2 = await lean("op2");
@@ -10432,7 +10428,7 @@ try {
     check("smooth lean: both planned, clean", before.n > 0 && after.n > 0 && c0 === "clean", JSON.stringify({ c0 }));
     check("smooth lean: A turns back on itself less often than per point, in fewer lines", after.back < before.back && after.lines < before.lines, JSON.stringify({ before, after }));
     // (survey item 4) Side Y in the after's form, one at first; per_x: planned again, clean
-    const sy = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=side_y]'); const sg = document.querySelector('#opForm [data-seg-for=side_y]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    const sy = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=side_y]'); const sg = document.querySelector('#opForm [data-seg-for=side_y]'); (sg || e)?.scrollIntoView({ block: 'center' }); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
     await choose("op2", "side_y", "per_x");
     await planned();
     const c2 = await cleanPlan();
@@ -11467,9 +11463,11 @@ try {
       await key("Tab");
       return true;
     };
+    // (the Part pane itself, #partPane, says the part is in focus: its Part line clicked only when it is not up, once, so a
+    // dropped click fails loudly; a click on it when it is up closes it)
     const partPane = async () => {
-      await click("#tree .tree-setup.active [data-act=part]").catch(() => {});
-      await waitFor(() => pane(), "the Part pane's parameters", 60000).catch(() => {});
+      if (!(await read("!!document.getElementById('partPane')"))) await click("#tree .tree-setup.active [data-act=part]");
+      await waitFor(() => pane(), "the Part pane's parameters", 60000 * SLACK);
       await sleep(500);
     };
     // opened: the design built at the project's values, its parameters shown

@@ -927,6 +927,11 @@ cycle after its tool change" opens the same as a project on LinuxCNC and reads i
 screen. **Every new feature needs a check in it before it merges.** Engine tests and `e2e.mjs` set
 the project directly, so they can pass while the feature is hidden from a person (it happened).
 
+"Visible" in it (`VISIBLE`, behind `where()` and `click()`, 2026-12-20) means rendered (`checkVisibility()`:
+a field in a shut `<details>` is not) and on the screen: an ancestor under the point counts only when the
+element's centre is on the screen, a tall element by the part of it that is. Open a fold by asking its
+`<details>` (`.open`) and clicking its summary, never by whether a field in it is "visible".
+
 The path, in a fresh page:
 
 1. Come to it as a person does: a fresh load, New project, or an imported part. Cover each way in

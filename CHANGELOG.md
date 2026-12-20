@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Test fix: usereye's "visible" means rendered and on the screen (2026-12-20)
+
+- A code review found that `VISIBLE` (behind `where()` and `click()`) pulled the sample point back onto the
+  screen and then accepted any ancestor under it, so a field in a shut fold (its box below the screen) counted
+  as visible and a click on it went nowhere. It is now false for an element that is not rendered
+  (`checkVisibility()`: a shut `<details>`, a display:none ancestor), and an ancestor under the point counts
+  only when the element's centre is on the screen. A tall element with its centre off the screen counts by the
+  part that is on the screen, and `where()` points there.
+- What it turned up, all in the tests: the checks of the rotary flowline's Lean and Side Y read their fields
+  without scrolling to them (it was the scrolling that mattered, they were never in a fold), and the SolidCraft
+  section's `partPane` clicked the Part line even when its pane was up (the click closes it); it now clicks
+  only when `#partPane` is absent. The "open More if the field is not visible" guards in front of parting's
+  `top`, the pocket's and facing's `index_a` and rotary roughing's `leave_radial` are gone: those are
+  main-form fields, so the guard only ever opened an unrelated fold.
+
 ### Rest material warning on finishing operations (2026-12-19)
 
 - Added: a rotary finishing operation (finish, parallel, flowline, adaptive finish) with picked faces now warns when more than 10% of the picked faces' area is left uncut (more than 0.1 mm of stock, as Surface finish counts it) once the setup is cut, for example "REST: rotary_parallel op4 leaves 18% of its picked faces uncut (up to 0.5 mm or more): a smaller ball or a wider range reaches the rest". When most of the uncut sites have never been cut (0.5 mm or more of stock) it says "nothing cuts here: widen the range, or rough it first" instead. It is an ordinary warning in "Warnings and errors" (shown a moment after "Updated": the plan does not wait for it), in `marcam run` and in the MCP plan; the toolpath is never changed and the note is not in the NC header. It is a check of its own, never run by planning: the page asks a worker of its own (never the simulating one, so the playback and Material left never wait for it) once the plan is shown, keeps the answer per setup under the toolpaths' geometry (an edit of feeds or names asks nothing again, and a renamed output keeps its warning), and shows the previous warnings (marked "updating...") until a new answer lands, taking them off if there is none, so the bar never flickers; a restarted worker skips it rather than plan the setup. It measures up to 200 sites of the picked faces (80 in the browser, so its percentage can differ a few points), stopping once the answer is settled: on the impeller about 0.5-1 s cold on every core (the fixed cost: the exact stock 0.11 s, the picked faces 0.25 s, the rest the sites) and 1.7-3.9 s on one thread, about 0.01 s kept. Operations with no picks, roughing, wall and deburr operations, operations that leave stock on purpose, and an area a later finish of the setup reaches are not warned; one a later setup finishes is.
