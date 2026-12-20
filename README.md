@@ -113,10 +113,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   - Levels alternate direction so A stays bounded.
   - `rest`: only where the operations before left stock (on the 3D stock), its bite limited.
 - `rotary_finish`: finishes the part mesh with a radial drop-cutter. The tool can be flat,
-  ball or V-bit. There are two patterns:
-  - `along`: rasters along X at a constant A. Set the stepover with `stepover_deg`, or with
-    `stepover_mm` (measured at the largest radius).
-  - `around`: one helix around the axis, advancing `stepover_mm` per turn.
+  ball or V-bit. One pattern, `around`: one helix around the axis, advancing `stepover_mm` per
+  turn. (Its other patterns, `along` and `line`, rastered along X at a constant A: the same toolpath
+  as `rotary_parallel` with `pattern = "line"`, and were removed. A project with a
+  `rotary_finish` `along` or `line` loads as `rotary_parallel` `line`, every field kept, the same G-code.)
 
   Straight moves are split wherever the surface rises more than `tolerance` (default
   0.005 mm) above them. At a vertical wall the tool climbs before it crosses. `around` adds

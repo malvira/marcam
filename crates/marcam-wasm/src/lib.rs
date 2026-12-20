@@ -3533,7 +3533,13 @@ pub mod api {
             &meshes,
             carried,
         ) {
-            Ok(v) => v,
+            Ok(mut v) => {
+                // (a Rotary parallel that was a line, given its defaults again: still a line)
+                if kind == "rotary_parallel" && o["pattern"] == "line" {
+                    marcam::ops::line_form(&mut v);
+                }
+                v
+            }
             Err(e) => err(e),
         }
     }

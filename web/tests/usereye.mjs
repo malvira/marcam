@@ -2690,11 +2690,18 @@ try {
       await click("button", "^Fit to part$");
       await settled();
     }
-    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_parallel'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
     const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 15000).catch(() => null);
     if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
-    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_finish')"), "the finish added", 60000);
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_parallel')"), "the finish added", 60000);
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'line'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(800);
+    await settled();
+    // (as the Rotary finish it replaced: 3 degrees apart)
+    await read("(() => { const e = document.querySelector('#opForm [name=stepover_deg]'); if (!e) return false; e.value = '3'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(800);
+    await settled();
     await settled();
     // the simulated stock on (off first if a section before left it on), as a person does
     const simB = await read("(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title)); const r = b.getBoundingClientRect(); return { on: b.getAttribute('aria-pressed') === 'true', at: [r.left + r.width / 2, r.top + r.height / 2] }; })()");
@@ -3038,11 +3045,18 @@ try {
       await click("button", "^Fit to part$");
       await settled();
     }
-    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_parallel'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
     const libP = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
     if (libP) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
-    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_finish')"), "rotary finishing added", 60000);
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_parallel')"), "rotary finishing added", 60000);
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'line'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(800);
+    await settled();
+    // (as the Rotary finish it replaced: 3 degrees apart)
+    await read("(() => { const e = document.querySelector('#opForm [name=stepover_deg]'); if (!e) return false; e.value = '3'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(800);
+    await settled();
     const planned = async () => {
       await settled();
       await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
@@ -3050,7 +3064,7 @@ try {
     };
     await planned();
     // what the form and the project say: triangles picked, patches, the painted id, G-code lines
-    const said = () => read(`(() => { const vis = ${VISIBLE}; const i = document.getElementById('surfInfo'); const text = i && vis(i) ? i.textContent : ''; const num = (re) => { const m = re.exec(text); return m ? +m[1].replace(/,/g, '') : 0; }; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_finish'); const ids = (op.geometry || []).flatMap((g) => g.ids || []); const e = document.getElementById('error'); return { text, picked: num(/^([0-9,]+) of/), of: num(/of ([0-9,]+) tri/), patches: num(/([0-9,]+) patches/), painted: ids.filter((x) => x.startsWith('tri:')).length, faces: ids.length, lines: (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join('').split(String.fromCharCode(10)).length, error: vis(e) ? e.textContent : '' }; })()`);
+    const said = () => read(`(() => { const vis = ${VISIBLE}; const i = document.getElementById('surfInfo'); const text = i && vis(i) ? i.textContent : ''; const num = (re) => { const m = re.exec(text); return m ? +m[1].replace(/,/g, '') : 0; }; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_parallel'); const ids = (op.geometry || []).flatMap((g) => g.ids || []); const e = document.getElementById('error'); return { text, picked: num(/^([0-9,]+) of/), of: num(/of ([0-9,]+) tri/), patches: num(/([0-9,]+) patches/), painted: ids.filter((x) => x.startsWith('tri:')).length, faces: ids.length, lines: (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join('').split(String.fromCharCode(10)).length, error: vis(e) ? e.textContent : '' }; })()`);
     const toolsSeen = await waitFor(() => where("#surfTools [data-surf=patches]"), "the surface tools", 15000).catch(() => null);
     const whole = await said();
     const [vx, vy, vw, vh] = await viewRect();
@@ -3549,25 +3563,25 @@ try {
       await settled();
     }
     // (only a finish: the starter roughing removed, if the import added one)
-    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_parallel'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
     const libH = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 15000).catch(() => null);
     if (libH) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
-    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_finish')"), "rotary finish added", 60000);
-    for (const id of await read("JSON.stringify(JSON.parse(document.getElementById('job').value).setups[0].operations.filter((o) => o.type !== 'rotary_finish').map((o) => o.id))").then(JSON.parse)) {
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_parallel')"), "rotary finish added", 60000);
+    for (const id of await read("JSON.stringify(JSON.parse(document.getElementById('job').value).setups[0].operations.filter((o) => o.type !== 'rotary_parallel').map((o) => o.id))").then(JSON.parse)) {
       await click(`#tree .tree-op[data-op=${id}] [data-act=delete]`);
       await settled();
     }
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     // (passes along X about 2 mm apart, each the bar's whole depth: far more than the tool's bite)
-    const finishId = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_finish').id");
+    const finishId = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_parallel').id");
     // (selected when it was added: a click on a selected operation's line deselects it, so
     // it is clicked only when its form is not the one shown; on when the form shows it)
     const formShown = () => read(`!!document.querySelector('#opForm [name=pattern]') && document.querySelector('#tree .tree-op.sel')?.dataset.op === '${finishId}'`);
     if (!(await formShown())) await click(`#tree .tree-op[data-op=${finishId}] .tree-label`);
     await waitFor(formShown, "the finish's form", 30000);
-    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'along'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'line'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await sleep(800);
     await settled();
     // (Mar, a new finish with a finish slider comes with the project's ball: along X on a ball it
@@ -4118,6 +4132,56 @@ try {
         info.built === info.wanted && info.built >= 2 && info.mb <= 256 && jumps.every((j) => j.s < 2 * SLACK) && backTris === endTris, JSON.stringify({ info, jumps, endTris, backTris }));
     }
     await clean("the playback in 3D");
+  }
+  // ---------------------------------------------------------------- a Rotary finish along in an old project
+  // (Mar, 2026-12-19: "yes remove duplicate op": Rotary finish "along" wrote the same G-code as
+  // Rotary parallel "line") an old project (tests/fixtures/old_finish_along.marcam.toml, its
+  // finish "Old finish" a Rotary finish with the pattern along) opened from File > Open: the
+  // operation is listed as Rotary parallel, its Style Line, its id, name and output as they
+  // were, its angular stepover (3) kept; the page makes the plan; and a Rotary finish added
+  // from the Add operation list has no "along" choice (the one helix, "around")
+  if (want("a Rotary finish along in an old project")) {
+    // the project with the knob's mesh in one .marcam, as File > Save writes it (a bare .toml has no mesh)
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-oldalong-")), "old_finish_along.marcam");
+    writeFileSync(file, storedZip([
+      ["project.toml", readFileSync(join(root, "tests", "fixtures", "old_finish_along.marcam.toml"))],
+      ["knob.stl", readFileSync(join(root, "examples", "knob", "knob.stl"))],
+    ]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups?.[0]?.operations?.some((o) => o.id === 'op2')"), "the old project", 180000 * SLACK).catch(() => {});
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const op = await read("JSON.stringify((() => { const s = JSON.parse(document.getElementById('job').value).setups[0]; const o = s.operations.find((o) => o.id === 'op2'); return { type: o?.type, pattern: o?.pattern, name: o?.name, stepover_deg: o?.stepover_deg, x_range: o?.x_range, output: s.outputs.find((u) => u.operations.includes('op2'))?.name }; })())").then(JSON.parse);
+    // its form: Rotary parallel, Style Line
+    await click("#tree .tree-op[data-op=op2] .tree-label");
+    await settled();
+    const form = await read("JSON.stringify((() => { const f = document.getElementById('opForm'); const sel = f?.elements.pattern; return { pattern: sel?.value, shown: sel?.selectedOptions?.[0]?.textContent, options: sel ? [...sel.options].map((o) => o.value) : [], stepover_deg: f?.elements.stepover_deg?.value }; })())").then(JSON.parse);
+    const gcode = await read("(window.__marcam.state.result?.programs || []).map((p) => (p.gcode || '').split('\\n').length).join()");
+    await shot("old_finish_along");
+    check("an old project with a Rotary finish along: listed as Rotary parallel, Style Line, its id, name, output and 3 degree stepover as they were, planned",
+      op.type === "rotary_parallel" && op.pattern === "line" && op.name === "Old finish" && op.stepover_deg === 3 && op.x_range?.[0] === -21 && op.output === "old_finish_along" &&
+        form.pattern === "line" && /^line$/i.test(form.shown || "") && form.options.includes("circular") && form.options.includes("spiral") && !form.options.includes("along") && Number(form.stepover_deg) === 3 && +gcode.split(",")[0] > 100,
+      JSON.stringify({ op, form, gcode }));
+    // the Add operation list: Rotary finish has no "along"
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\\.175 x 22");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_finish')"), "a rotary finish added", 60000);
+    await settled();
+    const added = await read("JSON.stringify((() => { const sel = document.querySelector('#opForm [name=pattern]'); return { options: sel ? [...sel.options].map((o) => o.value) : null, value: sel?.value }; })())").then(JSON.parse);
+    check("Add operation > Rotary finish: its pattern has no along (the one helix, around)",
+      added.options && !added.options.includes("along") && added.value === "around", JSON.stringify(added));
+    await clean("a Rotary finish along in an old project");
   }
   // ---------------------------------------------------------------- the holder check's near miss
   // (Mar's impeller turned end for end: its roughing shank 0.02 mm from the stock, and the
@@ -15157,7 +15221,7 @@ try {
     const near = (a, b, tol) => a != null && b != null && Math.abs(+a - +b) <= tol;
     // ---- on the 4th axis: the knob's rotary finishing
     await load("knob_finish");
-    await click("#tree .tree-op .tree-label", "Rotary finishing");
+    await click("#tree .tree-op[data-op=op2] .tree-label");
     await settled();
     const k0 = await look();
     await shot("limits_rotary_selected");

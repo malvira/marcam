@@ -62,7 +62,7 @@ fn the_plan_waits_for_the_check_and_then_has_it() {
     assert_eq!(c["kept"], false);
     let said = c["warnings"]["prog"][0].as_str().expect("a warning");
     assert!(
-        said.starts_with("REST: rotary_finish fin leaves "),
+        said.starts_with("REST: rotary_parallel fin leaves "),
         "{said}"
     );
     assert_eq!(

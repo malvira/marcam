@@ -71,7 +71,7 @@ x_range = [-24.0, 0.0]
 [[setups.operations]]
 id = "op2"
 name = "Finish"
-type = "rotary_finish"
+type = "rotary_parallel"
 tool = 2
 a_range = [0.0, 360.0]
 clean_walls = true
@@ -80,7 +80,7 @@ lead_in = 0.3
 leave_axial = 0.0
 leave_radial = 0.0
 min_radius = 6.6
-pattern = "along"
+pattern = "line"
 plunge_feed = 200.0
 ramp_angle = 1.8
 sample_deg = 2.0

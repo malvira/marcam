@@ -630,7 +630,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       // (the tree's swatch: the project's colour, else the palette's by its place in the
       // setup; colours saved in this browser only for a 0.1 job, with no project's to follow)
       const own = k >= 0 ? setupOps[k].color : null;
-      const hex = own || (proj && proj.colors[i]) || (proj ? null : saved[opKey(o)]) || PALETTE[(k >= 0 ? k : i) % PALETTE.length];
+      const hex = own || (proj && proj.colors[i]) || (proj ? null : saved[opKey(o)] ?? saved[opKey({ ...o, kind: o.kind === "rotary_parallel" ? "rotary_finish" : o.kind })]) || PALETTE[(k >= 0 ? k : i) % PALETTE.length];
       m.colors[o.tag] = hexToRgb(hex);
       const row = document.createElement("label");
       row.className = "oprow";

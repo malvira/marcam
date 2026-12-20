@@ -861,6 +861,38 @@ pub struct Program {
     pub operations: Vec<Operation>,
 }
 
+impl Serialize for Operation {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        Operation::serialize(self, s)
+    }
+}
+
+/// Every host reads operations here (project files, jobs, the CLI, MCP, the web app), so an
+/// old operation is migrated in one place: a Rotary finish with the "along" pattern (or "line":
+/// the same arm) is the same toolpath as Rotary parallel's "line" (identical G-code), and loads
+/// as that.
+impl<'de> Deserialize<'de> for Operation {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Operation::deserialize(d)?.migrated())
+    }
+}
+
+impl Operation {
+    /// The operation as it is now named: a retired form read as its replacement (the
+    /// Rotary finish "along" as Rotary parallel "line"). Every other operation as it is.
+    pub fn migrated(self) -> Operation {
+        match self {
+            Operation::RotaryFinish(mut o)
+                if matches!(o.pattern, FinishPattern::Along | FinishPattern::Line) =>
+            {
+                o.pattern = FinishPattern::Line;
+                Operation::RotaryParallel(o)
+            }
+            other => other,
+        }
+    }
+}
+
 /// A waterline's fields: a [`Raster3d`]'s without the pass direction, pattern and spacing
 /// (it cuts levels, `step_down` apart; its `scallop`, survey item 30, sets them when > 0).
 fn waterline_fields<S: serde::Serializer>(r: &Raster3d, s: S) -> Result<S::Ok, S::Error> {
@@ -874,7 +906,7 @@ fn waterline_fields<S: serde::Serializer>(r: &Raster3d, s: S) -> Result<S::Ok, S
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", remote = "Self")]
 pub enum Operation {
     RotaryTurning(RotaryTurning),
     HelicalKnurl(HelicalKnurl),

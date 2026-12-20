@@ -444,8 +444,8 @@ Never write an operation's fields from memory. Ask marcam:
 
 ```bash
 marcam ops list                                   # every type: group, tools it takes, geometry
-marcam ops show rotary_finish                     # its fields as JSON: unit, range, choices, help
-marcam ops defaults rotary_finish work/part.marcam.toml --setup s1 --tool 2
+marcam ops show rotary_parallel                   # its fields as JSON: unit, range, choices, help
+marcam ops defaults rotary_parallel work/part.marcam.toml --setup s1 --tool 2
 ```
 
 `ops defaults` prints a whole operation as JSON with every field filled from the setup, the
@@ -509,9 +509,12 @@ Pick from these and adapt; confirm the list with the user before planning.
 **Turned or round part on the 4th axis (bar stock)**
 1. `rotary_rough` (flat end mill): bar down to the part, leaving `leave_radial` (0.15 mm by
    default) for the finish.
-2. `rotary_finish` (ball, or flat for straight turned shapes): `pattern = "along"` (rasters along
-   X) or `"around"` (one helix, cleans walls). Or, for a part made of a revolved profile model
-   (`kind = "profile"`, points of X and radius), `rotary_turning` does rough and finish in one.
+2. `rotary_parallel` (ball, or flat for straight turned shapes): `pattern = "line"` (passes along
+   X, stepping round), `"circular"` (rings) or `"spiral"` (one helix with a full turn at each
+   end); `rotary_finish` is the one helix (`"around"`, cleans walls). A project from before with
+   a `rotary_finish` `"along"` loads as `rotary_parallel` `"line"` (migrated; same G-code). Or,
+   for a part made of a revolved profile model (`kind = "profile"`, points of X and radius),
+   `rotary_turning` does rough and finish in one.
 3. Details as needed: `helical_knurl` (V-bit), `flank_chamfer` (V-bit), `rotary_thread`
    (60-degree V-bit), `engrave` / `vcarve` wrapped round the bar, `rotary_deburr`.
 4. `parting` last (flat end mill or V-bit) at `x` = the part's back: leaves a neck to saw by hand

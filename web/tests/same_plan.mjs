@@ -88,9 +88,9 @@ plunge_feed = 60.0
 
 [[setups.operations]]
 id = "op2"
-type = "rotary_finish"
+type = "rotary_parallel"
 tool = 2
-pattern = "along"
+pattern = "line"
 x_range = [-8.0, -12.0]
 stepover_mm = 1.0
 sample_mm = 0.25

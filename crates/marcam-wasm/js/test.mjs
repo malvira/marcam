@@ -366,7 +366,7 @@ console.log(`snapshots after an edit: ${differs} tiles changed by it, the jump p
   assert.ok(!rc.error, rc.error);
   assert.equal(rc.kept, false);
   const said = rc.warnings.prog?.[0];
-  assert.ok(said?.startsWith("REST: rotary_finish fin leaves "), said);
+  assert.ok(said?.startsWith("REST: rotary_parallel fin leaves "), said);
   assert.equal(cam.restCheck(make(600), ro, knobStl).kept, true, "kept for the same toolpaths");
   assert.deepEqual(rc.by_program[0], [said], "by place in the job");
   assert.equal(typeof rc.key, "string");
@@ -379,5 +379,21 @@ console.log(`snapshots after an edit: ${differs} tiles changed by it, the jump p
     assert.equal(r.rest_key, rc.key);
   }
   console.log("rest material: pending, then asked, then in the program's warnings");
+}
+// a Rotary finish "along" (an old project) is read as Rotary parallel "line"; a new rotary setup's finish is
+// asked of the engine: a flat tool the helix, any other tool the lines
+{
+  const old = readFileSync(join(root, "examples", "knob", "knob_finish.marcam.toml"), "utf8");
+  const read = cam.checkProject(old);
+  const ops = read.project.setups[0].operations;
+  assert.deepEqual([ops[1].type, ops[1].pattern, ops[2].type, ops[2].pattern], ["rotary_parallel", "line", "rotary_finish", "around"]);
+  const starter = (tool) => cam.opDefaults(read.project, { type: "starter_finish", setup: "setup1", tool });
+  assert.deepEqual([starter(1).type, starter(1).pattern], ["rotary_finish", "around"]);
+  const ball = starter(3);
+  assert.deepEqual([ball.type, ball.pattern, ball.stepover_deg], ["rotary_parallel", "line", 3]);
+  assert.ok(ball.x_range[0] < ball.x_range[1] && ball.stepover_mm === undefined);
+  const again = cam.opDefaults(read.project, { type: "rotary_parallel", setup: "setup1", tool: 3, pattern: "line" });
+  assert.equal(again.pattern, "line");
+  assert.equal(cam.opDefaults(read.project, { type: "rotary_parallel", setup: "setup1", tool: 3 }).pattern, "spiral");
 }
 console.log("wasm OK");

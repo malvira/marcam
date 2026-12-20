@@ -115,7 +115,7 @@ fn rotary_finish_on_one_cone_of_the_knob() {
                     .unwrap()
                     .operations
                     .iter()
-                    .any(|o| matches!(o, marcam::job::Operation::RotaryFinish(f) if !f.faces.is_empty()))
+                    .any(|o| matches!(o, marcam::job::Operation::RotaryFinish(f) | marcam::job::Operation::RotaryParallel(f) if !f.faces.is_empty()))
             })
             .expect("a finish with faces");
         let grid = marcam::sim::Grid::new(-25.0, 3.0, 0.1, 360);

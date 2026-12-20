@@ -9,7 +9,7 @@ import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
 import { startUiScale } from "./uiscale.js";
 import { cleared, setupTree } from "./tree.js";
-import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
+import { jawGrip, lyingBar, meshFileOf, migrateOperations, setupProject } from "./project.js";
 import { CHUCK_D, stockHandleMode } from "./stockpane.js";
 import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
@@ -1121,7 +1121,7 @@ async function loadExample(name) {
 /** A project or job file's text (TOML or JSON) as the document object the page keeps. */
 async function parseProjectText(text) {
   const t = text.replace(/^﻿/, "").trimStart();
-  if (t.startsWith("{")) return JSON.parse(t);
+  if (t.startsWith("{")) return migrateOperations(JSON.parse(t));
   // TOML: the engine reads it (the same document model)
   return (await engine("checkProject", text)).result.project;
 }

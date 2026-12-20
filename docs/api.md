@@ -257,6 +257,7 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 | `collision_check` | Tool shank and holder against the stock, per move with its G-code line (`collision::ToolBody` gives a tool's defaults). `simulate_job` reports the same per program, and `simulate_block_job` for a 3-axis (box stock) job: the block after each program, its material left, gouges and collisions, as the web app's simulation (it calls it). |
 | `ops::registry()` | Operation types and their parameters (each with its kind, unit, default, `min`/`max`, and for a number that is often 0 a `typical` size: a form's step at 0). |
 | `ops::check` | Validate an operation. |
+| `job::Operation` (de)serialisation | Reads the operations that were retired as what replaced them, in one place for every host (project files, jobs, CLI, MCP, C, Python, WASM): a `rotary_finish` with `pattern` "along" or "line" (the same toolpath as `rotary_parallel` "line", identical G-code) is read as `rotary_parallel` "line", every field kept (`Operation::migrated`; "circular" and "spiral" are left). `project_file::migrate_operations(doc)` does the same to a JSON document (setups and a 0.1 job's programs), and `project_file::to_json_text` calls it, so a host that reads files through it (the WASM build's `bundleRead` and `checkProject`) gets the migrated document; the web page's own JSON reads use `migrateOperations` in `web/project.js`. The registry no longer lists "along". |
 | `project::Project::op_defaults` / `ops::defaults` | A new operation with every field filled from the tool, spindle, machine limits and part faces. |
 | `geometry::face_regions` | Pickable faces with stable ids. A `faces` selection on `raster3d` or `rotary_finish` keeps the passes where the tool rests on those faces (`face_subset` gives their triangles; `faces_and_beside` them and the rest of the part beside them, for rotary adaptive finishing, which keeps off their edges). |
 | `wizards::KnurlWizard` | The knurl wizard. |
@@ -297,7 +298,12 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
 - **Operations:**
   - `opTypes()` lists the operation types;
   - `opDefaults(doc, {type, setup, tool, geometry, machine}, mesh)` returns a new operation
-    with every field filled;
+    with every field filled. Two requests are not a plain type: `type: "starter_finish"` (the finish a
+    new rotary setup starts with: a flat tool the `rotary_finish` helix, any other tool a `rotary_parallel`
+    set to Line, 3 deg, the range first to last; the answer's `type` says which), and, for `type:
+    "rotary_parallel"`, `pattern: "line"` (its defaults as a Line: what Edit setup asks for an operation that
+    is one, so it stays one). The CLI's `marcam ops defaults` and MCP's `op_defaults` pass `starter_finish`
+    on (it is not in `ops list`);
   - `checkProject(doc)` upgrades and validates a document.
 - **Geometry and wizards:**
   - `faceRegions(doc, model, mesh)` returns the model's faces with stable ids;

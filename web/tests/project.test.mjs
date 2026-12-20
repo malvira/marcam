@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asciiToBinary, encodeStl, fromBase64, meshFileOf, parseStl, placePart, projectFile, readProjectFile, readPart } from "../project.js";
+import { asciiToBinary, encodeStl, fromBase64, meshFileOf, migrateOperations, parseStl, placePart, projectFile, readProjectFile, readPart } from "../project.js";
 import { isAsciiStl, parseAsciiStl } from "../stl.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -181,4 +181,26 @@ console.log("project.js OK");
   assert.deepEqual([s.operations[4].rect, s.operations[4].paths], [[u - 4, -1, u - 2, 1], [[[u, 0], [u - 1, 1]]]]);
   assert.deepEqual(s.operations[5].x_range, [0, 1]);
   console.log("what is placed on the part follows it OK");
+}
+
+// a Rotary finish "along" or "line" is read as a Rotary parallel "line" (the engine's
+// project_file::migrate_operations, tests/finish_along_migration.rs: the same inputs); the helix and the
+// other Rotary parallel styles stay, in setups and in a 0.1 job's programs
+{
+  const ops = () => [
+    { type: "rotary_finish", pattern: "along", tool: 3 },
+    { type: "rotary_finish", pattern: "line" },
+    { type: "rotary_finish", pattern: "spiral" },
+    { type: "rotary_finish", pattern: "around" },
+    { type: "rotary_parallel", pattern: "circular" },
+  ];
+  const want = [["rotary_parallel", "line"], ["rotary_parallel", "line"], ["rotary_finish", "spiral"], ["rotary_finish", "around"], ["rotary_parallel", "circular"]];
+  for (const doc of [{ setups: [{ operations: ops() }] }, { programs: [{ operations: ops() }] }]) {
+    migrateOperations(doc);
+    const got = (doc.setups || doc.programs)[0].operations;
+    assert.deepEqual(got.map((o) => [o.type, o.pattern]), want);
+    assert.equal(got[0].tool, 3, "its other fields kept");
+  }
+  assert.deepEqual(migrateOperations({}), {});
+  console.log("a retired Rotary finish is migrated OK");
 }

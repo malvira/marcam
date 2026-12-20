@@ -318,9 +318,8 @@ pub fn registry() -> Vec<OperationType> {
     // (Mar) the finish slider: before the spacing it sets
     for t in all.iter_mut() {
         let (first, sets): (&str, &[&str]) = match t.kind {
-            "rotary_finish" | "rotary_parallel" => {
-                ("stepover_deg", &["stepover_deg", "stepover_mm"])
-            }
+            "rotary_finish" => ("stepover_mm", &["stepover_mm"]),
+            "rotary_parallel" => ("stepover_deg", &["stepover_deg", "stepover_mm"]),
             "rotary_flowline" => ("stepover_mm", &["stepover_mm"]),
             "raster3d" => ("scallop", &["scallop", "stepover"]),
             "waterline" | "rotary_wall" => ("step_down", &["step_down"]),
@@ -415,21 +414,21 @@ fn types() -> Vec<OperationType> {
         OperationType {
             kind: "rotary_finish",
             title: "Rotary finishing (mesh)",
-            description: "Finish the part with a radial drop-cutter: rasters along X at constant A, or a helix around X.",
+            description: "Finish the part with a radial drop-cutter: one helix around X. (Passes along X at constant A are Rotary parallel's Line style; an older project's Rotary finish 'along' loads as that.)",
             group: "finishing",
             params: vec![
                 tool(),
-                p("pattern", "choice", "", "Rasters along X, or one helix around X.").choices(&["along", "around"]),
+                p("pattern", "choice", "", "One helix around X.").choices(&["around"]),
                 p("x_range", "vec2", "mm", "Axial extent of the tool tip [start, end]."),
-                p("a_range", "vec2", "deg", "Angular extent for 'along'.").opt(json!([0.0, 360.0])),
-                p("stepover_deg", "number", "deg", "'along': angular stepover.").opt(Value::Null).min(0.01),
-                p("stepover_mm", "number", "mm", "'along': stepover at the largest radius; 'around': X advance per turn.").opt(Value::Null).min(0.001),
-                p("sample_mm", "number", "mm", "Point spacing along X ('along').").opt(json!(0.1)).min(0.001),
-                p("sample_deg", "number", "deg", "Point spacing around X ('around' and links).").opt(json!(2.0)).min(0.01),
+                p("a_range", "vec2", "deg", "Where the helix starts: the first angle.").opt(json!([0.0, 360.0])),
+                p("stepover_mm", "number", "mm", "X advance per turn.").opt(Value::Null).min(0.001),
+                p("stepover_deg", "number", "deg", "X advance per turn as an angle (that arc at the largest radius), when the stepover in mm is not set.").opt(Value::Null).min(0.01).adv(),
+                p("sample_mm", "number", "mm", "Point spacing along X (the helix does not use it; kept as the engine writes it).").opt(json!(0.1)).min(0.001).adv(),
+                p("sample_deg", "number", "deg", "Point spacing around X (and links).").opt(json!(2.0)).min(0.01),
                 p("leave_radial", "number", "mm", "Stock to leave on the bar, radially (for a finish after it).").opt(json!(0.0)).typical(0.1).label("Radial"),
                 p("tolerance", "number", "mm", "Largest dip of a straight move below the surface.").opt(json!(0.005)).min(0.0001),
                 p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0),
-                p("clean_walls", "boolean", "", "'around': a full turn at the foot of each wall.").opt(json!(true)),
+                p("clean_walls", "boolean", "", "A full turn at the foot of each wall.").opt(json!(true)),
                 p("lead_in", "number", "mm", "Lead-in: each pass comes onto the surface turning, from this high above it (at 15 degrees), instead of a radial plunge (0: plunge).").opt(json!(0.0)).min(0.0),
                 p("on_faces_by", "choice", "", "With picked faces: how the tool counts as on them: by height (as before), or by the triangle it rests on (cleaner beside a tangent fillet).").choices(&["height", "contact"]).opt(json!("height")).adv(),
                 p("arc_fit", "boolean", "", "Write runs of moves at one A that lie on a circle (along X, in and out) as G2/G3 arcs in G18, within the tolerance: shorter programs, smoother motion.").opt(json!(false)).adv(),
@@ -1280,6 +1279,26 @@ pub fn indexed_on_rotary(op: &crate::job::Operation, setup_kind: &str) -> bool {
         && matches!(op, crate::job::Operation::Rough3d(r) if !r.indexes.is_empty() || r.index_count > 0)
 }
 
+/// The pseudo-type a host asks [`crate::project::Project::op_defaults`] for to get a new rotary
+/// setup's finish: a flat tool the Rotary finish helix, any other tool Rotary parallel's Line.
+pub const STARTER_FINISH: &str = "starter_finish";
+
+/// A Rotary parallel's defaults as Line (what Rotary finish "along" started as): passes along X
+/// 3 degrees apart, the range first to last.
+pub fn line_form(v: &mut Value) {
+    v["pattern"] = json!("line");
+    if let Some([a, b]) = v["x_range"]
+        .as_array()
+        .map(|r| [r[0].clone(), r[1].clone()])
+    {
+        v["x_range"] = json!([b, a]);
+    }
+    v["stepover_deg"] = json!(3.0);
+    if let Some(m) = v.as_object_mut() {
+        m.remove("stepover_mm");
+    }
+}
+
 pub fn find(kind: &str) -> Option<OperationType> {
     registry().into_iter().find(|t| t.kind == kind)
 }
@@ -1757,25 +1776,11 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             v.insert("plunge_feed".into(), json!(plunge));
         }
         "rotary_finish" => {
-            let along = shape != "flat";
-            v.insert(
-                "pattern".into(),
-                json!(if along { "along" } else { "around" }),
-            );
-            v.insert(
-                "x_range".into(),
-                json!(if along {
-                    x_range
-                } else {
-                    [x_range[1], x_range[0]]
-                }),
-            );
+            // (the one helix; passes along X are Rotary parallel's Line)
+            v.insert("pattern".into(), json!("around"));
+            v.insert("x_range".into(), json!([x_range[1], x_range[0]]));
             v.insert("a_range".into(), json!(a_range));
-            if along {
-                v.insert("stepover_deg".into(), json!(3.0));
-            } else {
-                v.insert("stepover_mm".into(), json!(fine));
-            }
+            v.insert("stepover_mm".into(), json!(fine));
             v.insert("feed".into(), json!(nice(1.25 * feed, 5.0).min(0.75 * cap)));
             v.insert("plunge_feed".into(), json!(plunge));
             // onto each pass turning, from a little above the surface
@@ -2728,7 +2733,7 @@ G0 Z16
         assert_eq!(knurl["count"], json!(28));
         let chamfer = defaults("flank_chamfer", &cx).unwrap();
         assert_eq!(chamfer["edge"], json!([0.0, 7.2]));
-        // a ball tool finishes along X, a flat one around; a selection sets the range
+        // the helix, from the range's far end; a selection sets the range
         let b = crate::geometry::Boundary {
             x: Some([-15.0, -1.0]),
             a: None,
@@ -2744,7 +2749,7 @@ G0 Z16
         .unwrap();
         assert_eq!(
             (ball["pattern"].as_str(), ball["x_range"].clone()),
-            (Some("along"), json!([-15.0, -1.0]))
+            (Some("around"), json!([-1.0, -15.0]))
         );
         let flat = defaults(
             "rotary_finish",

@@ -802,6 +802,40 @@ impl Project {
         carried: Option<std::sync::Arc<crate::carry::Carried>>,
     ) -> Result<Value, String> {
         let s = self.setup(setup).ok_or(format!("no setup {setup:?}"))?;
+        // (a new rotary setup's finish, as it was when Rotary finish had "along": a flat tool the
+        // helix, any other the lines along X, which are Rotary parallel's Line)
+        if kind == crate::ops::STARTER_FINISH {
+            let probe = self.op_defaults_with(
+                "rotary_parallel",
+                setup,
+                tool,
+                geometry,
+                libraries,
+                machine,
+                meshes,
+                carried.clone(),
+            )?;
+            let n = probe["tool"].as_u64().map(|n| n as u32);
+            let job = self.setup_job_raw(s, libraries)?;
+            let flat = n
+                .and_then(|n| job.tool(n))
+                .is_some_and(|t| matches!(t.shape, job::ToolShape::Flat { .. }));
+            if flat {
+                return self.op_defaults_with(
+                    "rotary_finish",
+                    setup,
+                    n,
+                    geometry,
+                    libraries,
+                    machine,
+                    meshes,
+                    carried,
+                );
+            }
+            let mut probe = probe;
+            crate::ops::line_form(&mut probe);
+            return Ok(probe);
+        }
         let mut job = self.setup_job_raw(s, libraries)?;
         if carried.is_some() {
             job.carried = carried;
@@ -2350,7 +2384,7 @@ mod tests {
         let text = serde_json::to_string(&p).unwrap();
         let (p, _) = Project::from_json_any(&text).unwrap();
         let job = p.setup_job(&p.setups[0], &[]).unwrap();
-        let Operation::RotaryFinish(f) = &job.programs[1].operations[0] else {
+        let Operation::RotaryParallel(f) = &job.programs[1].operations[0] else {
             panic!()
         };
         // ball 3.175: the taper's X extent grown by the tool radius, inside the op's own

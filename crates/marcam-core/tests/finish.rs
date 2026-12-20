@@ -197,7 +197,9 @@ fn along_rasters_hold_a_per_pass_and_around_is_one_helix() {
     let mut job = finish_job("along");
     for p in &mut job.programs {
         for op in &mut p.operations {
-            if let marcam::job::Operation::RotaryFinish(o) = op {
+            if let marcam::job::Operation::RotaryFinish(o)
+            | marcam::job::Operation::RotaryParallel(o) = op
+            {
                 o.smoothing = Some(0.0);
             }
         }

@@ -325,7 +325,7 @@ fn a_rotary_finish_comes_onto_the_surface_turning() {
             .1;
         for p in &mut job.programs {
             for o in &mut p.operations {
-                if let Operation::RotaryFinish(f) = o {
+                if let Operation::RotaryFinish(f) | Operation::RotaryParallel(f) = o {
                     f.lead_in = lead;
                 }
             }

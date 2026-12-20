@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Removed: Rotary finish's "along" pattern, the same toolpath as Rotary parallel's "line" (2026-12-19)
+
+- Mar ("yes remove duplicate op"): on the impeller, Rotary finish with "along" and Rotary parallel with the
+  style "line" wrote identical G-code, so the list offered one operation twice. Rotary finish now has the one
+  helix ("around") and its pattern list says so; passes along X are Rotary parallel's Line. The X sample spacing, which
+  only "along" used, is under More (the engine still writes it).
+- A saved project, job, CLI or MCP call with a Rotary finish "along" loads as Rotary parallel "line", every field
+  kept (stepover, ranges, picks, tool, leaves, feeds, links), and so plans byte-identical G-code; the operation
+  keeps its id, name, place in its output and its colour. It is read so in the engine's deserialisation (one
+  place, `Operation`'s `Deserialize` in `job.rs`), so the CLI, MCP, C and Python APIs and the web app all get
+  it; saved again, the file says Rotary parallel "line". (No note is shown: nothing else in marcam shows one for a
+  renamed form, and the operation is listed as Rotary parallel, Style Line.)
+- Defaults change for every host: a new Rotary finish (`ops::defaults`, the CLI's `ops defaults`, MCP, the Add
+  operation list) is now the helix for every tool; with a ball, V-bit or tapered ball it was the "along" rasters.
+  Rotary parallel's defaults are unchanged (the spiral). A new rotary setup's finish is asked of the engine
+  (`starter_finish`): a flat tool the Rotary finish helix as before, any other tool a Rotary parallel set to Line,
+  3 deg, the range first to last, as the Rotary finish "along" it replaces started. Its operation and its
+  program (the name is made from the operation's title) are now named for Rotary parallel, where they were
+  for Rotary finishing (mesh). Edit setup keeps a Rotary parallel that is a Line a Line.
+- A Rotary finish with the pattern "line" is read as the Rotary parallel "line" too (the same arm). Its
+  "stepover_deg" stays in Rotary finish's list (More) as the helix's fallback.
+- Every way in migrates: TOML, JSON and bundles through the engine's file reader (`project_file::to_json_text`, so
+  the page's `#job` holds Rotary parallel), and the page's own JSON and 0.1 example reads
+  (`migrateOperations`). The saved colour of a 0.1 job's Rotary finish is kept.
+- Tests: `finish_along_migration.rs` (the knob's old-form files load as Rotary parallel "line" with every field,
+  and plan the same G-code as the form written out), usereye "a Rotary finish along in an old project". The goldens did not
+  change.
+
 ### Test fix: usereye's "the playback in 3D" starts from the app's own view settings (2026-12-20)
 
 - Test fix: run after "under an overhang", "picking finer than faces", "an overloaded operation" and "the stock without a click" (as a ship's MARCAM_USEREYE_SECTIONS list runs them), "the playback in 3D" waited out its 5-minute cap for the knob_finish playback's stock and failed, on main 85031dc6 as on a branch: the earlier sections leave the stock resolution and view toggles in localStorage, and with them the stock in 3D was not made in time. The section now clears `marcam.simRes` and `marcam.view.*` before it loads its page, as a first visit. Alone, or in the full run's order, it passed before and passes now.

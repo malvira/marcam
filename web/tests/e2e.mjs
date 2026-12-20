@@ -654,11 +654,15 @@ try {
   // changing the tool refreshes defaults the user hasn't edited
   await js("document.getElementById('treeAddType').value = 'rotary_finish'; document.getElementById('treeAdd').click(); true");
   await waitFor(() => js(`${SEL}?.type === 'rotary_finish'`), "the finish form", 60000);
-  const pat1 = await js("document.getElementById('opForm').elements.pattern.value");
+  // (the knob's T1 and T2 are alike in size, so no default shows the tool changed but the engine's: the form
+  // is compared with opDefaults for T2, as the page asks for them)
+  const pat1 = await js("document.getElementById('opForm').elements.stepover_mm.value");
+  const want2 = JSON.stringify(await js("const d = JSON.parse(document.getElementById('job').value); const r = await window.__marcam.engine('opDefaults', d, { type: 'rotary_finish', setup: d.setups[0].id, tool: 2 }); r.result.stepover_mm ?? null"));
   await js("const f = document.getElementById('opForm'); f.elements.feed.value = '123'; f.elements.feed.dispatchEvent(new Event('input', { bubbles: true })); f.elements.tool.value = '2'; f.elements.tool.dispatchEvent(new Event('change', { bubbles: true })); true");
-  await waitFor(() => js(`${SEL}?.tool === 2 && document.getElementById('opForm').elements.pattern.value === 'along'`), "defaults for the V-bit", 60000);
+  await waitFor(() => js(`${SEL}?.tool === 2 && +document.getElementById('opForm').elements.stepover_mm.value === ${want2}`), `defaults for the V-bit (the engine says ${want2})`, 60000);
+  await settle();
   const keptFeed = await js("document.getElementById('opForm').elements.feed.value");
-  check("changing the tool refreshes untouched defaults and keeps edited ones", pat1 === "around" && keptFeed === "123", `pattern around -> along with the V-bit; edited feed kept at ${keptFeed}`);
+  check("changing the tool refreshes untouched defaults and keeps edited ones", pat1 !== "" && /^[0-9.]+$/.test(want2) && keptFeed === "123", `stepover ${pat1} -> ${want2} with T2; edited feed kept at ${keptFeed}`);
   // (no Cancel: it is in the project; deleted)
   await settle();
   await treeAct(await js("window.__marcam.state.tree.selected"), "delete");
@@ -1216,7 +1220,7 @@ try {
 
     // each setup type: New, the STL, its Setup's type
     const byKind = {};
-    for (const [kind, ops] of [["rotary", "rotary_rough,rotary_finish"], ["indexed", "rough3d,rough3d,raster3d,raster3d"], ["vise", "rough3d,raster3d"]]) {
+    for (const [kind, ops] of [["rotary", "rotary_rough,rotary_parallel"], ["indexed", "rough3d,rough3d,raster3d,raster3d"], ["vise", "rough3d,raster3d"]]) {
       await newProject();
       await setFile("importStlFile", "knob.stl", knobStl);
       await waitDone("generation of the imported knob", 240000);
@@ -1315,7 +1319,7 @@ try {
     const undoShown = await js("!document.getElementById('undoBar').classList.contains('hidden')");
     const offeredC = await addTypes();
     check("Edit setup: rotary to 3-axis vise warns, removes the rotary operations, adds 3-axis ones, re-places the part in a block and regenerates",
-      editPre.kind === "rotary" && /removes op1 \(rotary_rough\), op2 \(rotary_finish\)/.test(warned) && dc.setups[0].kind === "vise" && dc.setups[0].stock.shape === "box" && dc.setups[0].operations.map((o) => o.type).join() === "rough3d,raster3d" && dc.models.find((m) => m.kind === "mesh").axis === "x" && vc.tabs.every((t) => t.endsWith("OK")) && vc.part > 0 && undoShown && !offeredC.includes("rotary_finish") && /removed/.test(convertMsg),
+      editPre.kind === "rotary" && /removes op1 \(rotary_rough\), op2 \(rotary_parallel\)/.test(warned) && dc.setups[0].kind === "vise" && dc.setups[0].stock.shape === "box" && dc.setups[0].operations.map((o) => o.type).join() === "rough3d,raster3d" && dc.models.find((m) => m.kind === "mesh").axis === "x" && vc.tabs.every((t) => t.endsWith("OK")) && vc.part > 0 && undoShown && !offeredC.includes("rotary_finish") && /removed/.test(convertMsg),
       `${JSON.stringify(editPre)}; ${warned.slice(0, 120)}; ${dc.setups[0].operations.map((o) => o.type)}; ${JSON.stringify(dc.setups[0].stock)}; axis ${dc.models.find((m) => m.kind === "mesh").axis}; tabs ${vc.tabs}; part ${vc.part}; undo ${undoShown}; error ${(await js("document.getElementById('error').textContent")).slice(0, 80)}`);
     await shot("15e_converted_to_vise");
     await js("document.getElementById('undoSetup').click(); true");
@@ -1323,7 +1327,7 @@ try {
     await clickGenerate();
     await waitDone("regeneration after Undo", 240000);
     const du = await doc();
-    check("Undo brings the rotary setup back, regenerated", du.setups[0].kind === "rotary" && du.setups[0].operations.map((o) => o.type).join() === "rotary_rough,rotary_finish" && (await allGcode()) === gcode2,
+    check("Undo brings the rotary setup back, regenerated", du.setups[0].kind === "rotary" && du.setups[0].operations.map((o) => o.type).join() === "rotary_rough,rotary_parallel" && (await allGcode()) === gcode2,
       du.setups[0].operations.map((o) => o.type).join());
 
     // + Setup: a second setup for the same part, its own placement (independent), made

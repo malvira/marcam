@@ -40,6 +40,9 @@ result = fc.plan(App.ActiveDocument.Knob, "rotary_finish", out_dir="C:/cam/out",
 print(fc.summary(result))
 ```
 
+`rotary_finish` is one helix round the bar (`stepover_mm` is its X advance per turn). For passes along X
+stepping round, plan `rotary_parallel` (its `line` style).
+
 ## Install
 
 1. Put the `marcam` wheel where FreeCAD's Python finds it, for example

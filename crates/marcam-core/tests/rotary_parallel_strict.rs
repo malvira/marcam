@@ -39,27 +39,40 @@ fn run(range: Option<&str>) -> Checked {
         .expect("the sculpt's mesh");
     let tps = marcam::plan_with_mesh(job, Some(&mesh)).unwrap();
     let rows = marcam::pick_check::pick_check(job, &tps, &mesh, 0.2);
-    let row = |kind: &str| {
+    // (op5 was a Rotary finish "along" once: it is read as a rotary parallel now, the line
+    // before op6's spiral: the first of the two rows is it, the last op6)
+    let ids: Vec<u32> = rows
+        .iter()
+        .filter(|r| r.kind == "rotary_parallel")
+        .map(|r| r.op)
+        .collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    let op6 = ids[1];
+    let row = |id: u32| {
         let r = rows
             .iter()
-            .find(|r| r.kind == kind)
-            .unwrap_or_else(|| panic!("{kind} is checked (it has picked faces)"));
+            .find(|r| r.op == id)
+            .unwrap_or_else(|| panic!("op {id} is checked (it has picked faces)"));
         assert!(
             r.off == 0,
-            "{kind} left its picks: {} off-pick poses of {} on-part (reach {:.2} mm)",
+            "op {id} left its picks: {} off-pick poses of {} on-part (reach {:.2} mm)",
             r.off,
             r.on_part,
             r.reach
         );
         (r.off, r.on_part)
     };
-    let (finish, parallel) = (row("rotary_finish"), row("rotary_parallel"));
+    let (finish, parallel) = (row(ids[0]), row(op6));
     let mut ends = [0usize; 2];
     let mut op = String::new();
+    let mut cur = u32::MAX;
     for m in tps.iter().flat_map(|t| &t.moves) {
         match m {
-            marcam::Move::Operation { kind, .. } => op = kind.clone(),
-            marcam::Move::Cut { x, .. } if op == "rotary_parallel" => {
+            marcam::Move::Operation { kind, id, .. } => {
+                op = kind.clone();
+                cur = *id;
+            }
+            marcam::Move::Cut { x, .. } if op == "rotary_parallel" && cur == op6 => {
                 for (n, end) in ends.iter_mut().zip([-19.0, -10.0]) {
                     *n += ((x - end).abs() <= 0.05) as usize;
                 }

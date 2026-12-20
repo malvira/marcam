@@ -1202,6 +1202,8 @@ The finish slider of the finishing operations: `tests/finish_slider.rs` and user
 The finish test's chart (which dome and dish got which scallop and feed) from Tools > Finish test chart and
 from "Show chart" in its grades: usereye's "bar finish test and its grades".
 
+The retired Rotary finish "along" pattern (the same toolpath as Rotary parallel's "line", removed 2026-12-19) loading as Rotary parallel "line": `tests/finish_along_migration.rs` (the knob's old-form files load as `rotary_parallel` "line" with every field and id, and plan the same G-code as the form written out; the helix stays a Rotary finish), against G-code from the build before (identical byte for byte on the knob: see the CHANGELOG), and usereye's "a Rotary finish along in an old project" (`tests/fixtures/old_finish_along.marcam.toml` opened: listed as Rotary parallel, Style Line, its name, output and stepover kept, planned; Add operation > Rotary finish has no "along"). The goldens did not change.
+
 ## Ports
 
 Test instances never use ports 8000 and 8001: those are Mar's. The suites pick a random free port

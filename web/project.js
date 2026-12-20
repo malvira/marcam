@@ -723,6 +723,25 @@ export function fitsOp(op, type, kind) {
   return fitsKind(type, kind);
 }
 
+/**
+ * A project or job document with its retired operation forms read as the engine reads them
+ * (`project_file::migrate_operations`; the engine does the same for TOML, bundles and everything it
+ * plans): a Rotary finish "along" (or "line") is a Rotary parallel "line", the same G-code. In place.
+ */
+export function migrateOperations(doc) {
+  for (const key of ["setups", "programs"]) {
+    for (const x of Array.isArray(doc?.[key]) ? doc[key] : []) {
+      for (const op of Array.isArray(x?.operations) ? x.operations : []) {
+        if (op?.type === "rotary_finish" && (op.pattern === "along" || op.pattern === "line")) {
+          op.type = "rotary_parallel";
+          op.pattern = "line";
+        }
+      }
+    }
+  }
+  return doc;
+}
+
 /** The operations a new setup of each kind starts with: [type, tool, A, output]. */
 export const STARTERS = {
   rotary: [["rotary_rough", 1, null, "rough"], ["rotary_finish", 2, null, "finish"]],
@@ -1041,6 +1060,7 @@ export function setupProject(ctx) {
   }
 
   async function openParsed({ project, mesh, meshName, view, extras, scad, sc, toolpaths }, fileName) {
+    migrateOperations(project);
     const name = project.name || slug(fileName || "project");
     const reset = resetProject("");
     const epoch = state.epoch;
@@ -1292,14 +1312,17 @@ export function setupProject(ctx) {
     };
     for (const [type, tool, a] of STARTERS[kindOf(s)].map((x) => x.slice(0, 3)).filter(([type]) => fits(type))) {
       const what = STARTERS[kindOf(s)].find((x) => x[0] === type)[3];
-      const { result } = await engine("opDefaults", doc, { type, setup: s.id, tool, machine: engineMachine() }, state.mesh);
+      // (a rotary setup's finish: the engine says which, by the tool: a flat one the helix, any
+      // other Rotary parallel's Line)
+      const ask = type === "rotary_finish" && kindOf(s) === "rotary" ? "starter_finish" : type;
+      const { result } = await engine("opDefaults", doc, { type: ask, setup: s.id, tool, machine: engineMachine() }, state.mesh);
       const op = { id: nextOpId(doc), ...result };
       if (a !== null) {
         op.index_a = a;
         op.name = `${type === "rough3d" ? "Rough" : "Finish"} at A${a}`;
       }
       s.operations.push(op);
-      added.push(`${op.id} (${type}${a !== null ? ` at A${a}` : ""})`);
+      added.push(`${op.id} (${op.type}${a !== null ? ` at A${a}` : ""})`);
       if (!outs[what]) {
         outs[what] = { name: programName(doc, [op], (o) => types.find((x) => x.kind === o.type)?.title || o.type), title: `${doc.name}: ${what}`, operations: [] };
         s.outputs.push(outs[what]);
@@ -1430,7 +1453,7 @@ export function setupProject(ctx) {
     const next = [...s.operations];
     for (const [i, op] of [...s.operations.entries()]) {
       try {
-        const { result } = await engine("opDefaults", doc, { type: op.type, setup: s.id, tool: op.tool, machine: engineMachine() }, state.mesh);
+        const { result } = await engine("opDefaults", doc, { type: op.type, setup: s.id, tool: op.tool, machine: engineMachine(), ...(op.type === "rotary_parallel" && op.pattern === "line" ? { pattern: "line" } : {}) }, state.mesh);
         const a = kind === "vise" ? 0 : op.index_a;
         next[i] = { ...result, id: op.id, enabled: op.enabled, ...(op.name ? { name: op.name } : {}), ...(op.color ? { color: op.color } : {}), ...(a !== undefined && result.index_a !== undefined ? { index_a: a } : {}) };
         recomputed.push(op.id);
