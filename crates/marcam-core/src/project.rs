@@ -408,8 +408,108 @@ pub struct ProjectOp {
     /// G-code until it is picked again or changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// (probe features) This operation cuts a probe feature: a bore, pocket or boss machined
+    /// into the stock for the operator to probe in a later setup. Its place and size are here
+    /// (the user drags them with handles); the operation's own `points`/`diameter`, `rect` or
+    /// `paths` are made from them when the job is made ([`ProbeFeature::apply`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<ProbeFeature>,
     #[serde(flatten)]
     pub op: Operation,
+}
+
+/// A probe feature's place and size, in its setup's work coordinates. See
+/// [docs/probe-features.md](../../../docs/probe-features.md).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProbeFeature {
+    /// "bore" (a round hole: a Bore operation), "pocket" (a rectangle: a Pocket) or "boss" (a
+    /// round post standing in a ring cleared round it: a Pocket with an island).
+    pub kind: String,
+    /// Its centre (X, Y).
+    pub at: [f64; 2],
+    /// A bore's or a boss's diameter (the first), a pocket's width and height.
+    pub size: [f64; 2],
+    /// A boss: the width of the ring cleared round it (mm).
+    #[serde(default = "default_ring", skip_serializing_if = "is_default_ring")]
+    pub ring: f64,
+}
+
+fn default_ring() -> f64 {
+    6.0
+}
+fn is_default_ring(r: &f64) -> bool {
+    *r == 6.0
+}
+
+impl ProbeFeature {
+    /// A closed polygon (clockwise or not: the paths are even-odd) of a circle about `at`.
+    fn circle(&self, r: f64) -> Vec<[f64; 2]> {
+        let n = 96;
+        (0..n)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / n as f64;
+                [
+                    ((self.at[0] + r * a.cos()) * 1e5).round() / 1e5,
+                    ((self.at[1] + r * a.sin()) * 1e5).round() / 1e5,
+                ]
+            })
+            .collect()
+    }
+
+    /// Why it cannot be made, if so.
+    pub fn check(&self) -> Result<(), String> {
+        let ok = |v: f64| v.is_finite() && v > 0.0;
+        if !self.at.iter().all(|v| v.is_finite()) {
+            return Err("a probe feature's place must be numbers".into());
+        }
+        match self.kind.as_str() {
+            "bore" | "boss" if !ok(self.size[0]) => {
+                Err("a probe feature needs a diameter above 0".into())
+            }
+            "pocket" if !(ok(self.size[0]) && ok(self.size[1])) => {
+                Err("a probe pocket needs a width and a height above 0".into())
+            }
+            "boss" if !ok(self.ring) => Err("a probe boss needs a ring above 0 wide".into()),
+            "bore" | "pocket" | "boss" => Ok(()),
+            k => Err(format!(
+                "a probe feature is a bore, a pocket or a boss, not {k:?}"
+            )),
+        }
+    }
+
+    /// Writes its geometry into the operation that cuts it: a Bore for a bore, a Pocket for a
+    /// pocket and a boss.
+    pub fn apply(&self, op: &mut Operation) -> Result<(), String> {
+        self.check()?;
+        match (self.kind.as_str(), op) {
+            ("bore", Operation::Bore(b)) => {
+                b.points = vec![self.at];
+                b.diameter = self.size[0];
+            }
+            ("pocket", Operation::Pocket(p)) => {
+                let (hw, hh) = (0.5 * self.size[0], 0.5 * self.size[1]);
+                p.rect = [
+                    self.at[0] - hw,
+                    self.at[1] - hh,
+                    self.at[0] + hw,
+                    self.at[1] + hh,
+                ];
+                p.paths = Vec::new();
+            }
+            ("boss", Operation::Pocket(p)) => {
+                let r = 0.5 * self.size[0];
+                p.paths = vec![self.circle(r + self.ring), self.circle(r)];
+                p.rect = [0.0; 4];
+            }
+            (k, _) => {
+                return Err(format!(
+                    "a probe {k} is cut by a {} operation",
+                    if k == "bore" { "bore" } else { "pocket" }
+                ))
+            }
+        }
+        Ok(())
+    }
 }
 
 impl ProjectOp {
@@ -585,6 +685,7 @@ impl Project {
                     picks: None,
                     feature: None,
                     error: None,
+                    probe: None,
                     op: op.clone(),
                 });
             }
@@ -1384,6 +1485,68 @@ impl Project {
         })
     }
 
+    /// The probe feature cut by operation `op` (in any setup) and its setup.
+    pub fn probe_feature(&self, op: &str) -> Option<(&Setup, &ProbeFeature)> {
+        self.setups.iter().find_map(|s| {
+            s.operations
+                .iter()
+                .find(|o| o.id == op)
+                .and_then(|o| o.probe.as_ref())
+                .map(|pf| (s, pf))
+        })
+    }
+
+    /// Where probe feature `op`'s centre is in setup `target`'s coordinates: its own setup's
+    /// place, carried through the setups' stock from one to the next. An error when `target`'s
+    /// stock does not come from the feature's setup (through any chain of carries).
+    pub fn probe_at(&self, target: &Setup, op: &str) -> Result<[f64; 2], String> {
+        let (src, pf) = self
+            .probe_feature(op)
+            .ok_or_else(|| format!("no probe feature {op:?}"))?;
+        let p = self.carry_point(target, &src.id, [pf.at[0], pf.at[1], 0.0])?;
+        Ok([
+            (p[0] * 1e4).round() / 1e4 + 0.0,
+            (p[1] * 1e4).round() / 1e4 + 0.0,
+        ])
+    }
+
+    fn carry_point(&self, target: &Setup, src: &str, p: [f64; 3]) -> Result<[f64; 3], String> {
+        if target.id == src {
+            return Ok(p);
+        }
+        let frame = self.setup_frame(target)?;
+        let c = frame.carry.ok_or_else(|| {
+            format!(
+                "setup {:?} does not take its stock from the one with the probe feature",
+                target.id
+            )
+        })?;
+        let prev = self
+            .setup(&c.from)
+            .ok_or_else(|| format!("no setup {:?}", c.from))?;
+        let q = self.carry_point(prev, src, p)?;
+        Ok(c.map(q))
+    }
+
+    /// The probe features a setup's work zero can be put on: those of its own and of the setups
+    /// its stock comes from, with their centres in its coordinates: (op id, kind, X, Y).
+    pub fn probe_points(&self, target: &Setup) -> Vec<(String, String, [f64; 2])> {
+        let k = self
+            .setups
+            .iter()
+            .position(|s| s.id == target.id)
+            .unwrap_or(0);
+        let mut out = Vec::new();
+        for s in &self.setups[..=k] {
+            for o in &s.operations {
+                if let (Some(pf), Ok(a)) = (&o.probe, self.probe_at(target, &o.id)) {
+                    out.push((o.id.clone(), pf.kind.clone(), a));
+                }
+            }
+        }
+        out
+    }
+
     /// Setup `setup`'s part, stock and carry in its own work coordinates: its own, or (stock
     /// from the previous setup) the previous one's turned and moved.
     fn setup_frame(&self, setup: &Setup) -> Result<SetupFrame, String> {
@@ -1582,16 +1745,26 @@ impl Project {
     fn setup_job_raw(&self, setup: &Setup, libraries: &[ToolLibrary]) -> Result<Job, String> {
         let frame = self.setup_frame(setup)?;
         let part = frame.part;
+        let mut bad: Option<String> = None;
         let programs: Vec<Value> = setup
             .outputs
             .iter()
             .filter_map(|out| {
-                let ops: Vec<&Operation> = out
+                let ops: Vec<Operation> = out
                     .operations
                     .iter()
                     .filter_map(|id| setup.operations.iter().find(|o| &o.id == id))
                     .filter(|o| self.op_plans(o))
-                    .map(|o| &o.op)
+                    .map(|o| {
+                        let mut op = o.op.clone();
+                        // (a probe feature's geometry is its own, not the operation's)
+                        if let Some(pf) = &o.probe {
+                            if let Err(e) = pf.apply(&mut op) {
+                                bad = Some(format!("setup {:?}, {}: {e}", setup.id, o.id));
+                            }
+                        }
+                        op
+                    })
                     .collect();
                 if ops.is_empty() {
                     return None;
@@ -1602,6 +1775,9 @@ impl Project {
                 }))
             })
             .collect();
+        if let Some(e) = bad {
+            return Err(e);
+        }
         let stock = frame.stock;
         let mut v = serde_json::json!({
             "schema_version": job::SCHEMA_VERSION,
@@ -1640,6 +1816,12 @@ impl Project {
             p.check()
                 .map_err(|e| format!("setup {:?}: {e}", setup.id))?;
             v["post"] = serde_json::to_value(p).map_err(|e| e.to_string())?;
+            // (a zero on a probe feature: where its centre is in this setup)
+            if let Some(crate::work_zero::WorkZero::Feature { op, .. }) = &p.zero {
+                if let Ok(a) = self.probe_at(setup, op) {
+                    v["post"]["zero"]["at"] = serde_json::json!(a);
+                }
+            }
         }
         // the vise's jaws: the depth they grip (none with no fixture)
         if let Some(sb) = v
