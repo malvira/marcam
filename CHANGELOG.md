@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a probe feature without a stepover in the file plans (2026-12-20)
+
+- Fixed: the PC stress run's "probe_feature refused after a round trip of types ... missing field `stepover`". The registry marks a probe feature's stepover optional (default 0.4) and the form leaves a value at its default out of the project, but the operation's struct had no serde default for it (the bore's has), so the engine refused the saved operation. It now defaults to 0.4 as the bore's does.
+
 ### Test fix: the engine tests know a probe feature is for vise setups and takes no picks (2026-12-20)
 
 - Test fix: the PC full suite's `every_3_axis_type_defaults_and_plans_on_a_rotary_setup` (indexed.rs) failed at `probe_feature` (it has no `index_a`, so the test's `v["index_a"]` read null: not a defaults bug, since a vise setup never has one) and `pickables.rs` listed it under "types without picking". The indexed test now takes the types by the engine's own rule (`fits_setup(t, "indexed")`, which leaves out the vise-only probe feature), and the picking test names `probe_feature` beside `custom` and `outline`: it is placed by hand with handles, no picks (docs/probe-features.md).

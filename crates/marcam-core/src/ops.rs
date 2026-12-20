@@ -8,6 +8,10 @@ use crate::job::{Operation, ToolShape};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+/// The stepover (a fraction of the tool) of a bore and of a probe feature: the registry's default
+/// and the operation's serde default (`job.rs`), one number.
+pub(crate) const BORE_STEPOVER: f64 = 0.4;
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ParamSpec {
     pub name: &'static str,
@@ -897,7 +901,7 @@ fn types() -> Vec<OperationType> {
                 p("depth", "number", "mm", "Hole depth below the top (through holes: a little past the bottom).").min(0.01),
                 p("top", "number", "mm", "Top (default: stock top).").opt(Value::Null),
                 p("helix_pitch", "number", "mm", "Descent per turn of the helix.").opt(json!(0.5)).min(0.01),
-                p("stepover", "number", "", "Roughing rings at most this far apart, as a fraction of the tool diameter.").opt(json!(0.4)).min(0.05).max(1.0),
+                p("stepover", "number", "", "Roughing rings at most this far apart, as a fraction of the tool diameter.").opt(json!(BORE_STEPOVER)).min(0.05).max(1.0),
                 p("finish_allowance", "number", "mm", "Radial stock the roughing leaves for the finish.").opt(json!(0.1)).min(0.0),
                 p("spring_passes", "integer", "", "Finishing passes repeated at the size.").opt(json!(1)).min(0.0).max(5.0),
                 p("direction", "choice", "", "Climb (counter-clockwise inside the hole, G3) or conventional (G2).").opt(json!("climb")).choices(&["climb", "conventional"]),
@@ -928,7 +932,7 @@ fn types() -> Vec<OperationType> {
                 p("depth", "number", "mm", "Depth below the top (through: a little past the bottom, for a feature to be probed from the other face).").min(0.01),
                 p("top", "number", "mm", "Top (default: stock top).").opt(Value::Null),
                 p("step_down", "number", "mm", "Depth per pass.").min(0.01),
-                p("stepover", "number", "", "Fraction of the tool diameter.").opt(json!(0.4)).min(0.05).max(1.0),
+                p("stepover", "number", "", "Fraction of the tool diameter.").opt(json!(BORE_STEPOVER)).min(0.05).max(1.0),
                 feed(),
                 plunge(),
             ],
@@ -2517,6 +2521,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn every_optional_field_may_be_left_out_of_an_operation() {
+        // (the form leaves a value at its default out of the project, so the engine must read an
+        // operation without any one optional field: a serde default for each)
+        let job = Job::from_json(include_str!("../../../examples/knob/knob.job.json")).unwrap();
+        let mut job = job;
+        job.tools.push(crate::job::Tool {
+            flute_length: Some(12.0),
+            ..crate::job::Tool::new(3, "ball 3.175", ToolShape::Ball { diameter: 3.175 })
+        });
+        let mut boxed = job.clone();
+        boxed.stock_box = Some(crate::job::StockBox {
+            min: [0.0, 0.0, -10.0],
+            max: [60.0, 40.0, 0.0],
+        });
+        let mesh = crate::Mesh::revolve(job.part.profile.as_ref().unwrap(), 360);
+        let (regions, _) = crate::geometry::face_regions(&mesh, 30.0);
+        let z1 = crate::profiles::builtin_machine("makera-z1-4axis").unwrap();
+        let mut bad = Vec::new();
+        for t in registry() {
+            let job = if t.machine_needs.contains(&"xyz") {
+                &boxed
+            } else {
+                &job
+            };
+            let cx = DefaultsContext {
+                job,
+                regions: Some(&regions),
+                machine: Some(&z1),
+                tool: None,
+                boundary: None,
+                part_xy: None,
+                part_z: None,
+            };
+            let Ok(v) = defaults(t.kind, &cx) else {
+                continue;
+            };
+            for p in t.params.iter().filter(|p| !p.required) {
+                let mut w = v.clone();
+                w.as_object_mut().unwrap().remove(p.name);
+                if let Err(e) = serde_json::from_value::<Operation>(w) {
+                    bad.push(format!("{} without {}: {e}", t.kind, p.name));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     #[test]

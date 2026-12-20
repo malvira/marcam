@@ -1406,6 +1406,9 @@ pub struct ProbeFeature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
     pub step_down: f64,
+    /// Fraction of the tool diameter (optional in the registry, 0.4: the form leaves a default
+    /// out of the project).
+    #[serde(default = "default_bore_stepover")]
     pub stepover: f64,
     pub feed: f64,
     pub plunge_feed: f64,
@@ -1551,7 +1554,7 @@ fn default_helix_pitch() -> f64 {
     0.5
 }
 fn default_bore_stepover() -> f64 {
-    0.4
+    crate::ops::BORE_STEPOVER
 }
 fn default_bore_allowance() -> f64 {
     0.1

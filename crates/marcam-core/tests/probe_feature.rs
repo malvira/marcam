@@ -168,3 +168,14 @@ fn a_probe_feature_is_for_vise_setups_only() {
         "{e:?}"
     );
 }
+
+#[test]
+fn a_probe_feature_without_a_stepover_takes_the_default() {
+    // (the registry's optional 0.4, which the form leaves out of the project)
+    let op: marcam::job::Operation = serde_json::from_value(json!({
+        "type": "probe_feature", "tool": 1, "x": 5.0, "y": 5.0, "width": 6.0, "depth": 3.0,
+        "step_down": 1.5, "feed": 300.0, "plunge_feed": 60.0
+    }))
+    .unwrap();
+    assert!(matches!(op, marcam::job::Operation::ProbeFeature(p) if p.stepover == 0.4));
+}
