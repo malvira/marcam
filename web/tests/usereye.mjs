@@ -14081,11 +14081,16 @@ try {
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c2.p[0], y: c2.p[1], button: "left", clickCount: 1 });
       // (to about 0.4 mm short of X 30 along the screen's X: the drag's own steps are 0.1 mm)
       const dirX = await read("(() => { const v = window.__marcam.state.three; const a = window.__marcam.probeHandles.state.handles.centre.position.clone(); const b = a.clone(); b.x += 10; const r = v.renderer.domElement.getBoundingClientRect(); const s = (q) => { q = q.clone().project(v.camera); return [((q.x + 1) / 2) * r.width, ((1 - q.y) / 2) * r.height]; }; const p = s(a), q = s(b); const n = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[0] - p[0]) / n, (q[1] - p[1]) / n]; })()");
-      const goMm = 30.4 - c2.x;
-      let lastText = "";
-      for (let i = 1; i <= 12; i++) {
-        const mm = (goMm * i) / 12;
-        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c2.p[0] + dirX[0] * pxmm * mm, y: c2.p[1] + dirX[1] * pxmm * mm, button: "left", buttons: 1 });
+      // (steer by the field, since perspective makes px per mm vary: aim 0.5 mm short of X 30, inside the snap)
+      let goMm = 0, lastText = "";
+      for (let k = 0; k < 10; k++) {
+        const cur = +(await read("document.getElementById('opForm').elements.x.value"));
+        if (cur === 30 || Math.abs(cur - 30.5) < 0.2) break;
+        goMm += (30.5 - cur) * 0.9;
+        for (let i = 1; i <= 4; i++) {
+          const mm = goMm - ((30.5 - cur) * 0.9 * (4 - i)) / 4;
+          await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c2.p[0] + dirX[0] * pxmm * mm, y: c2.p[1] + dirX[1] * pxmm * mm, button: "left", buttons: 1 });
+        }
       }
       lastText = await read("document.getElementById('probeReadout')?.textContent || ''");
       const snapped = await read("+document.getElementById('opForm').elements.x.value");
