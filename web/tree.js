@@ -695,18 +695,43 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
 
   /** (Mar #30) The setup's part scaled to `w` (along the view's X, Y and Z; 1: as in its file),
-   *  its middle where it was. */
-  async function scalePartTo(w, typing) {
-    const s = setup();
-    const m = s && meshModelOf(t.doc, s);
-    if (!m) return;
+   *  its middle where it was. After the turns and moves asked before it (one after another, as
+   *  they are: a typed scale asked again at each key, while the engine was held, made one pivot
+   *  of the one before). */
+  function scalePartTo(w, typing) {
+    const run = placing.then(() => scaleOne(w, typing));
+    placing = run.catch(() => {});
+    return run;
+  }
+  async function scaleOne(w, typing) {
+    for (let n = 0; n < 3; n++) {
+      const got = await scaleAttempt(w, typing);
+      if (got !== RETRY) return got;
+    }
+    showError("Scale: the part was changed while the engine answered; nothing was done, try again");
+  }
+  async function scaleAttempt(w, typing) {
+    const s0 = setup();
+    const m0 = s0 && meshModelOf(t.doc, s0);
+    if (!m0) return;
+    const sid = s0.id;
+    const fp0 = placeFp(t.doc, sid);
+    if (!fp0) return;
     let pivot;
     try {
-      const [lo, hi] = (await engine("meshTriangles", t.doc, { setup: s.id }, state.mesh)).result.bounds;
+      const [lo, hi] = (await engine("meshTriangles", structuredClone(t.doc), { setup: sid }, state.mesh)).result.bounds;
       pivot = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2);
     } catch (e) {
       return showError(`Scale: ${e.message}`);
     }
+    // (the setup and its part looked for again, in the project as it is after the answer; the
+    // middle moved with a move made meanwhile; a part replaced, or changed otherwise: not scaled)
+    const s = t.doc.setups.find((x) => x.id === sid);
+    const m = s && meshModelOf(t.doc, s);
+    if (!m || m.id !== m0.id) return;
+    const sh = placeShift(t.doc, sid, fp0);
+    if (!sh) return sh === false ? RETRY : undefined;
+    pivot = pivot.map((v, i) => v + sh[i]);
     const label = scaleSetup(t.doc, s, { to: w, pivot });
     if (label) await commit({ label, typing });
   }

@@ -1706,12 +1706,15 @@ try {
     await S("Page.navigate", { url });
     await appUp();
   }
-  // ---------------------------------------------------------------- a turn while the part is moved
-  // (the Part's turn asked the engine where the part is; a move made then was not in the pivot it
-  // used, and the part landed off by the move)
+  // ---------------------------------------------------------------- a turn and a scale while the part is moved
+  // (the Part's turn and scale asked the engine where the part is, a plan ahead holding the engine; a
+  // move made then was not in the pivot they used, and the part landed off by the move; and a typed
+  // scale asked again a moment later, while the engine was still held, was pivoted by the one before)
   // a move (the part's translate, as a handle makes it, committed) the moment the engine has been
-  // asked, and the one call in flight is the turn's own, its edit not yet made
-  if (want("a turn while the part is moved")) {
+  // asked, and the one call in flight is the turn's or scale's own, its edit not yet made (not with a
+  // plan held: an edit drops the plan and posts the waiting calls again, with the project as it is
+  // then); for the two scales, a plan held so that both are waiting at once
+  if (want("a turn and a scale while the part is moved")) {
     const busyUrl = `${url}${url.includes("?") ? "&" : "?"}testPlanBusyMs=20000`;
     const near = (a, b, tol = 0.01) => a.every((v, i) => Math.abs(v - b[i]) < tol);
     const mv = [3, 6, -4];
@@ -1771,6 +1774,49 @@ try {
       const off = [Math.abs(b1.mid[1] - c0[1]), Math.abs(b1.mid[2] - c0[2]), Math.abs(b1.hi[0] - (b0.hi[0] + mv[0]))];
       check("a turn while the part is moved: the move was made with the turn's one call in flight, not yet applied (the check is valid)", v.ok, JSON.stringify(v));
       check("a turn while the part is moved: turned about its own middle, where the move put it, its front too (0.01 mm)", !!b1.rotate && off.every((x) => x < 0.01), JSON.stringify({ b0, b1, off, mv }));
+    }
+    // ---- the scale (the plate's dome: typed, Locked)
+    const plate = async () => {
+      await S("Page.navigate", { url: busyUrl });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await waitFor(() => read("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+      await settled();
+      await click("#tree .tree-setup.active [data-act=part]");
+      await settled();
+      await click('#partPane .handle-modes [data-hmode="scale"]');
+      await settled();
+    };
+    const typeScale = (v) => read(`(() => { const e = document.getElementById('ptSX'); e.value = '${v}'; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    {
+      await plate();
+      const b0 = await where_();
+      await typeScale("150");
+      await injectMove("m.scale");
+      await waitFor(async () => (await read("window.__moved ?? null")) !== null, "the move", 35000);
+      const v = await valid();
+      await waitFor(async () => !!(await where_().catch(() => null))?.scale, "scaled", 150000 * SLACK).catch(() => {});
+      await settled();
+      const b1 = await where_();
+      const c0 = b0.mid.map((x, i) => x + mv[i]);
+      check("a scale while the part is moved: the move was made with the scale's one call in flight, not yet applied (the check is valid)", v.ok, JSON.stringify(v));
+      check("a scale while the part is moved: scaled 150% about its own middle, where the move put it (0.01 mm)", !!b1.scale && Math.abs(b1.scale[0] - 1.5) < 1e-6 && near(b1.mid, c0), JSON.stringify({ b0, b1, mv }));
+    }
+    // two values typed 200 ms apart, the engine held: the second is made on the project the first left
+    {
+      await plate();
+      const b0 = await where_();
+      await hold();
+      await typeScale("150");
+      await sleep(200);
+      await typeScale("200");
+      const v = await read("window.__marcam.inFlight().filter((p) => p.cmd === 'meshTriangles').length");
+      await waitFor(async () => { const w = await where_().catch(() => null); return !!w?.scale && w.scale[0] === 2; }, "scaled 200%", 150000 * SLACK).catch(() => {});
+      await settled();
+      const b1 = await where_();
+      check("two scales typed 200 ms apart while the engine is held: 200%, its middle where it was (0.01 mm)", !!b1.scale && b1.scale.every((x) => x === 2) && near(b1.mid, b0.mid), JSON.stringify({ queued: v, b0, b1 }));
     }
     await S("Page.navigate", { url });
     await appUp();
