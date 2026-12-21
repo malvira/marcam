@@ -1537,6 +1537,8 @@ export function setupProject(ctx) {
         const carry = s.stock?.shape === "from_previous" ? { carry: { from: s.stock.from, turn: s.stock.turn, offset: s.stock.offset, rotate: s.stock.rotate } } : {};
         const r = await applySetup(doc, s, { kind: kindOf(s), machine: s.machine, axis: kindOf(s) === "vise" ? "z" : "x", tailstock: s.holding?.tailstock, keep: true, ...carry }, tris);
         if (r.warn && !report.warn) report.warn = `${s.name || s.id}: ${r.warn}`;
+        // (what the other setups lost or were given, by their names)
+        for (const k of ["removed", "added"]) report[k].push(...r[k].map((x) => `${s.name || s.id}: ${x}`));
       }
     }
     // an import is a request for toolpaths: planned once

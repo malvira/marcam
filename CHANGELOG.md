@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: importing a part names what its other setups lose (2026-12-21)
+
+- Importing a part into a project with several setups re-makes each of them, but only a warning of the other setups was kept: the operations dropped from them (and any starters added there) went unannounced. The "Setup changed" notice now lists them too, each led by its setup's name. New usereye section "dropped operations are named in other setups".
+
 ### Fix: File in inches (x25.4) names the operations it removes (2026-12-21)
 
 - The Part pane's "File in inches" re-makes the setup as a type change does, dropping operations that do not fit it, but threw away the list of what it dropped, so they vanished without a word. It now shows the usual "Setup changed: removed (they do not fit this setup): ..." notice; Ctrl+Z brings them back. The Scale handle and typed % never remove operations (they only change the part's scale). New usereye section "dropped operations are named".

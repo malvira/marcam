@@ -17250,6 +17250,33 @@ try {
     check("dropped operations: Ctrl+Z brings it back", /opMisfit/.test(n2), n2);
     await clean("dropped operations");
   }
+  // a part imported into a project with two setups: what the setup that is not shown loses is named too
+  if (want("dropped operations are named in other setups")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000 * SLACK);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    await sleep(2500);
+    const ids = () => read("JSON.parse(document.getElementById('job').value).setups.map((s) => s.id + ':' + s.operations.map((o) => o.id).join('+')).join(' ')");
+    // (a second setup, not the shown one, holding a rotary-only operation a vise cannot take)
+    const put = await read("(async () => { const M = window.__marcam; const T = M.state.tree; const ty = T.types.find((t) => t.machine_needs.includes('rotary_a')); if (!ty) return 'no such type'; const s0 = T.doc.setups.find((x) => x.id === T.setup); const d0 = (await M.engine('opDefaults', T.doc, { type: ty.kind, setup: T.setup, tool: s0.operations[0].tool, machine: s0.machine }, M.state.mesh)).result; await M.tree.edit((doc) => { const s = doc.setups.find((x) => x.id === T.setup); const b = structuredClone(s); b.id = 'setupB'; b.name = 'Other side'; b.operations = [{ ...d0, id: 'opMisfitB' }]; b.outputs = []; doc.setups.push(b); return 'a second setup on purpose'; }); return ty.kind; })()");
+    await sleep(1500);
+    const n0 = await ids();
+    await read("(() => { const e = document.getElementById('error'); window.__said = []; new MutationObserver(() => window.__said.push(e.textContent)).observe(e, { childList: true, characterData: true, subtree: true }); return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+    await S("DOM.setFileInputFiles", { files: [join(root, "examples", "knob", "knob.stl")], nodeId });
+    await waitFor(() => read("document.getElementById('meshInfo').textContent.includes('knob')"), "the knob imported", 120000 * SLACK).catch(() => {});
+    await settled();
+    const n1 = await ids();
+    const said = await read("JSON.stringify(window.__said)");
+    check("dropped operations in another setup: the misfit was in setup B, and the import dropped it", /setupB:opMisfitB/.test(n0) && !/opMisfitB/.test(n1), JSON.stringify({ put, n0, n1 }));
+    check("dropped operations in another setup: the message names it and its setup", /removed \(they do not fit this setup\).*Other side: opMisfitB/.test(said), said);
+    await clean("dropped operations in another setup");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});
