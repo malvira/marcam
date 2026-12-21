@@ -1,0 +1,165 @@
+// Material left's slowest rays finished on the CPU (eval: eval/matleft-cpu-stragglers, off by default).
+//
+// After `after` resume rounds, when the rays still stopped number `max` or fewer, their pixels are read
+// back, each one's ray is cast to the end by the engine (exact.rs, WebAssembly, in `workers` workers of
+// their own: `exact_cast`), and the answer is written into the picture's targets in the form of a
+// stopped ray's kept march (its piece, its colour piece, t and normal; the walk done), so the next
+// resume round finishes it in one step of no work and draws it as any (the material left's distance
+// to the part, the colour, the depth: the GPU's own, never the CPU's). A ray the CPU finds leaving the
+// bar is written as nothing (w 0), as the GPU writes one.
+//
+//   globalThis.__marcam.exactCpuTail = true | { after: 2, max: 300, workers: 4, chunk: 6 }
+//
+// Left undone (the pure GPU's way goes on): the camera inside the stock (the near plane cuts it), a
+// worker that fails, more live rays than `max`.
+
+export const tailOpts = () => {
+  const o = globalThis.__marcam?.exactCpuTail;
+  return o ? { after: 2, max: 300, workers: 4, chunk: 6, ...(o === true ? {} : o) } : null;
+};
+
+/** The pixels of `rt`'s second target (the points) in `rects` ([x, y, w, h] each) whose w says stopped. */
+function livePixels(renderer, rt, rects) {
+  const gl = renderer.getContext();
+  const pv = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, renderer.properties.get(rt).__webglFramebuffer);
+  gl.readBuffer(gl.COLOR_ATTACHMENT1);
+  const out = [];
+  for (const [x, y, w, h] of rects) {
+    const px = new Float32Array(w * h * 4);
+    gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, px);
+    for (let k = 0; k < w * h; k++) if (px[4 * k + 3] > 2.75) out.push([x + (k % w), y + Math.floor(k / w)]);
+  }
+  gl.readBuffer(gl.COLOR_ATTACHMENT0);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv);
+  return out;
+}
+
+/** The rays of `pixels` as the shader works them out (exact.js, `ndc` to `d`), and each one's `tb`. */
+function raysOf(u, pixels) {
+  const vp = u.exViewport.value, F = u.exRayF.value, X = u.exRayX.value, Y = u.exRayY.value, C = u.exCam.value, M = u.exMid.value;
+  const ortho = u.exOrtho.value > 0.5;
+  const rays = new Array(6 * pixels.length), tb = new Array(pixels.length);
+  pixels.forEach(([px, py], i) => {
+    const nx = ((px + 0.5 - vp.x) / vp.z) * 2 - 1, ny = ((py + 0.5 - vp.y) / vp.w) * 2 - 1;
+    let o = [C.x, C.y, C.z];
+    let d = [F.x, F.y, F.z];
+    if (ortho) o = [C.x + nx * X.x + ny * Y.x, C.y + nx * X.y + ny * Y.y, C.z + nx * X.z + ny * Y.z];
+    else d = [F.x + nx * X.x + ny * Y.x, F.y + nx * X.y + ny * Y.y, F.z + nx * X.z + ny * Y.z];
+    const l = Math.hypot(...d);
+    d = d.map((v) => v / l);
+    tb[i] = (M.x - o[0]) * d[0] + (M.y - o[1]) * d[1] + (M.z - o[2]) * d[2];
+    for (let k = 0; k < 3; k++) (rays[6 * i + k] = o[k]), (rays[6 * i + 3 + k] = d[k]);
+  });
+  return { rays, tb };
+}
+
+const inside = (u, stock) => {
+  const C = u.exCam.value, { lo, hi } = stock, m = 1;
+  return C.x > lo[0] - m && C.x < hi[0] + m && C.y > lo[1] - m && C.y < hi[1] + m && C.z > lo[2] - m && C.z < hi[2] + m;
+};
+
+/** Writes `v` (4 floats) at pixel (x, y) of `tex`'s GL texture. */
+function put(gl, tex, x, y, v) {
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(v));
+}
+
+export class CpuTail {
+  constructor(ex, engineOn) {
+    this.ex = ex;
+    this.engineOn = engineOn;
+    this.key = `tail${Math.random().toString(36).slice(2)}`;
+    this.sent = new Set();
+    this.log = (globalThis.__marcam ||= {}).exactTailLog ||= [];
+  }
+
+  /** A worker's answer to `opts`, the scene sent to it first, once. */
+  async ask(w, opts) {
+    const { stock, tools, pieces } = this.ex.data;
+    const bytes = () => new Uint8Array(pieces.buffer.slice(pieces.byteOffset, pieces.byteOffset + pieces.byteLength));
+    const o = { key: this.key, ...opts };
+    if (!this.sent.has(w)) {
+      this.sent.add(w);
+      return (await this.engineOn(w, "exactCast", { ...o, stock, tools }, bytes())).result;
+    }
+    const { result } = await this.engineOn(w, "exactCast", o, new Uint8Array(0));
+    if (result.missing) return (await this.engineOn(w, "exactCast", { ...o, stock, tools }, bytes())).result;
+    return result;
+  }
+
+  /** The workers given the scene (and its grid made) while the GPU's rounds go on. */
+  warm(opts) {
+    if (this.warming) return this.warming;
+    const t0 = performance.now();
+    this.warming = Promise.all(Array.from({ length: opts.workers }, (_, i) => this.ask(`cast${i}`, { cut: 0, rays: [] }))).then(() => (this.warmMs = performance.now() - t0));
+    this.warming.catch(() => {});
+    return this.warming;
+  }
+
+  /** Whether to hand over now (rays stopped at the start of a round, their tiles `rects`): the pixels, or null. */
+  take(renderer, rt, rects, opts) {
+    if (inside(this.ex.uniforms, this.ex.data.stock)) return null;
+    const t0 = performance.now();
+    const pixels = livePixels(renderer, rt, rects);
+    this.readMs = performance.now() - t0;
+    this.lastLive = pixels.length;
+    return pixels.length && pixels.length <= opts.max ? pixels : null;
+  }
+
+  /** The pixels' rays cast on the workers, chunk by chunk as each is free; resolves with the entry for the log. */
+  async cast(pixels, cut, opts) {
+    const u = this.ex.uniforms;
+    const t0 = performance.now();
+    const { rays, tb } = raysOf(u, pixels);
+    await this.warm(opts);
+    const t1 = performance.now();
+    const hits = new Array(pixels.length);
+    let next = 0;
+    const per = [];
+    await Promise.all(
+      Array.from({ length: opts.workers }, async (_, i) => {
+        let ms = 0, n = 0;
+        for (;;) {
+          const from = next;
+          next += opts.chunk;
+          if (from >= pixels.length) break;
+          const to = Math.min(pixels.length, from + opts.chunk);
+          const r = await this.ask(`cast${i}`, { cut, rays: rays.slice(6 * from, 6 * to) });
+          if (r.error || !r.hits) throw new Error(r.error || "no answer");
+          ms += r.ms;
+          n += to - from;
+          for (let k = from; k < to; k++) hits[k] = Array.from(r.hits.slice(8 * (k - from), 8 * (k - from) + 8));
+        }
+        per.push([n, Math.round(ms)]);
+      }),
+    );
+    return { hits, tb, castMs: performance.now() - t1, prepMs: t1 - t0, per };
+  }
+
+  /** The answers written into `rt`'s targets as stopped rays' kept marches (see the header). */
+  write(renderer, rt, pixels, { hits, tb }) {
+    const gl = renderer.getContext();
+    const was = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    const tex = rt.texture.map((t) => renderer.properties.get(t).__webglTexture);
+    let miss = 0;
+    pixels.forEach(([x, y], i) => {
+      const h = hits[i];
+      if (!h[0]) {
+        // (out of the bar: nothing, as a ray the GPU found leaving it is written)
+        miss++;
+        put(gl, tex[0], x, y, [0, 0, 0, 1]);
+        put(gl, tex[1], x, y, [0, 0, 0, 0]);
+        put(gl, tex[2], x, y, [0, 0, 0, 0]);
+        return;
+      }
+      const piece = h[2], colour = h[3] >= 0 ? h[3] : piece;
+      put(gl, tex[0], x, y, [piece, 2, colour >= 0 ? 4 + colour : 0, 1]);
+      put(gl, tex[1], x, y, [-1, 0, 0, 3]);
+      put(gl, tex[2], x, y, [h[4], h[5], h[6], h[1] - tb[i]]);
+    });
+    gl.bindTexture(gl.TEXTURE_2D, was);
+    renderer.state.reset();
+    return miss;
+  }
+}
