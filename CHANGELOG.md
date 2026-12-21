@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Test fix: usereye's SolidCraft sections skip on GitHub where the SolidCraft module is not built (2026-12-21)
+
+- "a SolidCraft part and its parameters" and "a new project, then a SolidCraft part" need `web/pkg/marcam_sc.wasm`,
+  which only `scripts/build-step-wasm.sh` makes (the step job builds it; the browser shards run the build job's engine
+  and fetch nothing else). Without it every `.sc` import failed ("the SolidCraft module is not available (404)") and the
+  first section ended in the 5-minute "Part pane's parameters" timeout. Now, with `GITHUB_ACTIONS` set, both skip with a
+  note; anywhere else a missing module is a failure ("build it: scripts/build-step-wasm.sh"), so a gate on the PC never
+  passes without them. Test only.
+
 ### Test fix: the indexed test knows a probe feature has its own A angle (2026-12-21)
 
 - `every_3_axis_type_defaults_and_plans_on_a_rotary_setup` still expected a probe feature to have no `index_a` and to be

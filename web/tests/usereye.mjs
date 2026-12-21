@@ -424,6 +424,16 @@ const want = (heading) => {
   if (on) console.log(`--- section: ${heading}`);
   return on;
 };
+// (the SolidCraft sections need web/pkg/marcam_sc.wasm, which only scripts/build-step-wasm.sh makes: on GitHub, where
+// the browser shards run the build job's engine, they skip with a note (the step job runs them with the module);
+// anywhere else a missing module is a failure, so a gate on the PC never passes without them)
+const solidcraftSection = (heading) => {
+  if (!want(heading)) return false;
+  if (existsSync(join(root, "web", "pkg", "marcam_sc.wasm"))) return true;
+  if (process.env.GITHUB_ACTIONS) console.log("      (skipped on CI: the SolidCraft module is not built in this job: the step job runs it)");
+  else check(`${heading}: the SolidCraft module is there`, false, "web/pkg/marcam_sc.wasm is missing: build it: scripts/build-step-wasm.sh");
+  return false;
+};
 const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
 /** Why the sharp (exact) stock is not drawn here: "" where it is. Told by what draws: the app says it skipped it only
  *  once it has been asked for, and read before that it was waited for and judged where there is none. */
@@ -11759,7 +11769,7 @@ try {
   // dimensions closed; a value typed and one scrubbed build the part again and replan, the pocket
   // still picked (by its faces' names); a value SolidCraft cannot take said in red, the part as it
   // was; saved, the design beside the part and only the changed values kept; reopened, as saved
-  if (want("a SolidCraft part and its parameters")) {
+  if (solidcraftSection("a SolidCraft part and its parameters")) {
     const dl = mkdtempSync(join(tmpdir(), "marcam-sc-"));
     const fx = join(root, "tests", "fixtures", "solidcraft");
     // (beside, not in the downloads: saved, it keeps the name it was opened with)
@@ -11895,7 +11905,7 @@ try {
   // File > New project clicked as a person does (the engine loaded, no red error, an empty project);
   // then a SolidCraft design brought in each way: the file chooser (Import), a drop on the page, a
   // second one dropped over it (Replace model), and the Replace model menu
-  if (want("a new project, then a SolidCraft part")) {
+  if (solidcraftSection("a new project, then a SolidCraft part")) {
     const fx = join(root, "tests", "fixtures", "solidcraft");
     const scFile = join(fx, "bracket.sc");
     await S("Page.navigate", { url });
