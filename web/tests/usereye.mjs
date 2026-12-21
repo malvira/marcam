@@ -9969,6 +9969,32 @@ try {
     check("the part scaled while the setup is renamed: Ctrl+Z gives the part as it was, the new name kept", back.mesh === was.mesh && !/304\.80/.test(back.info) && back.name === "RACE6", JSON.stringify({ was, back }));
     await clean("the part scaled while the project is edited");
   }
+  // ---------------------------------------------------------------- the model replaced while the project is edited
+  // (Replace model asks the engine to find the picks again on the new part, and wrote the project it had read
+  // before asking: an edit made meanwhile was lost. The rename is made once the engine's call is seen waiting.)
+  if (want("edits made while the engine answers, the model replaced")) {
+    const bracket = readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl"));
+    await pocketEye(bracket);
+    const jobNow = () => read("(() => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); return { name: d.setups.find((x) => x.id === M.state.tree.setup)?.name || null, files: d.models.map((m) => m.file) }; })()");
+    const was = await jobNow();
+    await read("(() => { window.__marcam.callBusy.replaceModel = 8000; const M = window.__marcam; const T = M.state.tree; const t0 = Date.now(); const r = (window.__race = { seen: false, replaced: false, done: false }); const doc0 = T.doc; const tick = () => { const on = M.inFlight().some((p) => p.cmd === 'replaceModel'); if (on && !r.seen) { r.seen = true; M.callBusy.replaceModel = 0; M.tree.edit((doc) => { doc.setups.find((y) => y.id === T.setup).name = 'RACE7'; return 'Renamed.'; }); } else if (on && T.doc !== doc0) r.replaced = true; if (r.seen && !on) { r.done = true; return; } if (Date.now() - t0 < 90000) setTimeout(tick, 10); else r.done = true; }; tick(); return true; })()");
+    await read(`(() => { const b = Uint8Array.from(atob(${JSON.stringify(bracket.toString("base64"))}), (c) => c.charCodeAt(0)); window.__replaced = window.__marcam.project.replaceModel(new File([b], 'bracket_two.stl')); return true; })()`);
+    await waitFor(() => read("window.__race?.done === true"), "the held call answered", 120000 * SLACK);
+    await read("window.__replaced");
+    await sleep(1500);
+    await settled();
+    const race = await read("window.__race");
+    const now = await jobNow();
+    check("the model replaced while the setup is renamed: the rename was made with the engine's call waiting, the project replaced meanwhile (the check is valid)", race.seen && race.replaced, JSON.stringify({ was, race }));
+    check("the model replaced while the setup is renamed: the new part is in the project, and the new name kept", now.name === "RACE7" && now.files.some((f) => /bracket_two/.test(f)), JSON.stringify({ was, now }));
+    // Ctrl+Z: the model as it was, the rename kept
+    await key("z", 2);
+    await waitFor(async () => (await jobNow()).files.every((f) => !/bracket_two/.test(f)), "the model as it was", 60000 * SLACK).catch(() => {});
+    await sleep(1500);
+    const back = await jobNow();
+    check("the model replaced while the setup is renamed: Ctrl+Z gives the model as it was, the new name kept", back.name === "RACE7" && back.files.every((f) => !/bracket_two/.test(f)), JSON.stringify({ was, back }));
+    await clean("the model replaced while the project is edited");
+  }
   // ---------------------------------------------------------------- picks on roughing and waterlines
   // (the page offers picks on both: a roughing with one failed to plan, a waterline cut everything)
   // the bracket: a hole's wall picked for a waterline, the pocket's floor for a 3D roughing: planned,

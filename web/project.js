@@ -1760,59 +1760,73 @@ export function setupProject(ctx) {
       return showError(`${file.name}: ${e.message}`);
     }
     if (!part) return;
-    // (the project as it is now: an OpenSCAD part can take minutes, what was edited meanwhile stays)
-    let doc;
-    try {
-      doc = readJob();
-    } catch (e) {
-      return showError(e.message);
-    }
-    if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
-    const wanted = meshFileOf(doc);
-    // (the setup worked on's own part first)
-    const here = doc.setups.find((x) => x.id === hereId) ?? doc.setups[0];
-    const model = doc.models?.find((m) => m.kind === "mesh" && here?.part?.includes(m.id)) ?? doc.models?.find((m) => m.kind === "mesh" && m.file === wanted) ?? doc.models?.find((m) => m.kind === "mesh");
     const name = `${slug(file.name)}.${part.step ? "step" : "stl"}`;
     const bytes = partStl(part, file.name);
-    if (!model && here) {
-      // (Mar: "the replace model button doesn't work" on the knurled knob: its part is a
-      // revolved profile, not a mesh) the file becomes the setup's part: a mesh model in the
-      // profile's place, placed on the setup as an import is (its stock fitted round it); the
-      // operations that need the profile say so. Undo brings the profile back.
-      const before = JSON.stringify(doc, null, 2);
-      const taken = new Set(doc.models.map((x) => x.id));
-      let id = "part";
-      for (let k = 2; taken.has(id); k++) id = `part${k}`;
-      const kind = kindOf(here);
-      doc.models.push({ id, name: file.name, kind: "mesh", file: name, axis: "x", translate: [0, 0, 0] });
-      const was = here.part || [];
-      here.part = [id];
-      // (a profile no setup uses any more: gone with the edit)
-      const used = new Set(doc.setups.flatMap((x) => x.part || []));
-      doc.models = doc.models.filter((x) => used.has(x.id) || !was.includes(x.id));
+    // (the part as the engine is given it, in place of the page's, which is changed once the project is written)
+    const mesh = window.__marcam.meshesWith({ main: bytes });
+    // (the project as it is now: an OpenSCAD part can take minutes, what was edited meanwhile stays; and what is
+    // edited while the engine answers: it is asked again on the project as it is then)
+    let done;
+    try {
+      done = await whileProjectHolds(async (doc) => {
+        const wanted = meshFileOf(doc);
+        // (the setup worked on's own part first)
+        const here = doc.setups.find((x) => x.id === hereId) ?? doc.setups[0];
+        const model = doc.models?.find((m) => m.kind === "mesh" && here?.part?.includes(m.id)) ?? doc.models?.find((m) => m.kind === "mesh" && m.file === wanted) ?? doc.models?.find((m) => m.kind === "mesh");
+        if (!model && here) {
+          // (Mar: "the replace model button doesn't work" on the knurled knob: its part is a
+          // revolved profile, not a mesh) the file becomes the setup's part: a mesh model in the
+          // profile's place, placed on the setup as an import is (its stock fitted round it); the
+          // operations that need the profile say so. Undo brings the profile back.
+          const before = JSON.stringify(doc, null, 2);
+          const taken = new Set(doc.models.map((x) => x.id));
+          let id = "part";
+          for (let k = 2; taken.has(id); k++) id = `part${k}`;
+          const kind = kindOf(here);
+          doc.models.push({ id, name: file.name, kind: "mesh", file: name, axis: "x", translate: [0, 0, 0] });
+          const was = here.part || [];
+          here.part = [id];
+          // (a profile no setup uses any more: gone with the edit)
+          const used = new Set(doc.setups.flatMap((x) => x.part || []));
+          doc.models = doc.models.filter((x) => used.has(x.id) || !was.includes(x.id));
+          // (its machine as it is: the one chosen, when the setup names none; the engine is given the new part, which
+          // is put in place once the project is written)
+          const report = await applySetup(doc, here, { kind, axis: kind === "vise" ? "z" : "x", tailstock: here.holding?.tailstock, rotate: [0, 0, 0], machine: here.machine || engineMachine() || undefined, keep: true }, part.tris, mesh);
+          return { profile: { report, here, was, before }, mesh };
+        }
+        if (!model) return { none: true };
+        try {
+          // (a SolidCraft design: picks that kept their faces' names found by them first)
+          const names = part.sc?.built ? { face_names: part.sc.built.face_names, inferred: part.sc.built.inferred } : undefined;
+          const was = JSON.stringify(doc, null, 2);
+          return { result: (await engine("replaceModel", doc, { model: model.id, file: name, ...(names ? { names } : {}) }, bytes)).result, was, mesh };
+        } catch (e) {
+          throw Object.assign(e, { replaceFailed: true });
+        }
+      });
+    } catch (e) {
+      const mine = e.replaceFailed || e.raced;
+      if (mine) setStatus("Replace failed", "error");
+      return showError(mine ? `Replace model: ${e.message}` : e.message);
+    }
+    // (another project opened meanwhile: nothing to write)
+    if (!done) return setStatus("Replace failed: another project was opened meanwhile", "ready");
+    const doc = done.doc, got = done.got;
+    if (got.profile) {
+      const { report, here, was, before } = got.profile;
       setMesh(bytes, `${file.name} (${partSummary(part)})`, sourceOf(part, name, bytes));
-      // (its machine as it is: the one chosen, when the setup names none)
-      const report = await applySetup(doc, here, { kind, axis: kind === "vise" ? "z" : "x", tailstock: here.holding?.tailstock, rotate: [0, 0, 0], machine: here.machine || engineMachine() || undefined, keep: true }, part.tris);
-      await commitSetupChange(doc, report, { label: `Setup "${here.name || here.id}": its part is ${file.name}${was.length ? " (was its revolved profile)" : ""}.`, job: before });
+      await commitSetupChange(doc, report, { label: `Setup "${here.name || here.id}": its part is ${file.name}${was.length ? " (was its revolved profile)" : ""}.`, job: before }, false, true);
       setStatus(`Replaced the model with ${file.name}.`, "done");
       return { project: doc, operations: [] };
     }
-    if (!model) return showError("Replace model: the project has no setup (import a part instead)");
-    let result;
-    try {
-      // (a SolidCraft design: picks that kept their faces' names found by them first)
-      const names = part.sc?.built ? { face_names: part.sc.built.face_names, inferred: part.sc.built.inferred } : undefined;
-      ({ result } = await engine("replaceModel", doc, { model: model.id, file: name, ...(names ? { names } : {}) }, bytes));
-    } catch (e) {
-      setStatus("Replace failed", "error");
-      return showError(`Replace model: ${e.message}`);
-    }
+    if (got.none) return showError("Replace model: the project has no setup (import a part instead)");
+    const result = got.result;
     // undo: the project and the model as they were
-    keepUndo(`Replaced the model with ${file.name}.`, JSON.stringify(doc, null, 2));
+    keepUndo(`Replaced the model with ${file.name}.`, got.was);
     setMesh(bytes, `${file.name} (${partSummary(part)})`, sourceOf(part, name, bytes));
     const bad = result.operations.filter((o) => !o.ok);
     const found = result.operations.length - bad.length;
-    await commitSetupChange(result.project, null, null, true);
+    await commitSetupChange(doc, null, null, true, true);
     const msg = `Replaced the model with ${file.name}: ${found} operation(s) found their picks again${bad.length ? `; ${bad.length} not planned until picked again: ${bad.map((o) => `${o.op} (${o.error})`).join("; ")}` : ""}.`;
     if (bad.length) showError(msg);
     else setStatus(msg, "done");

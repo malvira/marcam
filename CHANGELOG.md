@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Replace model while the project is edited keeps the edit (2026-12-21)
+
+- Replace model asked the engine to find the operations' picks again on the new part, then wrote the project it had read before asking (the revolved-profile case too, which re-makes the setup). An edit made meanwhile (while a plan held the engine, or an undo) was written over: lost. Both paths now use `whileProjectHolds` (see the File in inches fix): asked again on the project as it is when the engine answers, the new part given to the engine and put in place only once the project is written (so a failed or refused replace leaves the old part live), nothing written if another project was opened. The operations' picks are followed on the new part before that check, as File in inches does. New usereye section "edits made while the engine answers, the model replaced": the setup's rename was lost on origin/main and is kept now, and Ctrl+Z gives the old model with the rename kept.
+
 ### Fix: File in inches while the project is edited keeps the edit (2026-12-21)
 
 - File in inches (the Part pane) re-made the setup by asking the engine for every operation's defaults, then wrote the whole project it had read before asking. While a plan held the engine the questions waited behind it, and an edit made meanwhile (a rename, an undo) was written over: lost. The engine is now asked about the part scaled, which is put in place only once the project is written, and the question is asked again on the project as it is when it answers (a new helper, `whileProjectHolds`, a few times; an undo that put the part's file back meanwhile counts too, and another project opened meanwhile gets nothing written). Ctrl+Z on "in inches" gives the part as it was with the edit made meanwhile kept. `applySetup` takes an optional `mesh` for the engine's calls (the page's part by default), and `meshesWith` builds the bundle of part files with the new one in place of the page's.
