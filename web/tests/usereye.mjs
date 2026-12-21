@@ -17371,6 +17371,168 @@ try {
     check("dropped operations: Ctrl+Z brings it back", /opMisfit/.test(n2), n2);
     await clean("dropped operations");
   }
+  // (Mar, 2026-12-21: "Only untouched defaults re-derive") a setup made again (File in inches, a Setup details edit) keeps
+  // what was typed, dragged and picked in its operations; the fields never changed follow the new size; File in inches also
+  // scales the typed coordinates and part lengths by 25.4
+  if (want("a tuned operation survives a re-made setup")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length >= 4"), "the plate", 60000 * SLACK);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    await sleep(2500);
+    // the operations: a raster tuned (picks, stepover, step down, feed, a typed range and floor), a stepped pocket as a pick
+    // on a step sets it (top -1.5, depth 3.25) with a typed rectangle, a drill with a typed depth, and an untouched raster
+    const tuned = await read(`(async () => {
+      const M = window.__marcam, T = M.state.tree;
+      const s0 = T.doc.setups.find((x) => x.id === T.setup);
+      const op0 = s0.operations.find((o) => o.type === 'raster3d' && o.stepover !== undefined && o.step_down !== undefined && o.feed !== undefined && o.x_range);
+      if (!op0) return JSON.stringify({ error: 'no raster operation', ops: s0.operations.map((o) => [o.id, o.type, Object.keys(o).join()]) });
+      const model = s0.part[0];
+      const faces = (await M.engine('faceRegions', T.doc, JSON.stringify({ model, setup: T.setup }), M.state.mesh)).result.regions;
+      const ids = faces.filter((r) => r.shape !== 'plane' || r.area > 1).slice(0, 2).map((r) => r.id);
+      if (!ids.length) return JSON.stringify({ error: 'no faces to pick', n: faces.length });
+      const def = async (type) => (await M.engine('opDefaults', T.doc, { type, setup: T.setup, machine: null }, M.state.mesh)).result;
+      const pocket = await def('pocket'), drill = await def('drill'), raster = await def('raster3d');
+      await M.tree.edit((doc) => {
+        const ops = doc.setups.find((x) => x.id === T.setup).operations;
+        const o = ops.find((x) => x.id === op0.id);
+        o.geometry = [{ kind: 'faces', model, ids }];
+        o.stepover = 0.123; o.step_down = 0.07; o.feed = 333; o.leave_z = 0.04; o.x_range = [41, 45]; o.floor = -0.5;
+        ops.push({ ...pocket, id: 'kpock', rect: [42, 16, 50, 24], top: -1.5, depth: 3.25, stepover: 0.41 });
+        ops.push({ ...drill, id: 'kdrill', depth: 6 });
+        ops.push({ ...raster, id: 'kfresh', enabled: false });
+        return 'tuned';
+      });
+      return JSON.stringify({ id: op0.id, fresh: Object.keys(raster) });
+    })()`).then(JSON.parse);
+    check("a tuned operation: operations with picks, typed values and an untouched one to work on", !tuned.error && !!tuned.id, JSON.stringify(tuned));
+    if (!tuned.id) throw new Error("no operation to tune");
+    await sleep(1500);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    const look = () => read(`(() => { const T = window.__marcam.state.tree; const d = JSON.parse(document.getElementById('job').value); const s = d.setups.find((x) => x.id === T.setup); const m = d.models.find((x) => s.part.includes(x.id) && x.kind === 'mesh'); const f = (id) => s.operations.find((x) => x.id === id) || null; const o = f(${JSON.stringify(tuned.id)}); return JSON.stringify({ r: o && { stepover: o.stepover, step_down: o.step_down, feed: o.feed, leave_z: o.leave_z, x_range: o.x_range, floor: o.floor, ids: (o.geometry || []).flatMap((g) => g.ids || []).length }, p: f('kpock'), d: f('kdrill'), u: f('kfresh'), stock: s.stock, t: m.translate }); })()`).then(JSON.parse);
+    const a0 = await look();
+    const typed = (a) => a.r && a.r.stepover === 0.123 && a.r.step_down === 0.07 && a.r.feed === 333 && a.r.leave_z === 0.04 && a.r.ids > 0;
+    check("a tuned operation: the typed values, the picks and the untouched operation are in the project", typed(a0) && a0.p?.top === -1.5 && a0.d?.depth === 6 && !!a0.u?.x_range, JSON.stringify(a0));
+    const inStock = (st, r, i) => r[i] >= st.min[i] - 1e-6 && r[i + 2] <= st.max[i] + 1e-6;
+    // a Setup details edit (the stock's margin)
+    await waitFor(() => where("#tree .tree-setup.active [data-act=setup]"), "the setup row", 60000 * SLACK);
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await waitFor(() => read("!!document.getElementById('setupOptions')"), "the setup's details", 30000);
+    const edited = await read(`(() => { const e = document.getElementById('sdMxl') || document.getElementById('sdMargin'); if (!e) return 'no margin field'; e.scrollIntoView({ block: 'center' }); e.value = String(+e.value + 3); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return e.id; })()`);
+    await sleep(2500);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    await sleep(1500);
+    const a1 = await look();
+    check("a Setup details edit (the stock's margin): the stock changed, the typed values and picks stay", /^sd/.test(edited) && JSON.stringify(a1.stock) !== JSON.stringify(a0.stock) && typed(a1), JSON.stringify({ edited, a0: a0.stock, a1: a1.stock, r: a1.r }));
+    check("a Setup details edit: the pocket's pick-set top and depth stay (a step: top -1.5, depth 3.25), its typed stepover too", a1.p?.top === -1.5 && a1.p?.depth === 3.25 && a1.p?.stepover === 0.41, JSON.stringify(a1.p));
+    check("a Setup details edit: a typed drill depth stays (6 mm, not a share of the block's height)", a1.d?.depth === 6, JSON.stringify(a1.d));
+    check("a Setup details edit: the untouched operation's ranges follow the new stock and lie in it", JSON.stringify(a1.u?.x_range) !== JSON.stringify(a0.u?.x_range) ? a1.u.x_range[0] >= a1.stock.min[0] - 1e-6 && a1.u.x_range[1] <= a1.stock.max[0] + 1e-6 : a1.u?.x_range?.[0] >= a1.stock.min[0] - 1e-6, JSON.stringify({ a0: a0.u?.x_range, a1: a1.u?.x_range, stock: a1.stock }));
+    // File in inches
+    await click("#tree .tree-setup.active [data-act=part]");
+    await waitFor(() => where("#ptInch"), "the Part pane", 30000);
+    await click("#ptInch");
+    await waitFor(async () => JSON.stringify((await look()).stock) !== JSON.stringify(a1.stock), "the stock made bigger", 120000 * SLACK).catch(() => {});
+    await sleep(2500);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    const a2 = await look();
+    const K = 25.4, near = (x, y, e = 0.01) => Math.abs(x - y) <= e;
+    const map = (v, i) => K * (v - a1.t[i]) + a2.t[i];
+    check("File in inches: the stepover, step down, feed, leave and the picks stay as typed", JSON.stringify(a2.stock) !== JSON.stringify(a1.stock) && typed(a2) && near(a2.p.stepover, 0.41, 1e-9), JSON.stringify({ r: a2.r, p: a2.p }));
+    const w0 = a1.p.rect[2] - a1.p.rect[0], h0 = a1.p.rect[3] - a1.p.rect[1];
+    check("File in inches: a typed pocket rectangle is scaled x25.4 on the part and lies on the stock", near(a2.p.rect[2] - a2.p.rect[0], K * w0, 0.02) && near(a2.p.rect[3] - a2.p.rect[1], K * h0, 0.02) && near(a2.p.rect[0], map(a1.p.rect[0], 0), 0.02) && near(a2.p.rect[1], map(a1.p.rect[1], 1), 0.02) && inStock(a2.stock, a2.p.rect, 0) && inStock(a2.stock, a2.p.rect, 1), JSON.stringify({ was: a1.p.rect, now: a2.p.rect, t0: a1.t, t1: a2.t, stock: a2.stock }));
+    check("File in inches: typed depths and levels scale (pocket depth, top; drill depth), the stepover not", near(a2.p.depth, K * 3.25, 0.01) && near(a2.p.top, map(-1.5, 2), 0.02) && near(a2.d.depth, K * 6, 0.01), JSON.stringify({ p: a2.p, d: a2.d, t0: a1.t, t1: a2.t }));
+    check("File in inches: a typed range and floor on the tuned operation scale with the part, on the part's stock", a2.r.x_range && near(a2.r.x_range[0], map(a1.r.x_range[0], 0), 0.02) && near(a2.r.x_range[1], map(a1.r.x_range[1], 0), 0.02) && near(a2.r.x_range[1] - a2.r.x_range[0], K * (a1.r.x_range[1] - a1.r.x_range[0]), 0.02) && near(a2.r.floor, map(a1.r.floor, 2), 0.02), JSON.stringify({ was: a1.r, now: a2.r }));
+    check("File in inches: an untouched default operation's ranges follow the new size and lie within the stock", !!a2.u?.x_range && JSON.stringify(a2.u.x_range) !== JSON.stringify(a1.u.x_range) && a2.u.x_range[0] >= a2.stock.min[0] - 1e-6 && a2.u.x_range[1] <= a2.stock.max[0] + 1e-6 && (!a2.u.y_range || (a2.u.y_range[0] >= a2.stock.min[1] - 1e-6 && a2.u.y_range[1] <= a2.stock.max[1] + 1e-6)), JSON.stringify({ was: a1.u?.x_range, now: a2.u?.x_range, y: a2.u?.y_range, stock: a2.stock }));
+    // Undo: the inches first, then the margin edit; the values as typed all the way back
+    const undo = async () => {
+      await read("(() => { document.activeElement?.blur(); return true; })()");
+      await key("z", 2);
+      await sleep(3000);
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    };
+    await undo();
+    const a3 = await look();
+    await undo();
+    const a4 = await look();
+    check("Ctrl+Z brings the inches back, then the margin: the stock as it was, the values still as typed", JSON.stringify(a3.stock) === JSON.stringify(a1.stock) && JSON.stringify(a4.stock) === JSON.stringify(a0.stock) && typed(a3) && typed(a4) && a4.p?.top === -1.5 && a4.d?.depth === 6, JSON.stringify({ a3: a3.stock, a4: a4.stock }));
+    await clean("a tuned operation survives a re-made setup");
+  }
+  // (Mar, 2026-12-21) a pocket picked on a real step keeps its picks through File in inches, its top and depth mapped to the
+  // scaled part (a pick's values are not "defaults" to re-derive, nor to scale blindly)
+  if (want("a picked pocket through File in inches")) {
+    const { addPocket, pickAt } = await pocketEye(stl(stepPart));
+    await addPocket();
+    const a = await pickAt("step_pocket_inches", [[-6, 4, -6.5], [6, 4, -7.5], [0, 5, -7], [-6, -4, -6.5]]);
+    check("a pocket over a step, clicked on its floor: picked whole", /Pocket 24\.00 x 20\.00, 8\.00 deep, rim over a step/.test(a.label), JSON.stringify({ label: a.label }));
+    const look = () => read(`(() => { const T = window.__marcam.state.tree; const d = JSON.parse(document.getElementById('job').value); const s = d.setups.find((x) => x.id === T.setup); const m = d.models.find((x) => s.part.includes(x.id) && x.kind === 'mesh'); const o = s.operations.find((x) => x.type === 'pocket'); return JSON.stringify({ picks: (o?.picks || []).length, top: o?.top, depth: o?.depth, t: m?.translate || [0, 0, 0], stock: s.stock }); })()`).then(JSON.parse);
+    await settled();
+    const b0 = await look();
+    check("the pick set its top and depth", b0.picks > 0 && Math.abs(b0.depth - 8) < 0.01, JSON.stringify(b0));
+    await click("#tree .tree-setup.active [data-act=part]");
+    await waitFor(() => where("#ptInch"), "the Part pane", 30000);
+    await click("#ptInch");
+    await waitFor(async () => JSON.stringify((await look()).stock) !== JSON.stringify(b0.stock), "the stock made bigger", 120000 * SLACK).catch(() => {});
+    await settled();
+    const b1 = await look();
+    const K = 25.4, want1 = K * (b0.top - b0.t[2]) + b1.t[2];
+    check("File in inches: the pocket keeps its picks, its depth is 8 x 25.4 and its top where the step is on the scaled part", b1.picks === b0.picks && Math.abs(b1.depth - 8 * K) < 0.2 && Math.abs(b1.top - want1) < 0.2, JSON.stringify({ b0, b1, want1 }));
+    await clean("a picked pocket through File in inches");
+  }
+  // (Mar, 2026-12-21) coordinates typed for a block mean nothing on a bar: the operation that fits both is put in error, Undo or typing
+  // them again clears it
+  if (want("a re-made setup: typed block coordinates across vise and rotary")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length >= 4"), "the plate", 60000 * SLACK);
+    await settled();
+    await read(`(async () => {
+      const M = window.__marcam, T = M.state.tree;
+      const eng = (await M.engine('opDefaults', T.doc, { type: 'engrave', setup: T.setup, machine: null }, M.state.mesh)).result;
+      await M.tree.edit((doc) => { doc.setups.find((x) => x.id === T.setup).operations.push({ ...eng, id: 'keng', text_at: [12, 7] }); return 'engrave typed'; });
+      return true;
+    })()`);
+    await settled();
+    const eng = () => read(`(() => { const d = JSON.parse(document.getElementById('job').value); const s = d.setups.find((x) => x.id === window.__marcam.state.tree.setup); const o = s.operations.find((x) => x.id === 'keng'); return JSON.stringify({ kind: s.kind || null, o: o ? { error: o.error || null, text_at: o.text_at } : null, n: s.operations.length }); })()`).then(JSON.parse);
+    const switchTo = async () => {
+      if (!(await where("#treeDetails [data-setkind=rotary]"))) {
+        await click("#tree .tree-setup.active [data-act=setup]");
+        await settled();
+      }
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    };
+    const e0 = await eng();
+    check("an engraving with typed block coordinates is in the vise setup", !!e0.o && !e0.o.error && e0.kind !== "rotary", JSON.stringify(e0));
+    await switchTo();
+    const e1 = await eng();
+    check("made a 4th-axis setup: the engraving is kept, put in error (its coordinates were typed for a block)", e1.kind === "rotary" && !!e1.o && /typed for the other kind of setup/.test(e1.o.error || ""), JSON.stringify(e1));
+    await read("(() => { document.activeElement?.blur(); return true; })()");
+    await key("z", 2);
+    await sleep(3000);
+    await settled();
+    const e2 = await eng();
+    check("Ctrl+Z: the vise setup again, the engraving without the error", e2.kind !== "rotary" && !!e2.o && !e2.o.error, JSON.stringify(e2));
+    // (Ctrl+Shift+Z: the change again, in error as it was)
+    await read("(() => { document.activeElement?.blur(); return true; })()");
+    await key("z", 10);
+    await sleep(3000);
+    await settled();
+    check("Ctrl+Shift+Z: the 4th-axis setup again, the engraving in error", /typed for the other kind/.test((await eng()).o?.error || ""), JSON.stringify(await eng()));
+    // (the engraving selected, as a click on its row does: the tree draws no rows while it shows a setup's details)
+    await read("(async () => { const T = window.__marcam.state.tree; T.selected = 'keng'; T.focus = null; await window.__marcam.tree.refresh?.(); return true; })()");
+    await waitFor(() => where("#opForm [name=text_at]"), "the engraving's form", 30000);
+    await typeInto("#opForm [name=text_at]", "3 4");
+    await settled();
+    const e3 = await eng();
+    check("typing its position again clears the error", !!e3.o && !e3.o.error && JSON.stringify(e3.o.text_at) === "[3,4]", JSON.stringify(e3));
+    await clean("a re-made setup: typed block coordinates across vise and rotary");
+  }
   // a part imported into a project with two setups: what the setup that is not shown loses is named too
   if (want("dropped operations are named in other setups")) {
     await S("Page.navigate", { url });

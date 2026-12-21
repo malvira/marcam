@@ -126,6 +126,7 @@ if [ "$1" = "--fast" ]; then
   step "meshes" node web/tests/meshes.test.mjs
   step "the part's shading" node web/tests/shading.test.mjs
   step "projects" node web/tests/project.test.mjs
+  step "a re-made setup keeps its operations' values" node web/tests/opkeep.test.mjs
   step "the person's tool libraries, to every command that reads the project's tools" node web/tests/libraries.test.mjs
   step "surface picking" node web/tests/surfacepick.test.mjs
   step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs

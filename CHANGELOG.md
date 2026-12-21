@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a re-made setup keeps its operations' typed values and picks (Mar, 2026-12-21)
+
+- File in inches, a Setup details edit (type, machine, tailstock, stock, origin, axis, rotate, model) and an imported part made every kept operation again from the engine's defaults, so a tuned stepover, step down, feeds, depth, rectangle, points and picks were silently reset (Undo brought them back). Now only untouched defaults re-derive: a field still at the default the engine gave for the old part, machine and setup follows the new size (the defaults of a machine edit are the new machine's); typed, dragged and picked values stay (a pocket picked on a step keeps its top and depth, a typed drill depth stays). A part that is another file keeps the pick's values and finds its faces again, as before.
+- File in inches also scales the typed coordinates by 25.4 (rectangle, points, paths, ranges, top, floor, text, a bar's radii), and the typed lengths that belong to the part: the depth of a pocket, drill, bore, thread mill, contour or probe feature, text height, diameters, minimum radius, picked regions. Cut amounts (a facing's, engraving's, deburr's or trace's depth) and the tool's and cut's values (stepover, step down, feeds, pitch, leave, wall height) stay as typed.
+- Coordinates typed for a block in a vise put the operation in error when the setup becomes a bar (and back); typing one of them again clears it. A range worked out again is no longer moved a second time with the part. Picks follow the part as before; an operation that does not fit the new setup is still removed and named.
+
 ### Test fix: GPU tests on Linux take turns, and share the GPUs with an llm-server (2026-12-21)
 
 - The one-GPU-test-at-a-time lock worked on Windows only; it now holds on Linux too. A GPU test there first checks that 1 GB of GPU memory is free, then waits (10 minutes at most) for the llm-server on the same GPUs to go idle. A frame budget broken while that server generated is measured again, twice at most, then said as `NOT MEASURED` (exit 87), not as a failure. The app is unchanged.

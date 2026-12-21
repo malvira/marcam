@@ -11,6 +11,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 import { decodePainted, isPainted, setupSurfacePick } from "./surfacepick.js";
 import { describeStock, ncName, programName, stockRadius } from "./project.js";
 import { parseField } from "./scad.js";
+import { BLOCK_COORDS, BLOCK_ERROR } from "./opkeep.js";
 import * as scMod from "./solidcraft.js";
 import { deletePreset, matchingPreset, presetsOf, savePreset, setDefault } from "./fixturepresets.js";
 import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, scadStatus, scStatus, stockPane } from "./stockpane.js";
@@ -1859,6 +1860,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       e.halfTyped = true;
       throw e;
     }
+    // (a re-made setup put it in error for coordinates typed for the other kind of setup: typing one again clears it)
+    if (out.error === BLOCK_ERROR && BLOCK_COORDS.some((k) => JSON.stringify(out[k]) !== JSON.stringify(op[k]))) delete out.error;
     return out;
   }
 

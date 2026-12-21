@@ -5,6 +5,7 @@
 // adding a setup, unsaved-changes tracking and warnings, and an undo for setup changes.
 
 import { setupDialog } from "./setupdialog.js";
+import { handled, mergeDefaults, scaleTyped, SCALED_FIELDS, typedBlockCoords, BLOCK_ERROR } from "./opkeep.js";
 import { applyDefault } from "./fixturepresets.js";
 import { revolveProfile } from "./meshes.js";
 import { encodeStl, isAsciiStl, parseAsciiStl } from "./stl.js";
@@ -1350,12 +1351,28 @@ export function setupProject(ctx) {
    * Apply a setup configuration from the dialog to setup `s`: kind, machine, holding, the
    * part placed again and the stock sized (when there is a mesh), the operations that do not
    * fit the kind removed and the rest given the engine's defaults for it again, starters added
-   * when none are left. Returns { removed, added, recomputed }. `mesh`: the part's bytes the engine is given
-   * (the one in the page by default; a change that puts a new one in place only once it is done gives it here).
+   * when none are left. Returns { removed, added, recomputed }.
+   *
+   * (Mar, 2026-12-21: "Only untouched defaults re-derive") A kept operation keeps every value it has
+   * but the ones still at the engine's old default (for the old part and setup), which take the new
+   * default; a part scaled (`opts.scale`) scales its typed positions and lengths too (opkeep.js).
+   * `opts`: oldDoc (the project before; default the editor's), newPart (another part: the picks' faces are not asked for), mesh (the part now; default the page's), scale.
    */
-  async function applySetup(doc, s, cfg, tris, mesh = state.mesh) {
+  async function applySetup(doc, s, cfg, tris, opts = {}) {
     const kind = cfg.kind;
     const was = kindOf(s);
+    const oldDoc = opts.oldDoc ?? (() => {
+      try {
+        const d = JSON.parse($("job").value);
+        if (d?.schema_version === "0.2" && d.setups?.some((x) => x.id === s.id)) return d;
+      } catch {}
+      return structuredClone(doc);
+    })();
+    const oldSetup = oldDoc.setups?.find((x) => x.id === s.id);
+    const oldMachine = oldSetup?.machine || machineArg();
+    const oldModel = oldDoc.models?.find((x) => oldSetup?.part?.includes(x.id) && x.kind === "mesh");
+    // (the page's part is still the old one while the new one is only given to the engine, see `mesh`)
+    const oldMesh = state.mesh;
     s.kind = kind;
     // the material first: the operations' defaults below are for it
     if ("material" in cfg) {
@@ -1454,11 +1471,55 @@ export function setupProject(ctx) {
     const left = new Set(keep.map((o) => o.id));
     for (const o of s.outputs) o.operations = o.operations.filter((id) => left.has(id));
     const next = [...s.operations];
+    const mesh = opts.mesh ?? state.mesh;
+    const newMachine = cfg.machine || machineArg();
+    // (the old part's frame and the new one's, for a scaled part's typed positions)
+    const t0 = oldModel?.translate || [0, 0, 0], t1 = model?.translate || [0, 0, 0];
+    // (the part another file, scaled or put somewhere else: the old pick's face ids do not read the same on it, so the old
+    // and the new defaults are both asked without them, and compare like for like)
+    const placed = (m) => JSON.stringify([m?.translate, m?.rotate, m?.axis, m?.scale]);
+    const noGeometry = !!opts.newPart || (opts.scale && opts.scale !== 1) || placed(oldModel) !== placed(model);
+    const kindChanged = (was === "vise") !== (kind === "vise");
+    // (the same type, tool, picks and pattern ask the same: once; a copy each, the operations change theirs)
+    const memo = new Map();
+    const ask = (which, d, machine, m, o, geometry) => {
+      const key = JSON.stringify([which, o.type, o.tool, geometry, o.type === "rotary_parallel" && o.pattern === "line"]);
+      if (!memo.has(key)) memo.set(key, engine("opDefaults", d, { type: o.type, setup: s.id, tool: o.tool, geometry, machine, ...(o.type === "rotary_parallel" && o.pattern === "line" ? { pattern: "line" } : {}) }, m).then((r) => r.result));
+      return memo.get(key).then((r) => structuredClone(r));
+    };
+    // (with the pick's faces, as the editor asks; a pick that does not read on the part: without. A new part (an
+    // import, another file or setup's part): the old pick's faces mean nothing on it, so without, for both)
+    const both = async (which, d, machine, m, o) => {
+      const g = noGeometry ? [] : o.geometry || [];
+      if (!g.length) return ask(which, d, machine, m, o, []);
+      try {
+        return await ask(which, d, machine, m, o, g);
+      } catch {
+        return ask(which, d, machine, m, o, []);
+      }
+    };
     for (const [i, op] of [...s.operations.entries()]) {
       try {
-        const { result } = await engine("opDefaults", doc, { type: op.type, setup: s.id, tool: op.tool, machine: engineMachine(), ...(op.type === "rotary_parallel" && op.pattern === "line" ? { pattern: "line" } : {}) }, mesh);
+        // (the old defaults for the operation as it was: its own tool and picks in the old project)
+        const oldOp = oldSetup?.operations?.find((x) => x.id === op.id) ?? op;
+        const [oldDef, result] = await Promise.all([
+          oldSetup ? both("old", oldDoc, oldMachine, oldMesh, oldOp).catch(() => null) : null,
+          both("new", doc, newMachine, mesh, op),
+        ]);
         const a = kind === "vise" ? 0 : op.index_a;
-        next[i] = { ...result, id: op.id, enabled: op.enabled, ...(op.name ? { name: op.name } : {}), ...(op.color ? { color: op.color } : {}), ...(a !== undefined && result.index_a !== undefined ? { index_a: a } : {}) };
+        // (Mar, 2026-12-21, "only untouched defaults re-derive": what the person typed, dragged or
+        // picked stays; what is still the old default follows the new size, see opkeep.js)
+        const { op: kept, taken } = mergeDefaults(op, oldDef, result);
+        let scaled = new Set();
+        if (opts.scale && opts.scale !== 1) scaled = scaleTyped(kept, taken, opts.scale, t0, t1, kind !== "vise");
+        // (a block's coordinates typed in a vise mean nothing on a bar, nor a bar's on a block)
+        if (kindChanged && !opts.scale && oldDef) {
+          const bad = typedBlockCoords(kept, taken);
+          if (bad.length) kept.error = BLOCK_ERROR;
+        }
+        next[i] = { ...kept, id: op.id, enabled: op.enabled, ...(op.name ? { name: op.name } : {}), ...(op.color ? { color: op.color } : {}), ...(a !== undefined && result.index_a !== undefined ? { index_a: a } : {}) };
+        // (follow.js moves typed coordinates with the part: not these, already where it is now)
+        handled.set(next[i], new Set([...taken, ...scaled, ...(opts.newPart ? SCALED_FIELDS : [])]));
         recomputed.push(op.id);
       } catch (e) {
         removed.push(`${op.id} (${op.type}: ${e.message})`);
@@ -1527,7 +1588,7 @@ export function setupProject(ctx) {
         setups: [{ id: "setup1", name: KINDS[cfg.kind], stock: { shape: "cylinder", radius: 1, length: 1 }, clearance: 3, part: ["part"], spindle_rpm: 12000, operations: [], outputs: [] }],
       };
       p.name = name;
-      report = await applySetup(doc, doc.setups[0], cfg, tris, mesh);
+      report = await applySetup(doc, doc.setups[0], cfg, tris, { mesh });
     } else {
       // the new part for every mesh model; the dialog's setup converted, the others re-placed
       for (const m of doc.models) if (m.kind === "mesh") Object.assign(m, { name: cfg.file.name, file: meshFile });
@@ -1537,10 +1598,10 @@ export function setupProject(ctx) {
       }
       if (!doc.name || doc.name === "untitled") doc.name = p.name = cfg.name && cfg.name !== "untitled" ? cfg.name : slug(cfg.file.name);
       const active = doc.setups.find((s) => s.id === state.tree?.setup) ?? doc.setups[0];
-      report = await applySetup(doc, active, { ...cfg, keep: true }, tris, mesh);
+      report = await applySetup(doc, active, { ...cfg, keep: true }, tris, { newPart: true, mesh });
       for (const s of doc.setups.filter((x) => x !== active)) {
         const carry = s.stock?.shape === "from_previous" ? { carry: { from: s.stock.from, turn: s.stock.turn, offset: s.stock.offset, rotate: s.stock.rotate } } : {};
-        const r = await applySetup(doc, s, { kind: kindOf(s), machine: s.machine, axis: kindOf(s) === "vise" ? "z" : "x", tailstock: s.holding?.tailstock, keep: true, ...carry }, tris, mesh);
+        const r = await applySetup(doc, s, { kind: kindOf(s), machine: s.machine, axis: kindOf(s) === "vise" ? "z" : "x", tailstock: s.holding?.tailstock, keep: true, ...carry }, tris, { newPart: true, mesh });
         if (r.warn && !report.warn) report.warn = `${s.name || s.id}: ${r.warn}`;
         // (what the other setups lost or were given, by their names)
         for (const k of ["removed", "added"]) report[k].push(...r[k].map((x) => `${s.name || s.id}: ${x}`));
@@ -1813,7 +1874,7 @@ export function setupProject(ctx) {
           doc.models = doc.models.filter((x) => used.has(x.id) || !was.includes(x.id));
           // (its machine as it is: the one chosen, when the setup names none; the engine is given the new part, which
           // is put in place once the project is written)
-          const report = await applySetup(doc, here, { kind, axis: kind === "vise" ? "z" : "x", tailstock: here.holding?.tailstock, rotate: [0, 0, 0], machine: here.machine || engineMachine() || undefined, keep: true }, part.tris, mesh);
+          const report = await applySetup(doc, here, { kind, axis: kind === "vise" ? "z" : "x", tailstock: here.holding?.tailstock, rotate: [0, 0, 0], machine: here.machine || engineMachine() || undefined, keep: true }, part.tris, { mesh, newPart: true });
           return { profile: { report, here, was, before }, mesh };
         }
         if (!model) return { none: true };
@@ -2007,7 +2068,7 @@ export function setupProject(ctx) {
     // (Mar: "it's all confused": a vise setup continuing, made a 4th-axis one, kept the bar
     // standing across the axis) made a 4th-axis setup: turned onto the axis, as when added so
     if (cfg.kind === "rotary" && (s.kind || "rotary") !== "rotary") turnOntoAxis(doc, cfg, doc.setups[doc.setups.findIndex((x) => x.id === s.id) - 1]);
-    const report = await applySetup(doc, doc.setups.find((x) => x.id === s.id), cfg, tris);
+    const report = await applySetup(doc, doc.setups.find((x) => x.id === s.id), cfg, tris, { newPart: cfg.model?.kind === "file" || cfg.model?.kind === "setup" });
     // (the walkthrough: "Rotary 4th axis" stayed the name of a setup made a vise) a name that
     // was only its type's follows the type
     const named = doc.setups.find((x) => x.id === s.id);
@@ -2192,7 +2253,7 @@ export function setupProject(ctx) {
         // (the picks are found among the features of the part as it was, and then the same faces of the scaled one: the part
         // as it was is given beside it, under another name)
         const follow = window.__marcam.meshesWith({ ...over, files: { ...over.files, [window.__marcam.BEFORE + m.file]: bytes } });
-        const report = await applySetup(doc, s, { kind: kindOf(s), axis: kindOf(s) === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m.axis ?? "x"))?.[0] ?? "z" : m.axis ?? "x", tailstock: s.holding?.tailstock, rotate: m.rotate, machine: s.machine }, tris, mesh);
+        const report = await applySetup(doc, s, { kind: kindOf(s), axis: kindOf(s) === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m.axis ?? "x"))?.[0] ?? "z" : m.axis ?? "x", tailstock: s.holding?.tailstock, rotate: m.rotate, machine: s.machine }, tris, { mesh, scale: k });
         // (its file put back by an undo meanwhile: asked about that one)
         return window.__marcam.meshFor(m.file) === bytes ? { report, file: m.file, out, mesh, follow, renamed: [m.file] } : RETRY;
       });

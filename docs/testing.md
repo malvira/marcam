@@ -1104,6 +1104,7 @@ dragged with Shift held: 0.01 mm steps, about a tenth of the travel. An X handle
 the stock's area again. Run `--light` and `--dark`: usereye's "facing handles". The snap rule
 (`web/dragsnap.js`) is unit-tested in `web/tests/dragsnap.test.mjs` (in the fast gate); the engine's
 area in `crates/marcam-core/tests/boundary_offset.rs` (`facing_x_and_y_ranges_set_the_faced_area`).
+The rule for a re-made setup's kept operations (`web/opkeep.js`: untouched defaults re-derive, typed and picked values stay, File in inches scales typed positions and feature lengths, never a cut amount) is unit-tested in `web/tests/opkeep.test.mjs` (in the fast gate) and driven by usereye's "a tuned operation survives a re-made setup" (a Setup details edit, File in inches, Ctrl+Z twice), "a picked pocket through File in inches" and "a re-made setup: typed block coordinates across vise and rotary".
 
 The tool list (Mar, 2026-12-18: remove and drag-reorder tools, T numbers following): the pure edits
 (`web/toolorder.js`: `reorderTools`, `removeTool`, `renumber`; operations' `tool` and `rest_tool`,
