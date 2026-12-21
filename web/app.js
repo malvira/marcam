@@ -470,8 +470,13 @@ function writeJob(job, opts = {}) {
 }
 /** (Mar: "Center on axis: operation "op4": model "part" has no faces to select") `doc` with its
  *  operations' picks found again where the part is, when an edit moved or turned it (a face's id
- *  says where it is): as the project in the editor was, against `doc`. `doc` itself otherwise. */
-async function picksFollow(doc) {
+ *  says where it is): as the project in the editor was, against `doc`. `doc` itself otherwise. `mesh`: the part as the
+ *  engine is given it (see meshesWith) when `doc` has a new one that is not in the page yet; `renamed`: the part files
+ *  that are new, which the project as it was is given as they were (file `f` is `BEFORE + f` in it, and in `mesh`: its
+ *  picks are found among the part's features as it was, and then the same faces on the new one). */
+const BEFORE = "__before__";
+window.__marcam.BEFORE = BEFORE;
+async function picksFollow(doc, mesh = state.mesh, renamed = null) {
   let was;
   try {
     was = JSON.parse($("job").value);
@@ -481,9 +486,10 @@ async function picksFollow(doc) {
   if (doc?.schema_version !== "0.2" || was?.schema_version !== "0.2" || !state.mesh) return doc;
   // (the setups by id, and a carried stock's source as the setup it names: the order of the setups, with the source kept, moves nothing)
   const placed = (d) => JSON.stringify([(d.models || []).map((m) => [m.id, m.file, m.axis, m.rotate, m.scale, m.turn, m.translate]), (d.setups || []).map((s) => [s.id, s.part, stockByName(d, s), s.stock?.offset, s.stock?.turn, s.kind, s.holding?.along]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))]);
-  if (placed(was) === placed(doc)) return doc;
+  if (placed(was) === placed(doc) && !renamed?.length) return doc;
   // (typed coordinates, no picks: moved and turned with the part in a vise, see follow.js)
   for (const s of doc.setups || []) if (was.setups?.some((x) => x.id === s.id)) carryTyped(was, doc, s);
+  for (const m of was.models || []) if (renamed?.includes(m.file)) m.file = BEFORE + m.file;
   const picked = (o) => o.picks?.length || o.geometry?.some((g) => g.kind === "faces");
   if (!doc.setups?.some((s) => s.operations?.some(picked))) return doc;
   // (full-17: Fit to part, then the page said done, idle, for as long as the picks were found
@@ -494,7 +500,7 @@ async function picksFollow(doc) {
   following++;
   setStatus("Updating the toolpaths...", "busy");
   try {
-    const { result } = await engineOn("main", "picksMoved", was, { after: doc }, state.mesh);
+    const { result } = await engineOn("main", "picksMoved", was, { after: doc }, mesh);
     return result.project;
   } catch (e) {
     console.warn(`picks after the part moved: ${e.message}`);
@@ -514,22 +520,25 @@ async function picksFollow(doc) {
  *  the file (as in its file, or by the part where it is now): kept in the project, for the
  *  drawing and the jaws before the file is read. Asked only when what places it changed. */
 const fileBoxes = new Map();
-async function fileStockBoxes(doc) {
+async function fileStockBoxes(doc, mesh = null) {
   if (doc?.schema_version !== "0.2") return doc;
   for (const s of doc.setups || []) {
     const st = s.stock;
     if (st?.shape !== "file" || !st.file || !state.extraMeshes.has(st.file)) continue;
     const ids = s.part || [];
     const key = JSON.stringify([s.id, st.file, st.place, st.turn, st.offset, s.kind, s.holding?.kind, ids, (doc.models || []).filter((m) => ids.includes(m.id)), state.meshesGen, state.mesh?.length || 0]);
-    let box = fileBoxes.get(key);
+    // (a part not in the page yet: not kept, the key does not tell it from the one that is)
+    let box = mesh ? null : fileBoxes.get(key);
     if (!box) {
       try {
-        const { result } = await engineOn("main", "carriedMesh", doc, { setup: s.id, bounds_only: true }, meshBundle());
+        const { result } = await engineOn("main", "carriedMesh", doc, { setup: s.id, bounds_only: true }, mesh ?? meshBundle());
         if (!result.bounds) continue;
         const r = (v) => Math.round(v * 1000) / 1000;
         box = { min: result.bounds[0].map(r), max: result.bounds[1].map(r) };
-        if (fileBoxes.size > 32) fileBoxes.clear();
-        fileBoxes.set(key, box);
+        if (!mesh) {
+          if (fileBoxes.size > 32) fileBoxes.clear();
+          fileBoxes.set(key, box);
+        }
       } catch (e) {
         console.warn(`the stock's box from ${st.file}: ${e.message}`);
         continue;
@@ -540,7 +549,7 @@ async function fileStockBoxes(doc) {
   }
   return doc;
 }
-window.__marcam.picksFollow = async (doc) => fileStockBoxes(await picksFollow(doc));
+window.__marcam.picksFollow = async (doc, mesh, renamed) => fileStockBoxes(await picksFollow(doc, mesh, renamed), mesh);
 
 /** Whether the current setup of `doc`, as planned, differs from the results' (its settings or
  *  any of its operations): what opState calls "pending". */
@@ -1202,13 +1211,16 @@ state.meshesGen = 0;
 let bundled = null;
 /** The project's part file and the setups' own, as one argument for the engine (each model
  *  takes its file from it: see the engine's mesh bundle). */
-function meshBundle() {
-  if (bundled?.gen === state.meshesGen && bundled.mesh === state.mesh) return bundled.bytes;
+function meshBundle(over) {
+  if (!over && bundled?.gen === state.meshesGen && bundled.mesh === state.mesh) return bundled.bytes;
   let main = "part.stl";
   try {
     main = meshFileOf(readJob()) || main;
   } catch {}
-  const files = [[main, state.mesh], ...[...state.extraMeshes].map(([n, e]) => [n, e.bytes])].filter(([, b]) => b);
+  // (`over`: part files put in place of the page's, see meshesWith)
+  const extras = new Map([...state.extraMeshes].map(([n, e]) => [n, e.bytes]));
+  for (const [n, b] of Object.entries(over?.files || {})) extras.set(n, b);
+  const files = [[main, over?.main ?? state.mesh], ...extras].filter(([, b]) => b);
   const enc = new TextEncoder();
   const parts = [enc.encode("MARCAM-MESHES\n")];
   for (const [n, b] of files) {
@@ -1222,9 +1234,18 @@ function meshBundle() {
     out.set(p, o);
     o += p.length;
   }
-  bundled = { gen: state.meshesGen, mesh: state.mesh, bytes: out };
+  if (!over) bundled = { gen: state.meshesGen, mesh: state.mesh, bytes: out };
   return out;
 }
+/** The part files as the engine is given them (the page's part alone, or with the setups' own, bundled) with some in
+ *  place of the page's: `over` = { main: the project's part, files: { name: a setup's own part } }. For a change that
+ *  makes a new part and puts it in place only once the project is written: what the engine is asked meanwhile is
+ *  about the new part, not the one in the page. */
+function meshesWith(over = {}) {
+  if (!state.extraMeshes.size && !Object.keys(over.files || {}).length) return over.main ?? state.mesh;
+  return meshBundle(over);
+}
+window.__marcam.meshesWith = meshesWith;
 /** The bytes of part file `file`: a setup's own, else the project's part. */
 window.__marcam.meshFor = (file) => (file && state.extraMeshes.get(file)?.bytes) || state.mesh;
 

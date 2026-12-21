@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: File in inches while the project is edited keeps the edit (2026-12-21)
+
+- File in inches (the Part pane) re-made the setup by asking the engine for every operation's defaults, then wrote the whole project it had read before asking. While a plan held the engine the questions waited behind it, and an edit made meanwhile (a rename, an undo) was written over: lost. The engine is now asked about the part scaled, which is put in place only once the project is written, and the question is asked again on the project as it is when it answers (a new helper, `whileProjectHolds`, a few times; an undo that put the part's file back meanwhile counts too, and another project opened meanwhile gets nothing written). Ctrl+Z on "in inches" gives the part as it was with the edit made meanwhile kept. `applySetup` takes an optional `mesh` for the engine's calls (the page's part by default), and `meshesWith` builds the bundle of part files with the new one in place of the page's.
+- The operations' picks are found again where the part is before that check, not after it, and on the scaled part: they were looked for on the part as it was (at the new place), so a pick in another setup sharing the part was kept as if nothing had changed, with its points at the old size. A uniform scale maps every face to one, so the pick now follows: the same faces on the scaled part, its points and sizes worked out from them again (a drill's points 25.4 times further out), no error. The File in inches of an operation in the setup itself resets its operations, as before (not changed here).
+- New usereye section "edits made while the engine answers, the part scaled" (the rename was lost on origin/main and is kept now) and, in "edits made while the engine answers", the pick in a second setup sharing the part (it stayed as it was; it says it is not on the scaled part).
+
 ### Fix: importing a part names what its other setups lose (2026-12-21)
 
 - Importing a part into a project with several setups re-makes each of them, but only a warning of the other setups was kept: the operations dropped from them (and any starters added there) went unannounced. The "Setup changed" notice now lists them too, each led by its setup's name. New usereye section "dropped operations are named in other setups".

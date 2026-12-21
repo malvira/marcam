@@ -9904,8 +9904,70 @@ try {
       check("a stock's type changed while its setup is renamed: the rename was made with the box's call waiting, the project replaced meanwhile (the check is valid)", race.seen && race.replaced && was === "from_previous", JSON.stringify({ was, race }));
       check("a stock's type changed while its setup is renamed: the stock is the block, the incoming stock's box, the new name kept", x.name === "RACE3" && x.stock?.shape === "box" && Array.isArray(x.stock.min) && x.stock.max[2] > x.stock.min[2], JSON.stringify({ name: x.name, stock: x.stock }));
     }
+    // ---- File in inches: the picks of both setups (the second shares the part's file) found again on the scaled part
+    {
+      const picked = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); return d.setups.slice(1).flatMap((s) => s.operations.filter((o) => (o.picks || []).length && o.points?.length > 1).map((o) => { const a = o.points[0], b = o.points[o.points.length - 1]; return { setup: s.id, op: o.id, picks: o.picks.length, error: o.error || null, points: o.points, span: Math.hypot(a[0] - b[0], a[1] - b[1], (a[2] || 0) - (b[2] || 0)) }; })); })()");
+      // (the second setup uses the first one's model itself, as a part shared by id is: its translate moves with it)
+      await read("(() => { window.__marcam.tree.edit((doc) => { const own = doc.setups[0].part[0]; doc.models = doc.models.filter((m) => m.id !== doc.setups[1].part[0]); doc.setups[1].part = [own]; return 'Shared part.'; }); return true; })()");
+      await settled();
+      await planned();
+      const was = await picked();
+      const both = new Set(was.map((x) => x.setup)).size;
+      const first = (await setups())[0].id;
+      await click(`#tree .tree-setup[data-setup="${first}"] [data-act=setup]`);
+      await settled();
+      await click(`#tree .tree-setup[data-setup="${first}"] [data-act=part]`);
+      await waitFor(() => where("#ptInch"), "the Part pane", 30000);
+      await click("#ptInch");
+      // (a uniform scale maps every face to one: the pick follows, its points the old ones 25.4 times further out)
+      const landed = (n) => n.length === 1 && n[0].picks === was[0].picks && !n[0].error && n[0].points.length === was[0].points.length && n[0].points.every((q, i) => q.every((v, k) => Math.abs(v - was[0].points[i][k] * 25.4) < 0.01));
+      await waitFor(async () => landed(await picked()), "the picks followed onto the scaled part", 240000 * SLACK).catch(() => {});
+      await sleep(1500);
+      const now = await picked();
+      check("File in inches with a pick in a second setup sharing the part: the second setup has a pick to follow (the check is valid)", both === 1 && was[0].picks > 1 && !was[0].error, JSON.stringify(was));
+      check("File in inches with a pick in a second setup sharing the part: the drill keeps its picks with no error, its points the old ones x25.4", landed(now), JSON.stringify({ was, now }));
+    }
     await S("Page.navigate", { url });
     await appUp();
+  }
+  // ---------------------------------------------------------------- the part scaled while the project is edited
+  // (File in inches re-makes the setup: the engine is asked for every operation's defaults, and the answer is
+  // written over the project as it was read before. An edit made while the engine answers, held here by the
+  // page's `callBusy` knob, was lost.) The rename is injected once the call is seen waiting, and the check says
+  // the project was replaced meanwhile (else the case proves nothing)
+  if (want("edits made while the engine answers, the part scaled")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000 * SLACK);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    await sleep(2500);
+    await waitFor(() => where("#tree .tree-setup.active [data-act=part]"), "the setup row", 60000 * SLACK);
+    await click("#tree .tree-setup.active [data-act=part]");
+    await waitFor(() => where("#ptInch"), "the Part pane", 30000);
+    const sizeOf = () => read("(() => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); return { name: d.setups.find((x) => x.id === M.state.tree.setup)?.name || null, ops: d.setups.reduce((n, x) => n + x.operations.length, 0), mesh: M.state.mesh?.length ?? 0, info: document.getElementById('meshInfo').textContent, error: document.getElementById('error').textContent }; })()");
+    const was = await sizeOf();
+    await read("(() => { window.__marcam.callBusy.opDefaults = 8000; const M = window.__marcam; const T = M.state.tree; const t0 = Date.now(); const r = (window.__race = { seen: false, replaced: false, done: false }); const doc0 = T.doc; const tick = () => { const on = M.inFlight().some((p) => p.cmd === 'opDefaults'); if (on && !r.seen) { r.seen = true; M.callBusy.opDefaults = 0; M.tree.edit((doc) => { doc.setups.find((y) => y.id === T.setup).name = 'RACE6'; return 'Renamed.'; }); } else if (on && T.doc !== doc0) r.replaced = true; if (r.seen && !on) { r.done = true; return; } if (Date.now() - t0 < 90000) setTimeout(tick, 10); else r.done = true; }; tick(); return true; })()");
+    await click("#ptInch");
+    await waitFor(() => read("window.__race?.done === true"), "the held call answered", 120000 * SLACK);
+    // (the engine asked again, as the project was edited meanwhile: behind the plan that edit set off)
+    await waitFor(async () => (await sizeOf()).info !== was.info, "the part scaled", 240000 * SLACK).catch(() => {});
+    await sleep(1500);
+    const race = await read("window.__race");
+    const now = await sizeOf();
+    check("the part scaled while the setup is renamed: the rename was made with the engine's call waiting, the project replaced meanwhile (the check is valid)", was.ops > 0 && race.seen && race.replaced, JSON.stringify({ was, race }));
+    check("the part scaled while the setup is renamed: the part is 25.4 times bigger, and the new name kept", now.name === "RACE6" && now.mesh > 0 && /304\.80 x 304\.80 x 101\.60/.test(now.info), JSON.stringify({ was, now }));
+    // (a part 25.4 times bigger is too much to simulate: the red bar says so, and nothing else)
+    check("the part scaled while the setup is renamed: the red bar says only that the plan is too big", now.error === "" || /too much to simulate/.test(now.error), now.error);
+    // Ctrl+Z on "in inches": the part as it was with the setup as renamed, not a scaled part on a setup that was not scaled
+    await key("z", 2);
+    await waitFor(async () => (await sizeOf()).mesh === was.mesh && !/304\.80/.test((await sizeOf()).info), "the part as it was", 120000 * SLACK).catch(() => {});
+    await sleep(2500);
+    const back = await sizeOf();
+    check("the part scaled while the setup is renamed: Ctrl+Z gives the part as it was, the new name kept", back.mesh === was.mesh && !/304\.80/.test(back.info) && back.name === "RACE6", JSON.stringify({ was, back }));
+    await clean("the part scaled while the project is edited");
   }
   // ---------------------------------------------------------------- picks on roughing and waterlines
   // (the page offers picks on both: a roughing with one failed to plan, a waterline cut everything)

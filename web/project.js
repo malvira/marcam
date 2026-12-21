@@ -1301,7 +1301,7 @@ export function setupProject(ctx) {
   };
 
   /** A setup's starter operations (roughing, then finishing), every field from the engine. */
-  async function addStarters(doc, s) {
+  async function addStarters(doc, s, mesh = state.mesh) {
     const outs = {};
     const added = [];
     // (a setup with no model, or none of the kind a type works from: not that type)
@@ -1317,7 +1317,7 @@ export function setupProject(ctx) {
       // (a rotary setup's finish: the engine says which, by the tool: a flat one Rotary parallel's
       // Spiral, any other its Line)
       const ask = type === "rotary_parallel" && kindOf(s) === "rotary" ? "starter_finish" : type;
-      const { result } = await engine("opDefaults", doc, { type: ask, setup: s.id, tool, machine: engineMachine() }, state.mesh);
+      const { result } = await engine("opDefaults", doc, { type: ask, setup: s.id, tool, machine: engineMachine() }, mesh);
       const op = { id: nextOpId(doc), ...result };
       if (a !== null) {
         op.index_a = a;
@@ -1350,9 +1350,10 @@ export function setupProject(ctx) {
    * Apply a setup configuration from the dialog to setup `s`: kind, machine, holding, the
    * part placed again and the stock sized (when there is a mesh), the operations that do not
    * fit the kind removed and the rest given the engine's defaults for it again, starters added
-   * when none are left. Returns { removed, added, recomputed }.
+   * when none are left. Returns { removed, added, recomputed }. `mesh`: the part's bytes the engine is given
+   * (the one in the page by default; a change that puts a new one in place only once it is done gives it here).
    */
-  async function applySetup(doc, s, cfg, tris) {
+  async function applySetup(doc, s, cfg, tris, mesh = state.mesh) {
     const kind = cfg.kind;
     const was = kindOf(s);
     s.kind = kind;
@@ -1455,7 +1456,7 @@ export function setupProject(ctx) {
     const next = [...s.operations];
     for (const [i, op] of [...s.operations.entries()]) {
       try {
-        const { result } = await engine("opDefaults", doc, { type: op.type, setup: s.id, tool: op.tool, machine: engineMachine(), ...(op.type === "rotary_parallel" && op.pattern === "line" ? { pattern: "line" } : {}) }, state.mesh);
+        const { result } = await engine("opDefaults", doc, { type: op.type, setup: s.id, tool: op.tool, machine: engineMachine(), ...(op.type === "rotary_parallel" && op.pattern === "line" ? { pattern: "line" } : {}) }, mesh);
         const a = kind === "vise" ? 0 : op.index_a;
         next[i] = { ...result, id: op.id, enabled: op.enabled, ...(op.name ? { name: op.name } : {}), ...(op.color ? { color: op.color } : {}), ...(a !== undefined && result.index_a !== undefined ? { index_a: a } : {}) };
         recomputed.push(op.id);
@@ -1468,7 +1469,7 @@ export function setupProject(ctx) {
     const ids = new Set(s.operations.map((o) => o.id));
     for (const o of s.outputs) o.operations = o.operations.filter((id) => ids.has(id));
     s.outputs = s.outputs.filter((o) => o.operations.length);
-    const added = s.operations.length || !settings.starters ? [] : await addStarters(doc, s);
+    const added = s.operations.length || !settings.starters ? [] : await addStarters(doc, s, mesh);
     return { removed, added, recomputed, ...(warn ? { warn } : {}) };
   }
 
@@ -1546,10 +1547,49 @@ export function setupProject(ctx) {
     return true;
   }
 
-  /** Write a changed project and regenerate; say what the change removed or added. */
-  async function commitSetupChange(doc, report, undoOf, planNow = false) {
+  const RETRY = Symbol("ask the engine again");
+  // (the project as a person made it: its text, whatever its layout)
+  const projectSig = () => {
+    try {
+      return JSON.stringify(JSON.parse($("job").value));
+    } catch {
+      return $("job").value;
+    }
+  };
+  /**
+   * A change to the project that asks the engine (opDefaults and the like) before it writes. `build(doc)` is given
+   * the project as it is now, a copy to change, and returns what it made (`RETRY`: ask again; null: nothing to
+   * do); the caller writes it only if the project is still what it was when it began. An edit made meanwhile (a
+   * rename, an undo, a plan ending and replacing the project: while a plan holds the engine the questions
+   * wait behind it) is then in the project, not in what `build` changed, and writing that over it lost the
+   * edit: `build` is run again on the project as it is then, a few times. Another project opened meanwhile
+   * (the tree's `gen`: `state.epoch` moves when an edit drops a plan too) gives null. The operations' picks
+   * are found again where the part is (`picksFollow`, another wait for the engine) before the check, not after.
+   * Returns { doc, got, before } (`before`: the project's text as `doc` was read, for Undo).
+   */
+  async function whileProjectHolds(build) {
+    for (let n = 0; n < 3; n++) {
+      const gen = state.tree?.gen, was = projectSig(), before = $("job").value;
+      let doc = readJob();
+      if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
+      const got = await build(doc);
+      if (gen !== state.tree?.gen) return null;
+      if (got === RETRY) continue;
+      // (a replaced model's project is the engine's answer, not `doc`)
+      const made = got?.result?.project ?? doc;
+      // (on the part the project has now, which is not in the page yet: `got.mesh`)
+      const followed = got ? ((await window.__marcam.picksFollow?.(made, got.follow ?? got.mesh, got.renamed)) ?? made) : made;
+      if (gen !== state.tree?.gen) return null;
+      if (projectSig() === was) return { doc: followed, got, before };
+    }
+    throw Object.assign(new Error("the project was changed while the engine answered; nothing was done, try again"), { raced: true });
+  }
+
+  /** Write a changed project and regenerate; say what the change removed or added. `followed`: its picks were found
+   *  again already (`whileProjectHolds` does it before it checks the project is the one it began with). */
+  async function commitSetupChange(doc, report, undoOf, planNow = false, followed = false) {
     // (the part moved or turned: its operations' picks where it is now)
-    doc = (await window.__marcam.picksFollow?.(doc)) ?? doc;
+    if (!followed) doc = (await window.__marcam.picksFollow?.(doc)) ?? doc;
     writeJob(doc);
     if (undoOf) keepUndo(undoOf.label, undoOf.job);
     const s0 = doc.setups.find((s) => s.id === state.tree?.setup) ?? doc.setups[0];
@@ -2086,33 +2126,48 @@ export function setupProject(ctx) {
    * back.
    */
   async function scalePart(id, k) {
-    let doc;
+    let done;
     try {
-      doc = readJob();
+      // (what the engine is asked is about the part scaled, which is put in place only once the project is
+      // written: an undo or another edit meanwhile finds the part as it was, and the question is asked again)
+      done = await whileProjectHolds(async (doc) => {
+        const s = doc.setups.find((x) => x.id === id);
+        const m = s && doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
+        const bytes = m && window.__marcam.meshFor(m.file);
+        if (!bytes) return null;
+        const tris = parseStl(bytes).tris.map((v) => v * k);
+        const out = encodeStl(tris, `marcam: ${m.file} x${k}`);
+        m.translate = (m.translate || [0, 0, 0]).map((v) => r3(v * k));
+        // (what the new size could not keep is named, as any re-made setup does)
+        // (the page's part, or the setup's own, in place of which the engine is given the scaled one)
+        const over = state.extraMeshes.has(m.file) ? { files: { [m.file]: out } } : { main: out };
+        const mesh = window.__marcam.meshesWith(over);
+        // (the picks are found among the features of the part as it was, and then the same faces of the scaled one: the part
+        // as it was is given beside it, under another name)
+        const follow = window.__marcam.meshesWith({ ...over, files: { ...over.files, [window.__marcam.BEFORE + m.file]: bytes } });
+        const report = await applySetup(doc, s, { kind: kindOf(s), axis: kindOf(s) === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m.axis ?? "x"))?.[0] ?? "z" : m.axis ?? "x", tailstock: s.holding?.tailstock, rotate: m.rotate, machine: s.machine }, tris, mesh);
+        // (its file put back by an undo meanwhile: asked about that one)
+        return window.__marcam.meshFor(m.file) === bytes ? { report, file: m.file, out, mesh, follow, renamed: [m.file] } : RETRY;
+      });
     } catch (e) {
-      return showError(e.message);
+      setStatus("The part was not scaled", "error");
+      return showError(`Scale the part: ${e.message}`);
     }
-    if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
-    const s = doc.setups.find((x) => x.id === id);
-    const m = s && doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
-    const bytes = m && window.__marcam.meshFor(m.file);
-    if (!bytes) return;
-    const before = $("job").value;
-    const tris = parseStl(bytes).tris.map((v) => v * k);
-    const out = encodeStl(tris, `marcam: ${m.file} x${k}`);
+    // (another project opened meanwhile: nothing to write)
+    if (!done) return setStatus("The part was not scaled: another project was opened meanwhile", "ready");
+    if (!done.got) return setStatus("The part was not scaled: it or its setup is gone", "error");
+    const { report, file, out } = done.got;
+    const s = done.doc.setups.find((x) => x.id === id);
     // (the part's file changes with the edit: the snapshot before keeps the old one, for Undo)
     checkpoint();
     // (the part's file: the project's own, or a setup's own)
-    if (state.extraMeshes.has(m.file)) {
-      state.extraMeshes.set(m.file, { ...state.extraMeshes.get(m.file), bytes: out });
+    if (state.extraMeshes.has(file)) {
+      state.extraMeshes.set(file, { ...state.extraMeshes.get(file), bytes: out });
       state.meshesGen++;
     } else {
       ctx.setMesh(out, state.meshName, state.meshSource);
     }
-    m.translate = (m.translate || [0, 0, 0]).map((v) => r3(v * k));
-    // (what the new size could not keep is named, as any re-made setup does)
-    const report = await applySetup(doc, s, { kind: kindOf(s), axis: kindOf(s) === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m.axis ?? "x"))?.[0] ?? "z" : m.axis ?? "x", tailstock: s.holding?.tailstock, rotate: m.rotate, machine: s.machine }, tris);
-    await commitSetupChange(doc, report, { label: `Setup "${s.name || s.id}": its part ${k > 1 ? "in inches (x25.4)" : `scaled x${+k.toFixed(4)}`}.`, job: before });
+    await commitSetupChange(done.doc, report, { label: `Setup "${s.name || s.id}": its part ${k > 1 ? "in inches (x25.4)" : `scaled x${+k.toFixed(4)}`}.`, job: done.before }, false, true);
   }
 
   // ------------------------------------------------------------ OpenSCAD parts (scad.js)
