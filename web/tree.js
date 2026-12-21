@@ -3488,9 +3488,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const old = opById(t.selected);
     if (!old || old.tool === tool) return;
     const doc = structuredClone(t.doc);
+    const gen = t.gen, sid = t.setup;
     const ask = (n) => engine("opDefaults", doc, { type: cur.type, setup: t.setup, tool: n, geometry: cur.geometry || [], machine: machineArg?.() ?? null }, state.mesh).then((r) => r.result);
     try {
       const [was, now] = await Promise.all([ask(old.tool), ask(tool)]);
+      // (the project replaced, another operation selected, or this one's tool changed meanwhile: the answer is about an
+      // operation that is not the one shown; nothing is made pending for it)
+      if (gen !== t.gen || t.setup !== sid || t.selected !== old.id || opById(old.id)?.tool !== old.tool) return;
       const next = { ...cur, tool };
       const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       for (const [k, v] of Object.entries(now)) if (k !== "tool" && k in cur && same(cur[k], was[k])) next[k] = v;
@@ -3499,6 +3503,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       renderEditor();
       await applyForm();
     } catch (e) {
+      if (gen !== t.gen) return;
       showError(`Tool T${tool}: ${e.message}`);
     }
   }

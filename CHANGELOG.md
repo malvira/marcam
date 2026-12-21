@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a tool changed in an operation's form is not made pending for another one (2026-12-21)
+
+- Choosing another tool in an applied operation's form asks the engine for the new tool's defaults and then made the change pending for the operation that was selected when it asked. Another operation selected, or the project replaced, while the engine answered made it pending for one that is not shown. It is now dropped then. No effect was found on the project (the next Apply of the operation shown cleared it), so this has no usereye check of its own.
+
 ### Fix: Import and Change setup refuse to write over an edit made while the engine answers (2026-12-21)
 
 - Importing a part and changing a setup's type (Setup pane) ask the engine about each operation and then write the project they read before asking, so an edit made meanwhile was lost. They now check the project is still the one they began with and, if not, say "changed while the engine answered; nothing was done, try again" and write nothing. They do not ask again, as File in inches and Replace model do: both make dialog choices (a confirmation, a form) that would have to be asked again. An import gives the engine the new part and puts it in place only once the check has passed, so a refused import leaves the part, the history and the project's name as they were (an undo made meanwhile is not overwritten); the operations' picks are followed on the new part before the check. A refused Change setup drops the file it was given for the setup's part. Not covered: Add setup, whose starters are off by default and which has nothing to ask the engine about without them; Change setup is the same guard, but its form cannot be driven without the Setup pane's dialog, so it has no test of its own. New usereye section "edits made while the engine answers, the part imported" (the rename was lost on origin/main).
