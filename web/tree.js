@@ -139,6 +139,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // (retype, written on Apply), else the project's
   const opById = (id) =>
     t.draft && t.draft.op.id === id ? t.draft.op : t.retype && t.retype.op.id === id ? t.retype.op : setup()?.operations.find((o) => o.id === id);
+  // (operation `id` of setup `sid` as the project has it now, though another setup may be selected
+  // by now, and the project brought back from the engine since an object was read from it)
+  const opIn = (sid, id) =>
+    t.draft && t.draft.op.id === id ? t.draft.op : t.retype && t.retype.op.id === id ? t.retype.op : t.doc?.setups.find((x) => x.id === sid)?.operations.find((o) => o.id === id);
   const typeOf = (kind) => t.types.find((x) => x.kind === kind);
   /** A project tool as it is: inline, or looked up in its library (built-in or the
    *  person's): { number, kind, diameter, name }. */
@@ -534,6 +538,26 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     }
     const m = doc.models.find((y) => x.part?.includes(y.id) && y.kind === "mesh");
     return m ? { t: m.translate || [0, 0, 0], rest: JSON.stringify([m.id, m.rotate ?? null, m.scale ?? null, m.turn ?? null]) } : null;
+  }
+  // (what an engine answer about setup `sid`'s part depends on: where the part is and how it is placed,
+  // the stock; null once the setup, or a part of its own, is gone)
+  function partKey(doc, sid) {
+    const x = doc?.setups.find((y) => y.id === sid);
+    const f = x && placeFp(doc, sid);
+    return f && x ? JSON.stringify([f, x.stock ?? null]) : null;
+  }
+  // (`ask(copy)`: engine calls about setup `sid`'s part, made on a copy of the project as it is now,
+  // not on `t.doc` itself: a call held back behind a plan is posted again when an edit drops the plan,
+  // and would be given the project as it is then, with that edit in it. The answer holds only for the
+  // part as it was asked about: when it was moved, turned or scaled meanwhile, asked again, a few times)
+  async function whilePartHolds(sid, ask) {
+    for (let n = 0; n < 3; n++) {
+      const k0 = partKey(t.doc, sid), gen = t.gen;
+      const got = await ask(structuredClone(t.doc));
+      // (another project, opened meanwhile, is for the caller to see: its `t.gen` check)
+      if (t.gen !== gen || partKey(t.doc, sid) === k0) return got;
+    }
+    throw Object.assign(new Error("the part was changed while the engine answered; nothing was done, try again"), { raced: true });
   }
   // (how far the placement moved since `fp0`, as an array; false if it was changed in any other way
   // than moved, so that what was asked of the engine about it no longer holds; null if it is gone)
@@ -1340,27 +1364,48 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** Remove pick `i` (or every pick) of the selected operation: the rest picked again (their
    *  fields follow); none left, the operation is as before picking. */
   async function removeUse(i) {
-    const op = opById(t.selected);
-    if (!op?.picks?.length) return;
-    const keep = i == null ? [] : op.picks.filter((_, k) => k !== i);
-    const before = JSON.stringify(t.doc, null, 2);
-    const ty = typeOf(op.type);
+    const op0 = opById(t.selected);
+    if (!op0?.picks?.length) return;
+    const ty = typeOf(op0.type);
     const mode = pickModeOf(ty);
-    const s = setup();
-    const model = partModel(s);
-    if (keep.length && !mode?.faces) {
-      try {
-        const { result: found } = await engine("resolvePicks", t.doc, { setup: s.id, model, index_a: op.index_a ?? 0, signatures: keep }, state.mesh);
-        const ids = found.picks.filter((p) => p.id).map((p) => p.id);
-        const { result } = await engine("applyPicks", t.doc, { type: op.type, ids, setup: s.id, model, tool: op.tool, index_a: op.index_a ?? 0, op }, state.mesh);
-        Object.assign(op, result.params);
-        if (op.type === "pocket" && result.params.paths) delete op.rect;
-      } catch (e) {
-        return showError(`Remove: ${e.message}`);
-      }
-    } else if (mode?.faces) {
-      // faces: the ones the rest cover
-      const { result: found } = await engine("resolvePicks", t.doc, { setup: s.id, model, index_a: op.index_a ?? 0, signatures: keep }, state.mesh);
+    const s0 = setup();
+    const sid = s0.id;
+    const id = op0.id;
+    const gen = t.gen;
+    const model = partModel(s0);
+    // (the engine's answers took a while, a plan ahead of them held it, and the plan's end brought the
+    // project back from the engine, a new `t.doc`: the operation is read again from it, after the last
+    // answer, and the removal made there, in one go, never on the one of a project that was dropped.
+    // Asked again, the picks to keep are those the operation has then: a move found them again)
+    let got;
+    try {
+      got = await whilePartHolds(sid, async (doc) => {
+        const cur = opIn(sid, id);
+        if (!cur?.picks?.length) throw new Error("the operation was changed while the engine answered; nothing was removed, try again");
+        const picks = JSON.stringify(cur.picks);
+        const keep = i == null ? [] : cur.picks.filter((_, k) => k !== i);
+        if (keep.length && !mode?.faces) {
+          const { result: f } = await engine("resolvePicks", doc, { setup: sid, model, index_a: cur.index_a ?? 0, signatures: keep }, state.mesh);
+          const ids = f.picks.filter((p) => p.id).map((p) => p.id);
+          return { picks, keep, params: (await engine("applyPicks", doc, { type: cur.type, ids, setup: sid, model, tool: cur.tool, index_a: cur.index_a ?? 0, op: structuredClone(cur) }, state.mesh)).result.params };
+        }
+        // faces: the ones the rest cover
+        if (mode?.faces) return { picks, keep, found: (await engine("resolvePicks", doc, { setup: sid, model, index_a: cur.index_a ?? 0, signatures: keep }, state.mesh)).result };
+        return { picks, keep };
+      });
+    } catch (e) {
+      return showError(`Remove: ${e.message}`);
+    }
+    // (another project opened meanwhile: its operations are not this one)
+    if (t.gen !== gen) return;
+    const { keep, params, found } = got;
+    const op = opIn(sid, id);
+    if (!op || op.type !== op0.type || JSON.stringify(op.picks) !== got.picks) return showError("Remove: the operation was changed while the engine answered; nothing was removed, try again");
+    const before = JSON.stringify(t.doc, null, 2);
+    if (params) {
+      Object.assign(op, params);
+      if (op.type === "pocket" && params.paths) delete op.rect;
+    } else if (found) {
       const ids = [...new Set(found.picks.flatMap((p) => (p.lit ? [p.lit] : p.faces || []))), ...(op.geometry || []).flatMap((g) => (g.kind === "faces" ? g.ids.filter(isPainted) : []))];
       op.geometry = (op.geometry || []).filter((g) => g.kind !== "faces");
       if (ids.length) op.geometry.push({ kind: "faces", model, ids });

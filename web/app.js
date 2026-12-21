@@ -52,6 +52,10 @@ const STREAM = !new URLSearchParams(location.search).has("testNoStream");
 // (a test's knob, ?testPlanBusyMs=N: each plan holds its worker N ms longer, as a long plan
 // does, so a test can edit the project meanwhile; timing only)
 const TEST_PLAN_BUSY = Math.max(0, +new URLSearchParams(location.search).get("testPlanBusyMs") || 0);
+// (a test's knob, ?testCallBusyMs=cmd:N,cmd:N, or `window.__marcam.callBusy.cmd = N` as the test goes:
+// each such call holds its worker N ms before it runs, so a test can edit the project while that one
+// call is waiting for its answer; timing only)
+const TEST_CALL_BUSY = Object.assign(Object.create(null), Object.fromEntries((new URLSearchParams(location.search).get("testCallBusyMs") || "").split(",").filter(Boolean).map((x) => x.split(":")).map(([c, n]) => [c, +n || 0])));
 let nextId = 1;
 const pending = new Map();
 /** A worker: started at load, and the simulating one again after a cancel (which ends it,
@@ -152,7 +156,7 @@ const IDLE_MS = 15000;
  *  in step for the next edit's plan. */
 const STEP_IDLE_MS = 10 * 60000;
 function endWhenIdle(which, w) {
-  if (!/^pool\d+$|^edit$|^rest$/.test(which)) return;
+  if (!/^pool\d+$|^edit$|^rest$|^held$/.test(which)) return;
   clearTimeout(w.idleTimer);
   w.idleTimer = setTimeout(() => {
     if (workers[which] !== w || [...pending.values()].some((p) => p.worker === which)) return;
@@ -365,6 +369,8 @@ const mainBusy = () => [...pending.values()].some((p) => p.worker === "main" && 
  *  shading.js. */
 const PART_CREASE_DEG = 30;
 function engine(cmd, ...args) {
+  // (a test's held call, see TEST_CALL_BUSY: on a worker of its own, which the project's edits and plans do not wait behind)
+  if (TEST_CALL_BUSY[cmd] > 0 && !SIM_WORKER.has(cmd)) return engineOn("held", cmd, ...args);
   return engineOn(SIM_WORKER.has(cmd) ? "sim" : EDIT_CMDS.has(cmd) && mainBusy() ? "edit" : "main", cmd, ...args);
 }
 
@@ -411,7 +417,7 @@ function engineOn(which, cmd, ...args) {
   if (step) workers[which].stepped = true;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, cmd, args, worker: which, t0: performance.now(), step });
-    workers[which].postMessage({ id, cmd, args, ...(step ? { box: step.box } : {}), ...(TEST_PLAN_BUSY && cmd === "planAndPost" ? { busyMs: TEST_PLAN_BUSY } : {}) });
+    workers[which].postMessage({ id, cmd, args, ...(step ? { box: step.box } : {}), ...(TEST_PLAN_BUSY && cmd === "planAndPost" ? { busyMs: TEST_PLAN_BUSY } : which === "held" && TEST_CALL_BUSY[cmd] > 0 ? { busyMs: TEST_CALL_BUSY[cmd] } : {}) });
   });
 }
 
@@ -428,7 +434,7 @@ const state = {
 };
 /** The engine calls not answered yet: command, worker and seconds waited (for diagnostics). */
 const inFlight = () => [...pending.values()].map((p) => ({ cmd: p.cmd, worker: p.worker, s: Math.round((performance.now() - p.t0) / 100) / 10, ...(p.phase ? { phase: p.phase, phaseS: Math.round((performance.now() - p.phaseT) / 100) / 10 } : {}) }));
-window.__marcam = { state, engine, calls, cancelEngine, simRing, inFlight, restPage };
+window.__marcam = { state, engine, calls, cancelEngine, simRing, inFlight, restPage, callBusy: TEST_CALL_BUSY };
 
 function setStatus(text, mode = "") {
   $("status").textContent = text;

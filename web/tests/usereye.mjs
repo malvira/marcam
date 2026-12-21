@@ -9738,6 +9738,94 @@ try {
       }
     }
   }
+  // ---------------------------------------------------------------- edits made while the engine answers
+  // (the project is brought back from the engine after every edit, and while a plan holds the engine, a
+  // question about the part waits behind it: an edit made meanwhile, and the project's replacement by the
+  // edit's own check, both happen before the answer. Whatever was read from the project before the question
+  // was asked is then of a project that was dropped, and what is written to it is lost.) A slow call
+  // is made by the page's `callBusy` knob (the worker holds the call a few seconds before it runs); the edit
+  // is injected as the call is seen waiting, the way a handle in the 3D view makes one (`tree.edit`), and
+  // the check says the project was replaced meanwhile (else the case proves nothing)
+  if (want("edits made while the engine answers")) {
+    const bracket = readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl"));
+    const { addOp, seenAt, move, planned, still } = await pocketEye(bracket);
+    const flat = "Spiral O Metal 3\\.175 x 12";
+    const mv = [3, 6, -4];
+        const press = async (p) => {
+      await move([p[0] - 1, p[1]]);
+      await move(p);
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+    };
+    const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].length");
+    const job = () => read("JSON.parse(document.getElementById('job').value)");
+    // the selected operation as the project has it (what is written to the editor)
+    const opNow = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); const T = window.__marcam.state.tree; const x = d.setups.find((y) => y.id === T.setup); const o = x?.operations.find((y) => y.id === T.selected); return o ? { id: o.id, type: o.type, name: o.name || null, points: o.points || null, picks: (o.picks || []).length, error: o.error || null } : null; })()");
+    // the next call `cmd` is held `ms` ms by its worker
+    const hold = (cmd, ms = 8000) => read(`(() => { window.__marcam.callBusy[${JSON.stringify(cmd)}] = ${ms}; return true; })()`);
+    // the edit `editJs` (the body of a function of `doc`, answering the Undo label) made once the call
+    // `cmd` is seen waiting; the knob let go then (a call made again is not held); said: whether it was
+    // seen, and whether the project was replaced by its own check while the call still waited
+    const inject = (cmd, editJs) => read(`(() => { const M = window.__marcam; const T = M.state.tree; const t0 = Date.now(); const r = (window.__race = { seen: false, replaced: false, done: false, log: [] }); const lg = (x) => r.log.push([Date.now() - t0, x, M.inFlight().map((p) => p.cmd + ':' + p.worker + ':' + p.s).join(' ')]); const doc0 = T.doc; const tick = () => { const on = M.inFlight().some((p) => p.cmd === ${JSON.stringify(cmd)}); if (on && !r.seen) { r.seen = true; lg('seen'); M.callBusy[${JSON.stringify(cmd)}] = 0; M.tree.edit((doc) => { ${editJs} }); } else if (on && T.doc !== doc0 && !r.replaced) { r.replaced = true; lg('replaced'); } if (r.seen && !on) { r.done = true; lg('done'); return; } if (Date.now() - t0 < 90000) setTimeout(tick, 10); else r.done = true; }; tick(); return true; })()`);
+    const answered = async () => {
+      await waitFor(() => read("window.__race?.done === true"), "the held call answered", 120000 * SLACK);
+      await settled();
+      await planned();
+      return read("window.__race");
+    };
+    const renameJs = (to) => `const T = window.__marcam.state.tree; const x = doc.setups.find((y) => y.id === T.setup); const o = x.operations.find((y) => y.id === T.selected); o.name = ${JSON.stringify(to)}; return 'Renamed.';`;
+    const clickOn = async (pts) => {
+      await still();
+      let p = null;
+      for (const q of pts) if (!p) p = await seenAt(q);
+      if (!p) return false;
+      const n = await chips();
+      await press(p);
+      const came = await waitFor(async () => (await chips()) !== n, "the pick in the list", 30000).then(() => true, () => false);
+      await planned();
+      return came;
+    };
+    // the bracket's holes, 5 mm: from the part's middle and top
+    const hole = [];
+    for (const [x, y] of [[10, -12], [22, -12], [10, 12], [22, 12]]) for (const z of [-0.6, -1.2, -2]) for (let k = 0; k < 16; k++) hole.push([x + 2.48 * Math.cos((k * Math.PI) / 8), y + 2.48 * Math.sin((k * Math.PI) / 8), z]);
+    const one = [];
+    for (const z of [-0.6, -1.2, -2]) for (let k = 0; k < 16; k++) one.push([10 + 2.48 * Math.cos((k * Math.PI) / 8), -12 + 2.48 * Math.sin((k * Math.PI) / 8), z]);
+    const drill = async () => {
+      await addOp("Drilling / pecking (3-axis)", flat, "hole");
+      return clickOn(hole);
+    };
+    await drill();
+    await click("#pickSimilar");
+    await sleep(600);
+    await planned();
+    const n4 = await chips();
+    const before = await opNow();
+    check("edits while the engine answers: the drilling, its holes picked (all alike)", n4 >= 2 && before?.type === "drill" && before.picks === n4 && before.points?.length === n4, JSON.stringify({ n4, before }));
+    // ---- a pick removed from the Geometry list, the operation renamed meanwhile
+    {
+      await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await settled();
+      // (the operation selected again: its Geometry list is there while the picking waits for its features, held here)
+      await hold("pickables", 7000);
+      await click("#tree .tree-op .tree-label", "RACE5|Drilling");
+      await waitFor(() => read("document.querySelectorAll('#geometryList [data-ungeom]').length > 0"), "the Geometry list", 60000);
+      await waitFor(() => read("!window.__marcam.inFlight().some((p) => p.cmd === 'resolvePicks')"), "no overlay call waiting", 60000);
+      await read("(() => { window.__marcam.callBusy.pickables = 0; return true; })()");
+      const b = await opNow();
+      await hold("resolvePicks", 3000);
+      const at = await read("(() => { const b = document.querySelector('#geometryList [data-ungeom=\"0\"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+      await press(at);
+      await inject("resolvePicks", renameJs("RACE1"));
+      const race = await answered();
+      const a = await opNow();
+      check("a pick removed while the operation is renamed: the rename was made with the removal's call waiting, the project replaced meanwhile (the check is valid)", race.seen && race.replaced, JSON.stringify(race));
+      check("a pick removed while the operation is renamed: removed, and the new name kept", a?.picks === b.picks - 1 && a.points?.length === b.points.length - 1 && a.name === "RACE1", JSON.stringify({ b, a }));
+    }
+    await S("Page.navigate", { url });
+    await appUp();
+  }
   // ---------------------------------------------------------------- picks on roughing and waterlines
   // (the page offers picks on both: a roughing with one failed to plan, a waterline cut everything)
   // the bracket: a hole's wall picked for a waterline, the pocket's floor for a 3D roughing: planned,

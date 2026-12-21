@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Fix: removing a pick while the project is brought back from the engine is not lost (2026-12-21)
+
+- Removing a pick (the × in the Geometry list, or Clear all) asked the engine which picks are left and what they fill in,
+  and then changed the operation it had read before asking. While a plan held the engine, an edit made meanwhile
+  (a rename, a move) brought the project back from the engine as a new copy, and the removal went to the one dropped: the pick
+  stayed. The operation is now read again from the project after the last answer (by its setup and id), the engine is given
+  a copy of the project and asked again if the part was moved, turned or scaled meanwhile (the picks to keep read again
+  as they are then), a project whose operation changed meanwhile is said so, nothing done, and another project opened
+  meanwhile is left alone (`t.gen`). The helpers (`whilePartHolds`, `opIn`) are used by the fixes that follow, each of
+  which does the same for its own action.
+- A test knob, `window.__marcam.callBusy.<command> = ms` (or `?testCallBusyMs=cmd:ms`), holds that command on a worker of
+  its own before it runs; usereye "edits made while the engine answers" uses it to make an edit while a call waits.
+  It failed on origin/main (the pick stayed) and passes.
+
 ### Removed: Rotary finishing (mesh), the whole operation; Rotary parallel is its Line and its Spiral (2026-12-20)
 
 - Mar ("remove it; it duplicates Rotary parallel's spiral", then "remove the whole Rotary finish operation"):
