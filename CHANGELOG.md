@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: an operation copied to another setup while the project is brought back is not lost (2026-12-21)
+
+- Ctrl+dragging an operation onto another setup put the copy into the setup read before the engine looked for its picks
+  there; with the project brought back meanwhile the copy was lost (and its "not on this setup's part" flag). The engine is
+  asked first, of a copy of the project, and the copy is made from the project and the operation as they are after the
+  answer. usereye "an operation copied to another setup while it is renamed" failed on origin/main (the copy had the
+  old name) and passes.
+
 ### Fix: Bore instead while the project is brought back from the engine is not lost (2026-12-21)
 
 - "Bore instead" replaced the operation in the setup read before the engine answered; with the project brought back

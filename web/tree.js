@@ -3130,12 +3130,43 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  when not found), a new id, "<name> copy", everything else the same; selected, its form
    *  open, paused as a new operation is; one edit. */
   async function duplicateOp(id, into) {
-    const s = setup();
-    const op = s?.operations.find((o) => o.id === id);
-    if (!op) return;
+    const s0 = setup();
+    const sid = s0?.id;
+    const op0 = s0?.operations.find((o) => o.id === id);
+    if (!op0) return;
     if (t.picking) endPicking(false);
+    if (into && !t.doc.setups.some((x) => x.id === into)) return;
+    // (its picks on another setup's part, as a new model's are found again: asked first, of a copy of
+    // the project, and the copy made after the answer, from the project as it is then; the engine's
+    // answer took a while, a plan ahead of it held it, and the plan's end brought the project back
+    // from the engine, a new `t.doc`, and an operation put into the old one was lost with it)
+    let lost = null;
+    let copyError = null;
+    const gen = t.gen;
+    if (into && into !== sid && op0.picks?.length) {
+      try {
+        // (asked again, the picks are those the operation has then: a move found them again)
+        const got = await whilePartHolds(into, async (doc) => {
+          const cur = opIn(sid, id);
+          const dest = doc.setups.find((x) => x.id === into);
+          if (!cur || !dest) throw new Error("the operation or the setup was changed while the engine answered");
+          return { picks: JSON.stringify(cur.picks), found: (await engine("resolvePicks", doc, { setup: into, model: partModel(dest), index_a: cur.index_a ?? 0, signatures: structuredClone(cur.picks) }, state.mesh)).result };
+        });
+        // (another project opened meanwhile: its operations are not this one)
+        if (t.gen !== gen) return;
+        lost = got.found.picks.filter((p) => p.error).map((p) => p.label || "a pick");
+        // (the picks it was asked about must be the ones it is copying)
+        if (JSON.stringify(opIn(sid, id)?.picks) !== got.picks) return showError("Duplicate: the operation was changed while the engine answered; nothing was copied, try again");
+      } catch (e) {
+        if (e.raced) return showError(`Duplicate: ${e.message}`);
+        copyError = `its picks could not be looked for here: ${e.message}`;
+      }
+    }
+    if (t.gen !== gen) return;
+    const s = t.doc?.setups.find((x) => x.id === sid);
+    const op = s?.operations.find((o) => o.id === id);
     const dest = into ? t.doc.setups.find((x) => x.id === into) : s;
-    if (!dest) return;
+    if (!op || !dest) return;
     const copy = structuredClone(op);
     copy.id = newOpId(dest);
     copy.name = `${op.name || typeOf(op.type)?.title || op.type} copy`;
@@ -3150,16 +3181,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const file = dest.outputs[dest.outputs.length - 1];
       if (file) file.operations.push(copy.id);
       else dest.outputs.push({ name: programName(t.doc, [copy], opTitle), title: copy.name, operations: [copy.id] });
-      // its picks on that setup's part (as a new model's are found again)
-      if (copy.picks?.length) {
-        try {
-          const { result } = await engine("resolvePicks", t.doc, { setup: dest.id, model: partModel(dest), index_a: copy.index_a ?? 0, signatures: copy.picks }, state.mesh);
-          const lost = result.picks.filter((p) => p.error).map((p) => p.label || "a pick");
-          if (lost.length) copy.error = `not on this setup's part: ${lost.join(", ")}`;
-        } catch (e) {
-          copy.error = `its picks could not be looked for here: ${e.message}`;
-        }
-      }
+      if (lost?.length) copy.error = `not on this setup's part: ${lost.join(", ")}`;
+      else if (copyError) copy.error = copyError;
       switchSetup(dest.id);
     }
     t.draft = null;

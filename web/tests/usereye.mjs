@@ -9851,6 +9851,33 @@ try {
       check("a drilling made a bore while the operation is renamed: the rename was made with the bore's call waiting, the project replaced meanwhile (the check is valid)", came && race.seen && race.replaced, JSON.stringify({ came, race }));
       check("a drilling made a bore while the operation is renamed: it is a bore, of the holes picked, with the new name", a?.type === "bore" && a.id === b.id && a.name === "RACE2" && a.points?.length === 1, JSON.stringify({ b, a }));
     }
+    // ---- the operation copied to another setup (Ctrl+drag), renamed meanwhile
+    const setups = async () => (await job()).setups.map((x) => ({ id: x.id, name: x.name || null, ops: x.operations.map((o) => ({ id: o.id, name: o.name || null, picks: (o.picks || []).length, error: o.error || null })), stock: x.stock?.shape }));
+    const pickSel = (id, v) => read(`(() => { const s = document.getElementById('${id}'); s.value = [...s.options].find((o) => o.value === '${v}')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+    {
+      const s0 = (await setups())[0];
+      const src = s0.ops.find((o) => o.picks > 0 && /^RACE1$/.test(o.name || ""));
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await settled();
+      await pickSel("treeAddKind", "vise");
+      await pickSel("treeAddFrom", "carry");
+      await click("#treeAddSetup");
+      await settled();
+      await waitFor(async () => (await setups()).length === 2, "the second setup", 60000);
+      const two = await setups();
+      await click(`#tree .tree-setup[data-setup="${two[0].id}"] [data-act=setup]`);
+      await settled();
+      await click(`#tree .tree-op[data-op="${src.id}"] .tree-label`);
+      await settled();
+      await hold("resolvePicks");
+      await read(`(() => { const from = document.querySelector('#tree .tree-op[data-op="${src.id}"]'); const dt = new DataTransfer(); from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); const to = document.querySelector('#tree .tree-setup[data-setup="${two[1].id}"] .tree-setuphead .tree-label'); to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, ctrlKey: true })); return true; })()`);
+      await inject("resolvePicks", renameJs("RACE4"));
+      const race = await answered();
+      const now = await setups();
+      const copy = now[1].ops.find((o) => / copy$/.test(o.name || ""));
+      check("an operation copied to another setup while it is renamed: the rename was made with the copy's call waiting, the project replaced meanwhile (the check is valid)", !!src && race.seen && race.replaced, JSON.stringify({ src, race }));
+      check("an operation copied to another setup while it is renamed: the copy is in the other setup, made from the operation as renamed, the rename kept", !!copy && copy.name === "RACE4 copy" && now[0].ops.find((o) => o.id === src.id)?.name === "RACE4", JSON.stringify(now));
+    }
     await S("Page.navigate", { url });
     await appUp();
   }
