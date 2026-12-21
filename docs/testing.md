@@ -451,6 +451,11 @@ A skip is a failure there. A commit is promoted to `:8001` only with it passed
 ([release.md](release.md#promoting-to-port-8001)). Each result is a line of `gpu-part.jsonl` beside the main clone, with its
 commit, the GPU and its driver. Run it one test at a time, as any browser test on the PC.
 
+On Linux (chug, NVIDIA through Vulkan) Chrome blocklists the GPU and headless WebGL fails, so `glFlags()` in
+`web/tests/gpu_guard.mjs` adds `--ignore-gpu-blocklist --use-angle=vulkan --enable-features=Vulkan` there: WebGL and
+WebGPU both run on the GPU (`MARCAM_E2E_SOFTWARE_GL` still forces SwiftShader). The container's graphics libraries must
+match the kernel driver's version, or Vulkan finds only llvmpipe.
+
 Sweep it at every merge and every couple of hours:
 
 ```bash
