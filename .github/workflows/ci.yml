@@ -240,6 +240,7 @@ jobs:
         shell: bash
         env:
           MARCAM_E2E_SOFTWARE_GL: "1"
+          MARCAM_PERF_SLACK: "16"
         run: |
           set -o pipefail
           sh scripts/check-step.sh 2>&1 | tee check-step.log

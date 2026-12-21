@@ -14,4 +14,8 @@ cargo test -p marcam-step
 sh scripts/build-wasm.sh
 sh scripts/build-step-wasm.sh
 node web/tests/step.mjs
+# the SolidCraft parts, with the module just built (the browser shards of CI skip these: they run the build job's
+# engine, without it; anywhere else a missing module fails them)
+node web/tests/solidcraft.test.mjs
+node web/tests/usereye.mjs --only solidcraft
 echo "STEP CHECKS PASSED"

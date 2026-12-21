@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Test fix: the STEP job runs the SolidCraft browser tests too (2026-12-21)
+
+- `scripts/check-step.sh` now runs `solidcraft.test.mjs` (with the module just built) and usereye's SolidCraft sections
+  (`--only solidcraft`; they need no OpenSCAD), so the path the browser shards skip is still covered in CI. The step job
+  sets `MARCAM_PERF_SLACK` as the check jobs do.
+
 ### Test fix: usereye's SolidCraft sections skip on GitHub where the SolidCraft module is not built (2026-12-21)
 
 - "a SolidCraft part and its parameters" and "a new project, then a SolidCraft part" need `web/pkg/marcam_sc.wasm`,
