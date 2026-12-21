@@ -6,6 +6,10 @@
 
 - A flag (`exactCpuTail`) hands the few rays the GPU is still resuming after a turn to the engine in WebAssembly workers and writes their answers back for the GPU to draw. Off, the picture and its timing are as before. Measured on the op test impeller on chug: see docs/gpu.md.
 
+### Test fix: GPU tests on Linux take turns, and share the GPUs with an llm-server (2026-12-21)
+
+- The one-GPU-test-at-a-time lock worked on Windows only; it now holds on Linux too. A GPU test there first checks that 1 GB of GPU memory is free, then waits (10 minutes at most) for the llm-server on the same GPUs to go idle. A frame budget broken while that server generated is measured again, twice at most, then said as `NOT MEASURED` (exit 87), not as a failure. The app is unchanged.
+
 ### Fix: importing a part names what its other setups lose (2026-12-21)
 
 - Importing a part into a project with several setups re-makes each of them, but only a warning of the other setups was kept: the operations dropped from them (and any starters added there) went unannounced. The "Setup changed" notice now lists them too, each led by its setup's name. New usereye section "dropped operations are named in other setups".

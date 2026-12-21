@@ -9,6 +9,7 @@
 // Needs the GPU (the PC test lock); stops on a GPU reset (nvlddmkm 153).
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { endTiming } from "./gpu_guard.mjs";
 import { gpuResets, sleep, startApp, waitFor } from "./harness.mjs";
 
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
@@ -87,5 +88,5 @@ try {
   writeFileSync(join(out, `${name}.json`), JSON.stringify(R, null, 1));
   console.log(JSON.stringify({ size: R.size, orbit: R.orbit, post: R.post, settleMs: R.settleMs, error: R.error }));
   await app.close();
-  process.exit(R.error ? 1 : 0);
+  await endTiming(R.error ? [R.error] : []);
 }

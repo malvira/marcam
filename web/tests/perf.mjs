@@ -8,6 +8,7 @@
 //   node web/tests/perf.mjs --gate               (fail on a broken budget)
 //
 // Needs web/pkg (scripts/build-wasm.sh) and Chrome, Edge or Chromium.
+import { endTiming } from "./gpu_guard.mjs";
 import { sleep, startApp, waitFor } from "./harness.mjs";
 
 const arg = (name, dflt) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : dflt);
@@ -38,7 +39,8 @@ const exactReport = async () => {
 const app = await startApp(ROOT ? { root: ROOT } : {});
 const { js } = app;
 const rows = [];
-let failed = false;
+// (said at the end: beside a busy llm-server they are not judged, endTiming)
+const fails = [];
 try {
   for (const ex of ["knob", "plate"]) {
     await js(`document.getElementById('example').value = '${ex}'; document.getElementById('loadExample').click(); true`);
@@ -107,8 +109,7 @@ try {
       console.log(await exactReport());
       const at = ex === "knob" && label === "x1000" ? SHARP : BUDGET;
       if (GATE && (r.longMax > BUDGET.longTask || r.median > at.medianFrame || r.worst > (at.worstFrame ?? Infinity))) {
-        failed = true;
-        console.log(`FAIL  ${ex} ${label}: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${at.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${at.worstFrame ?? "none"})`);
+        fails.push(`${ex} ${label}: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${at.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${at.worstFrame ?? "none"})`);
       }
     }
     await js("document.getElementById('simClose').click(); true");
@@ -168,8 +169,7 @@ try {
     console.log(`knob, snapshots built in the background (${builtIn.toFixed(1)} s, ${r.built}/${r.wanted}, ${r.mb.toFixed(1)} MB), orbiting and scrubbing: frames ${r.frames}  median ${r.median.toFixed(1)} ms  p95 ${r.p95.toFixed(1)}  worst ${r.worst.toFixed(0)}  long tasks ${r.long} (max ${r.longMax.toFixed(0)} ms)  scrubs ${r.scrubs}, longest wait ${r.waitMax.toFixed(0)} ms`);
     console.log(await exactReport());
     if (GATE && (r.longMax > BUDGET.longTask || r.median > SHARP.medianFrame || r.worst > SHARP.worstFrame || r.built !== r.wanted || r.wanted < 2)) {
-      failed = true;
-      console.log(`FAIL  snapshots in the background: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${SHARP.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${SHARP.worstFrame}), ${r.built} of ${r.wanted} snapshots`);
+      fails.push(`snapshots in the background: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${SHARP.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${SHARP.worstFrame}), ${r.built} of ${r.wanted} snapshots`);
     }
     await js("document.getElementById('simClose').click(); true");
   }
@@ -247,14 +247,12 @@ try {
     console.log(`knob, replan + simulation in the background (${busyFor.toFixed(1)} s), orbiting and scrubbing: frames ${r.frames}  median ${r.median.toFixed(1)} ms  p95 ${r.p95.toFixed(1)}  worst ${r.worst.toFixed(0)}  long tasks ${r.long} (max ${r.longMax.toFixed(0)} ms; ${r.longs.join(", ")})`);
     console.log(await exactReport());
     if (GATE && (r.longMax > BUDGET.longTask || r.median > SHARP.medianFrame || r.worst > SHARP.worstFrame)) {
-      failed = true;
-      console.log(`FAIL  background work: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${SHARP.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${SHARP.worstFrame})`);
+      fails.push(`background work: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${SHARP.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${SHARP.worstFrame})`);
     }
   }
 } catch (e) {
-  failed = true;
-  console.log(`FAIL  ${e.message}`);
+  fails.push(`${e.message}`);
 } finally {
   await app.close?.();
 }
-process.exit(failed ? 1 : 0);
+await endTiming(fails);

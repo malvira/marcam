@@ -685,6 +685,7 @@ project directly and can pass while the feature is hidden from a person.
 On Windows the browser suites run in software GL; only the timing ones (`perf.mjs`, the probes)
 use the GPU, one at a time on the whole machine, and stop (exit 86) when the GPU driver resets
 (`web/tests/gpu_guard.mjs`). `MARCAM_E2E_GPU=1` runs a suite on the GPU, with the same guard.
+On Linux the guard also shares the GPUs with an llm-server ([docs/testing.md](docs/testing.md#gpu-and-webgl)).
 
 The merge checklist:
 

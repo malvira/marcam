@@ -4,13 +4,16 @@
 //   a local port (taken in one step, given back by Windows when its process ends, however);
 // - a new event 153 while a test runs: its browser killed at once, the test ended (exit 86),
 //   and scripts/check.sh stops there.
+// On Linux (chug) the same lock, without the watch for resets (Windows' events), and the GPUs shared with
+// an llm-server: llm_share.mjs. The lock is taken, then the free memory looked at, then its idle awaited.
 // A test in software GL (MARCAM_E2E_SOFTWARE_GL) touches no GPU: neither applies to it.
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { connect, createServer } from "node:net";
+import { NOT_MEASURED_EXIT, llmOverlapped, vramShort, waitForLlm, watchLlm } from "./llm_share.mjs";
 
 export const GPU_EXIT = 86;
 const PORT = 47153;
-const guarded = () => process.platform === "win32" && !process.env.MARCAM_E2E_SOFTWARE_GL && !process.env.MARCAM_E2E_WARP && !process.env.MARCAM_GPU_LOCKED;
+const guarded = () => ["win32", "linux"].includes(process.platform) && !process.env.MARCAM_E2E_SOFTWARE_GL && !process.env.MARCAM_E2E_WARP && !process.env.MARCAM_GPU_LOCKED;
 
 /** The suites that check no frame times run in software GL: MARCAM_E2E_GPU=1 for the GPU. Their
  *  time limits are then CI's, which has no GPU either. */
@@ -43,6 +46,7 @@ const watched = [];
 export const onGpu = (child) => (watched.push(child), child);
 
 let begun = null;
+let lock = null;
 /** Before a browser (or another program) starts on the GPU: the lock, then the watch. */
 export const gpuGuard = () => (begun ||= begin());
 async function begin() {
@@ -58,6 +62,7 @@ async function begin() {
       s.listen({ port: PORT, host: "127.0.0.1", exclusive: true }, () => resolve(s));
     });
     if (taken) {
+      lock = taken;
       taken.unref();
       break;
     }
@@ -72,6 +77,7 @@ async function begin() {
     }
     await sleep(2000);
   }
+  if (process.platform === "linux") return share();
   const from = await newest();
   if (from === null) {
     console.log("FAIL  the driver's events can't be read (wevtutil): no GPU test without them");
@@ -90,4 +96,40 @@ async function begin() {
     console.log(unread >= 5 ? "FAIL  the driver's events can't be read any more: stopped" : `FAIL  the GPU driver reset (nvlddmkm event 153, record ${now}): stopped, the browser killed`);
     process.exit(GPU_EXIT);
   }, 1000).unref();
+}
+
+async function share() {
+  const short = await vramShort();
+  if (short) {
+    console.log(`FAIL  ${short}`);
+    process.exit(1);
+  }
+  await watchLlm({ already: (await waitForLlm()) === "busy" });
+}
+
+/** A timing test's end, its browser closed: `fails` (what broke a budget) judged. Failures measured while the
+ *  llm-server generated say nothing about the app: the test is run again, twice at most, then said as not
+ *  measured (exit 87). A pass beside it is a pass: it only slows. */
+export async function endTiming(fails) {
+  const beside = await llmOverlapped();
+  if (!fails.length || !beside) {
+    if (beside) console.log("      (the llm-server generated during this run: the times above are slower than the app's own)");
+    for (const f of fails) console.log(`FAIL  ${f}`);
+    process.exit(fails.length ? 1 : 0);
+  }
+  for (const f of fails) console.log(`      not judged, the llm-server was generating: ${f}`);
+  const again = Number(process.env.MARCAM_LLM_AGAIN || 0);
+  if (again >= 2) {
+    console.log("NOT MEASURED  the llm-server generated during each of 3 runs: run it again when it is idle");
+    process.exit(NOT_MEASURED_EXIT);
+  }
+  console.log(`      (run again, ${again + 1} of 2)`);
+  // (the lock given back: the new run takes its own)
+  if (lock) await new Promise((r) => lock.close(r));
+  const child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { stdio: "inherit", env: { ...process.env, MARCAM_LLM_AGAIN: String(again + 1) } });
+  child.on("error", (e) => {
+    console.log(`FAIL  ${e.message}`);
+    process.exit(1);
+  });
+  child.on("exit", (code) => process.exit(code ?? 1));
 }

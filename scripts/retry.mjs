@@ -81,6 +81,8 @@ if (first === 86) {
   for (const f of fails) console.log(f.line);
   process.exit(86);
 }
+// (87: a timing test the llm-server kept from being judged, run again already: web/tests/gpu_guard.mjs)
+if (first === 87) process.exit(87);
 
 // ---- what is run again: [{ what, args, env, fails, raw }] (raw: a first run of its own, through this script)
 const units = [];
