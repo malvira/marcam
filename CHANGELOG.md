@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: a stock's type changed while the project is brought back from the engine is not lost (2026-12-21)
+
+- Changing a carried stock's type (to a block, say) or the stick-out asked the engine for the incoming stock's box and then
+  applied the field to the setup read before asking; with the project brought back meanwhile the change went to the dropped
+  copy and was lost. The box is asked of a copy of the project (again if the part or stock changed meanwhile) and the field
+  applied to the setup as the project has it after the answer. usereye "a stock's type changed while its setup is renamed"
+  failed on origin/main (still the carried stock) and passes.
+
 ### Fix: an operation copied to another setup while the project is brought back is not lost (2026-12-21)
 
 - Ctrl+dragging an operation onto another setup put the copy into the setup read before the engine looked for its picks

@@ -3613,18 +3613,29 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         return;
       }
       let box = null;
-      if (el.id === "stType" && s.stock?.shape === "from_previous") {
+      // (the engine's answer took a while, a plan ahead of it held it, and the plan's end brought the
+      // project back from the engine, a new `t.doc`: the field is applied to the setup as the project
+      // has it after the answer, with the box asked of a copy of it, asked again if the part or its
+      // stock was changed meanwhile)
+      const sid = s.id, gen = t.gen;
+      const boxOf = async (key) => {
         try {
-          box = (await engine("setupFrame", t.doc, { setup: s.id })).result.stock_box;
-        } catch {}
-      }
+          return await whilePartHolds(sid, async (doc) => (await engine("setupFrame", doc, { setup: sid })).result[key]);
+        } catch (e) {
+          if (e.raced) raced = e;
+          return null;
+        }
+      };
+      let raced = null;
+      if (el.id === "stType" && s.stock?.shape === "from_previous") box = await boxOf("stock_box");
       // (the stick-out: the piece's length less what the chuck holds)
-      if (el.id === "stStickOut") {
-        try {
-          box = (await engine("setupFrame", t.doc, { setup: s.id })).result.stock;
-        } catch {}
-      }
-      const label = el.closest("#stockPane") ? applyStockField(t.doc, s, el.id, el.value, box) : applyPartField(t.doc, s, el.id, el.value);
+      if (el.id === "stStickOut") box = await boxOf("stock");
+      // (another project opened meanwhile: its setups are not this one)
+      if (t.gen !== gen) return;
+      if (raced) return showError(`Stock: ${raced.message}`);
+      const s1 = t.doc?.setups.find((x) => x.id === sid);
+      if (!s1) return;
+      const label = el.closest("#stockPane") ? applyStockField(t.doc, s1, el.id, el.value, box) : applyPartField(t.doc, s1, el.id, el.value);
       if (label && el.closest("#stockPane")) staleFitWarning();
       if (label) await commit({ label });
       return;

@@ -9878,6 +9878,22 @@ try {
       check("an operation copied to another setup while it is renamed: the rename was made with the copy's call waiting, the project replaced meanwhile (the check is valid)", !!src && race.seen && race.replaced, JSON.stringify({ src, race }));
       check("an operation copied to another setup while it is renamed: the copy is in the other setup, made from the operation as renamed, the rename kept", !!copy && copy.name === "RACE4 copy" && now[0].ops.find((o) => o.id === src.id)?.name === "RACE4", JSON.stringify(now));
     }
+    // ---- the second setup's stock made a block while its setup is renamed
+    {
+      const two = await setups();
+      await click(`#tree .tree-setup[data-setup="${two[1].id}"] [data-act=stock]`);
+      await settled();
+      await waitFor(() => read("!!document.getElementById('stType')"), "the Stock pane", 30000);
+      const was = (await setups())[1].stock;
+      await hold("setupFrame");
+      await pickSel("stType", "block");
+      await inject("setupFrame", "const T = window.__marcam.state.tree; const x = doc.setups.find((y) => y.id === T.setup); x.name = 'RACE3'; return 'Renamed.';");
+      const race = await answered();
+      const d = await job();
+      const x = d.setups[1];
+      check("a stock's type changed while its setup is renamed: the rename was made with the box's call waiting, the project replaced meanwhile (the check is valid)", race.seen && race.replaced && was === "from_previous", JSON.stringify({ was, race }));
+      check("a stock's type changed while its setup is renamed: the stock is the block, the incoming stock's box, the new name kept", x.name === "RACE3" && x.stock?.shape === "box" && Array.isArray(x.stock.min) && x.stock.max[2] > x.stock.min[2], JSON.stringify({ name: x.name, stock: x.stock }));
+    }
     await S("Page.navigate", { url });
     await appUp();
   }
