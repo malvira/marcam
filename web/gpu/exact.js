@@ -13,6 +13,7 @@
 // or the exit of the piece that cut it there: that tool's normal, its operation's colour.
 
 import { overcut } from "../colors.js";
+import { CpuTail, tailOpts } from "./exacttail.js";
 
 const W = 2048; // data textures' width (texels)
 
@@ -2469,7 +2470,7 @@ void main() {
       }
       if (this.prevExact) this.showing = true;
       this.swaps = (this.swaps || 0) + 1;
-      this.lastJob = { copy: jb.copy, rect: jb.rect, resumed: jb.resume?.rounds || 0, stopped: jb.resume?.stopped || null, passes: this.resumePasses, trace: jb.trace, interimMs: jb.interim ? Math.round(this.interimMs) : null };
+      this.lastJob = { copy: jb.copy, rect: jb.rect, resumed: jb.resume?.rounds || 0, stopped: jb.resume?.stopped || null, liveSeen: jb.resume?.liveSeen || null, passes: this.resumePasses, trace: jb.trace, interimMs: jb.interim ? Math.round(this.interimMs) : null };
       this.settleMs = now - (this.changedAt ?? jb.from);
       this.lastMs = now - jb.from;
       // (how long a whole picture takes to be shown, against a moving frame's (restWhole): its tiles
@@ -2519,9 +2520,40 @@ void main() {
       this.rq = null;
       this.rqJob = null;
       if (!r.tiles.length) return true;
+      // (eval, off by default: the last rays' work done on the CPU instead, see exacttail.js)
+      const tail = tailOpts();
+      if (tail && this.tailEngine) {
+        const ctl = (this.tail ||= new CpuTail(this, this.tailEngine));
+        ctl.warm(tail);
+        if (!r.tailDone && r.rounds >= tail.after) {
+          const px = ctl.take(renderer, rt, r.tiles.map(tile), tail);
+          (r.liveSeen ||= []).push(ctl.lastLive);
+          if (px) {
+            r.tailDone = true;
+            r.tailAt = performance.now();
+            r.tailLive = px.length;
+            ctl.cast(px, jb.cut, tail).then((res) => (r.tailRes = { px, ...res }), (e) => (r.tailErr = e));
+            r.phase = "tail";
+            return false;
+          }
+        }
+      }
       r.rounds++;
       r.at = 0;
       r.phase = "cast";
+    }
+    if (r.phase === "tail") {
+      jb.lastKind = "check";
+      if (!r.tailRes && !r.tailErr) return false;
+      const ctl = this.tail, log = (globalThis.__marcam.exactTailLog ||= []);
+      if (r.tailRes) {
+        const t0 = performance.now();
+        const miss = ctl.write(renderer, rt, r.tailRes.px, r.tailRes);
+        this.resumeCopyMark(renderer, rt);
+        log.push({ rounds: r.rounds, live: r.tailLive, miss, readMs: Math.round(ctl.readMs), prepMs: Math.round(r.tailRes.prepMs), castMs: Math.round(r.tailRes.castMs), waitedMs: Math.round(t0 - r.tailAt), writeMs: Math.round(performance.now() - t0), workers: r.tailRes.per });
+      } else log.push({ rounds: r.rounds, live: r.tailLive, error: String(r.tailErr?.message || r.tailErr) });
+      // (the next round looks for what is left: the written rays, finished by one step of no work)
+      r.phase = "start";
     }
     if (r.phase === "cast") {
       // the tiles with rays to go on with: cast on from where each stopped

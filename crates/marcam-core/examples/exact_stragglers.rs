@@ -12,29 +12,6 @@ use rayon::prelude::*;
 use std::path::Path;
 use std::time::Instant;
 
-/// a ray's hit: t, the piece, the colour's operation, the normal
-type RayHit = (f64, Option<usize>, Option<usize>, [f64; 3]);
-
-struct Ray {
-    hit: Option<RayHit>,
-    us: f64,
-    w: Work,
-}
-
-fn stats(v: &mut [f64]) -> (f64, f64, f64, f64) {
-    if v.is_empty() {
-        return (0.0, 0.0, 0.0, 0.0);
-    }
-    v.sort_by(|a, b| a.total_cmp(b));
-    let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
-    (
-        v.iter().sum::<f64>() / v.len() as f64,
-        at(0.5),
-        at(0.99),
-        v[v.len() - 1],
-    )
-}
-
 fn main() {
     let libs = marcam::profiles::builtin_libraries();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -126,12 +103,24 @@ fn main() {
                 let mut wk = Work::default();
                 let t = Instant::now();
                 let hit = sc.cast_counted(Some(&grid), eye, d, ncut, How::NEW, &mut wk);
-                (hit.map(|h| h.t), wk.nodes + wk.poses, t.elapsed().as_secs_f64() * 1e3)
+                (
+                    hit.map(|h| h.t),
+                    wk.nodes + wk.poses,
+                    t.elapsed().as_secs_f64() * 1e3,
+                )
             })
             .collect();
-        println!("whole picture ({} rays) on {} threads: {:.2} s", rays.len(), rayon::current_num_threads(), t0.elapsed().as_secs_f64());
+        println!(
+            "whole picture ({} rays) on {} threads: {:.2} s",
+            rays.len(),
+            rayon::current_num_threads(),
+            t0.elapsed().as_secs_f64()
+        );
         println!("bar lo {:?} hi {:?}", lo, hi);
-        let live: Vec<usize> = [20000u64, 22000, 24000, 26000, 28000, 32000, 40000, 60000].iter().map(|&x| rays.iter().filter(|r| r.1 > x).count()).collect();
+        let live: Vec<usize> = [20000u64, 22000, 24000, 26000, 28000, 32000, 40000, 60000]
+            .iter()
+            .map(|&x| rays.iter().filter(|r| r.1 > x).count())
+            .collect();
         println!("rays with work over 20000, +2000 per round (22k, 24k, 26k, 28k, 32k, 40k, 60k): {live:?}");
         let mut order: Vec<usize> = (0..rays.len()).collect();
         order.sort_by(|&a, &b| rays[b].1.cmp(&rays[a].1));
@@ -140,7 +129,10 @@ fn main() {
         let at = |q: f64| ms[((ms.len() - 1) as f64 * q).round() as usize];
         println!(
             "per ray ms (parallel run): median {:.3} p99 {:.2} p99.9 {:.2} max {:.1}",
-            at(0.5), at(0.99), at(0.999), ms[ms.len() - 1]
+            at(0.5),
+            at(0.99),
+            at(0.999),
+            ms[ms.len() - 1]
         );
         // the K with the most work, one at a time on this thread
         let kk = k.max(1000).min(order.len());
@@ -154,20 +146,37 @@ fn main() {
                 t.elapsed().as_secs_f64() * 1e3
             })
             .collect();
-        println!("work (nodes+poses) of the rank 1, 10, 100, 300, 1000 ray: {:?}", [1usize, 10, 100, 300, 1000].map(|r| rays[order[(r - 1).min(order.len() - 1)]].1));
+        println!(
+            "work (nodes+poses) of the rank 1, 10, 100, 300, 1000 ray: {:?}",
+            [1usize, 10, 100, 300, 1000].map(|r| rays[order[(r - 1).min(order.len() - 1)]].1)
+        );
         if let Some(dir) = opt("--dump") {
             // the scene as the page packs it, the top `k` rays and their native hits, for the WASM run
             std::fs::create_dir_all(&dir).unwrap();
             let (pieces, _, _) = sc.packed();
             let bytes: Vec<u8> = pieces.iter().flat_map(|f| f.to_le_bytes()).collect();
             std::fs::write(format!("{dir}/pieces.bin"), bytes).unwrap();
-            let tools: Vec<[f64; 4]> = sc.tools.iter().map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone, t.tip]).collect();
+            let tools: Vec<[f64; 4]> = sc
+                .tools
+                .iter()
+                .map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone, t.tip])
+                .collect();
             let mut rv = Vec::new();
             let mut hv = Vec::new();
             for &i in &order[..k.min(order.len())] {
                 rv.extend([eye[0], eye[1], eye[2], dirs[i][0], dirs[i][1], dirs[i][2]]);
                 let h = sc.cast_through(Some(&grid), eye, dirs[i], ncut);
-                hv.push(h.map(|h| vec![1.0, h.t, h.piece.map_or(-1.0, |p| p as f64), h.colour.map_or(-1.0, |p| p as f64), h.normal[0], h.normal[1], h.normal[2]]));
+                hv.push(h.map(|h| {
+                    vec![
+                        1.0,
+                        h.t,
+                        h.piece.map_or(-1.0, |p| p as f64),
+                        h.colour.map_or(-1.0, |p| p as f64),
+                        h.normal[0],
+                        h.normal[1],
+                        h.normal[2],
+                    ]
+                }));
             }
             let j = serde_json::json!({"stock": sc.stock_json(), "tools": tools, "cut": ncut, "rays": rv, "native": hv});
             std::fs::write(format!("{dir}/scene.json"), j.to_string()).unwrap();
