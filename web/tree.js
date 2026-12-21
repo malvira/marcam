@@ -2295,7 +2295,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
 
   /** The picks become the operation's faces, or the fields the engine fills from them. */
   async function applySel() {
-    const op = opById(t.selected);
+    let op = opById(t.selected);
     const pk = t.pick;
     const { mode } = pk;
     keepPicks(op, pk.list, [...pk.sel]);
@@ -2320,7 +2320,18 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (side) op.index_a = side.data.index_a;
     } else if (pk.sel.size) {
       try {
-        const { result } = await engine("applyPicks", t.doc, { type: op.type, ids: [...pk.sel], setup: t.setup, model: t.regions.model, tool: op.tool, index_a: op.index_a ?? 0, op }, state.mesh);
+        // (the engine's answer took a while, a plan ahead of it held it, and the plan's end brought the
+        // project back from the engine, a new `t.doc`: the picks and what they fill in are written to
+        // the operation as the project has it after the answer, asked again if the part was moved,
+        // turned or scaled meanwhile, as the picked numbers are of the part where it was then)
+        // (the picks as they were when asked: what is filled in and the picks kept are of the same ones)
+        const sid = t.setup, id = op.id, model = t.regions.model, opAsked = structuredClone(op), asked = [...pk.sel], gen = t.gen;
+        const result = await whilePartHolds(sid, async (doc) => (await engine("applyPicks", doc, { type: op.type, ids: asked, setup: sid, model, tool: op.tool, index_a: op.index_a ?? 0, op: opAsked }, state.mesh)).result);
+        // (another project opened meanwhile: its operations are not this one)
+        if (t.gen !== gen) return;
+        const now = opIn(sid, id);
+        if (!now) throw new Error("the operation was removed while the engine answered");
+        if (now !== op) (keepPicks(now, pk.list, asked), (op = now));
         Object.assign(op, result.params);
         // (the picked feature's numbers, not what was typed in those fields before: kept as
         // an edit not yet applied, a field cleared stayed blank under the pick and the form

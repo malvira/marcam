@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: a pick made while the project is brought back from the engine keeps what it fills in (2026-12-21)
+
+- Picking or unpicking a feature asked the engine for the numbers the picks fill in (the holes' points, a pocket's outline)
+  and wrote them to the operation read before asking; an edit made meanwhile left the picks in the project but the numbers
+  in a copy that was dropped (after unpicking a hole, its point was still there). The numbers are written to the operation as
+  the project has it after the answer (picks made again there), asked again if the part was moved meanwhile. usereye "a pick
+  made while the operation is renamed" failed on origin/main (4 points for 3 picks) and passes.
+
 ### Fix: removing a pick while the project is brought back from the engine is not lost (2026-12-21)
 
 - Removing a pick (the × in the Geometry list, or Clear all) asked the engine which picks are left and what they fill in,

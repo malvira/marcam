@@ -9802,6 +9802,20 @@ try {
     const n4 = await chips();
     const before = await opNow();
     check("edits while the engine answers: the drilling, its holes picked (all alike)", n4 >= 2 && before?.type === "drill" && before.picks === n4 && before.points?.length === n4, JSON.stringify({ n4, before }));
+    // ---- a hole clicked off, the operation renamed meanwhile (the pick itself is written by the rename's
+    // edit, from the project in memory: it is what the pick fills in, the points, that was lost)
+    {
+      await hold("applyPicks");
+      await still();
+      let p = null;
+      for (const q of one) if (!p) p = await seenAt(q);
+      await press(p);
+      await inject("applyPicks", renameJs("RACE5"));
+      const race = await answered();
+      const after = await opNow();
+      check("a pick made while the operation is renamed: the rename was made with the pick's one call waiting, the project replaced meanwhile (the check is valid)", race.seen && race.replaced, JSON.stringify(race));
+      check("a pick made while the operation is renamed: the pick is in the operation with what it fills in (one hole fewer), and the new name kept", after?.picks === n4 - 1 && after.points?.length === n4 - 1 && after.name === "RACE5", JSON.stringify({ before, after }));
+    }
     // ---- a pick removed from the Geometry list, the operation renamed meanwhile
     {
       await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
