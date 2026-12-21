@@ -1,8 +1,8 @@
 // Material left's slowest rays finished on the CPU (eval, docs/gpu.md "CPU tail"): the same turn with the flag off (the pure
 // GPU's picture) and on (`exactCpuTail`), round-robin, the settle time of each and every pixel of the settled picture compared:
 // colour, the point (mm), the normal (degrees), nothing-or-stock. Real GPU: MARCAM_E2E_GPU=1; one test on the GPU at a time:
-// wrap in `flock /tmp/marcam-gpu.lock` (chug has no pc-test-lock). Stops at a batch over 2500 ms on the GPU's clock.
-//   MARCAM_E2E_GPU=1 flock /tmp/marcam-gpu.lock node web/tests/matleft_stragglers.mjs --project tests/fixtures/op_tests/op_impeller.marcam --out <dir>
+// wrap in chug's pc-test-lock.sh. Stops at a batch over 2500 ms on the GPU's clock.
+//   MARCAM_E2E_GPU=1 bash ~/ClaudeCode/pc-test-lock/pc-test-lock.sh <holder> -- node web/tests/matleft_stragglers.mjs --project tests/fixtures/op_tests/op_impeller.marcam --out <dir>
 //   [--rounds 3] [--rad 0.2] [--tail '{"after":2,"max":300,"workers":4}']
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
