@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a rotary wall samples X no finer than its tolerance (2026-12-21)
+
+- A rotary wall's X grid is no finer than its tolerance (a 0.001 mm sample with a 0.005 tolerance dropped the tool 6 million times a side, 35 s, for 8,600 columns where 1,700 serve); the wall's body clearance and facing use the same spacing, and the plan says so when the sample was finer. Plans are unchanged except when the sample is set finer than the tolerance (the defaults are 0.25 and 0.005; op_impeller's wall: byte for byte the same).
+
 ### Fix: a rotary wall's two sides over the axis share one set of drops (2026-12-21)
 
 - A rotary wall following the walls plans each side from a grid of the tool's drops; with Y offset 0 and no picks both sides' grids are the same, and the second asked for them all again (35 s on a 0.001 mm sample). The second side now takes the first's, its planning work counted as before. The same plans, faster (op_impeller's wall: the G-code of the default, following, offset and both variants is byte for byte the same).

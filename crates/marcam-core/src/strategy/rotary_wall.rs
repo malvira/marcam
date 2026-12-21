@@ -25,6 +25,25 @@ fn tip_ball(c: &crate::dropcutter::Cutter) -> Option<f64> {
     }
 }
 
+/// The spacing along X (mm) of the grid the walls are found on: the operation's sample, but
+/// never finer than its tolerance (a column closer than the path may stray finds nothing a
+/// neighbour has not; a 0.001 mm sample with a 0.005 tolerance dropped the tool 6 million
+/// times a side, 35 s, for 8,600 columns where 1,700 serve).
+pub(crate) fn x_sample(op: &RotaryWall) -> f64 {
+    op.sample_mm.max(op.tolerance.max(1e-4))
+}
+
+/// Say a sample finer than the tolerance was planned at the tolerance.
+fn say_sample(b: &mut Builder, op: &RotaryWall) {
+    if x_sample(op) > op.sample_mm {
+        b.warnings.push(format!(
+            "rotary wall finishing: a sample of {} mm is finer than the tolerance; the points are {} mm apart at least",
+            op.sample_mm,
+            x_sample(op)
+        ));
+    }
+}
+
 /// Plan the wall waterlines. Returns the lowest tip radius used. `sel`: the picked faces, the
 /// rest of the part beside them, and the beside-mesh to keep the ball's side clear of
 /// ([`crate::faces_and_beside`]): only the walls of the picks, where the tool rests on them alone
@@ -44,13 +63,14 @@ pub fn rotary_wall(
     if op.step_down <= 0.0 || op.sample_mm <= 0.0 {
         return Err("step_down and sample_mm must be > 0".into());
     }
+    say_sample(b, op);
     let floor = op.min_radius.max(0.0);
     let cl = |x: f64, a: f64| dc.radius_at(x, a, floor) + op.leave_radial;
     let [x0, x1] = [
         op.x_range[0].min(op.x_range[1]),
         op.x_range[0].max(op.x_range[1]),
     ];
-    let m = ((x1 - x0) / op.sample_mm).ceil().max(1.0) as usize;
+    let m = ((x1 - x0) / x_sample(op)).ceil().max(1.0) as usize;
     let xs: Vec<f64> = (0..=m)
         .map(|i| x0 + (x1 - x0) * i as f64 / m as f64)
         .collect();
@@ -524,12 +544,13 @@ pub fn rotary_wall_offset(
     if op.step_down <= 0.0 || op.sample_mm <= 0.0 {
         return Err("step_down and sample_mm must be > 0".into());
     }
+    say_sample(b, op);
     let floor = op.min_radius.max(0.0);
     let [x0, x1] = [
         op.x_range[0].min(op.x_range[1]),
         op.x_range[0].max(op.x_range[1]),
     ];
-    let m = ((x1 - x0) / op.sample_mm).ceil().max(1.0) as usize;
+    let m = ((x1 - x0) / x_sample(op)).ceil().max(1.0) as usize;
     let xs: Vec<f64> = (0..=m)
         .map(|i| x0 + (x1 - x0) * i as f64 / m as f64)
         .collect();
@@ -575,7 +596,7 @@ pub fn rotary_wall_offset(
         leave: op.leave_radial,
         floor,
         tol,
-        sample: op.sample_mm,
+        sample: x_sample(op),
         feeds,
         clear: (!far_body.is_empty())
             .then_some(&clearf as &(dyn Fn(f64, f64, f64, f64) -> bool + Sync)),

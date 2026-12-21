@@ -3215,7 +3215,8 @@ pub struct RotaryWall {
     /// How the gouge check takes the tool's turned poses ([`PoseCheck`]).
     #[serde(default, skip_serializing_if = "is_default_pose_check")]
     pub pose_check: PoseCheck,
-    /// Point spacing along X (mm).
+    /// Point spacing along X (mm), never finer than the tolerance (a finer one is planned at the
+    /// tolerance, and said).
     #[serde(default = "default_flow_sample")]
     pub sample_mm: f64,
     /// Radial stock to leave (mm).

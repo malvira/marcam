@@ -50,6 +50,7 @@ pub use rotary_pocket::{check as rotary_pocket_check, rotary_pocket, PocketRepor
 pub use rotary_rough::{rotary_rough, Bite, StockNear};
 pub use rotary_thread::{rotary_thread, ThreadEnds};
 pub use rotary_turning::rotary_turning;
+pub(crate) use rotary_wall::x_sample;
 pub use rotary_wall::{body_grow, rotary_wall, rotary_wall_offset};
 
 use crate::toolpath::Builder;

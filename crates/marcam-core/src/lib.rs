@@ -3317,7 +3317,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         .filter(|&(r, h)| r > 0.0 && h > 0.0)
                         .map(move |(r, h)| (r + left, (h - left).max(0.0)))
                     };
-                    let grow = strategy::body_grow(mesh.max_radius(), o.sample_mm);
+                    let grow = strategy::body_grow(mesh.max_radius(), strategy::x_sample(o));
                     let body: Vec<(std::rc::Rc<DropCutter>, f64)> = parts()
                         .map(|(r, h)| {
                             let d = index_cache::rotary(
