@@ -2677,6 +2677,71 @@ pub mod api {
         None
     }
 
+    thread_local! {
+        /// The scene this worker casts the slowest rays of (see [`exact_cast`]), with its empty-cell grid.
+        static CAST_SCENE: std::cell::RefCell<Option<(String, marcam::exact::Scene, marcam::exact::Grid)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Rays cast to the end on the CPU (eval: the GPU's slowest rays handed over, see
+    /// docs/gpu.md). `opts`: {key, cut, rays} and, the first time a worker is asked for `key`,
+    /// {stock, tools} with exactJob's pieces. `rays`: 6 numbers each (origin, unit direction, in the
+    /// stock's frame). Answered, 8 numbers a ray in `hits`: 1 or 0 (nothing: out of the stock), t, the
+    /// piece (-1: the bar's own), the piece colouring it (-1: none), the normal; `ms` the time taken
+    /// (`missing` when the worker has not got the scene).
+    pub fn exact_cast(opts: &str, pieces: &[u8]) -> Value {
+        let o: Value = serde_json::from_str(opts).unwrap_or(Value::Null);
+        let key = o["key"].as_str().unwrap_or("").to_string();
+        CAST_SCENE.with(|held| {
+            let mut held = held.borrow_mut();
+            if !held.as_ref().is_some_and(|(k, _, _)| *k == key) {
+                if pieces.is_empty() && o["stock"].is_null() {
+                    return json!({"missing": true});
+                }
+                let tools: Vec<[f64; 4]> =
+                    serde_json::from_value(o["tools"].clone()).unwrap_or_default();
+                let floats: Vec<f32> = pieces
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| f32::from_le_bytes(*c))
+                    .collect();
+                match marcam::exact::Scene::of_packed_stock(&o["stock"], &tools, &floats) {
+                    Ok(sc) => {
+                        let g = sc.grid(marcam::exact::GRID_H);
+                        *held = Some((key.clone(), sc, g));
+                    }
+                    Err(e) => return err(e),
+                }
+            }
+            let (_, sc, grid) = held.as_ref().expect("set above");
+            let cut = o["cut"]
+                .as_u64()
+                .unwrap_or(u32::MAX as u64)
+                .min(u32::MAX as u64) as u32;
+            let rays: Vec<f64> = serde_json::from_value(o["rays"].clone()).unwrap_or_default();
+            let t0 = crate::now_ms();
+            let mut hits: Vec<f64> = Vec::with_capacity(rays.len() / 6 * 8);
+            for r in rays.as_chunks::<6>().0 {
+                let hit = sc.cast_through(Some(grid), [r[0], r[1], r[2]], [r[3], r[4], r[5]], cut);
+                match hit {
+                    Some(h) => hits.extend([
+                        1.0,
+                        h.t,
+                        h.piece.map_or(-1.0, |p| p as f64),
+                        h.colour.map_or(-1.0, |p| p as f64),
+                        h.normal[0],
+                        h.normal[1],
+                        h.normal[2],
+                        0.0,
+                    ]),
+                    None => hits.extend([0.0; 8]),
+                }
+            }
+            json!({"hits": hits, "ms": crate::now_ms() - t0})
+        })
+    }
+
     type Patching = (String, f64, marcam::exact_patch::Patcher);
     thread_local! {
         /// The shares of a scene's meshes this worker keeps for a playback, by the scene's key and grid
@@ -3851,6 +3916,7 @@ pub mod api {
             "sim_exact" => sim_exact(),
             "exact_grid" => exact_grid(&s(a), c),
             "exact_mesh" => exact_mesh(&s(a), c),
+            "exact_cast" => exact_cast(&s(a), c),
             "exact_patch" => exact_patch(&s(a), c),
             "exact_job" => exact_job(&d(a), &s(b), c),
             "import_profile" => import_profile(a, &s(b)),
