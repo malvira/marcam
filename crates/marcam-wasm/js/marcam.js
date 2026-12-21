@@ -190,6 +190,7 @@ export async function load(source, opts = {}) {
     exactGrid: (opts, pieces) => call("exact_grid", opts, {}, pieces),
     // chunks of its triangles: {key, cut, h, from, to}; the first time {stock, tools} and the pieces
     exactMesh: (opts, pieces) => call("exact_mesh", opts, {}, pieces),
+    exactCast: (opts, pieces) => call("exact_cast", opts, {}, pieces),
     exactPatch: (opts, pieces) => call("exact_patch", opts, {}, pieces),
     exactJob: (job, opts, meshBytes) => call("exact_job", job, opts || {}, meshBytes),
     // polylines (mm, Y up) from SVG text, placed with its box at opts.at and opts.height tall
