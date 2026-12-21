@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a rotary wall's two sides over the axis share one set of drops (2026-12-21)
+
+- A rotary wall following the walls plans each side from a grid of the tool's drops; with Y offset 0 and no picks both sides' grids are the same, and the second asked for them all again (35 s on a 0.001 mm sample). The second side now takes the first's, its planning work counted as before. The same plans, faster (op_impeller's wall: the G-code of the default, following, offset and both variants is byte for byte the same).
+
 ### Fix: a rotary pocket checks its range and step-down before replaying the rest stock (2026-12-21)
 
 - A rotary pocket with `rest` replayed every cut before it (minutes after a long finish) before saying its range was narrower than its tool or its step-down was 0. Both are now checked first: the same errors, minutes sooner. Plans that succeed are unchanged.

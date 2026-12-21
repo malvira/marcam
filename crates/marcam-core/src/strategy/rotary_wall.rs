@@ -584,6 +584,10 @@ pub fn rotary_wall_offset(
     // (on the picks, as over the axis: the ball's side clear of the part's other faces beside
     // them, the flowline's SideClear, at the pose the move goes to)
     let walls = sel.and_then(|(_, _, m)| ball.map(|b| SideClear::new(m, b)));
+    // (the tip's drops of the first side, kept for the second when the tool is on the axis and
+    // nothing is picked, both at the same Y: asked again they would answer the same, and cost 10 s
+    // on a fine grid)
+    let mut ball_kept: Option<(u64, Vec<Vec<f64>>)> = None;
     // (each face with its own side's offset: + for the face at the stretch's higher A)
     for &(y, sign) in &[(op.y_offset.abs(), 1.0), (-op.y_offset.abs(), -1.0)] {
         // the tip's lowest height at each X and A, the tool this far off
@@ -615,20 +619,28 @@ pub fn rotary_wall_offset(
                 near
             }
         };
-        let ball_rows: Vec<Vec<f64>> = xs
-            .iter()
-            .map(|&x| {
-                (0..na)
-                    .map(|k| {
-                        if near_picks[k] {
-                            dc.radius_at_offset(x, k as f64 * SEARCH_DEG, y, floor)
-                        } else {
-                            top
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
+        let used0 = crate::budget::used();
+        let again = ball_kept.take().map(|(cost, rows)| {
+            // (its work counted as if asked again)
+            crate::budget::spend(cost);
+            rows
+        });
+        let ball_rows: Vec<Vec<f64>> = again.unwrap_or_else(|| {
+            xs.iter()
+                .map(|&x| {
+                    (0..na)
+                        .map(|k| {
+                            if near_picks[k] {
+                                dc.radius_at_offset(x, k as f64 * SEARCH_DEG, y, floor)
+                            } else {
+                                top
+                            }
+                        })
+                        .collect()
+                })
+                .collect()
+        });
+        let ball_cost = crate::budget::used() - used0;
         // the lowest the tip may go for the shank and the holder to clear the part, every
         // BODY_STEP grid points round the axis (each a cylinder wider by what the part turns
         // between: see body_grow), only where the ball is low enough for them to reach it
@@ -686,6 +698,9 @@ pub fn rotary_wall_offset(
                     .collect()
             })
             .collect();
+        if sign > 0.0 && sel.is_none() && y == 0.0 {
+            ball_kept = Some((ball_cost, ball_rows));
+        }
         let memo: std::cell::RefCell<std::collections::HashMap<(usize, usize), f64>> =
             Default::default();
         let fine_at = |i: usize, k: usize| -> f64 {
