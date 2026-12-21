@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Test fix: get-openscad.sh says what it used and why it failed (2026-12-21)
+
+- The OpenSCAD step of the Windows browser jobs (e2e, usereye) has failed within a minute every night since full-28
+  with exit 1, which is the script's own: the SHA-256 check or "has no openscad.js/.wasm". The cause is not confirmed
+  (the log needs sign-in). Likely: `find` resolving to Windows' `find.exe`, so it now uses `/usr/bin/find`. The script
+  also says which find, curl, sha256sum, unzip, tar and python it found and which unpacker ran, prints the expected and
+  the actual SHA-256, lists what was unpacked when a file is missing, and falls back to Python's zipfile (a working
+  one: the Microsoft Store stub is skipped) before tar. Test script only.
+
 ### Test fix: the STEP job runs the SolidCraft browser tests too (2026-12-21)
 
 - `scripts/check-step.sh` now runs `solidcraft.test.mjs` (with the module just built) and usereye's SolidCraft sections
