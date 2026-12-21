@@ -2108,8 +2108,9 @@ export function setupProject(ctx) {
       ctx.setMesh(out, state.meshName, state.meshSource);
     }
     m.translate = (m.translate || [0, 0, 0]).map((v) => r3(v * k));
-    await applySetup(doc, s, { kind: kindOf(s), axis: kindOf(s) === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m.axis ?? "x"))?.[0] ?? "z" : m.axis ?? "x", tailstock: s.holding?.tailstock, rotate: m.rotate, machine: s.machine }, tris);
-    await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s.name || s.id}": its part ${k > 1 ? "in inches (x25.4)" : `scaled x${+k.toFixed(4)}`}.`, job: before });
+    // (what the new size could not keep is named, as any re-made setup does)
+    const report = await applySetup(doc, s, { kind: kindOf(s), axis: kindOf(s) === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m.axis ?? "x"))?.[0] ?? "z" : m.axis ?? "x", tailstock: s.holding?.tailstock, rotate: m.rotate, machine: s.machine }, tris);
+    await commitSetupChange(doc, report, { label: `Setup "${s.name || s.id}": its part ${k > 1 ? "in inches (x25.4)" : `scaled x${+k.toFixed(4)}`}.`, job: before });
   }
 
   // ------------------------------------------------------------ OpenSCAD parts (scad.js)

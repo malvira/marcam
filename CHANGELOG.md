@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: File in inches (x25.4) names the operations it removes (2026-12-21)
+
+- The Part pane's "File in inches" re-makes the setup as a type change does, dropping operations that do not fit it, but threw away the list of what it dropped, so they vanished without a word. It now shows the usual "Setup changed: removed (they do not fit this setup): ..." notice; Ctrl+Z brings them back. The Scale handle and typed % never remove operations (they only change the part's scale). New usereye section "dropped operations are named".
+
 ### Fix: a rotary wall samples X no finer than its tolerance (2026-12-21)
 
 - A rotary wall's X grid is no finer than its tolerance (a 0.001 mm sample with a 0.005 tolerance dropped the tool 6 million times a side, 35 s, for 8,600 columns where 1,700 serve); the wall's body clearance and facing use the same spacing, and the plan says so when the sample was finer. Plans are unchanged except when the sample is set finer than the tolerance (the defaults are 0.25 and 0.005; op_impeller's wall: byte for byte the same).

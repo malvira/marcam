@@ -17215,6 +17215,41 @@ try {
     await shot("tool_list_removed");
     await clean("tool list");
   }
+  // an operation that does not fit the setup is dropped when the setup is made again (File in inches
+  // x25.4, as a type change or a new part's import): the person is told which, and Ctrl+Z brings it back
+  if (want("dropped operations are named")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000 * SLACK);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    await sleep(2500);
+    const ids = () => read("JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations.map((o) => o.id)).join(',')");
+    // (a rotary-only operation put in the vise setup, as a project file written by hand may hold)
+    const put = await read("(async () => { const M = window.__marcam; const T = M.state.tree; const ty = T.types.find((t) => t.machine_needs.includes('rotary_a')); if (!ty) return 'no such type'; const s0 = T.doc.setups.find((x) => x.id === T.setup); const d0 = (await M.engine('opDefaults', T.doc, { type: ty.kind, setup: T.setup, tool: s0.operations[0].tool, machine: s0.machine }, M.state.mesh)).result; await M.tree.edit((doc) => { const s = doc.setups.find((x) => x.id === T.setup); s.operations.push({ ...d0, id: 'opMisfit' }); return 'a misfit on purpose'; }); return ty.kind; })()");
+    await sleep(1500);
+    const n0 = await ids();
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    await waitFor(() => where("#tree .tree-setup.active [data-act=part]"), "the setup row", 60000 * SLACK);
+    await click("#tree .tree-setup.active [data-act=part]");
+    await waitFor(() => where("#ptInch"), "the Part pane", 30000);
+    // (a plan error of the part 25.4 times bigger may replace the notice after: every text the bar showed is kept)
+    await read("(() => { const e = document.getElementById('error'); window.__said = []; new MutationObserver(() => window.__said.push(e.textContent)).observe(e, { childList: true, characterData: true, subtree: true }); return true; })()");
+    await click("#ptInch");
+    await waitFor(async () => !/opMisfit/.test(await ids()), "the misfit dropped", 120000 * SLACK).catch(() => {});
+    await sleep(2500);
+    const n1 = await ids();
+    const said = await read("JSON.stringify(window.__said)");
+    check("dropped operations: the misfit was in the project, and File in inches dropped it", /opMisfit/.test(n0) && !/opMisfit/.test(n1), JSON.stringify({ put, n0, n1 }));
+    check("dropped operations: the message names the operation removed", /removed \(they do not fit this setup\).*opMisfit/.test(said), said);
+    await key("z", 2);
+    await sleep(2500);
+    const n2 = await ids();
+    check("dropped operations: Ctrl+Z brings it back", /opMisfit/.test(n2), n2);
+    await clean("dropped operations");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});
