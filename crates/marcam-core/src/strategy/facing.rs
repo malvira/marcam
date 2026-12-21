@@ -206,11 +206,16 @@ impl Facing<'_> {
         let long = (p1[0] - p0[0]).hypot(p1[2] - p0[2]) > 2.0 * self.sample
             || (p1[1] - p0[1]).abs() > self.sample;
         let checks: &[f64] = if long { &[0.25, 0.5, 0.75] } else { &[0.5] };
-        let rises = checks.iter().any(|&t| {
-            let p = at(t);
-            self.above(p[0], p[3], p[1], p[2] + self.tol)
-        });
-        if (rises && depth < 12) || ((p1[3] - p0[3]).abs() > MAX_DA && depth < 16) {
+        // (a turn of more than MAX_DA is split whether or not the part rises: the drops asked
+        // only where it is not, not at every halving of a long turn)
+        let turns = (p1[3] - p0[3]).abs() > MAX_DA && depth < 16;
+        let rises = !turns
+            && depth < 12
+            && checks.iter().any(|&t| {
+                let p = at(t);
+                self.above(p[0], p[3], p[1], p[2] + self.tol)
+            });
+        if rises || turns {
             let mut m = at(0.5);
             let z = (self.tip)(m[0], m[3], m[1], self.floor) + self.leave;
             m[2] = m[2].max(z);

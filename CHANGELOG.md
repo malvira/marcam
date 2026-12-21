@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a rotary adaptive finish facing its walls stops at its work limit, not at 2 million moves (2026-12-20)
+
+- Fixed: fuzz seed 19 (a coarse 1600-triangle bar, finish 0.0005) was refused as too fine to plan at the operation's work limit, after minutes (over the CI fuzz's 240 s): facing its walls turned the tool back and forth about 80 degrees between points a hair apart, 100 moves a cut, and the 0.5 share of its work that stops the facing was never reached in good time, since the drops it counts are no measure of the time they take. Each wall move faced now counts 500 units of work (0.1 microsecond a unit, as the limit was set), and the facing stops part way along a chain too, not only between chains, with its warning said once; that seed now plans in 46 s with its walls faced part way. A smooth lean's walls are faced to 0.95 of the limit, so what it counts cannot refuse a plan that finished just under it. On Mar's impeller faced moves cost about a tenth of the limit; the plans are as they were, the drops a split turn no longer asks saving more than that. Also: a turn over 1 degree in a faced move split no longer asks the part's drops it did not use (same moves, fewer drops).
+
 ### Removed: Rotary finish's "along" pattern, the same toolpath as Rotary parallel's "line" (2026-12-19)
 
 - Mar ("yes remove duplicate op"): on the impeller, Rotary finish with "along" and Rotary parallel with the

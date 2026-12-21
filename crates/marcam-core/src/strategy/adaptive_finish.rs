@@ -1444,7 +1444,6 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
         b.p3 = Some([p[0], p[1], cx.safe]);
         emit_chain(&mut b, cx, &chains[k], &mut false);
     });
-    let faced_stop = &mut false;
     // (each chain its share of the walls; faced, told move by move: see face_chain)
     let all_chains = chains.len().max(1);
     // (`order: tour`, survey item 7: the chains in a tour short as a whole, each from its top;
@@ -1501,18 +1500,10 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
                 // (turning costs drops of the tool off the axis: up to half the operation's
                 // planning work, the rest of the walls cut upright past that, and said)
                 // (the smooth lean: every wall faced while the plan has room, not half of it)
-                let room = if fc.smooth {
-                    !crate::budget::over()
-                } else {
-                    crate::budget::share() < FACE_SHARE
-                };
-                if room {
+                if !faced_out(fc) {
                     face_chain(b, cx, fc, s, from);
-                } else if !*faced_stop {
-                    *faced_stop = true;
-                    b.warnings.push(
-                        "rotary adaptive finishing: the walls faced only part way (the plan at its limit); the rest cut with the tool upright. A coarser finish faces them all".into(),
-                    );
+                } else {
+                    say_part_way(b);
                 }
             }
         }
@@ -1703,6 +1694,15 @@ fn face_chain(
         }
         false
     };
+    // (the work used up part way along the chain: the rest of its cuts as they were, upright, the
+    // first to say so)
+    let stopped = |b: &mut Builder| {
+        let out = faced_out(fc);
+        if out {
+            say_part_way(b);
+        }
+        out
+    };
     for (k, m) in moves.into_iter().enumerate() {
         crate::phase_step("walls", k, all);
         let pre_k = pre.get(k).copied().flatten();
@@ -1713,7 +1713,7 @@ fn face_chain(
                 a: na,
                 feed,
                 plunge_cap,
-            } if x.is_some() && r.is_some() => {
+            } if x.is_some() && r.is_some() && !stopped(b) => {
                 let p = [x.unwrap_or(nx), r.unwrap_or(nr), a];
                 let q = [nx, nr, na];
                 let p4 = match cur {
@@ -1787,6 +1787,10 @@ fn face_chain(
                         last = (*tip, z, a1);
                     }
                 }
+                // (the moves it came to counted as work: a pose turning back and forth between
+                // points a hair apart came to 100 moves a cut, and the work of the tool's drops
+                // was no measure of the time they took, FACE_SHARE passed late)
+                crate::budget::spend(FACED_MOVE * (b.moves.len() - n0) as u64);
                 cur = Some((q, q4));
                 (x, r, a) = (Some(nx), Some(nr), na);
             }
@@ -1917,6 +1921,33 @@ fn between_kept(moves: &[Move], p0: [f64; 4], p1: [f64; 4], ball: f64) -> bool {
 
 /// The share of an operation's planning work past which its walls are no longer faced.
 const FACE_SHARE: f64 = 0.5;
+
+/// The share of its work a smooth lean's plan may use before its walls are no longer faced
+/// (every wall faced while the plan has room, but it must finish: the moves faced count work, and
+/// at the limit the plan would be refused as too fine).
+const SMOOTH_SHARE: f64 = 0.95;
+
+/// Whether the plan has used the work its walls may be faced with.
+fn faced_out(fc: &Facing) -> bool {
+    crate::budget::over()
+        || crate::budget::share() >= if fc.smooth { SMOOTH_SHARE } else { FACE_SHARE }
+}
+
+/// Say the walls were faced part way, once however many chains or cuts come to it (the notes of
+/// a toolpath are not deduplicated later).
+fn say_part_way(b: &mut Builder) {
+    if !b.warnings.iter().any(|w| w == FACED_PART_WAY) {
+        b.warnings.push(FACED_PART_WAY.into());
+    }
+}
+
+/// What a plan says when it ran out of work before every wall was faced.
+const FACED_PART_WAY: &str = "rotary adaptive finishing: the walls faced only part way (the plan at its limit); the rest cut with the tool upright. A coarser finish faces them all";
+
+/// The work one move of a wall faced counts (the planning of it, the drops and the poses, took
+/// about this much of what a drop's work times: 0.1 microsecond a unit, as [`crate::budget::FINISH_LIMIT`]
+/// was set).
+const FACED_MOVE: u64 = 500;
 
 /// How far a turned pass's ball may be lifted off its way (mm) before the cut is kept upright.
 const LIFT_KEPT: f64 = 0.005;
@@ -3971,6 +4002,19 @@ mod tests {
             assert!(p.pts.windows(2).all(|w| w[1][1] > w[0][1]), "{:?}", p.pts);
             assert!(p.pts.iter().all(|q| q[0] == p.pts[0][0]));
         }
+    }
+
+    /// A plan stopped part way along one chain and met again by the next chains says so once.
+    #[test]
+    fn walls_faced_part_way_are_said_once() {
+        let mut b = Builder::new();
+        for _ in 0..3 {
+            say_part_way(&mut b);
+        }
+        assert_eq!(
+            b.warnings.iter().filter(|w| *w == FACED_PART_WAY).count(),
+            1
+        );
     }
 
     #[test]
