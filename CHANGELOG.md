@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Test fix: the indexed test knows a probe feature has its own A angle (2026-12-21)
+
+- `every_3_axis_type_defaults_and_plans_on_a_rotary_setup` still expected a probe feature to have no `index_a` and to be
+  cut at A0 (the design before 4764d8c8). It is now treated like every other 3-axis type: `index_a` defaults to 0, is set
+  to 45, plans, and the program turns to A45. Test only; no engine change.
+
 ### Fix: engine calls that feed an edit are given a copy of the project (2026-12-21)
 
 - A call held behind a plan is posted again, with the object it was given, when an edit drops the plan, so the project's
