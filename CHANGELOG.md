@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: GPU tests on Linux take turns, and share the GPUs with an llm-server (2026-12-21)
+
+- The one-GPU-test-at-a-time lock worked on Windows only; it now holds on Linux too. A GPU test there first checks that 1 GB of GPU memory is free, then waits (10 minutes at most) for the llm-server on the same GPUs to go idle. A frame budget broken while that server generated is measured again, twice at most, then said as `NOT MEASURED` (exit 87), not as a failure. The app is unchanged.
+
 ### Fix: a tool changed in an operation's form is not made pending for another one (2026-12-21)
 
 - Choosing another tool in an applied operation's form asks the engine for the new tool's defaults and then made the change pending for the operation that was selected when it asked. Another operation selected, or the project replaced, while the engine answered made it pending for one that is not shown. It is now dropped then. No effect was found on the project (the next Apply of the operation shown cleared it), so this has no usereye check of its own.
@@ -19,6 +23,7 @@
 - File in inches (the Part pane) re-made the setup by asking the engine for every operation's defaults, then wrote the whole project it had read before asking. While a plan held the engine the questions waited behind it, and an edit made meanwhile (a rename, an undo) was written over: lost. The engine is now asked about the part scaled, which is put in place only once the project is written, and the question is asked again on the project as it is when it answers (a new helper, `whileProjectHolds`, a few times; an undo that put the part's file back meanwhile counts too, and another project opened meanwhile gets nothing written). Ctrl+Z on "in inches" gives the part as it was with the edit made meanwhile kept. `applySetup` takes an optional `mesh` for the engine's calls (the page's part by default), and `meshesWith` builds the bundle of part files with the new one in place of the page's.
 - The operations' picks are found again where the part is before that check, not after it, and on the scaled part: they were looked for on the part as it was (at the new place), so a pick in another setup sharing the part was kept as if nothing had changed, with its points at the old size. A uniform scale maps every face to one, so the pick now follows: the same faces on the scaled part, its points and sizes worked out from them again (a drill's points 25.4 times further out), no error. The File in inches of an operation in the setup itself resets its operations, as before (not changed here).
 - New usereye section "edits made while the engine answers, the part scaled" (the rename was lost on origin/main and is kept now) and, in "edits made while the engine answers", the pick in a second setup sharing the part (it stayed as it was; it says it is not on the scaled part).
+
 
 ### Fix: importing a part names what its other setups lose (2026-12-21)
 

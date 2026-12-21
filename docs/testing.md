@@ -1314,6 +1314,17 @@ no overloaded move.
   bypass it. A native command goes through it as
   `node scripts/gpu-run.mjs cargo test -p marcam-gpu -- --test-threads=1`, and a script that starts
   its own browser must use it.
+- On Linux (chug) the same lock holds, without the watch for resets. The GPUs there are shared with an
+  llm-server (llama.cpp's), whose model stays in their memory. Its address is `MARCAM_LLM_URL`, else the first
+  line of `~/.config/marcam/llm-url`; with neither, no server is looked for. Before a GPU test starts
+  (`web/tests/llm_share.mjs`): at least 1 GB of GPU memory must be free, or it stops and says so; then it waits
+  until the server's `/slots` page has shown it idle for 5 s, 10 minutes at most, and then runs beside it.
+- The server does not wait for the tests, so it is watched while one runs. `perf.mjs` and
+  `post_orbit_frames.mjs` don't judge a broken frame budget when it generated during the run: they run again,
+  twice at most, then say `NOT MEASURED` and exit 87. `check.sh` lists those apart and exits 87 when nothing
+  else failed: neither a pass nor a failure. A budget kept beside it counts as a pass. The other probes only
+  print their times and don't look: compare theirs only from an idle server. `node web/tests/llm_share.test.mjs`
+  checks all this against a stand-in server.
 
 ## Environment variables
 
@@ -1322,6 +1333,9 @@ no overloaded move.
 | `MARCAM_E2E_GPU=1` | browser suites on the GPU (default: software GL) |
 | `MARCAM_E2E_SOFTWARE_GL=1` | a suite in software GL (the suites above set it) |
 | `MARCAM_PERF_SLACK=<n>` | loosens time limits on slow machines |
+| `MARCAM_LLM_URL=<address>` | the llm-server the GPUs are shared with, on Linux (`off`: none) |
+| `MARCAM_LLM_WAIT_S`, `MARCAM_LLM_IDLE_S` | how long a GPU test waits for it (600), how long it must have been idle (5) |
+| `MARCAM_GPU_FREE_MB`, `MARCAM_GPU_INDEX` | the free GPU memory a test asks for (1024), on which GPU (0) |
 | `MARCAM_FIXTURES_LOCAL=<folder>` | local-only parts (default: `fixtures-local` beside the checkout) |
 | `MARCAM_FUZZ_CASES`, `MARCAM_FUZZ_SEED` | more fuzz cases, or one replayed (`crates/marcam-wasm/tests/fuzz.rs`) |
 | `MARCAM_THREADS` | native simulation threads |

@@ -11,6 +11,7 @@
 # (scripts/full-suite.mjs lists the last CI run's).
 cd "$(dirname "$0")/.."
 FAILED=""
+UNMEASURED=""
 # (Windows, nobody at the PC: EcoQoS put the fast gate at half speed, 764 s against 398 in the
 # evening) the test processes out of power throttling while this runs, as pc-full.mjs does
 # (scripts/win-full-speed.ps1); not when a watcher is already on (MARCAM_FULL_SPEED) or wanted off
@@ -62,7 +63,12 @@ step() {
   fi
   rm -f "$out" "$rcf"
   printf '{"name":"%s","part":"%s","fast":%s,"s":%s,"pass":%s}\n' "$(printf '%s' "$name" | sed 's/"/\\"/g')" "${MARCAM_PART:-all}" "$([ -n "$FAST" ] && echo true || echo false)" "$(( $(date +%s) - s0 ))" "$([ $rc -eq 0 ] && echo true || echo false)" >> "$MARCAM_TIMINGS_DIR/sections.jsonl"
-  if [ $rc -eq 0 ]; then
+  # (87: frame times taken beside a busy llm-server, not judged: web/tests/gpu_guard.mjs; no pass, no failure)
+  if [ $rc -eq 87 ]; then
+    echo "--- $name: NOT MEASURED, $(( $(date +%s) - s0 )) s"
+    UNMEASURED="$UNMEASURED
+  $name"
+  elif [ $rc -eq 0 ]; then
     echo "--- $name: ok, $(( $(date +%s) - s0 )) s"
   else
     echo "CHECK FAILED  $name ($(( $(date +%s) - s0 )) s)"
@@ -123,6 +129,7 @@ if [ "$1" = "--fast" ]; then
   step "the person's tool libraries, to every command that reads the project's tools" node web/tests/libraries.test.mjs
   step "surface picking" node web/tests/surfacepick.test.mjs
   step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
+  step "the GPUs shared with an llm-server" node web/tests/llm_share.test.mjs
   step "the full run's stall watch" node web/tests/stallwatch.test.mjs
   step "scrub fields: steps and typed values" node web/tests/scrub.test.mjs
   step "the stock's size handles: snaps, Shift fine" node web/tests/stockgizmo.test.mjs
@@ -192,6 +199,7 @@ step "projects" $RETRY web/tests/project.test.mjs
 step "the person's tool libraries, to every command that reads the project's tools" $RETRY web/tests/libraries.test.mjs
 step "surface picking" $RETRY web/tests/surfacepick.test.mjs
 step "exact stock: one batch on the GPU at a time" $RETRY web/tests/exact_fence.test.mjs
+step "the GPUs shared with an llm-server" $RETRY web/tests/llm_share.test.mjs
 step "the full run's stall watch" $RETRY web/tests/stallwatch.test.mjs
 step "scrub fields: steps and typed values" $RETRY web/tests/scrub.test.mjs
 step "the stock's size handles: snaps, Shift fine" $RETRY web/tests/stockgizmo.test.mjs
@@ -242,5 +250,9 @@ if [ -z "$MARCAM_SKIP_STEP" ]; then step "STEP import" sh scripts/check-step.sh;
 if [ -n "$FAILED" ]; then
   echo "FULL SUITE FAILED:$FAILED"
   exit 1
+fi
+if [ -n "$UNMEASURED" ]; then
+  echo "NO FAILURES, BUT NOT MEASURED (the llm-server was busy; run them again):$UNMEASURED"
+  exit 87
 fi
 echo "ALL CHECKS PASSED${MARCAM_PART:+ (part $MARCAM_PART)}"
