@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fix: engine calls that feed an edit are given a copy of the project (2026-12-21)
+
+- A call held behind a plan is posted again, with the object it was given, when an edit drops the plan, so the project's
+  calls given `t.doc` itself could see edits made later. The calls whose answer goes into a new operation or the pick list
+  (starting to pick, a detected feature's operation, Add operation, changing an operation's type, a new tool's defaults,
+  the draft's defaults) are now given a copy; the first two also ask again if the part moved meanwhile (at most 3 times, then
+  "the part was changed while the engine answered; try again", so picking or a detected feature's button can now say so
+  when the part keeps being moved). Nothing else changes when nothing is edited meanwhile. No test of its own: those calls
+  cannot be made to wait on their own; the five fixes above cover the mechanism.
+
 ### Fix: a stock's type changed while the project is brought back from the engine is not lost (2026-12-21)
 
 - Changing a carried stock's type (to a block, say) or the stick-out asked the engine for the incoming stock's box and then

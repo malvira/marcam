@@ -2085,10 +2085,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const gen = t.gen, sel = t.selected;
     let regions, picks;
     try {
-      [{ result: regions }, { result: picks }] = await Promise.all([
-        engine("faceRegions", t.doc, JSON.stringify({ model, setup: s.id }), state.mesh),
-        engine("pickables", t.doc, { setup: s.id, model, index_a: op.index_a ?? 0 }, state.mesh),
-      ]);
+      // (asked of a copy of the project, and again if the part was moved, turned or scaled while the
+      // engine answered: the features are kept with where they are, as their signatures)
+      [{ result: regions }, { result: picks }] = await whilePartHolds(s.id, (doc) =>
+        Promise.all([
+          engine("faceRegions", doc, JSON.stringify({ model, setup: s.id }), state.mesh),
+          engine("pickables", doc, { setup: s.id, model, index_a: op.index_a ?? 0 }, state.mesh),
+        ]),
+      );
     } catch (e) {
       t.pickFailed = sel;
       return quiet ? null : showError(`Picking: ${e.message}`);
@@ -2586,8 +2590,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const d = detected.list.find((x) => x.id === ids[0])?.data.diameter;
       if (type === "drill") tool = drillTool(d) ?? undefined;
       if (type === "bore") tool = boreTool(d);
-      const { result: op } = await engine("opDefaults", t.doc, { type, setup: s.id, tool, machine: machineArg?.() ?? null }, state.mesh);
-      const { result: filled } = await engine("applyPicks", t.doc, { type, ids, setup: s.id, model: partModel(s), tool: op.tool }, state.mesh);
+      const sid = s.id, model = partModel(s);
+      // (asked of copies of the project, again if the part was moved, turned or scaled while the engine answered)
+      const { op, filled } = await whilePartHolds(sid, async (doc) => {
+        const { result: op } = await engine("opDefaults", doc, { type, setup: sid, tool, machine: machineArg?.() ?? null }, state.mesh);
+        const { result: filled } = await engine("applyPicks", doc, { type, ids, setup: sid, model, tool: op.tool }, state.mesh);
+        return { op, filled };
+      });
       // (a plan landing meanwhile reads the project again: t.doc is a new copy, and what went in
       // the old one was lost) the project and its setup as they are now; replaced (New, Open, an
       // example): nothing to add to
@@ -2686,7 +2695,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       };
       showAddWhy();
       try {
-        const { result } = await engine("opDefaults", t.doc, { type: kind, setup: s.id, machine: machineArg?.() ?? null }, state.mesh);
+        const { result } = await engine("opDefaults", structuredClone(t.doc), { type: kind, setup: s.id, machine: machineArg?.() ?? null }, state.mesh);
         // the project was replaced meanwhile (New, Open, an example), another operation or
         // setup selected, or the id taken (an undo brought one back). (A plan landing
         // meanwhile reads the same project again: t.doc is a new copy, not another project.)
@@ -3427,7 +3436,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     let result;
     const gen = t.gen;
     try {
-      ({ result } = await engine("opDefaults", t.doc, { type: kind, setup: t.setup, tool: shapeOk ? cur.tool : undefined, geometry, machine: machineArg?.() ?? null }, state.mesh));
+      ({ result } = await engine("opDefaults", structuredClone(t.doc), { type: kind, setup: t.setup, tool: shapeOk ? cur.tool : undefined, geometry, machine: machineArg?.() ?? null }, state.mesh));
       // the project replaced, or another operation selected, meanwhile: nothing to change
       if (gen !== t.gen || t.selected !== cur.id || seq !== t.typeSeq) return;
     } catch (e) {
@@ -3478,7 +3487,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const cur = readForm();
     const old = opById(t.selected);
     if (!old || old.tool === tool) return;
-    const ask = (n) => engine("opDefaults", t.doc, { type: cur.type, setup: t.setup, tool: n, geometry: cur.geometry || [], machine: machineArg?.() ?? null }, state.mesh).then((r) => r.result);
+    const doc = structuredClone(t.doc);
+    const ask = (n) => engine("opDefaults", doc, { type: cur.type, setup: t.setup, tool: n, geometry: cur.geometry || [], machine: machineArg?.() ?? null }, state.mesh).then((r) => r.result);
     try {
       const [was, now] = await Promise.all([ask(old.tool), ask(tool)]);
       const next = { ...cur, tool };
@@ -3501,7 +3511,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     try {
       const { result } = await engine(
         "opDefaults",
-        t.doc,
+        structuredClone(t.doc),
         { type: cur.type, setup: t.setup, tool: cur.tool, geometry: cur.geometry || [], machine: machineArg?.() ?? null },
         state.mesh,
       );
