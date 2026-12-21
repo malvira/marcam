@@ -9995,6 +9995,39 @@ try {
     check("the model replaced while the setup is renamed: Ctrl+Z gives the model as it was, the new name kept", back.name === "RACE7" && back.files.every((f) => !/bracket_two/.test(f)), JSON.stringify({ was, back }));
     await clean("the model replaced while the project is edited");
   }
+  // ---------------------------------------------------------------- the part imported while the project is edited
+  // (Import re-makes the setups with the engine's answers, written over the project it had read before: an edit
+  // made meanwhile would be lost. It is refused instead, nothing written and the part as it was, and says so.)
+  if (want("edits made while the engine answers, the part imported")) {
+    const bracket = readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl"));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000 * SLACK);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+    await sleep(2500);
+    const stateOf = () => read("(() => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); return { name: d.setups.find((x) => x.id === M.state.tree.setup)?.name || null, ops: d.setups.reduce((n, x) => n + x.operations.length, 0), files: d.models.map((m) => m.file), mesh: M.state.mesh?.length ?? 0, error: document.getElementById('error').textContent }; })()");
+    const was = await stateOf();
+    await read("(() => { window.__marcam.callBusy.opDefaults = 8000; const M = window.__marcam; const T = M.state.tree; const t0 = Date.now(); const r = (window.__race = { seen: false, replaced: false, done: false }); const doc0 = T.doc; const tick = () => { const on = M.inFlight().some((p) => p.cmd === 'opDefaults'); if (on && !r.seen) { r.seen = true; M.callBusy.opDefaults = 0; M.tree.edit((doc) => { doc.setups.find((y) => y.id === T.setup).name = 'RACE8'; return 'Renamed.'; }); } else if (on && T.doc !== doc0) r.replaced = true; if (r.seen && !on) { r.done = true; return; } if (Date.now() - t0 < 90000) setTimeout(tick, 10); else r.done = true; }; tick(); return true; })()");
+    await read(`(() => { const b = Uint8Array.from(atob(${JSON.stringify(bracket.toString("base64"))}), (c) => c.charCodeAt(0)); window.__imported = window.__marcam.project.importMesh(new File([b], 'bracket_three.stl')); return true; })()`);
+    await waitFor(() => read("window.__race?.done === true"), "the held call answered", 120000 * SLACK);
+    await read("window.__imported");
+    await sleep(1500);
+    await settled();
+    const race = await read("window.__race");
+    const now = await stateOf();
+    check("the part imported while the setup is renamed: the rename was made with the engine's call waiting, the project replaced meanwhile (the check is valid)", was.ops > 0 && race.seen && race.replaced, JSON.stringify({ was, race }));
+    check("the part imported while the setup is renamed: nothing was written, the rename and the part as they were, and it says so", now.name === "RACE8" && now.mesh === was.mesh && now.files.every((f) => !/bracket_three/.test(f)) && /changed while the engine answered; nothing was done/.test(now.error), JSON.stringify({ was, now }));
+    // (the history keeps the part as it was too: Ctrl+Z goes back one edit, to the plate before the rename)
+    await key("z", 2);
+    await sleep(2500);
+    const undone = await stateOf();
+    check("the part imported while the setup is renamed: Ctrl+Z after the refusal goes back over the rename only, the part still the plate's", undone.mesh === was.mesh && undone.files.every((f) => !/bracket_three/.test(f)), JSON.stringify({ was, undone }));
+    // (not clean(): the red bar holds the refusal, which is what it must say and nothing else)
+    check("the part imported while the setup is renamed: the red bar says only that the import was refused", undone.error === "Import: the project was changed while the engine answered; nothing was done, try again", JSON.stringify({ error: undone.error }));
+  }
   // ---------------------------------------------------------------- picks on roughing and waterlines
   // (the page offers picks on both: a roughing with one failed to plan, a waterline cut everything)
   // the bracket: a hole's wall picked for a waterline, the pocket's floor for a 3D roughing: planned,

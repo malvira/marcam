@@ -1490,6 +1490,8 @@ export function setupProject(ctx) {
     } catch {
       doc = { schema_version: "0.2", name: "untitled", models: [], tools: [], setups: [] };
     }
+    // (the engine is asked below, and the project written from what it answers: changed meanwhile, nothing is written)
+    const sig0 = projectSig(), gen0 = state.tree?.gen;
     if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
     // (Mar: "importing a model shouldn't change the stock") a project with a setup keeps it,
     // its stock as it is; only one without a setup is made round the part
@@ -1510,8 +1512,10 @@ export function setupProject(ctx) {
     const meshFile = `${slug(cfg.file.name)}.${step ? "step" : "stl"}`;
     const bytes = step ? step.stl : sc && cfg.scStl ? cfg.scStl : encodeStl(tris, `marcam: ${cfg.file.name}`);
     const what = step || scad || sc ? partSummary({ tris, step, scad, sc }) : `${cfg.ascii ? "ASCII" : "binary"} STL${cfg.units === "inch" ? ", inch" : ""}, ${tris.length / 9} triangles`;
-    checkpoint();
-    setMesh(bytes, `${cfg.file.name} (${what})`, step ? { name: meshFile, bytes: step.bytes } : scad ? { name: meshFile, bytes, scad } : sc ? { name: meshFile, bytes, sc } : null);
+    // (the new part is given to the engine, and put in place once the project is written: changed meanwhile, the part
+    // stays as it is)
+    const mesh = window.__marcam.meshesWith({ main: bytes });
+    const name0 = p.name;
     let report;
     if (fresh) {
       const name = doc.name && doc.name !== "untitled" ? doc.name : cfg.name && cfg.name !== "untitled" ? cfg.name : slug(cfg.file.name);
@@ -1523,7 +1527,7 @@ export function setupProject(ctx) {
         setups: [{ id: "setup1", name: KINDS[cfg.kind], stock: { shape: "cylinder", radius: 1, length: 1 }, clearance: 3, part: ["part"], spindle_rpm: 12000, operations: [], outputs: [] }],
       };
       p.name = name;
-      report = await applySetup(doc, doc.setups[0], cfg, tris);
+      report = await applySetup(doc, doc.setups[0], cfg, tris, mesh);
     } else {
       // the new part for every mesh model; the dialog's setup converted, the others re-placed
       for (const m of doc.models) if (m.kind === "mesh") Object.assign(m, { name: cfg.file.name, file: meshFile });
@@ -1533,17 +1537,26 @@ export function setupProject(ctx) {
       }
       if (!doc.name || doc.name === "untitled") doc.name = p.name = cfg.name && cfg.name !== "untitled" ? cfg.name : slug(cfg.file.name);
       const active = doc.setups.find((s) => s.id === state.tree?.setup) ?? doc.setups[0];
-      report = await applySetup(doc, active, { ...cfg, keep: true }, tris);
+      report = await applySetup(doc, active, { ...cfg, keep: true }, tris, mesh);
       for (const s of doc.setups.filter((x) => x !== active)) {
         const carry = s.stock?.shape === "from_previous" ? { carry: { from: s.stock.from, turn: s.stock.turn, offset: s.stock.offset, rotate: s.stock.rotate } } : {};
-        const r = await applySetup(doc, s, { kind: kindOf(s), machine: s.machine, axis: kindOf(s) === "vise" ? "z" : "x", tailstock: s.holding?.tailstock, keep: true, ...carry }, tris);
+        const r = await applySetup(doc, s, { kind: kindOf(s), machine: s.machine, axis: kindOf(s) === "vise" ? "z" : "x", tailstock: s.holding?.tailstock, keep: true, ...carry }, tris, mesh);
         if (r.warn && !report.warn) report.warn = `${s.name || s.id}: ${r.warn}`;
         // (what the other setups lost or were given, by their names)
         for (const k of ["removed", "added"]) report[k].push(...r[k].map((x) => `${s.name || s.id}: ${x}`));
       }
     }
+    // (the picks found again on the new part, before the check)
+    doc = (await window.__marcam.picksFollow?.(doc, mesh)) ?? doc;
+    // (changed meanwhile: the part and the name as they were, nothing written)
+    if (refuseIfChanged("Import", sig0, gen0)) {
+      p.name = name0;
+      return false;
+    }
+    checkpoint();
+    setMesh(bytes, `${cfg.file.name} (${what})`, step ? { name: meshFile, bytes: step.bytes } : scad ? { name: meshFile, bytes, scad } : sc ? { name: meshFile, bytes, sc } : null);
     // an import is a request for toolpaths: planned once
-    await commitSetupChange(doc, report, null, true);
+    await commitSetupChange(doc, report, null, true, true);
     return true;
   }
 
@@ -1556,6 +1569,15 @@ export function setupProject(ctx) {
       return $("job").value;
     }
   };
+  const RACED = "the project was changed while the engine answered; nothing was done, try again";
+  /** Said when the project is not the one a change began with (`sig0`, `gen0`: `projectSig()` and the tree's `gen`
+   *  then): true, and the reason shown; the caller writes nothing. */
+  function refuseIfChanged(what, sig0, gen0) {
+    if (gen0 === state.tree?.gen && projectSig() === sig0) return false;
+    setStatus(`${what}: not done`, "error");
+    showError(`${what}: ${RACED}`);
+    return true;
+  }
   /**
    * A change to the project that asks the engine (opDefaults and the like) before it writes. `build(doc)` is given
    * the project as it is now, a copy to change, and returns what it made (`RETRY`: ask again; null: nothing to
@@ -1582,7 +1604,7 @@ export function setupProject(ctx) {
       if (gen !== state.tree?.gen) return null;
       if (projectSig() === was) return { doc: followed, got, before };
     }
-    throw Object.assign(new Error("the project was changed while the engine answered; nothing was done, try again"), { raced: true });
+    throw Object.assign(new Error(RACED), { raced: true });
   }
 
   /** Write a changed project and regenerate; say what the change removed or added. `followed`: its picks were found
@@ -1920,6 +1942,8 @@ export function setupProject(ctx) {
         m = doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
       }
     } catch {}
+    // (the engine is asked below, and the project written from what it answers: changed meanwhile, nothing is written)
+    const sig0 = projectSig(), gen0 = state.tree?.gen;
     cfg.material = s.material ?? null;
     // nothing about the placement changed (only the name): the operations keep their values
     const machine0 = s.machine ?? currentMachine()?.id;
@@ -1949,7 +1973,7 @@ export function setupProject(ctx) {
     // found again on it; only this setup's operations)
     const ownBytes = m && window.__marcam.meshFor(m.file);
     let tris = ownBytes ? parseStl(ownBytes).tris : null;
-    let found = null;
+    let found = null, addedExtra = null;
     if (cfg.model?.kind === "none") {
       // (Mar) no model: its stock and its operations on the stock only
       const s1 = doc.setups.find((x) => x.id === s.id);
@@ -1976,6 +2000,7 @@ export function setupProject(ctx) {
       doc = result.project;
       state.extraMeshes.set(name, { bytes, name: cfg.model.file.name, ...sourceExtra(part) });
       state.meshesGen++;
+      addedExtra = name;
       tris = part.tris;
       found = result.operations;
     }
@@ -1987,6 +2012,14 @@ export function setupProject(ctx) {
     // was only its type's follows the type
     const named = doc.setups.find((x) => x.id === s.id);
     if (named && Object.values(KINDS).includes(named.name) && cfg.kind && KINDS[cfg.kind]) named.name = KINDS[cfg.kind];
+    if (refuseIfChanged("Change the setup", sig0, gen0)) {
+      // (the file chosen for its part is not in the project: not kept)
+      if (addedExtra) {
+        state.extraMeshes.delete(addedExtra);
+        state.meshesGen++;
+      }
+      return false;
+    }
     await commitSetupChange(doc, report, { label: `Setup "${s.name || s.id}" changed to ${KINDS[cfg.kind]}.`, job: before });
     if (cfg.machine) ctx.selectMachine(cfg.machine);
     const bad = (found || []).filter((o) => !o.ok);
