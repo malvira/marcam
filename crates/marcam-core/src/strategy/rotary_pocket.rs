@@ -238,6 +238,27 @@ fn levels(top: f64, floor: f64, step: f64) -> Vec<f64> {
     out
 }
 
+/// What makes a rotary pocket impossible whatever the stock: said before the stock is worked out
+/// (its rest stock replays every cut before it, minutes after a long finish: fuzz seed 19 spent
+/// them on a pocket refused for its range).
+pub fn check(r_tool: f64, op: &RotaryPocket) -> Result<(), String> {
+    if op.step_down <= 0.0 {
+        return Err("a rotary pocket needs a step down above 0".into());
+    }
+    let [x0, x1] = [
+        op.x_range[0].min(op.x_range[1]),
+        op.x_range[0].max(op.x_range[1]),
+    ];
+    let [a0, a1] = [
+        op.a_range[0].min(op.a_range[1]),
+        op.a_range[0].max(op.a_range[1]),
+    ];
+    if x1 - x0 < 2.0 * r_tool || a1 - a0 <= 0.0 {
+        return Err("a rotary pocket's range is narrower than its tool".into());
+    }
+    Ok(())
+}
+
 /// Plan a rotary pocket. `stock_top(x, a)`: the stock's radius there (the bar, or what the
 /// operations before left); `safe_r`: the radius the tool crosses at. `picked`: the tool's
 /// drop-cutter on the picked faces alone; only where it comes down on them is cleared (the
@@ -252,9 +273,7 @@ pub fn rotary_pocket(
 ) -> Result<PocketReport, String> {
     let r_tool = dc.cutter().radius();
     let d = 2.0 * r_tool;
-    if op.step_down <= 0.0 {
-        return Err("a rotary pocket needs a step down above 0".into());
-    }
+    check(r_tool, op)?;
     let (x0, x1) = (
         op.x_range[0].min(op.x_range[1]),
         op.x_range[0].max(op.x_range[1]),
@@ -263,9 +282,6 @@ pub fn rotary_pocket(
         op.a_range[0].min(op.a_range[1]),
         op.a_range[0].max(op.a_range[1]),
     );
-    if x1 - x0 < d || a1 - a0 <= 0.0 {
-        return Err("a rotary pocket's range is narrower than its tool".into());
-    }
     let a_span = (a1 - a0).min(360.0);
     let full = a_span >= 360.0 - 1e-9;
     // the part (and what to leave) and the stock over a grid in (X, A), sampled once: the range

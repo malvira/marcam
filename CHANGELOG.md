@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a rotary pocket checks its range and step-down before replaying the rest stock (2026-12-21)
+
+- A rotary pocket with `rest` replayed every cut before it (minutes after a long finish) before saying its range was narrower than its tool or its step-down was 0. Both are now checked first: the same errors, minutes sooner. Plans that succeed are unchanged.
+
 ### Test fix: get-openscad.sh says what it used and why it failed (2026-12-21)
 
 - The OpenSCAD step of the Windows browser jobs (e2e, usereye) has failed within a minute every night since full-28

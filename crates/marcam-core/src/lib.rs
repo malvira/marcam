@@ -3586,6 +3586,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                     Some(index_cache::rotary(&s, cutter.expect("set above"), 0.0))
                 };
+                strategy::rotary_pocket_check(dc.cutter().radius(), o)
+                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 // the stock: the bar (or the piece carried in), or with `rest` as the
                 // operations before (and this program so far) left it, in 3D
                 let rest3d = if o.rest {
