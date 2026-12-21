@@ -15,7 +15,7 @@
 
 export const tailOpts = () => {
   const o = globalThis.__marcam?.exactCpuTail;
-  return o ? { after: 2, max: 300, workers: 4, chunk: 6, ...(o === true ? {} : o) } : null;
+  return o ? { after: 2, max: 300, workers: 4, chunk: 6, timeout: 15000, ...(o === true ? {} : o) } : null;
 };
 
 /** The pixels of `rt`'s second target (the points) in `rects` ([x, y, w, h] each) whose w says stopped. */
@@ -37,8 +37,8 @@ function livePixels(renderer, rt, rects) {
 
 /** The rays of `pixels` as the shader works them out (exact.js, `ndc` to `d`), and each one's `tb`. */
 function raysOf(u, pixels) {
-  const vp = u.exViewport.value, F = u.exRayF.value, X = u.exRayX.value, Y = u.exRayY.value, C = u.exCam.value, M = u.exMid.value;
-  const ortho = u.exOrtho.value > 0.5;
+  const vp = u.exViewport, F = u.exRayF, X = u.exRayX, Y = u.exRayY, C = u.exCam, M = u.exMid;
+  const ortho = u.exOrtho > 0.5;
   const rays = new Array(6 * pixels.length), tb = new Array(pixels.length);
   pixels.forEach(([px, py], i) => {
     const nx = ((px + 0.5 - vp.x) / vp.z) * 2 - 1, ny = ((py + 0.5 - vp.y) / vp.w) * 2 - 1;
@@ -54,8 +54,12 @@ function raysOf(u, pixels) {
   return { rays, tb };
 }
 
+/** The uniforms the last resume draw of the job used (its pose), copied: the mesh's other draws change them. */
+export const snapView = (u) => ({ exViewport: u.exViewport.value.clone(), exRayF: u.exRayF.value.clone(), exRayX: u.exRayX.value.clone(), exRayY: u.exRayY.value.clone(), exCam: u.exCam.value.clone(), exMid: u.exMid.value.clone(), exOrtho: u.exOrtho.value });
+
 const inside = (u, stock) => {
-  const C = u.exCam.value, { lo, hi } = stock, m = 1;
+  if (u.exOrtho > 0.5) return true; // (the orthographic near plane is far behind the camera: left to the GPU)
+  const C = u.exCam, { lo, hi } = stock, m = 1;
   return C.x > lo[0] - m && C.x < hi[0] + m && C.y > lo[1] - m && C.y < hi[1] + m && C.z > lo[2] - m && C.z < hi[2] + m;
 };
 
@@ -93,13 +97,13 @@ export class CpuTail {
     if (this.warming) return this.warming;
     const t0 = performance.now();
     this.warming = Promise.all(Array.from({ length: opts.workers }, (_, i) => this.ask(`cast${i}`, { cut: 0, rays: [] }))).then(() => (this.warmMs = performance.now() - t0));
-    this.warming.catch(() => {});
+    this.warming.catch(() => { this.warming = null; this.sent.clear(); });
     return this.warming;
   }
 
   /** Whether to hand over now (rays stopped at the start of a round, their tiles `rects`): the pixels, or null. */
-  take(renderer, rt, rects, opts) {
-    if (inside(this.ex.uniforms, this.ex.data.stock)) return null;
+  take(renderer, rt, rects, opts, snap) {
+    if (inside(snap, this.ex.data.stock)) return null;
     const t0 = performance.now();
     const pixels = livePixels(renderer, rt, rects);
     this.readMs = performance.now() - t0;
@@ -108,8 +112,7 @@ export class CpuTail {
   }
 
   /** The pixels' rays cast on the workers, chunk by chunk as each is free; resolves with the entry for the log. */
-  async cast(pixels, cut, opts) {
-    const u = this.ex.uniforms;
+  async cast(pixels, cut, opts, u) {
     const t0 = performance.now();
     const { rays, tb } = raysOf(u, pixels);
     await this.warm(opts);
