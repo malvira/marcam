@@ -1706,6 +1706,75 @@ try {
     await S("Page.navigate", { url });
     await appUp();
   }
+  // ---------------------------------------------------------------- a turn while the part is moved
+  // (the Part's turn asked the engine where the part is; a move made then was not in the pivot it
+  // used, and the part landed off by the move)
+  // a move (the part's translate, as a handle makes it, committed) the moment the engine has been
+  // asked, and the one call in flight is the turn's own, its edit not yet made
+  if (want("a turn while the part is moved")) {
+    const busyUrl = `${url}${url.includes("?") ? "&" : "?"}testPlanBusyMs=20000`;
+    const near = (a, b, tol = 0.01) => a.every((v, i) => Math.abs(v - b[i]) < tol);
+    const mv = [3, 6, -4];
+    const planHeld = () => read("window.__marcam.inFlight().some((p) => p.cmd === 'planAndPost')");
+    const hold = async () => {
+      await waitFor(() => read("!document.getElementById('generate').disabled"), "Replan all", 60000);
+      await settled();
+      await click("#menuTools > summary");
+      await sleep(250);
+      await click("#menuTools button", "^Replan all");
+      await waitFor(planHeld, "a plan held", 60000);
+    };
+    // (the part's bounds and placement as the project has them, asked of the engine: not while a plan is held)
+    const where_ = () => read("(async () => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); const id = M.state.tree.setup; const [lo, hi] = (await M.engine('meshTriangles', d, { setup: id }, M.state.mesh)).result.bounds; const s = d.setups.find((x) => x.id === id); const m = d.models.find((x) => s.part.includes(x.id) && x.kind === 'mesh'); return { lo, hi, mid: [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2), scale: m.scale || null, rotate: m.rotate || null, translate: m.translate || null }; })()");
+    // the move, once the engine has been asked (`appliedJs`: the edit is in the project); what was in flight then, said
+    const injectMove = (appliedJs) => read(`(() => { const M = window.__marcam; window.__moved = null; window.__valid = null; const t0 = Date.now(); const tick = () => { const f = M.inFlight(); const n = f.filter((p) => p.cmd === 'meshTriangles').length; if (n >= 1) { const T = M.state.tree; const x = T.doc.setups.find((y) => y.id === T.setup); const m = T.doc.models.find((y) => x.part?.includes(y.id) && y.kind === 'mesh'); window.__valid = { n, applied: !!(${appliedJs}), plan: f.some((p) => p.cmd === 'planAndPost') }; const nt = (m.translate || [0, 0, 0]).map((v, i) => Math.round((v + (${JSON.stringify(mv)})[i]) * 1000) / 1000); window.__nt = nt; M.tree.edit((doc) => { const x2 = doc.setups.find((y) => y.id === x.id); const m2 = doc.models.find((y) => y.id === m.id); m2.translate = nt; return 'Setup ' + (x2.name || x2.id) + ': the part moved.'; }); window.__moved = Date.now() - t0; } else if (Date.now() - t0 < 30000) setTimeout(tick, 0); else window.__moved = -1; }; tick(); return true; })()`);
+    const valid = async () => {
+      // (an edit from outside the tree, as the 3D view's move handles make it, committed)
+      await waitFor(() => read("(() => { const T = window.__marcam.state.tree; const x = T.doc.setups.find((y) => y.id === T.setup); const m = T.doc.models.find((y) => x.part?.includes(y.id) && y.kind === 'mesh'); return JSON.stringify(m.translate) === JSON.stringify(window.__nt); })()"), "the move in the project", 15000).catch(() => {});
+      const v = await read("window.__valid");
+      return { ok: !!v && v.n === 1 && !v.applied, v };
+    };
+    // ---- the turn (the knob, on the 4th axis: kept on the axis, its front where it was)
+    {
+      await S("Page.navigate", { url: busyUrl });
+      await waitFor(() => where("#menuFile > summary"), "the File menu", 60000);
+      const chooser = new Promise((resolve) => {
+        const t0 = events.length;
+        const tick = setInterval(() => {
+          const e = events.slice(t0).find((x) => x.method === "Page.fileChooserOpened");
+          if (e) {
+            clearInterval(tick);
+            resolve(e.params);
+          }
+        }, 50);
+      });
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#menuImport");
+      const fc = await Promise.race([chooser, sleep(10000).then(() => null)]);
+      if (!fc) throw new Error("no file chooser opened by File > Import part");
+      await S("DOM.setFileInputFiles", { files: [join(root, "examples", "knob", "knob.stl")], backendNodeId: fc.backendNodeId });
+      await waitFor(() => where("#tree .tree-setup [data-act=setup]"), "the setup the import made", 60000).catch(() => {});
+      await settled();
+      await click("#tree .tree-setup.active [data-act=part]");
+      await settled();
+      const b0 = await where_();
+      await read(`document.querySelector('#partPane [data-preset=turn][data-axis=Z][data-deg="90"]').click(); true`);
+      await injectMove("m.rotate");
+      await waitFor(async () => (await read("window.__moved ?? null")) !== null, "the move", 35000);
+      const v = await valid();
+      await waitFor(async () => !!(await where_().catch(() => null))?.rotate, "turned", 150000 * SLACK).catch(() => {});
+      await settled();
+      const b1 = await where_();
+      const c0 = b0.mid.map((x, i) => x + mv[i]);
+      // (on the 4th axis the turned part keeps its middle in Y and Z, and its front in X, as the move put them)
+      const off = [Math.abs(b1.mid[1] - c0[1]), Math.abs(b1.mid[2] - c0[2]), Math.abs(b1.hi[0] - (b0.hi[0] + mv[0]))];
+      check("a turn while the part is moved: the move was made with the turn's one call in flight, not yet applied (the check is valid)", v.ok, JSON.stringify(v));
+      check("a turn while the part is moved: turned about its own middle, where the move put it, its front too (0.01 mm)", !!b1.rotate && off.every((x) => x < 0.01), JSON.stringify({ b0, b1, off, mv }));
+    }
+    await S("Page.navigate", { url });
+    await appUp();
+  }
   if (want("indexed roughing, timed")) {
   // ---------------------------------------------------------------- indexed roughing, timed
   // (Mar's option b and a: the angle search across workers, the stock sampled coarser) a part

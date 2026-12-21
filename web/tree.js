@@ -523,31 +523,70 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     placing = run.catch(() => {});
     return run;
   }
+  // (the part's placement in the project: where it is moved to (`t`), and all the rest of it, its
+  // turn, rotation and scale, as a string; null once the setup, or the part of its own, is gone)
+  function placeFp(doc, sid) {
+    const x = doc.setups.find((y) => y.id === sid);
+    if (!x) return null;
+    if (carriedFrom(doc, x)) {
+      const st = x.stock || {};
+      return { t: st.offset || [0, 0, 0], rest: JSON.stringify(["carried", st.rotate ?? null, st.turn ?? null]) };
+    }
+    const m = doc.models.find((y) => x.part?.includes(y.id) && y.kind === "mesh");
+    return m ? { t: m.translate || [0, 0, 0], rest: JSON.stringify([m.id, m.rotate ?? null, m.scale ?? null, m.turn ?? null]) } : null;
+  }
+  // (how far the placement moved since `fp0`, as an array; false if it was changed in any other way
+  // than moved, so that what was asked of the engine about it no longer holds; null if it is gone)
+  function placeShift(doc, sid, fp0) {
+    const f = placeFp(doc, sid);
+    if (!f) return null;
+    return f.rest !== fp0.rest ? false : f.t.map((v, i) => v - fp0.t[i]);
+  }
+  const RETRY = Symbol("ask the engine again");
+  // (a part changed otherwise than moved while the engine answered: asked again, a few times)
   async function placeOne(which, label, data = {}) {
+    for (let n = 0; n < 3; n++) {
+      const got = await placeAttempt(which, label, data);
+      if (got !== RETRY) return got;
+    }
+    showError(`${label}: the part was changed while the engine answered; nothing was done, try again`);
+  }
+  async function placeAttempt(which, label, data = {}) {
     const s0 = setup();
     if (!s0) return;
     const sid = s0.id;
-    let lo, hi, len, box, turns;
+    // (where the part's placement is: a move while the engine answered shifts the bounds asked for
+    // by as much; the turn's pivot and the part's place after it are of the project as it is then)
+    const fp0 = placeFp(t.doc, sid);
+    if (!fp0) return;
+    const shiftFrom = (doc) => placeShift(doc, sid, fp0);
+    const bail = (sh) => (sh === false ? RETRY : undefined);
+    let lo, hi, len, box, turns, fpF;
     try {
-      const mt = (await engine("meshTriangles", t.doc, { setup: sid }, state.mesh)).result;
+      // (a copy of the project as it is now: a call held back behind a plan is posted later, and
+      // would be given the project as it is then, with a move made meanwhile in it)
+      const mt = (await engine("meshTriangles", structuredClone(t.doc), { setup: sid }, state.mesh)).result;
       [lo, hi] = mt.bounds;
       turns = mt.axis;
-      const fr = (await engine("setupFrame", t.doc, { setup: sid })).result;
+      // (a carried part's stock box moves with it: where it was when the engine was asked)
+      fpF = placeFp(t.doc, sid);
+      const fr = (await engine("setupFrame", structuredClone(t.doc), { setup: sid })).result;
       len = fr.stock?.length;
       box = fr.stock_box;
     } catch (e) {
       return showError(`${label}: ${e.message}`);
     }
+    if (!fpF || fpF.rest !== fp0.rest) return RETRY;
     // (the engine's answers took a while: a plan ahead of them held the engine, and the plan's end
     // brought the project back from the engine, a new `t.doc`; the edit is made on the project as it
     // is after the last answer, in one go, never on a copy that was dropped meanwhile)
     const r = (v) => Math.round(v * 1000) / 1000;
     // a quarter turn (about the part's middle), or none at all
     if (which === "turn" || which === "unturn") {
-      const mid = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2);
-      // (the turn, or 0°, on setup `x` of `doc`)
-      const edit = (doc, x) => {
-        if (which === "turn") return moveSetup(doc, x, { k: "XYZ".indexOf(data.axis), deg: +data.deg, pivot: mid });
+      const mid0 = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2);
+      // (the turn, or 0°, on setup `x` of `doc`, about the part's middle as `doc` has it)
+      const edit = (doc, x, sh) => {
+        if (which === "turn") return moveSetup(doc, x, { k: "XYZ".indexOf(data.axis), deg: +data.deg, pivot: mid0.map((v, i) => v + sh[i]) });
         if (carriedFrom(doc, x)) {
           if (!x.stock.rotate && !x.stock.turn) return null;
           delete x.stock.rotate;
@@ -565,13 +604,18 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const keepsPlace = (doc, x) => !carriedFrom(doc, x) && (kindOfSetup(x) !== "vise" || which === "unturn");
       const vise = kindOfSetup(s0) === "vise";
       let b = null;
+      let shC = [0, 0, 0];
+      const was = placeFp(t.doc, sid);
+      if (!was || was.rest !== fp0.rest) return RETRY;
       // (where the part is once turned: asked of a copy of the project with the turn made, so that
       // the project itself is not touched until the answer is in)
       const c = structuredClone(t.doc);
       const cs = c.setups.find((x) => x.id === sid);
       if (!cs) return;
       if (keepsPlace(c, cs)) {
-        if (!edit(c, cs)) return;
+        shC = shiftFrom(c);
+        if (!shC) return bail(shC);
+        if (!edit(c, cs, shC)) return;
         try {
           b = (await engine("meshTriangles", c, { setup: sid }, state.mesh)).result.bounds;
         } catch (e) {
@@ -582,15 +626,34 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // (the setup clicked on, though another may be selected by now)
       const s = t.doc.setups.find((x) => x.id === sid);
       if (!s) return;
-      const what = edit(t.doc, s);
+      const shA = shiftFrom(t.doc);
+      if (!shA) return bail(shA);
+      const what = edit(t.doc, s, shA);
       if (!what) return;
       const m = b && keepsPlace(t.doc, s) ? t.doc.models.find((x) => s.part?.includes(x.id) && x.kind === "mesh") : null;
       if (m) {
-        const d = vise ? [0, 1, 2].map((i) => mid[i] - (b[0][i] + b[1][i]) / 2) : [hi[0] - b[1][0], mid[1] - (b[0][1] + b[1][1]) / 2, mid[2] - (b[0][2] + b[1][2]) / 2];
+        // (the middle and front as the project has them now; the turned bounds, from a copy
+        // made earlier, moved along with any move since)
+        const mid = mid0.map((v, i) => v + shA[i]);
+        const bs = [0, 1].map((j) => b[j].map((v, i) => v + shA[i] - shC[i]));
+        const d = vise ? [0, 1, 2].map((i) => mid[i] - (bs[0][i] + bs[1][i]) / 2) : [hi[0] + shA[0] - bs[1][0], mid[1] - (bs[0][1] + bs[1][1]) / 2, mid[2] - (bs[0][2] + bs[1][2]) / 2];
         // (its front where it was: the operations' X ranges where they are)
         m.translate = (m.translate || [0, 0, 0]).map((v, i) => r(v + d[i]));
       }
       return commit({ label: `Setup "${s.name || s.id}": the part ${label}.` });
+    }
+    // (the bounds asked for, moved along with a move made since)
+    {
+      const sh = shiftFrom(t.doc);
+      if (!sh) return bail(sh);
+      lo = lo.map((v, i) => v + sh[i]);
+      hi = hi.map((v, i) => v + sh[i]);
+      if (turns) turns = turns.map((v, i) => v + (sh[i + 1] || 0));
+      if (box && carriedFrom(t.doc, t.doc.setups.find((x) => x.id === sid))) {
+        const f = placeFp(t.doc, sid);
+        const sb = f.t.map((v, i) => v - fpF.t[i]);
+        box = { ...box, min: box.min.map((v, i) => v + sb[i]), max: box.max.map((v, i) => v + sb[i]) };
+      }
     }
     const d = [0, 0, 0];
     if (box) {
