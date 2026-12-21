@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Eval (off by default, nothing changes on screen): Material left's last rays finished on the CPU (2026-12-21)
+
+- A flag (`exactCpuTail`) hands the few rays the GPU is still resuming after a turn to the engine in WebAssembly workers and writes their answers back for the GPU to draw. Off, the picture and its timing are as before. Measured on the op test impeller on chug: see docs/gpu.md.
+
 ### Fix: importing a part names what its other setups lose (2026-12-21)
 
 - Importing a part into a project with several setups re-makes each of them, but only a warning of the other setups was kept: the operations dropped from them (and any starters added there) went unannounced. The "Setup changed" notice now lists them too, each led by its setup's name. New usereye section "dropped operations are named in other setups".

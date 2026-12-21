@@ -13,7 +13,7 @@
 // or the exit of the piece that cut it there: that tool's normal, its operation's colour.
 
 import { overcut } from "../colors.js";
-import { CpuTail, tailOpts } from "./exacttail.js";
+import { CpuTail, snapView, tailOpts, tailOpts as tail0 } from "./exacttail.js";
 
 const W = 2048; // data textures' width (texels)
 
@@ -2525,14 +2525,14 @@ void main() {
       if (tail && this.tailEngine) {
         const ctl = (this.tail ||= new CpuTail(this, this.tailEngine));
         ctl.warm(tail);
-        if (!r.tailDone && r.rounds >= tail.after) {
-          const px = ctl.take(renderer, rt, r.tiles.map(tile), tail);
+        if (!r.tailDone && r.snap && r.rounds >= tail.after) {
+          const px = ctl.take(renderer, rt, r.tiles.map(tile), tail, r.snap);
           (r.liveSeen ||= []).push(ctl.lastLive);
           if (px) {
             r.tailDone = true;
             r.tailAt = performance.now();
             r.tailLive = px.length;
-            ctl.cast(px, jb.cut, tail).then((res) => (r.tailRes = { px, ...res }), (e) => (r.tailErr = e));
+            ctl.cast(px, jb.cut, tail, r.snap).then((res) => (r.tailRes = { px, ...res }), (e) => (r.tailErr = e));
             r.phase = "tail";
             return false;
           }
@@ -2544,6 +2544,7 @@ void main() {
     }
     if (r.phase === "tail") {
       jb.lastKind = "check";
+      if (!r.tailRes && !r.tailErr && performance.now() - r.tailAt > tail0().timeout) r.tailErr = new Error("timed out");
       if (!r.tailRes && !r.tailErr) return false;
       const ctl = this.tail, log = (globalThis.__marcam.exactTailLog ||= []);
       if (r.tailRes) {
@@ -2597,6 +2598,7 @@ void main() {
           this.withPose(camera, () => renderer.render(this.holeScene, camera));
         }
       }
+      if (tailOpts()) r.snap = snapView(u);
       if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
       r.at += todo.length;
       rt.scissorTest = false;

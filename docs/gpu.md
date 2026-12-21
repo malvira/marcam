@@ -387,6 +387,17 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   nothing worth counting (the impeller's whole picture cast in 16.7 s in WARP with them and without;
   per pixel 410 nodes and 205 triangles on average, 1,469 and 802 at most). The job is `complete` (and the view settled) only when
   a look finds none left; the picture is then shown again, every pixel exact.
+- **The last rays finished on the CPU (eval, off by default: `globalThis.__marcam.exactCpuTail`; `web/gpu/exacttail.js`).**
+  The settle after a turn is bound by the few dozen longest rays, one ray's thousands of work units on one GPU
+  thread a round. With the flag, once `after` (2) resume rounds are done and `max` (300) rays or fewer are still stopped,
+  their pixels are read back (the tiles with any), each ray is worked out as the shader does (`exRayF/X/Y`, `exCam`,
+  `exViewport`, t counted from `tb`) and cast to the end by the engine (`exact_cast` in `marcam-wasm`: `Scene::cast_through`
+  over the packed pieces and the empty-cell grid, so the same f32 pieces the GPU reads) in 4 workers (`cast0..3`, given the
+  scene while the GPU's rounds go on, chunks of 6 rays to whichever is free). The answers are written into the picture's
+  targets as stopped rays' kept marches (piece, colour piece, t, normal; walk done), a ray leaving the bar as nothing, and
+  the next resume round finishes them in one step of no work: the material left's distance, the colour and the depth are the GPU's
+  own, never the CPU's. Not handed over: the camera inside the stock (the near plane cuts it); a failed worker falls back
+  to the GPU's rounds. Measured and the limits: `matleft-cpu-stragglers/results.md` (chug), `web/tests/matleft_stragglers.mjs`.
 - **A moving frame's rays bounded too, and resumed before it is shown.** Its rays each do
   `MOVE_WORK` (5,000) of work a draw at most; once its rows are cast, its stopped rays are resumed
   (`moveRound`: the same copy, mark and look as at rest, then a draw a tile), a round a tick,

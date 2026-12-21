@@ -118,6 +118,17 @@ try {
     if (rd > 0) R.diffs[rd].baseVsBase = JSON.parse(await js(`JSON.stringify((() => { const o = window.__cmp('base0', 'base${rd}'); delete o.list; return o; })())`));
     await js(`(() => { for (const k of Object.keys(window.__snaps)) if (!/^(base0|base${rd}|tail${rd})$/.test(k)) delete window.__snaps[k]; return true; })()`);
   }
+  // the pure GPU's resume rounds: live rays and time of each batch (the stats' readback slows a round), one turn
+  await setMode("base");
+  await js("window.__resetCam(); true");
+  await sleep(300);
+  await waitFor(complete, "whole", 180000);
+  await js("(() => { const q = window.__marcam.state.machining.exact; q.workScale = 0.5; q.tickTiles = 4; q.slowestBatch = 0; window.__marcam.exactResumeStats = true; window.__marcam.exactResumeTrace = true; return true; })()");
+  await js(`window.__turn(${rad}); true`);
+  await sleep(100);
+  await waitFor(complete, "settled", 180000);
+  R.trace = JSON.parse(await js("(() => { const q = window.__marcam.state.machining.exact; return JSON.stringify({ trace: q.lastJob?.trace, stopped: q.lastJob?.stopped, resumed: q.lastJob?.resumed, settleMs: q.settleMs }); })()"));
+  await js("window.__marcam.exactResumeStats = false; window.__marcam.exactResumeTrace = false; true");
 } catch (e) {
   R.error = e.message;
   R.errors = app.pageErrors();
