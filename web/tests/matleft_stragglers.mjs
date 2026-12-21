@@ -7,6 +7,7 @@
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sleep, startApp, waitFor } from "./harness.mjs";
+import { llmOverlapped } from "./llm_share.mjs";
 
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const project = arg("--project", "knob");
@@ -133,8 +134,10 @@ try {
   R.error = e.message;
   R.errors = app.pageErrors();
 } finally {
+  // (the llm-server generated at some point of the run: its times are not the app's; rerun it)
+  R.llmOverlapped = await llmOverlapped().catch(() => null);
   writeFileSync(join(out, `${name}.json`), JSON.stringify(R, null, 1));
-  console.log(JSON.stringify({ error: R.error, trials: R.trials.map((t) => [t.label, t.ex.settleMs && Math.round(t.ex.settleMs), t.wallMs]) }));
+  console.log(JSON.stringify({ llmOverlapped: R.llmOverlapped, error: R.error, trials: R.trials.map((t) => [t.label, t.ex.settleMs && Math.round(t.ex.settleMs), t.wallMs]) }));
   await app.close();
   process.exit(R.error ? 1 : 0);
 }
