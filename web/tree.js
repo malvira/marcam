@@ -2458,20 +2458,33 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** The drilling being picked becomes a bore of the same holes (same id, same file). */
   async function boreInstead() {
     const pk = t.pick;
-    const op = opById(t.selected);
+    const op0 = opById(t.selected);
     const ids = [...pk.sel];
     const d = Math.max(...ids.map((id) => pk.list.find((x) => x.id === id)?.data.diameter || 0));
-    const s = setup();
+    const s0 = setup();
+    const sid = s0.id;
+    const model = t.regions.model;
+    const gen = t.gen;
     try {
-      const { result: def } = await engine("opDefaults", t.doc, { type: "bore", setup: s.id, tool: boreTool(d), machine: machineArg?.() ?? null }, state.mesh);
-      const { result: filled } = await engine("applyPicks", t.doc, { type: "bore", ids, setup: s.id, model: t.regions.model, tool: def.tool, index_a: op.index_a ?? 0 }, state.mesh);
+      // (the engine's answers took a while: the project may have been brought back from it meanwhile,
+      // so the operation is read again from it, after the last answer, and replaced there)
+      const { def, filled } = await whilePartHolds(sid, async (doc) => {
+        const { result: def } = await engine("opDefaults", doc, { type: "bore", setup: sid, tool: boreTool(d), machine: machineArg?.() ?? null }, state.mesh);
+        const { result: filled } = await engine("applyPicks", doc, { type: "bore", ids, setup: sid, model, tool: def.tool, index_a: op0.index_a ?? 0 }, state.mesh);
+        return { def, filled };
+      });
+      // (another project opened meanwhile: its operations are not this one)
+      if (t.gen !== gen) return;
+      const op = opIn(sid, op0.id);
+      if (!op || op.type !== op0.type) throw new Error("the operation was changed while the engine answered; nothing was done, try again");
       const bore = { id: op.id, ...(op.name ? { name: op.name } : {}), ...(op.color ? { color: op.color } : {}), ...def, ...filled.params, index_a: op.index_a ?? 0 };
       keepPicks(bore, pk.list, ids);
       if (t.draft) {
         t.draft.op = bore;
         t.draft.title = typeOf("bore")?.title || "bore";
       } else {
-        s.operations[s.operations.findIndex((o) => o.id === op.id)] = bore;
+        const ops = t.doc.setups.find((x) => x.id === sid).operations;
+        ops[ops.findIndex((o) => o.id === op.id)] = bore;
         t.pickedChanged = true;
       }
       stopPicking();

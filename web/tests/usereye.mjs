@@ -9837,6 +9837,20 @@ try {
       check("a pick removed while the operation is renamed: the rename was made with the removal's call waiting, the project replaced meanwhile (the check is valid)", race.seen && race.replaced, JSON.stringify(race));
       check("a pick removed while the operation is renamed: removed, and the new name kept", a?.picks === b.picks - 1 && a.points?.length === b.points.length - 1 && a.name === "RACE1", JSON.stringify({ b, a }));
     }
+    // ---- a drilling made a bore ("Bore instead"), the operation renamed meanwhile
+    {
+      await addOp("Drilling / pecking (3-axis)", flat, "hole");
+      const came = await clickOn(one);
+      await waitFor(() => read("!!document.getElementById('boreInstead')"), "the Bore instead button", 30000).catch(() => {});
+      const b = await opNow();
+      await hold("opDefaults");
+      await click("#boreInstead");
+      await inject("opDefaults", renameJs("RACE2"));
+      const race = await answered();
+      const a = await opNow();
+      check("a drilling made a bore while the operation is renamed: the rename was made with the bore's call waiting, the project replaced meanwhile (the check is valid)", came && race.seen && race.replaced, JSON.stringify({ came, race }));
+      check("a drilling made a bore while the operation is renamed: it is a bore, of the holes picked, with the new name", a?.type === "bore" && a.id === b.id && a.name === "RACE2" && a.points?.length === 1, JSON.stringify({ b, a }));
+    }
     await S("Page.navigate", { url });
     await appUp();
   }

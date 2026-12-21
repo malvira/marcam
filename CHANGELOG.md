@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: Bore instead while the project is brought back from the engine is not lost (2026-12-21)
+
+- "Bore instead" replaced the operation in the setup read before the engine answered; with the project brought back
+  meanwhile the bore went to the dropped copy and the drilling stayed. It is made in the project as it is after the answer,
+  from the operation as it is then (its name, colour). usereye "a drilling made a bore while the operation is renamed"
+  failed on origin/main (still a drilling) and passes.
+
 ### Fix: a pick made while the project is brought back from the engine keeps what it fills in (2026-12-21)
 
 - Picking or unpicking a feature asked the engine for the numbers the picks fill in (the holes' points, a pocket's outline)
