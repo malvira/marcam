@@ -8,6 +8,10 @@
 - File in inches also scales the typed coordinates by 25.4 (rectangle, points, paths, ranges, top, floor, text, a bar's radii), and the typed lengths that belong to the part: the depth of a pocket, drill, bore, thread mill, contour or probe feature, text height, diameters, minimum radius, picked regions. Cut amounts (a facing's, engraving's, deburr's or trace's depth) and the tool's and cut's values (stepover, step down, feeds, pitch, leave, wall height) stay as typed.
 - Coordinates typed for a block in a vise put the operation in error when the setup becomes a bar (and back); typing one of them again clears it. A range worked out again is no longer moved a second time with the part. Picks follow the part as before; an operation that does not fit the new setup is still removed and named.
 
+### Feature: Material left's last rays finished on the CPU, behind a flag, off (2026-12-22)
+
+- A flag (`__marcam.exactCpuTail = true`, off by default; nothing changes on screen while it is off) hands the few rays the GPU is still resuming after a turn to the engine in the mesh's workers and writes their answers back for the GPU to draw: Mar's impeller settles in 4.0 s after a turn instead of 6.1 s (RTX 3080 Ti), the picture the same to 0.16 um. The workers are given the scene when the exact stock is ready; a worker that fails or takes over 15 s, an orthographic view and a camera inside the stock leave the GPU's rounds as they were. docs/gpu.md.
+
 ### Test fix: GPU tests on Linux take turns, and share the GPUs with an llm-server (2026-12-21)
 
 - The one-GPU-test-at-a-time lock worked on Windows only; it now holds on Linux too. A GPU test there first checks that 1 GB of GPU memory is free, then waits (10 minutes at most) for the llm-server on the same GPUs to go idle. A frame budget broken while that server generated is measured again, twice at most, then said as `NOT MEASURED` (exit 87), not as a failure. The app is unchanged.
@@ -30,16 +34,6 @@
 - The operations' picks are found again where the part is before that check, not after it, and on the scaled part: they were looked for on the part as it was (at the new place), so a pick in another setup sharing the part was kept as if nothing had changed, with its points at the old size. A uniform scale maps every face to one, so the pick now follows: the same faces on the scaled part, its points and sizes worked out from them again (a drill's points 25.4 times further out), no error. The File in inches of an operation in the setup itself resets its operations, as before (not changed here).
 - New usereye section "edits made while the engine answers, the part scaled" (the rename was lost on origin/main and is kept now) and, in "edits made while the engine answers", the pick in a second setup sharing the part (it stayed as it was; it says it is not on the scaled part).
 
-
-### Eval (off by default, nothing changes on screen): Material left's last rays finished on the CPU (2026-12-21)
-
-### Feature: Material left's last rays finished on the CPU, behind a flag, off (2026-12-22)
-
-- A flag (`__marcam.exactCpuTail = true`, off by default; nothing changes on screen while it is off) hands the few rays the GPU is still resuming after a turn to the engine in the mesh's workers and writes their answers back for the GPU to draw: Mar's impeller settles in 4.0 s after a turn instead of 6.1 s (RTX 3080 Ti), the picture the same to 0.16 um. The workers are given the scene when the exact stock is ready; a worker that fails or takes over 15 s, an orthographic view and a camera inside the stock leave the GPU's rounds as they were. docs/gpu.md.
-
-### Test fix: GPU tests on Linux take turns, and share the GPUs with an llm-server (2026-12-21)
-
-- The one-GPU-test-at-a-time lock worked on Windows only; it now holds on Linux too. A GPU test there first checks that 1 GB of GPU memory is free, then waits (10 minutes at most) for the llm-server on the same GPUs to go idle. A frame budget broken while that server generated is measured again, twice at most, then said as `NOT MEASURED` (exit 87), not as a failure. The app is unchanged.
 
 ### Fix: importing a part names what its other setups lose (2026-12-21)
 
