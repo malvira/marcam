@@ -1335,12 +1335,15 @@ no overloaded move.
   print their times and don't look: compare theirs only from an idle server. `node web/tests/llm_share.test.mjs`
   checks all this against a stand-in server.
 - Frame budgets on chug (`perf.mjs --gate`, the llm-server idle). Headless Chrome there composites by reading the canvas
-  back (`GLES2::ReadPixels`, then `CommandBufferHelper::Finish`, in the frame's commit), so a frame the GPU is late with
-  shows as a main-thread task of 100 to 270 ms that holds no JavaScript: traced for the snapshots in the background (GPU 0
-  50 to 86% busy with the page's own drawing, nothing else on it); the replan and the plate at x1000 are not traced yet. A
-  CPU profile (CDP `Profiler`, 100 us) shows such a task as one "(program)" stretch; a trace (`Tracing.start`, categories
-  `toplevel`, `devtools.timeline`, `gpu`, `cc`) shows what it waits for. A task that does hold JavaScript there (the
-  playback's first frame: the kept mesh made and uploaded whole) is the page's own and is fixed in it.
+  back (`GLES2::ReadPixels`, then `CommandBufferHelper::Finish`, in the frame's commit), so a GPU draw that runs long shows
+  as a main-thread task of 100 to 270 ms that holds no JavaScript. Found for the snapshots check (the knob's playback
+  with its stock open, the view orbiting): `window.__marcam.noExact = true` gives 0 long tasks and the snapshots in 4 s,
+  the exact picture's ray-march draws (`gpu/exact.js`, its fenced batches, "one ray can hold the GPU a fifth of a second")
+  being the cause; the chunk meshes are not (`noExactMesh` alone leaves ~5 long tasks a second, and merging the chunks into
+  a third of the draw calls changed nothing). The plate at x1000 and the replan are not traced yet. A CPU profile (CDP
+  `Profiler`, 100 us) shows such a task as one "(program)" stretch; a trace (`Tracing.start`, categories `toplevel`,
+  `devtools.timeline`, `gpu`, `cc`) shows what it waits for. A task that does hold JavaScript (the playback's first frame:
+  the kept mesh made and uploaded whole, fixed in v12.0.8) is the page's own.
 
 ## Environment variables
 
