@@ -184,5 +184,5 @@ try {
   console.log(JSON.stringify({ llmOverlapped: R.llmOverlapped, error: R.error, trials: R.trials.map((t) => [t.label, t.ex.settleMs && Math.round(t.ex.settleMs), t.wallMs]) }));
   await app.close();
   for (const f of R.failed || []) console.log(`FAIL  ${f}`);
-  process.exit(R.error ? 1 : R.llmOverlapped ? 87 : R.failed?.length ? 1 : 0);
+  process.exit(R.llmOverlapped ? 87 : R.error ? 1 : R.failed?.length ? 1 : 0);
 }
