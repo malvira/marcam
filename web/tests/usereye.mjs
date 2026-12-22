@@ -17551,10 +17551,13 @@ try {
     await click("#tree .tree-setup.active [data-act=part]");
     await waitFor(() => where("#ptInch"), "the Part pane", 30000);
     await click("#ptInch");
-    await waitFor(async () => JSON.stringify((await look()).stock) !== JSON.stringify(b0.stock), "the stock made bigger", 120000 * SLACK).catch(() => {});
-    await settled();
+    // (what is read is the project, which holds the scaled part, stock, picks and depth as soon as the setup is re-made: not the
+    // plan after it, which on a part 25.4 times bigger runs about 10 minutes on chug, and the next section loads a page anyway; an error that plan would raise is not looked for here)
+    const K = 25.4;
+    await waitFor(async () => { const b = await look(); return JSON.stringify(b.stock) !== JSON.stringify(b0.stock) && b.picks === b0.picks && Math.abs(b.depth - 8 * K) < 0.2; }, "the setup re-made in inches", 120000 * SLACK).catch(() => {});
+    await sleep(1500);
     const b1 = await look();
-    const K = 25.4, want1 = K * (b0.top - b0.t[2]) + b1.t[2];
+    const want1 = K * (b0.top - b0.t[2]) + b1.t[2];
     check("File in inches: the pocket keeps its picks, its depth is 8 x 25.4 and its top where the step is on the scaled part", b1.picks === b0.picks && Math.abs(b1.depth - 8 * K) < 0.2 && Math.abs(b1.top - want1) < 0.2, JSON.stringify({ b0, b1, want1 }));
     await clean("a picked pocket through File in inches");
   }
