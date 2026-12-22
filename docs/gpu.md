@@ -397,7 +397,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   targets as stopped rays' kept marches (piece, colour piece, t, normal; walk done), a ray leaving the bar as nothing, and
   the next resume round finishes them in one step of no work: the material left's distance, the colour and the depth are the GPU's
   own, never the CPU's. Not handed over: the camera inside the stock (the near plane cuts it); a failed worker falls back
-  to the GPU's rounds. Measured and the limits: `matleft-cpu-stragglers/results.md` (chug), `web/tests/matleft_stragglers.mjs`.
+  to the GPU's rounds. Measured (Mar's impeller-13, 148k pieces, RTX 3080 Ti, turn 0.2 rad, llm-server idle): settle 6.1 s pure GPU, 4.0 s handing over at about 1,200 stopped rays in 8 workers (4.25 s at 300; 4 workers 4.4 to 5.1 s). The picture's t within 0.16 um, the colour operation different on 33 of 618,240 pixels, normals over 1 degree on 16 (edge ties). On the op test impeller (74,631 pieces) there is no gain: its GPU tail is short. `matleft-cpu-stragglers/results.md` (chug), `web/tests/matleft_stragglers.mjs`.
 - **A moving frame's rays bounded too, and resumed before it is shown.** Its rays each do
   `MOVE_WORK` (5,000) of work a draw at most; once its rows are cast, its stopped rays are resumed
   (`moveRound`: the same copy, mark and look as at rest, then a draw a tile), a round a tick,
