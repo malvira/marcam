@@ -21,6 +21,8 @@ const tailOpt = JSON.parse(arg("--tail", "true"));
 // the flag off here: t, normals and operations the same within the pure GPU's own noise; its ramp colours differ run to run, so they
 // are not compared). --root <dir>: serve another checkout (its web/pkg built; MARCAM_STALE_PKG_OK=1)
 const ASSERT = process.argv.includes("--assert");
+// --pictures-only: the pictures are what is judged (times are not): the llm-server generating during the run does not make it exit 87
+const PICTURES_ONLY = process.argv.includes("--pictures-only");
 const allow = { tPx: +arg("--allow-t-px", 0), op: +arg("--allow-op", 40), n1: +arg("--allow-n1", 20), nMax: +arg("--allow-nmax", 15) };
 mkdirSync(out, { recursive: true });
 const T0 = Date.now();
@@ -184,5 +186,5 @@ try {
   console.log(JSON.stringify({ llmOverlapped: R.llmOverlapped, error: R.error, trials: R.trials.map((t) => [t.label, t.ex.settleMs && Math.round(t.ex.settleMs), t.wallMs]) }));
   await app.close();
   for (const f of R.failed || []) console.log(`FAIL  ${f}`);
-  process.exit(R.llmOverlapped ? 87 : R.error ? 1 : R.failed?.length ? 1 : 0);
+  process.exit(R.llmOverlapped && !PICTURES_ONLY ? 87 : R.error ? 1 : R.failed?.length ? 1 : 0);
 }
