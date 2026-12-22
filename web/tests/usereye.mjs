@@ -17638,6 +17638,17 @@ try {
     const said = await read("JSON.stringify(window.__said)");
     check("dropped operations in another setup: the misfit was in setup B, and the import dropped it", /setupB:opMisfitB/.test(n0) && !/opMisfitB/.test(n1), JSON.stringify({ put, n0, n1 }));
     check("dropped operations in another setup: the message names it and its setup", /removed \(they do not fit this setup\).*Other side: opMisfitB/.test(said), said);
+    // (the import is one step of Undo: the part and setup B's operation come back. The notice is gone once the plan the undo starts
+    // has finished (a plan clears the bar when it starts), so the bar is read after that plan settles, and then clean() is read on it.
+    // The focus is taken off the page's fields first, as a person clicking the view would: Ctrl+Z in a field is the field's own undo)
+    await read("(() => { document.activeElement?.blur?.(); return true; })()");
+    await key("z", 2);
+    await waitFor(() => read("/opMisfitB/.test(document.getElementById('job').value)"), "the import undone", 60000 * SLACK).catch(() => {});
+    await settled();
+    const n2 = await ids();
+    const left = await read("document.getElementById('error').textContent.trim()");
+    check("dropped operations in another setup: Ctrl+Z takes the import back, setup B's operation with it", /setupB:opMisfitB/.test(n2), n2);
+    check("dropped operations in another setup: and the bar is empty again after the plan that follows", !left, left);
     await clean("dropped operations in another setup");
   }
 } catch (e) {
