@@ -4,7 +4,7 @@
 // wrap in chug's pc-test-lock.sh. Stops at a batch over 2500 ms on the GPU's clock.
 //   MARCAM_E2E_GPU=1 bash ~/ClaudeCode/pc-test-lock/pc-test-lock.sh <holder> -- node web/tests/matleft_stragglers.mjs --project tests/fixtures/op_tests/op_impeller.marcam --out <dir>
 //   [--rounds 3] [--rad 0.2] [--tail '{"after":2,"max":300,"workers":4}']
-import { mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sleep, startApp, waitFor } from "./harness.mjs";
 import { llmOverlapped } from "./llm_share.mjs";
@@ -16,10 +16,16 @@ const name = arg("--name", "stragglers");
 const rounds = +arg("--rounds", 3);
 const rad = +arg("--rad", 0.2);
 const tailOpt = JSON.parse(arg("--tail", "true"));
+// --assert: the allowances (impeller-13's, 1200 live, 8 workers: t 1 um, operation colour 40 px, normals over 1 deg 20 px) checked;
+// --dump <file> saves the first pure-GPU picture's points and normals; --against <file> compares it with another build's (main's, with
+// the flag off here: t, normals and operations the same within the pure GPU's own noise; its ramp colours differ run to run, so they
+// are not compared). --root <dir>: serve another checkout (its web/pkg built; MARCAM_STALE_PKG_OK=1)
+const ASSERT = process.argv.includes("--assert");
+const allow = { tPx: +arg("--allow-t-px", 0), op: +arg("--allow-op", 40), n1: +arg("--allow-n1", 20), nMax: +arg("--allow-nmax", 15) };
 mkdirSync(out, { recursive: true });
 const T0 = Date.now();
 const say = (w) => process.stderr.write(`[${((Date.now() - T0) / 1000).toFixed(0)} s] ${w}\n`);
-const app = await startApp();
+const app = await startApp(process.argv.includes("--root") ? { root: resolve(arg("--root", ".")) } : {});
 const { js, S } = app;
 const R = { project, tailOpt, size: null, stages: {}, trials: [], diffs: [] };
 const complete = () => js("!!window.__marcam.state.machining.exact?.complete && !window.__marcam.state.machining.busy");
@@ -119,6 +125,44 @@ try {
     if (rd > 0) R.diffs[rd].baseVsBase = JSON.parse(await js(`JSON.stringify((() => { const o = window.__cmp('base0', 'base${rd}'); delete o.list; return o; })())`));
     await js(`(() => { for (const k of Object.keys(window.__snaps)) if (!/^(base0|base${rd}|tail${rd})$/.test(k)) delete window.__snaps[k]; return true; })()`);
   }
+  if (process.argv.includes("--dump") || process.argv.includes("--against")) {
+    // (the first pure-GPU picture: points then normals, as the page read them, base64)
+    const b64 = await js("(() => { const A = window.__snaps.base0; const u = (f) => { let s = ''; const b = new Uint8Array(f.buffer); for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); }; return JSON.stringify({ W: A.W, H: A.H, pos: u(A.res[1]), nrm: u(A.res[2]) }); })()");
+    const mine = JSON.parse(b64);
+    const f32 = (s) => new Float32Array(Buffer.from(s, "base64").buffer.slice(0));
+    if (process.argv.includes("--dump")) writeFileSync(arg("--dump", "pic.json"), b64);
+    if (process.argv.includes("--against")) {
+      const other = JSON.parse(readFileSync(arg("--against", "pic.json"), "utf8"));
+      const [p0, n0, p1, n1] = [f32(mine.pos), f32(mine.nrm), f32(other.pos), f32(other.nrm)];
+      const o = { size: mine.W === other.W && mine.H === other.H, flag: 0, t1um: 0, op: 0, nrm1deg: 0, nrmMax: 0 };
+      for (let i = 0; i < p0.length; i += 4) {
+        const a = p0[i + 3] > 0.5, b = p1[i + 3] > 0.5;
+        if (a !== b) { o.flag++; continue; }
+        if (!a) continue;
+        if (Math.hypot(p0[i] - p1[i], p0[i + 1] - p1[i + 1], p0[i + 2] - p1[i + 2]) > 1e-3) o.t1um++;
+        if (Math.floor(n0[i + 3]) !== Math.floor(n1[i + 3])) o.op++;
+        const ang = (Math.acos(Math.min(1, Math.max(-1, n0[i] * n1[i] + n0[i + 1] * n1[i + 1] + n0[i + 2] * n1[i + 2]))) * 180) / Math.PI;
+        o.nrmMax = Math.max(o.nrmMax, ang);
+        if (ang > 1) o.nrm1deg++;
+      }
+      R.against = o;
+      say(`against ${arg("--against", "")}: ${JSON.stringify(o)}`);
+      if (!o.size || o.flag || o.t1um || o.op || o.nrmMax > 0.1) R.failed = (R.failed || []).concat([`flag off differs from the other build: ${JSON.stringify(o)}`]);
+    }
+  }
+  if (ASSERT) {
+    R.failed ||= [];
+    if (!R.trials.some((t) => !t.warmup && t.mode === "tail" && t.tail.length && !t.tail[0].error)) R.failed.push("the hand-off never ran (no run's tail log has an answer)");
+    for (const [i, d] of R.diffs.entries()) {
+      if (i === 0) continue;
+      if (d.flag) R.failed.push(`round ${i}: stock/nothing differs on ${d.flag} px`);
+      if (d.pointOver1e3 > allow.tPx) R.failed.push(`round ${i}: t off by over 1 um on ${d.pointOver1e3} px (allowed ${allow.tPx})`);
+      if (d.opDiff > allow.op) R.failed.push(`round ${i}: operation colour differs on ${d.opDiff} px (allowed ${allow.op})`);
+      if (d.nrmOver1 > allow.n1) R.failed.push(`round ${i}: normals off by over 1 deg on ${d.nrmOver1} px (allowed ${allow.n1})`);
+      const bb = d.baseVsBase;
+      if (bb && (bb.flag || bb.pointOver1e3 || bb.opDiff || bb.nrmMax > 0.1)) R.failed.push(`round ${i}: the pure GPU against itself differs (points, operations or normals): ${JSON.stringify({ ...bb, list: undefined })}`);
+    }
+  }
   // the pure GPU's resume rounds: live rays and time of each batch (the stats' readback slows a round), one turn
   await setMode("base");
   await js("window.__resetCam(); true");
@@ -139,5 +183,6 @@ try {
   writeFileSync(join(out, `${name}.json`), JSON.stringify(R, null, 1));
   console.log(JSON.stringify({ llmOverlapped: R.llmOverlapped, error: R.error, trials: R.trials.map((t) => [t.label, t.ex.settleMs && Math.round(t.ex.settleMs), t.wallMs]) }));
   await app.close();
-  process.exit(R.error ? 1 : 0);
+  for (const f of R.failed || []) console.log(`FAIL  ${f}`);
+  process.exit(R.error ? 1 : R.llmOverlapped ? 87 : R.failed?.length ? 1 : 0);
 }

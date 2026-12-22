@@ -9,6 +9,7 @@ import { blockSolid, heightmapSolid, stockObject, STOCK_LEFT, WALL_BAND } from "
 import { GpuStock } from "./gpu/gpusim.js";
 import { ExactStock, FINISH_BINS, FINISH_COLORS, FINISH_UNCUT, FINISH_UNCUT_COLOR } from "./gpu/exact.js";
 import { ExactMesh } from "./gpu/exactmesh.js";
+import { CpuTail, poolSize, tailOpts } from "./gpu/exacttail.js";
 import { colorNum, colorRgb, overcut } from "./colors.js";
 
 const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6", "#e11d48", "#84cc16"];
@@ -769,6 +770,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     ex.building = null;
     if (m.exact !== ex) return;
     ex.ready = true;
+    // (the CPU tail's workers given the scene now, off the first turn's settle: only with the flag on)
+    if (tailOpts()) (ex.tail ||= new CpuTail(ex, engineOn)).warm(tailOpts());
     ex.readyMs = performance.now() - t0;
     applyLayers();
   }
@@ -873,7 +876,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (m.exactMesh && playable && (running || !m.exactMesh.caughtUp(cut))) m.exactMesh.hold();
     if (((settled && m.exactMesh?.wanted !== cut) || (playable && !m.exactMesh)) && idle) {
       if (!m.exactMesh) {
-        const n = Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+        const n = poolSize();
         const { stock, tools, pieces } = ex.data;
         m.exactMesh = new ExactMesh(v.THREE, { stock, tools, pieces }, ex.uniforms.exOps, engineOn, Array.from({ length: n }, (_, i) => `mesh${i}`), {
           idle: () => window.__marcam?.planIdle?.() !== false,

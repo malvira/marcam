@@ -33,7 +33,9 @@
 
 ### Eval (off by default, nothing changes on screen): Material left's last rays finished on the CPU (2026-12-21)
 
-- A flag (`exactCpuTail`) hands the few rays the GPU is still resuming after a turn to the engine in WebAssembly workers and writes their answers back for the GPU to draw. Off, the picture and its timing are as before. Measured on the op test impeller on chug: see docs/gpu.md.
+### Feature: Material left's last rays finished on the CPU, behind a flag, off (2026-12-22)
+
+- A flag (`__marcam.exactCpuTail = true`, off by default; nothing changes on screen while it is off) hands the few rays the GPU is still resuming after a turn to the engine in the mesh's workers and writes their answers back for the GPU to draw: Mar's impeller settles in 4.0 s after a turn instead of 6.1 s (RTX 3080 Ti), the picture the same to 0.16 um. The workers are given the scene when the exact stock is ready; a worker that fails or takes over 15 s, an orthographic view and a camera inside the stock leave the GPU's rounds as they were. docs/gpu.md.
 
 ### Test fix: GPU tests on Linux take turns, and share the GPUs with an llm-server (2026-12-21)
 

@@ -643,7 +643,7 @@ the toolpath's surface feed to that, and the time estimate and the verifier read
 | `exact.rs` | none: the tool's swept volumes | the sharp stock view (CPU reference for `web/gpu/exact.js`) |
 | `exact_mesh.rs` | triangles of the same volumes | the sharp stock view while it moves (`web/gpu/exactmesh.js`) |
 | `exact_patch.rs` | those triangles' grid, kept and cut on by new moves | the sharp stock view while it plays (`web/gpu/exactmesh.js`) |
-| `exact.rs`'s `Scene::cast_through` via `exact_cast` (`marcam-wasm`) | single rays cast to the end, in workers | the last stopped rays of Material left (eval flag, `web/gpu/exacttail.js`) |
+| `exact.rs`'s `Scene::cast_through` via `exact_cast` (`marcam-wasm`) | single rays cast to the end, in workers | the last stopped rays of Material left (flag, off by default, `web/gpu/exacttail.js`) |
 | `gpu_input.rs` | inputs for the GPU heightmap | `crates/marcam-gpu`, `web/gpu/gpusim.js` |
 
 Radial maps hold only the outer surface along each ray, so undercuts need the tri-dexel. Tool shapes

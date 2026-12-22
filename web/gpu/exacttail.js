@@ -8,14 +8,20 @@
 // to the part, the colour, the depth: the GPU's own, never the CPU's). A ray the CPU finds leaving the
 // bar is written as nothing (w 0), as the GPU writes one.
 //
-//   globalThis.__marcam.exactCpuTail = true | { after: 2, max: 300, workers: 4, chunk: 6 }
+//   globalThis.__marcam.exactCpuTail = true | { after: 1, max: 1200, workers: min(8, cores / 2), chunk: 6, timeout: 15000 }
+//
+// The workers are the mesh's (`mesh0` ...: one pool, one budget; a worker answers one call at a time, so a cast
+// waits for the mesh chunk it is behind, and falls back to the GPU's rounds after `timeout`). Each holds the scene
+// a second time, for casting (and its empty-cell grid).
 //
 // Left undone (the pure GPU's way goes on): the camera inside the stock (the near plane cuts it), a
 // worker that fails, more live rays than `max`.
 
+/** The mesh's workers' number too (machining.js): the same pool, one budget for both. */
+export const poolSize = () => Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
 export const tailOpts = () => {
   const o = globalThis.__marcam?.exactCpuTail;
-  return o ? { after: 2, max: 300, workers: 4, chunk: 6, timeout: 15000, ...(o === true ? {} : o) } : null;
+  return o ? { after: 1, max: 1200, workers: poolSize(), chunk: 6, timeout: 15000, ...(o === true ? {} : o) } : null;
 };
 
 /** The pixels of `rt`'s second target (the points) in `rects` ([x, y, w, h] each) whose w says stopped. */
@@ -96,7 +102,7 @@ export class CpuTail {
   warm(opts) {
     if (this.warming) return this.warming;
     const t0 = performance.now();
-    this.warming = Promise.all(Array.from({ length: opts.workers }, (_, i) => this.ask(`cast${i}`, { cut: 0, rays: [] }))).then(() => (this.warmMs = performance.now() - t0));
+    this.warming = Promise.all(Array.from({ length: opts.workers }, (_, i) => this.ask(`mesh${i}`, { cut: 0, rays: [] }))).then(() => (this.warmMs = performance.now() - t0));
     this.warming.catch(() => { this.warming = null; this.sent.clear(); });
     return this.warming;
   }
@@ -128,7 +134,7 @@ export class CpuTail {
           next += opts.chunk;
           if (from >= pixels.length) break;
           const to = Math.min(pixels.length, from + opts.chunk);
-          const r = await this.ask(`cast${i}`, { cut, rays: rays.slice(6 * from, 6 * to) });
+          const r = await this.ask(`mesh${i}`, { cut, rays: rays.slice(6 * from, 6 * to) });
           if (r.error || !r.hits) throw new Error(r.error || "no answer");
           ms += r.ms;
           n += to - from;
