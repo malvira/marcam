@@ -12,6 +12,27 @@ import { ExactMesh } from "./gpu/exactmesh.js";
 import { CpuTail, poolSize, tailOpts } from "./gpu/exacttail.js";
 import { colorNum, colorRgb, overcut } from "./colors.js";
 
+/** A mesh's buffers put on the GPU now, by drawing it once into a 1 x 1 target (nothing of it is seen), so that the
+ *  frame it first shows in is not the one that uploads it: tens of MB at the playback's start were a 60 to 80 ms task
+ *  (perf.mjs, knob and plate at x10). Its program first built (with the view's lights) without stopping the page. */
+async function warmUp(v, mesh, alive = () => true) {
+  const r = v.renderer, material = mesh.material;
+  // (once for each material: its program is its own, and one that never says it is built, a lost context, is waited for 2 s)
+  material.userData.warmProgram ||= Promise.race([r.compileAsync(mesh, v.camera, v.scene).catch(() => {}), new Promise((z) => setTimeout(z, 2000))]);
+  await material.userData.warmProgram;
+  if (!alive()) return;
+  v.warmTarget ||= new v.THREE.WebGLRenderTarget(1, 1);
+  const target = r.getRenderTarget(), culled = mesh.frustumCulled;
+  mesh.frustumCulled = false;
+  try {
+    r.setRenderTarget(v.warmTarget);
+    r.render(mesh, v.camera);
+  } finally {
+    r.setRenderTarget(target);
+    mesh.frustumCulled = culled;
+  }
+}
+
 const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6", "#e11d48", "#84cc16"];
 // stock not cut yet: the stock's tint (distinct from cuts and from the part)
 // (View > Colours: the uncut stock's colour)
@@ -882,6 +903,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
           idle: () => window.__marcam?.planIdle?.() !== false,
           // (its program built before the view first moves with it)
           shown: (g) => v.renderer.compileAsync(g, v.camera, v.scene).catch(() => {}),
+          // (a chunk's buffers put on the GPU as it is made, in a 1 x 1 target, not all in the frame it first shows in)
+          warm: (mesh, alive) => warmUp(v, mesh, alive),
         });
         v.groups.work.add(m.exactMesh.group, m.exactMesh.patch);
         m.exactMesh.put = () => window.__marcam?.kickView?.();

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: the playback's stock mesh no longer stops the page for 60 to 80 ms when it first appears (2026-12-22)
+
+- `perf.mjs --gate` on chug failed the knob and plate at x10 (a main-thread task of 64 to 77 ms in the first frame after Play, 82 ms on the PC too for the knob). A CPU profile and a trace show why: the kept mesh's chunks (the knob 272, 12.6 MB; the plate 783, 35 MB, each its own geometry) were all made in one task (`ExactMesh.take`, about 27 ms), and the first frame that drew them uploaded all of it, the page then waiting in native code for the GPU process to take it. `take` now makes the chunks a few at a time (8 ms of work, then the page may draw), puts each on the GPU as it is made by drawing it once into a 1 x 1 target (`warmUp` in `machining.js`), and a chunk's old mesh is given up only when its new one is in (a fresh answer's others once all are), so the stock is never seen with a hole. Nothing on the screen changes.
+- On chug, `perf.mjs --gate` after this: plate x10 has no long task (64 to 67 ms before); knob x10 is 55 ms (77 before), still 5 ms over the 50 ms budget, so that check still fails there.
+- Not fixed here: the snapshots check in the background, traced, waits in the browser's own compositor for the GPU (`ReadPixels`/`Finish` in the frame's commit, 100 to 270 ms, no JavaScript in it), the GPU being busy with the page's own drawing; the plate at x1000 and the replan in the background (190 to 214 ms) are not traced yet. See `docs/testing.md`.
+
 ### Fix: a re-made setup keeps its operations' typed values and picks (Mar, 2026-12-21)
 
 - File in inches, a Setup details edit (type, machine, tailstock, stock, origin, axis, rotate, model) and an imported part made every kept operation again from the engine's defaults, so a tuned stepover, step down, feeds, depth, rectangle, points and picks were silently reset (Undo brought them back). Now only untouched defaults re-derive: a field still at the default the engine gave for the old part, machine and setup follows the new size (the defaults of a machine edit are the new machine's); typed, dragged and picked values stay (a pocket picked on a step keeps its top and depth, a typed drill depth stays). A part that is another file keeps the pick's values and finds its faces again, as before.

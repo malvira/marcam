@@ -1326,6 +1326,13 @@ no overloaded move.
   else failed: neither a pass nor a failure. A budget kept beside it counts as a pass. The other probes only
   print their times and don't look: compare theirs only from an idle server. `node web/tests/llm_share.test.mjs`
   checks all this against a stand-in server.
+- Frame budgets on chug (`perf.mjs --gate`, the llm-server idle). Headless Chrome there composites by reading the canvas
+  back (`GLES2::ReadPixels`, then `CommandBufferHelper::Finish`, in the frame's commit), so a frame the GPU is late with
+  shows as a main-thread task of 100 to 270 ms that holds no JavaScript: traced for the snapshots in the background (GPU 0
+  50 to 86% busy with the page's own drawing, nothing else on it); the replan and the plate at x1000 are not traced yet. A
+  CPU profile (CDP `Profiler`, 100 us) shows such a task as one "(program)" stretch; a trace (`Tracing.start`, categories
+  `toplevel`, `devtools.timeline`, `gpu`, `cc`) shows what it waits for. A task that does hold JavaScript there (the
+  playback's first frame: the kept mesh made and uploaded whole) is the page's own and is fixed in it.
 
 ## Environment variables
 

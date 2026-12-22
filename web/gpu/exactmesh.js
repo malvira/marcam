@@ -14,16 +14,23 @@ const MOST_TRIS = 3e6, MOST_MS = 90000;
 /** The longest the finest mesh kept may take to follow the playhead, else the other does (ms). */
 const SOON_MS = 90;
 
+/** The longest a share's chunks are made for before the page may draw or answer (ms): a task over 50 is a
+ *  long one (perf.mjs). */
+const SLICE_MS = 8;
+
 const floats = (b) => new Float32Array(b.buffer, b.byteOffset, b.byteLength >> 2);
 
 export class ExactMesh {
   /** `data`: exactJob's result's stock, tools, pieces (f32); `ops`: the uniform with the operations'
    *  colours; `engineOn(worker, cmd, ...)`; `workers`: their names; `idle()`: whether they may work
-   *  (nothing is being planned); `shown(group)`: told of each finer one put in the view. */
-  constructor(THREE, { stock, tools, pieces }, ops, engineOn, workers, { idle = () => true, shown = () => {} } = {}) {
+   *  (nothing is being planned); `shown(group)`: told of each finer one put in the view; `warm(mesh)`: (maybe async) a
+   *  chunk's mesh put on the GPU before it is in the view, so that the frame it first appears in has nothing
+   *  to upload. */
+  constructor(THREE, { stock, tools, pieces }, ops, engineOn, workers, { idle = () => true, shown = () => {}, warm = () => {} } = {}) {
     this.THREE = THREE;
     this.idle = idle;
     this.shown = shown;
+    this.warm = warm;
     this.data = { stock, tools, pieces };
     this.engineOn = engineOn;
     this.workers = workers;
@@ -197,9 +204,8 @@ export class ExactMesh {
     );
     if (this.gone) return;
     let chunks = 0;
-    parts.forEach((r, share) => {
-      chunks += this.take(k, share, r);
-    });
+    for (const [share, r] of parts.entries()) chunks += await this.take(k, share, r);
+    if (this.gone) return;
     const ms = performance.now() - t0;
     const moves = k.cut == null || cut < k.cut ? 0 : cut - k.cut;
     // (a few moves' time is the asking's and a chunk's, not theirs)
@@ -234,7 +240,7 @@ export class ExactMesh {
           const r = await this.ask(w, { key: this.key, h: this.fine.h, share, of, refine: true }, "exactPatch");
           if (this.gone || r.fresh) return false;
           if (r.chunks.length) {
-            this.take(this.fine, share, r);
+            await this.take(this.fine, share, r);
             this.put?.(cut);
           }
           if (!r.left) return still();
@@ -246,22 +252,30 @@ export class ExactMesh {
     if (all?.every((x) => x) && still()) this.refined = cut;
   }
 
-  /** A share's chunks told of, in the place of those it told before: how many. */
+  /** A share's chunks told of, in the place of those it told before: how many. A chunk at a time, each put
+   *  on the GPU (`warm`) before it is in the view, the page let draw after every SLICE_MS of that: a share
+   *  made whole in one task was 60 to 80 ms (and its first frame as long again in the upload). */
   take(k, share, r) {
+    // (one at a time, each answer whole: a refine's chunks are never cut short, its worker counts them as given, and never land over a later patch's)
+    const run = (this.takes = (this.takes || Promise.resolve()).then(() => this.takeNow(k, share, r)));
+    this.takes = run.catch(() => {});
+    return run;
+  }
+
+  async takeNow(k, share, r) {
     const made = (k.meshes ||= new Map());
-    if (r.fresh) {
-      k.starts = [];
-      for (const [c, mesh] of made) if (mesh.userData.share === share) this.drop(k, c, mesh);
-    }
+    // (a fresh answer: this share's earlier chunks all given up, but only once the new ones are in, so that
+    // the stock is never seen with a hole while they are made)
+    const stale = r.fresh ? [...made].filter(([, mesh]) => mesh.userData.share === share) : [];
+    if (r.fresh) k.starts = [];
     const pos = floats(r.pos);
     const nrm = new Int8Array(r.nrm.buffer, r.nrm.byteOffset, r.nrm.byteLength);
     const op = new Uint16Array(r.op.buffer, r.op.byteOffset, r.op.byteLength >> 1);
     const idx = new Uint32Array(r.idx.buffer, r.idx.byteOffset, r.idx.byteLength >> 2);
-    let v = 0, i = 0;
-    r.chunks.forEach((c, n) => {
+    let v = 0, i = 0, t0 = performance.now();
+    for (const [n, c] of r.chunks.entries()) {
       const nv = r.counts[2 * n], ni = r.counts[2 * n + 1];
-      const was = made.get(c);
-      if (was) this.drop(k, c, was);
+      if (this.gone) return 0;
       if (ni) {
         const g = this.buffers(pos.slice(3 * v, 3 * (v + nv)), nrm.slice(4 * v, 4 * (v + nv)), op.slice(v, v + nv), idx.subarray(i, i + ni));
         g.computeBoundingSphere();
@@ -269,12 +283,28 @@ export class ExactMesh {
         const mesh = new this.THREE.Mesh(g, this.material);
         mesh.userData.exactMesh = true;
         mesh.userData.share = share;
+        await this.warm(mesh, () => !this.gone);
+        if (this.gone) {
+          g.dispose();
+          return 0;
+        }
+        // (the old one given up and the new one in its place with nothing between)
+        const was = made.get(c);
+        if (was) this.drop(k, c, was);
         k.group.add(mesh);
         made.set(c, mesh);
+      } else {
+        const was = made.get(c);
+        if (was) this.drop(k, c, was);
       }
       v += nv;
       i += ni;
-    });
+      if (performance.now() - t0 > SLICE_MS) {
+        await new Promise((z) => setTimeout(z, 0));
+        t0 = performance.now();
+      }
+    }
+    for (const [c, mesh] of stale) if (made.get(c) === mesh) this.drop(k, c, mesh);
     return r.chunks.length;
   }
 

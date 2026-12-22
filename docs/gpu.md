@@ -437,6 +437,9 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   both its sides, out to its rim, and in the last grid on one twice as fine. The view orbits and
   zooms with the mesh where 99% of it is within 1.5 pixels of the exact surface (closer in: rays
   as before), and comes to rest on the exact picture. Coloured by material left: rays.
+  The playback's kept mesh (`take`) is made a few chunks at a time, 8 ms of work between draws, each chunk put on the GPU
+  as it is made (drawn once into a 1 x 1 target, `warmUp` in `machining.js`): made whole it was a 60 to 80 ms task
+  at the playback's start (the knob's 272 chunks, 12.6 MB; the plate's 783, 35 MB), the first frame's upload included.
   `window.__marcam.noExactMesh = true` turns it off.
 - **Overcut in fuchsia** (Mar, 2026-12-09: "any places where it over cuts is a solid new color like
   fuscia"). In Material left, a stock point more than 0.02 mm inside the part (the simulation's tolerance,
