@@ -771,7 +771,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (m.exact !== ex) return;
     ex.ready = true;
     // (the CPU tail's workers given the scene now, off the first turn's settle: only with the flag on)
-    if (tailOpts()) (ex.tail ||= new CpuTail(ex, engineOn)).warm(tailOpts());
+    if (tailOpts() && window.__marcam?.planIdle?.() !== false) (ex.tail ||= new CpuTail(ex, engineOn)).warm(tailOpts());
     ex.readyMs = performance.now() - t0;
     applyLayers();
   }

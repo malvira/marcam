@@ -98,18 +98,24 @@ export class CpuTail {
     return result;
   }
 
-  /** The workers given the scene (and its grid made) while the GPU's rounds go on. */
+  /** The workers given the scene (and its grid made) while the GPU's rounds go on. Tried twice at most; `warmed` once all have it. */
   warm(opts) {
-    if (this.warming) return this.warming;
+    if (this.warming || (this.warmTries || 0) >= 2) return this.warming;
+    this.warmTries = (this.warmTries || 0) + 1;
     const t0 = performance.now();
-    this.warming = Promise.all(Array.from({ length: opts.workers }, (_, i) => this.ask(`mesh${i}`, { cut: 0, rays: [] }))).then(() => (this.warmMs = performance.now() - t0));
-    this.warming.catch(() => { this.warming = null; this.sent.clear(); });
+    const all = Promise.all(Array.from({ length: opts.workers }, (_, i) => this.ask(`mesh${i}`, { cut: 0, rays: [] })));
+    const limit = new Promise((_, no) => setTimeout(() => no(new Error("warm-up timed out")), opts.timeout));
+    this.warming = Promise.race([all, limit]).then(
+      () => ((this.warmMs = performance.now() - t0), (this.warmed = true)),
+      () => { this.warming = null; this.sent.clear(); },
+    );
     return this.warming;
   }
 
   /** Whether to hand over now (rays stopped at the start of a round, their tiles `rects`): the pixels, or null. */
   take(renderer, rt, rects, opts, snap) {
-    if (inside(snap, this.ex.data.stock)) return null;
+    // (the workers not given the scene yet: the GPU's rounds go on, never waited for it)
+    if (!this.warmed || inside(snap, this.ex.data.stock)) return null;
     const t0 = performance.now();
     const pixels = livePixels(renderer, rt, rects);
     this.readMs = performance.now() - t0;
@@ -121,7 +127,6 @@ export class CpuTail {
   async cast(pixels, cut, opts, u) {
     const t0 = performance.now();
     const { rays, tb } = raysOf(u, pixels);
-    await this.warm(opts);
     const t1 = performance.now();
     const hits = new Array(pixels.length);
     let next = 0;

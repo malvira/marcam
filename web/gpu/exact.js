@@ -13,7 +13,7 @@
 // or the exit of the piece that cut it there: that tool's normal, its operation's colour.
 
 import { overcut } from "../colors.js";
-import { CpuTail, snapView, tailOpts, tailOpts as tail0 } from "./exacttail.js";
+import { CpuTail, snapView, tailOpts } from "./exacttail.js";
 
 const W = 2048; // data textures' width (texels)
 
@@ -2532,6 +2532,7 @@ void main() {
             r.tailDone = true;
             r.tailAt = performance.now();
             r.tailLive = px.length;
+            r.tailLimit = tail.timeout;
             ctl.cast(px, jb.cut, tail, r.snap).then((res) => (r.tailRes = { px, ...res }), (e) => (r.tailErr = e));
             r.phase = "tail";
             return false;
@@ -2544,7 +2545,7 @@ void main() {
     }
     if (r.phase === "tail") {
       jb.lastKind = "check";
-      if (!r.tailRes && !r.tailErr && performance.now() - r.tailAt > tail0().timeout) r.tailErr = new Error("timed out");
+      if (!r.tailRes && !r.tailErr && performance.now() - r.tailAt > r.tailLimit) r.tailErr = new Error("timed out");
       if (!r.tailRes && !r.tailErr) return false;
       const ctl = this.tail, log = (globalThis.__marcam.exactTailLog ||= []);
       if (r.tailRes) {

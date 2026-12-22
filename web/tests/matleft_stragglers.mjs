@@ -129,7 +129,7 @@ try {
     // (the first pure-GPU picture: points then normals, as the page read them, base64)
     const b64 = await js("(() => { const A = window.__snaps.base0; const u = (f) => { let s = ''; const b = new Uint8Array(f.buffer); for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); }; return JSON.stringify({ W: A.W, H: A.H, pos: u(A.res[1]), nrm: u(A.res[2]) }); })()");
     const mine = JSON.parse(b64);
-    const f32 = (s) => new Float32Array(Buffer.from(s, "base64").buffer.slice(0));
+    const f32 = (s) => { const b = Buffer.from(s, "base64"); return new Float32Array(b.buffer, b.byteOffset, b.length / 4); };
     if (process.argv.includes("--dump")) writeFileSync(arg("--dump", "pic.json"), b64);
     if (process.argv.includes("--against")) {
       const other = JSON.parse(readFileSync(arg("--against", "pic.json"), "utf8"));
