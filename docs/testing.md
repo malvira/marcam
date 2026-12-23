@@ -1340,7 +1340,7 @@ no overloaded move.
   with its stock open, the view orbiting): `window.__marcam.noExact = true` gives 0 long tasks and the snapshots in 4 s,
   the exact picture's ray-march draws (`gpu/exact.js`, its fenced batches, "one ray can hold the GPU a fifth of a second")
   being the cause; the chunk meshes are not (`noExactMesh` alone leaves ~5 long tasks a second, and merging the chunks into
-  a third of the draw calls changed nothing). The plate at x1000 and the replan are not traced yet. A CPU profile (CDP
+  a third of the draw calls changed nothing). With `noExact = true` the whole `perf.mjs --gate` passes (the plate at x1000 and the replan too), so all the remaining failures have this one cause. A CPU profile (CDP
   `Profiler`, 100 us) shows such a task as one "(program)" stretch; a trace (`Tracing.start`, categories `toplevel`,
   `devtools.timeline`, `gpu`, `cc`) shows what it waits for. A task that does hold JavaScript (the playback's first frame:
   the kept mesh made and uploaded whole, fixed in v12.0.8) is the page's own.
