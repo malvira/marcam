@@ -47,6 +47,10 @@ pub struct Program {
     pub tools: Vec<u32>,
     /// S words, in order (each once).
     pub speeds: Vec<f64>,
+    /// Where the program changes tool: (index into `steps` of the first move made with it,
+    /// the T number). An `M6` takes the last T word before it (or on its line); a program with
+    /// no `M6` at all takes each T word as a change (some posts write only that).
+    pub tool_changes: Vec<(usize, u32)>,
     pub warnings: Vec<String>,
     /// Errors: the program can't be planned as it is (a move off the 4th axis, a feed move
     /// before the position is known, an arc that doesn't close).
@@ -80,6 +84,10 @@ pub fn read(text: &str, frame: Frame) -> Program {
     let mut pos: [Option<f64>; 4] = [None; 4];
     let mut offset_noted = false;
     let mut ended = false;
+    // tool changes: T words with where they stand, and the M6s with the tool each takes
+    let mut pending_t: Option<u32> = None;
+    let mut bare_t: Vec<(usize, u32)> = Vec::new();
+    let mut m6: Vec<(usize, u32)> = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let ln = n + 1;
         let (words, bad) = words(raw);
@@ -139,6 +147,7 @@ pub fn read(text: &str, frame: Frame) -> Program {
             }
         }
         let scale = if inch { 25.4 } else { 1.0 };
+        let mut has_m6 = false;
         for (l, v) in &words {
             match l {
                 'G' => {}
@@ -161,11 +170,14 @@ pub fn read(text: &str, frame: Frame) -> Program {
                     if !p.tools.contains(&t) {
                         p.tools.push(t);
                     }
+                    pending_t = Some(t);
+                    bare_t.push((p.steps.len(), t));
                 }
                 'M' => match *v as i64 {
-                    // spindle on (M4: reverse, read as on), off, tool change, coolant,
+                    6 => has_m6 = true,
+                    // spindle on (M4: reverse, read as on), off, coolant,
                     // optional and program stops
-                    3 | 5 | 6 | 7 | 8 | 9 | 0 | 1 => {}
+                    3 | 5 | 7 | 8 | 9 | 0 | 1 => {}
                     4 => p
                         .warnings
                         .push(format!("line {ln}: M4 (reverse spindle) read as M3")),
@@ -180,6 +192,14 @@ pub fn read(text: &str, frame: Frame) -> Program {
                     "line {ln}: word {c}{} not supported: ignored",
                     fmt_num(*v)
                 )),
+            }
+        }
+        if has_m6 {
+            match pending_t {
+                Some(t) => m6.push((p.steps.len(), t)),
+                None => p
+                    .warnings
+                    .push(format!("line {ln}: M6 with no T word before it: not read")),
             }
         }
         if let Some(m) = new_motion {
@@ -273,6 +293,10 @@ pub fn read(text: &str, frame: Frame) -> Program {
         }
         pos = target;
     }
+    // (the tool changes, each once in a row: a T repeated is no change)
+    let mut changes = if m6.is_empty() { bare_t } else { m6 };
+    changes.dedup_by_key(|c| c.1);
+    p.tool_changes = changes;
     p
 }
 
@@ -612,5 +636,38 @@ mod tests {
         let p = from_json(&mv, Frame::Three);
         assert_eq!(p.steps.len(), 2);
         assert_eq!(p.steps[1].feed, Some(200.0));
+    }
+
+    #[test]
+    fn tool_changes_where_m6_takes_the_last_t_word() {
+        let p = read(
+            "T1 M6\nG0 X0 Y0 Z5\nG1 Z-1 F100\nT3\nG1 X5\nM6\nG1 X9\nT3 M6\nG1 X12\nM6 T2\nG1 X15\n",
+            Frame::Three,
+        );
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        // (T1 before the first move; T3 (a word alone), then M6 after the move at X5; T3 again is no
+        // change; M6 T2: the T on the line)
+        assert_eq!(
+            p.tool_changes,
+            vec![(0, 1), (3, 3), (5, 2)],
+            "{:?}",
+            p.steps
+        );
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    }
+
+    #[test]
+    fn with_no_m6_each_t_word_is_a_change_and_an_m6_alone_is_said() {
+        let p = read("T2\nG0 X0 Y0 Z5\nG1 X5 F100\nT5\nG1 X9\n", Frame::Three);
+        assert_eq!(p.tool_changes, vec![(0, 2), (2, 5)]);
+        let q = read("G0 X0 Y0 Z5\nM6\nG1 X5 F100\n", Frame::Three);
+        assert!(q.tool_changes.is_empty());
+        assert!(
+            q.warnings
+                .iter()
+                .any(|w| w.contains("line 2: M6 with no T")),
+            "{:?}",
+            q.warnings
+        );
     }
 }

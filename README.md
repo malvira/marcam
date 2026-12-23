@@ -382,6 +382,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   turn they cut only there, the tool lifted to the safe radius to turn between.
 - `custom`: a toolpath from your own G-code (or JSON moves), checked and posted like
   marcam's own. See [docs/custom-toolpaths.md](docs/custom-toolpaths.md).
+- `import_nc`: a `.nc` file imported whole into a setup (Mar). Its coordinates are the setup's,
+  so it cuts the project's stock, and its tool changes (`T` with `M6`) are the project's tools
+  by number, changed in the middle of the operation (a `T` the project lacks is a warning).
+  Planned, simulated, checked and posted like the others.
+  See [docs/custom-toolpaths.md](docs/custom-toolpaths.md#import-nc).
 
 Each library tool can carry cutting data per stock material and operation type (the tool
 library's form); a setup's `material` picks it for new operations, and a project can give a

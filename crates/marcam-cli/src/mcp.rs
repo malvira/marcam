@@ -438,8 +438,15 @@ impl Server {
                 };
                 let tool = a["tool"].as_u64().map(|t| t as u32);
                 let verbatim = a["verbatim"].as_bool().unwrap_or(false);
-                let (doc, id, prog) =
-                    crate::add_custom(&p.json, &setup, &gcode, tool, verbatim, a["name"].as_str())?;
+                let (doc, id, prog) = crate::add_custom(
+                    &p.json,
+                    &setup,
+                    &gcode,
+                    tool,
+                    verbatim,
+                    a["name"].as_str(),
+                    a["import_nc"].as_bool().unwrap_or(false),
+                )?;
                 let read = json!({
                     "feed_moves": prog.steps.iter().filter(|s| !s.rapid).count(),
                     "tools": prog.tools,
@@ -923,6 +930,7 @@ fn tools() -> Value {
             "file": {"type": "string", "description": "Or a .nc file inside the open folders"},
             "tool": {"type": "integer", "description": "The tool number (default: the program's T word when the project has it, else the setup's first)"},
             "verbatim": {"type": "boolean", "description": "Post the program's own lines as given, not re-posted"},
+            "import_nc": {"type": "boolean", "description": "Add it as an Import NC operation: the program's own tool changes (T with M6) are the project's tools by number, changed in the middle of the operation (not with verbatim)"},
             "name": {"type": "string"},
             "out": {"type": "string", "description": "Write the project here (inside the open folders; .json or TOML)"}}))["properties"]}},
         {"name": "replace_model", "title": "Replace the model",

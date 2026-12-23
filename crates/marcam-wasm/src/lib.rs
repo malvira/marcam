@@ -136,6 +136,7 @@ pub mod api {
             "steps": p.steps.len(),
             "feeds": p.steps.iter().filter(|s| !s.rapid).count(),
             "tools": p.tools,
+            "changes": p.tool_changes.iter().map(|(_, t)| *t).collect::<Vec<_>>(),
             "speeds": p.speeds,
             "warnings": p.warnings,
             "errors": p.errors,
@@ -233,9 +234,20 @@ pub mod api {
         if !has(tool) {
             return err(format!("the project has no tool T{tool}"));
         }
+        // (an imported .nc, "import_nc": its tool changes are the project's tools; else custom)
+        let kind = if o["type"] == "import_nc" {
+            "import_nc"
+        } else {
+            "custom"
+        };
+        let dflt_name = if kind == "import_nc" {
+            "Import NC"
+        } else {
+            "Custom toolpath"
+        };
         let mut op = op_defaults(
             &d.to_string(),
-            &json!({"type": "custom", "setup": setup, "tool": tool}).to_string(),
+            &json!({"type": kind, "setup": setup, "tool": tool}).to_string(),
             &[],
         );
         if op.get("error").is_some_and(|e| !e.is_null()) {
@@ -251,13 +263,15 @@ pub mod api {
             .find(|i| !ids.contains(i))
             .expect("an id");
         op["id"] = json!(id);
-        op["type"] = json!("custom");
+        op["type"] = json!(kind);
         op["tool"] = json!(tool);
         op["gcode"] = json!(gcode);
-        if gcode.trim().is_empty() {
-            op["moves"] = moves;
+        if kind == "custom" {
+            if gcode.trim().is_empty() {
+                op["moves"] = moves;
+            }
+            op["verbatim"] = json!(o["verbatim"].as_bool().unwrap_or(false));
         }
-        op["verbatim"] = json!(o["verbatim"].as_bool().unwrap_or(false));
         if let Some(n) = o["name"].as_str() {
             op["name"] = json!(n);
         }
@@ -272,7 +286,7 @@ pub mod api {
         let program = marcam::export::file_name(
             taken.len() + 1,
             &[tool],
-            Some(o["name"].as_str().unwrap_or("Custom toolpath")),
+            Some(o["name"].as_str().unwrap_or(dflt_name)),
             &taken,
             "program",
         );
@@ -282,7 +296,7 @@ pub mod api {
         } else {
             s["operations"] = json!([op]);
         }
-        let title = o["name"].as_str().unwrap_or("Custom toolpath").to_string();
+        let title = o["name"].as_str().unwrap_or(dflt_name).to_string();
         match s["outputs"].as_array_mut() {
             Some(outs) if !outs.is_empty() => {
                 if let Some(list) = outs.last_mut().and_then(|o| o["operations"].as_array_mut()) {
@@ -298,6 +312,7 @@ pub mod api {
             "read": {
                 "feed_moves": read.steps.iter().filter(|s| !s.rapid).count(),
                 "tools": read.tools,
+                "changes": read.tool_changes.iter().map(|(_, t)| *t).collect::<Vec<_>>(),
                 "warnings": read.warnings,
                 "errors": read.errors,
             },

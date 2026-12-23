@@ -219,7 +219,8 @@ Steps 3, 5 and 6 wait for Mar.
 2. The remaining 4-axis simultaneous strategies above.
 3. Cutting and grading a real finish test block, then adaptive finishing's next steps.
 4. Custom operations: script generators, then plugins. A proposal under review
-   ([operation-plugins.md](operation-plugins.md)); static G-code is done.
+   ([operation-plugins.md](operation-plugins.md)); static G-code is done, and so is Import NC
+   (a `.nc` file as one operation with the project's tools by number, Mar, 2026-12-23).
 5. Material left phase 3 (Mar, 2026-12-09: "still needs the stutters and long pauses sped up"):
    the sharp picture's load hold (6.5 to 7.3 s on a busy PC, aim under 6 s) first, then the
    stutters and pauses measured on Mar's impeller; and the GPU's cast taking one of two answers

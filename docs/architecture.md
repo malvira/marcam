@@ -63,7 +63,7 @@ finishing's pattern `line`). So the check cannot drift from what the engine read
 | Rotary, the part turning | `rotary_turning`, `rotary_rough`, `helical_knurl`, `flank_chamfer`, `rotary_thread` (single-point threading, X and A together: `strategy/rotary_thread.rs`), `parting` |
 | 4-axis simultaneous | `rotary_parallel` (line, circular, spiral. It is also the retired Rotary finish: a `rotary_finish` in a file or a script (its "along" a line, its "around" a spiral, the same toolpath, one struct `job::RotaryFinish`, which keeps the name) is migrated on load by `Operation`'s `Deserialize` in `job.rs` (`migrate_operation`; no `Operation::RotaryFinish` any more) and by `project_file::migrate_operations` (`to_json_text`, so the WASM build and the page get it; `web/project.js` `migrateOperations` for the page's own JSON reads), and `ops::find`/`ops::defaults`/`ops::check` take the name as an alias without listing it; a new rotary setup's finish is `Project::op_defaults("starter_finish")`: a spiral for a flat tool, a line for the others; the circular rings' spacing is the op's `ring_spacing`: `constant` (X steps, the default), `mean` or `steepest`, a stepover apart on the part's surface by the mean or the steepest slope of the turn, `circular_xs` in `strategy/rotary_finish.rs`; the field is `RotaryFinish::ring_spacing`; the engine leaves it out of an op it writes when constant, so old projects plan and cache the same), `rotary_flowline`, `rotary_wall`, `rotary_adaptive_finish`, `rotary_pocket`, `rotary_deburr` |
 | 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `probe_feature` (also on an indexed or kindless bar setup, not a Rotary-kind one: cut at A0, no `index_a`), `contour`, `outline`, `trace`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
-| Either | `engrave`, `vcarve`, `custom` |
+| Either | `engrave`, `vcarve`, `custom`, `import_nc` |
 
 Setup tabs (Kiri:Moto set, plan item K8): `Job::tabs` (`SetupTabs`, from the project setup's
 `tabs`). Planning (`setup_tab_points`, `lib.rs`) turns them into centres: the points given, and
@@ -365,6 +365,20 @@ says nothing.
 on its operation's marker (`Move::Operation`'s `verbatim`), with the line each move after the
 marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
+
+**Import NC** (`Operation::ImportNc`, the same `job::Custom` struct as `custom`; Mar,
+2026-12-23) is a `.nc` imported whole. `gcode_in::read` records where the program changes tool
+(`Program::tool_changes`: each `M6` takes the last `T`; a program with no `M6` takes each `T`),
+and `strategy::custom::plan_by_tool` makes each change in the middle of the operation: up to the
+safe height, `Builder::tool_change` to the project's tool of that number, `hand` the tool left in
+the end (a number the project lacks is a warning and the tool stays). `lib.rs` starts the
+operation with the program's own first tool when the project has it (`custom::start_tool`, so no
+change to the operation's `tool` first), sets `current` to the tool left in hand (also when the
+plan cache answers: the last `ToolChange` of the cached moves), and the checks follow the
+`ToolChange` moves as for any program. Never posted verbatim. The coordinates and the stock are the
+setup's, as for `custom`; `web/follow.js` and `web/stockpane.js` leave it where it is when the stock
+moves. Not done: a tool the program uses is not counted as used by the tool list (a deleted tool
+shows as the warning above).
 
 V-carve upgrades (survey item 32): `strategy/engrave.rs` `offset_carve` (loops of
 `offset::DistanceField` every `stepover` in, each at its depth, the outermost first: every loop's

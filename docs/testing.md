@@ -39,7 +39,15 @@ sh scripts/check.sh --fast
   the person typed (`replace_keep.rs`, under a second: `tests/fixtures/replace_keep/`, the
   survey's item 44 plate; a spot drill's typed 1 mm depth became the holes' 10.5 until
   2026-12-11), and custom toolpaths (`custom.rs`, under a second: until 2026-12-12 a verbatim
-  one's moves were all on its last line), and the gouge check of a tool touching a shoulder
+  one's moves were all on its last line), Import NC (`import_nc.rs`, under a second: a program
+  with T1 and T4 on the plate, whose tools are 1, 3 and 4, its tool changes made by number in the
+  middle of the operation, posted clean and checked on every machine (`nc_check`); a T the project
+  lacks warned and the tool kept; the program's own first tool; a second import starting with the
+  tool the first left; and the round trip, the plate's two programs in one exported and imported:
+  the same tool changes, the same stock cut within 0.05 mm, the re-posted cutting length within
+  0.2 %; the reader's tool changes are in `cargo test -p marcam-core --lib gcode_in`; usereye's
+  "import nc": Import NC picked from the list, a `.nc` with T1 and T4 chosen in its form, its tools
+  shown as the project's, the tool changes in the posted NC, its path on the screen), and the gouge check of a tool touching a shoulder
   (`gouge_touch.rs`, 17 s: op_sculpt's and op_impeller's rotary finishes to a shoulder or disc,
   `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
   until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and

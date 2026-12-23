@@ -624,11 +624,11 @@ try {
     const blanks = await js(`(() => { const ty = window.__marcam.tree.state.types.find(x => x.kind === '${kind}'); const none = new Set(ty.params.filter(p => p.default === '' || (Array.isArray(p.default) && !p.default.length) || p.auto).map(p => p.name)); return [...document.getElementById('opForm').querySelectorAll('input, select')].filter(e => e.type !== 'checkbox' && e.type !== 'file' && !['__name', '__axial'].includes(e.name) && !none.has(e.name) && e.value.trim() === '').map(e => e.name).join(','); })()`);
     // (Mar's picking rule) the types whose geometry is a placeholder until a pick: not added,
     // the one-line prompt shown instead (the next Add replaces the draft)
-    if (["contour", "pocket", "drill", "chamfer", "thread_mill", "bore", "trace", "custom"].includes(kind)) {
+    if (["contour", "pocket", "drill", "chamfer", "thread_mill", "bore", "trace", "custom", "import_nc"].includes(kind)) {
       await js("document.getElementById('opForm').requestSubmit(); true");
       await sleep(800);
       const held = await js(`({ n: document.querySelectorAll('#tree .tree-op').length, prompt: document.getElementById('pickNone')?.textContent || '' })`);
-      filled.push(`${kind}:${blanks || "none blank"}${held.n === before && (kind === "custom" || /^Nothing picked/.test(held.prompt)) ? "" : ` (added before a pick: ${JSON.stringify(held)})`}`);
+      filled.push(`${kind}:${blanks || "none blank"}${held.n === before && (kind === "custom" || kind === "import_nc" || /^Nothing picked/.test(held.prompt)) ? "" : ` (added before a pick: ${JSON.stringify(held)})`}`);
       if (blanks) break;
       took.push(`${kind} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       continue;
@@ -789,7 +789,7 @@ try {
   await settle();
   const plateMachine = await js("document.getElementById('machine').value");
   const plateTypes = (await addTypes()).join(",");
-  check("vise setup: the setup's machine and only 3-axis operation types", plateMachine === "makera-carvera-4axis" && plateTypes === "face,pocket,drill,chamfer,thread_mill,bore,probe_feature,contour,outline,trace,raster3d,waterline,adaptive_finish,rough3d,engrave,vcarve,custom", `${plateMachine}; ${plateTypes}`);
+  check("vise setup: the setup's machine and only 3-axis operation types", plateMachine === "makera-carvera-4axis" && plateTypes === "face,pocket,drill,chamfer,thread_mill,bore,probe_feature,contour,outline,trace,raster3d,waterline,adaptive_finish,rough3d,engrave,vcarve,custom,import_nc", `${plateMachine}; ${plateTypes}`);
   const plateOps = await js("document.querySelectorAll('#tree .tree-op').length");
   await js("document.getElementById('treeAddType').value = 'drill'; document.getElementById('treeAdd').click(); true");
   await waitFor(() => js(`${SEL}?.type === 'drill' && !!document.getElementById('opForm')`), "the drill form", 60000);

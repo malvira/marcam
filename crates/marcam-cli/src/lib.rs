@@ -24,8 +24,10 @@ USAGE:
       --machine, else the job's \"machine\", else makera-z1-4axis. Built in:
       makera-z1-4axis, makera-carvera-4axis, makera-carvera-air-4axis,
       linuxcnc-4axis (see `marcam profiles list`).
-  marcam add-custom <project> <setup-id> <file.nc> [--tool <n>] [--verbatim] [--name <text>]
+  marcam add-custom <project> <setup-id> <file.nc> [--tool <n>] [--verbatim] [--import-nc] [--name <text>]
                     [--out <file>] [--json]
+      (--import-nc: as an Import NC operation, whose T/M6 tool changes are the project's tools
+      by number, changed in the middle of it; not with --verbatim.)
       Add a custom toolpath to a setup: G-code written elsewhere (a script, another CAM,
       an AI), in the setup's frame (a vise: X Y Z, the tool tip; the 4th axis: X along the
       bar, Z the radius, A degrees). Its tool: --tool, else the program's T word when the
@@ -609,8 +611,9 @@ pub fn add_custom(
     tool: Option<u32>,
     verbatim: bool,
     name: Option<&str>,
+    import_nc: bool,
 ) -> Result<(serde_json::Value, String, marcam::gcode_in::Program), String> {
-    let opts = serde_json::json!({"setup": setup, "gcode": gcode, "tool": tool, "verbatim": verbatim, "name": name});
+    let opts = serde_json::json!({"setup": setup, "gcode": gcode, "tool": tool, "verbatim": verbatim, "name": name, "type": import_nc.then_some("import_nc")});
     let r = marcam_wasm::api::call(
         "add_custom",
         project.to_string().as_bytes(),
@@ -662,6 +665,7 @@ fn cmd_add_custom(o: &Opts) -> Result<ExitCode, String> {
         tool,
         o.has("verbatim"),
         o.flag("name"),
+        o.has("import-nc"),
     )?;
     // planned as it will be: its errors stop it here
     let dir = project_dir(path);
@@ -1111,7 +1115,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "features" => cmd_features(&parse(rest, &["out", "json?"])?),
         "add-custom" => cmd_add_custom(&parse(
             rest,
-            &["tool", "verbatim?", "name", "out", "json?"],
+            &["tool", "verbatim?", "import-nc?", "name", "out", "json?"],
         )?),
         "ops" => cmd_ops(rest),
         "mcp" => mcp::serve(rest),

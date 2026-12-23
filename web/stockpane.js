@@ -626,7 +626,7 @@ export function rangesFollow(s, dx) {
   const pt = (q) => (Array.isArray(q) && q.length >= 2 ? [x(q[0]), ...q.slice(1)] : q);
   const list = (a) => (Array.isArray(a) ? a.map(pt) : a);
   for (const o of s.operations || []) {
-    if (o.type === "custom") continue;
+    if (o.type === "custom" || o.type === "import_nc") continue;
     if (Array.isArray(o.x_range) && o.x_range.length === 2) o.x_range = o.x_range.map(x);
     if (o.type === "parting") o.x = x(o.x);
     for (const k of ["body_back", "body_front", "edge", "text_at"]) if (Array.isArray(o[k])) o[k] = pt(o[k]);

@@ -981,6 +981,11 @@ pub enum Operation {
     /// A toolpath written elsewhere (G-code or JSON moves: an AI through MCP, a person's
     /// script), planned, simulated, checked and posted like marcam's own.
     Custom(Custom),
+    /// A program from a `.nc` file imported whole (Mar: "import nc"): like a custom toolpath,
+    /// but its tool changes (`T` with `M6`) are the project's tools by number, changed in the
+    /// middle of the operation, and its coordinates are the setup's, so it cuts the project's
+    /// stock. Not posted verbatim.
+    ImportNc(Custom),
 }
 
 /// A custom toolpath (Mar: "full custom toolpaths, 3 axis and 4 axis ... via MCP where AI
@@ -2610,7 +2615,7 @@ impl Operation {
             Operation::Parting(o) => o.tool,
             Operation::Chamfer(o) => o.tool,
             Operation::ThreadMill(o) => o.tool,
-            Operation::Custom(o) => o.tool,
+            Operation::Custom(o) | Operation::ImportNc(o) => o.tool,
         }
     }
 }

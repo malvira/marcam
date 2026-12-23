@@ -41,7 +41,7 @@ export function carryTyped(before, after, s) {
   const flat = Math.abs(D[2][2] - 1) < 1e-9;
   let errors = 0;
   for (const o of s.operations || []) {
-    if (o.type === "custom") continue;
+    if (o.type === "custom" || o.type === "import_nc") continue;
     // (picked: its points and outlines the engine works out again from the picks; its X and Y
     // ranges, its box, move here. Mar's finish test after Fit to part: each cell's box left where
     // the block had been, its faces out of it, "the area is smaller than the tool")

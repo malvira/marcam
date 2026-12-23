@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Feature: Import NC, a `.nc` file as one operation with the project's tools (Mar, 2026-12-23)
+
+- Mar: "marcam should have the ability to import .nc files. You could make this as an op called 'import nc' the imported nc would use the same tool indexes as is in the marcam project, and the stock in the project." Add operation, *Import NC (.nc file)*, then choose the file (or paste it). Its `T` with `M6` changes are the project's tools by number, changed in the middle of the operation (the plate's tools are T1, T3 and T4: a program's T4 is the plate's V-bit), the form lists the tools the program names as the project's, and a `T` the project lacks is a warning (the program goes on with the tool it has). Its coordinates are the setup's, so it cuts the project's stock: simulated, checked, estimated and posted like the others, never verbatim; what it can't read is listed with its line. Custom toolpath (G-code) is as it was (one tool, the operation's).
+- Also `marcam add-custom ... --import-nc`, the MCP tool `add_custom_toolpath` with `import_nc: true` and the engine's `add_custom` with `"type": "import_nc"`. docs/custom-toolpaths.md.
+
 ### Fix: the playback's stock mesh no longer stops the page for 60 to 80 ms when it first appears (2026-12-22)
 
 - `perf.mjs --gate` on chug failed the knob and plate at x10 (a main-thread task of 64 to 77 ms in the first frame after Play, 82 ms on the PC too for the knob). A CPU profile and a trace show why: the kept mesh's chunks (the knob 272, 12.6 MB; the plate 783, 35 MB, each its own geometry) were all made in one task (`ExactMesh.take`, about 27 ms), and the first frame that drew them uploaded all of it, the page then waiting in native code for the GPU process to take it. `take` now makes the chunks a few at a time (8 ms of work, then the page may draw), puts each on the GPU as it is made by drawing it once into a 1 x 1 target (`warmUp` in `machining.js`), and a chunk's old mesh is given up only when its new one is in (a fresh answer's others once all are), so the stock is never seen with a hole. Nothing on the screen changes.

@@ -1226,6 +1226,22 @@ fn types() -> Vec<OperationType> {
             machine_needs: &[],
             shapes_part: false,
         },
+        OperationType {
+            kind: "import_nc",
+            title: "Import NC (.nc file)",
+            description: "A .nc file made elsewhere, imported whole into this setup: its coordinates are the setup's own (a vise: X Y Z in the setup's frame; the 4th axis: X along the bar, Z the radius, A degrees), so it cuts the project's stock. Its tool changes (T with M6) are the project's tools, by number, changed in the middle of the operation; a T the project lacks is a warning. Planned, simulated, checked and posted like the others. What it cannot read is listed with its line numbers.",
+            group: "feature",
+            params: vec![
+                p("tool", "integer", "", "The tool it starts with (T): the program's own first tool when the project has it.").min(1.0),
+                p("gcode", "gcode", "", "The .nc file's text: G0 G1 G2 G3 (G17/G18/G19, I J K or R), G90/G91, G20/G21, F S A T M3/M5/M6, G54..G59 (the setup's WCS). What it can't read is listed with its line numbers.").opt(json!("")),
+                p("feed", "number", "mm/min", "Feed of feed moves before the program's first F.").min(0.1),
+                p("plunge_feed", "number", "mm/min", "On the 4th axis: the fastest descent towards the axis.").min(0.1),
+            ],
+            tool_shapes: &["flat", "ball", "vbit", "tapered_ball"],
+            geometry: &[],
+            machine_needs: &[],
+            shapes_part: false,
+        },
     ]
 }
 
@@ -1289,7 +1305,7 @@ pub fn find(kind: &str) -> Option<OperationType> {
 
 /// A tool that is for one operation type only, and not for `kind`.
 pub(crate) fn not_for(t: &crate::job::Tool, kind: &str) -> bool {
-    kind != "custom"
+    !matches!(kind, "custom" | "import_nc")
         && t.only
             .as_deref()
             .is_some_and(|o| canonical_kind(o) != canonical_kind(kind))
@@ -1517,6 +1533,7 @@ pub fn kind_of(op: &Operation) -> &'static str {
         Operation::Engrave(_) => "engrave",
         Operation::Vcarve(_) => "vcarve",
         Operation::Custom(_) => "custom",
+        Operation::ImportNc(_) => "import_nc",
     }
 }
 
@@ -2025,6 +2042,12 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                 v.insert("sample".into(), json!(0.1));
                 v.insert("tolerance".into(), json!(0.005));
             }
+            v.insert("feed".into(), json!(feed));
+            v.insert("plunge_feed".into(), json!(plunge));
+        }
+        "import_nc" => {
+            // (its program is the file imported: empty until given)
+            v.insert("gcode".into(), json!(""));
             v.insert("feed".into(), json!(feed));
             v.insert("plunge_feed".into(), json!(plunge));
         }
@@ -2630,7 +2653,7 @@ mod tests {
             if t.kind == "trace" {
                 v["paths"] = json!([[[10.0, 10.0, -1.0], [40.0, 12.0, -3.0], [50.0, 30.0, -2.0]]]);
             }
-            if t.kind == "custom" {
+            if t.kind == "custom" || t.kind == "import_nc" {
                 v["gcode"] = json!(if three {
                     "G0 X10 Y10 Z5
 G1 Z-0.5 F60
@@ -2664,7 +2687,7 @@ G0 Z16
             // (rotary flowline and wall finishing: the knob has no channel between walls, no
             // wall rising from the axis, only their warnings)
             let least = match t.kind {
-                "custom" => 4,
+                "custom" | "import_nc" => 4,
                 "rotary_flowline" | "rotary_wall" => 0,
                 _ => 10,
             };
