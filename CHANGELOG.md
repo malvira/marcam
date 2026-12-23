@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: the CPU hand-off no longer delays the picture after a live orbit (flag only, 2026-12-24)
+
+- With the flag on (`__marcam.exactCpuTail`, still off by default), a hand-off made while the workers were busy with the mesh waited seconds for the CPU (impeller: settle after an orbit 11 to 13 s against 7.5 to 8 s with the flag off; now 8 to 8.7 s). No hand-off is made while a mesh job has held a worker for over 250 ms (it is tried again in the next round); one that was made gives up when no worker has answered its first chunk in 400 ms (the GPU rounds go on), and a chunk held by a busy worker is cast again by a free one after 150 ms. Nothing changes with the flag off.
+
 ### Fix: a custom toolpath is not read past a G code marcam does not support (2026-12-24)
 
 - After a G code it does not read (inverse time `G93`, a canned cycle `G81`..`G89`, `G53`, `G28`, absolute arc centres `G90.1`, any other) the reader skipped that one line and read the lines after it as plain moves: a cycle's next holes as rapids or cuts, inverse-time F words as mm/min, moves after `G53`/`G28` from the wrong place. That was simulated and checked as if it were what the machine would do

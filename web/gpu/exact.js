@@ -2525,7 +2525,7 @@ void main() {
       if (tail && this.tailEngine) {
         const ctl = (this.tail ||= new CpuTail(this, this.tailEngine));
         ctl.warm(tail);
-        if (!r.tailDone && r.snap && r.rounds >= tail.after) {
+        if (!r.tailDone && r.snap && r.rounds >= tail.after && !this.meshBusy?.()) {
           const px = ctl.take(renderer, rt, r.tiles.map(tile), tail, r.snap);
           (r.liveSeen ||= []).push(ctl.lastLive);
           if (px) {
@@ -2533,7 +2533,11 @@ void main() {
             r.tailAt = performance.now();
             r.tailLive = px.length;
             r.tailLimit = tail.timeout;
-            ctl.cast(px, jb.cut, tail, r.snap).then((res) => (r.tailRes = { px, ...res }), (e) => (r.tailErr = e));
+            r.tailEarly = tail.early;
+            // (a cast still out for a job dropped since, as the view moved on: stopped, its workers are wanted here)
+            if (this.tailAb) this.tailAb.stop = true;
+            this.tailAb = r.tailAb = {};
+            ctl.cast(px, jb.cut, tail, r.snap, r.tailAb).then((res) => (r.tailRes = { px, ...res }), (e) => (r.tailErr = e));
             r.phase = "tail";
             return false;
           }
@@ -2545,7 +2549,12 @@ void main() {
     }
     if (r.phase === "tail") {
       jb.lastKind = "check";
-      if (!r.tailRes && !r.tailErr && performance.now() - r.tailAt > r.tailLimit) r.tailErr = new Error("timed out");
+      // (the workers may be busy with the mesh: no chunk back by `early`, or the whole not by the limit: the GPU goes on)
+      const waited = performance.now() - r.tailAt;
+      if (!r.tailRes && !r.tailErr && (waited > r.tailLimit || (r.tailEarly && !r.tailAb.done && waited > r.tailEarly))) {
+        r.tailAb.stop = true;
+        r.tailErr = new Error(r.tailAb.done ? "timed out" : "workers busy");
+      }
       if (!r.tailRes && !r.tailErr) return false;
       const ctl = this.tail, log = (globalThis.__marcam.exactTailLog ||= []);
       if (r.tailRes) {

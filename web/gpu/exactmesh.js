@@ -32,7 +32,14 @@ export class ExactMesh {
     this.shown = shown;
     this.warm = warm;
     this.data = { stock, tools, pieces };
-    this.engineOn = engineOn;
+    // (`jobs`: the workers' jobs not yet answered, when each began; `heldMs()`: how long the oldest has been out.
+    // The CPU hand-off of the picture (exacttail.js) keeps off workers a long job holds)
+    this.jobs = new Set();
+    this.engineOn = (...a) => {
+      const j = { at: performance.now() };
+      this.jobs.add(j);
+      return Promise.resolve(engineOn(...a)).finally(() => this.jobs.delete(j));
+    };
     this.workers = workers;
     this.key = `mesh${ExactMesh.next++}`;
     this.group = new THREE.Group();
@@ -160,6 +167,13 @@ export class ExactMesh {
     if (this.wanted == null || this.done === this.run) return;
     this.run++;
     this.wanted = null;
+  }
+
+  /** How long the oldest job on the workers has been out, ms (0 when none). */
+  heldMs() {
+    let at = Infinity;
+    for (const j of this.jobs) at = Math.min(at, j.at);
+    return at === Infinity ? 0 : performance.now() - at;
   }
 
   /** Those kept moved to `cut`, as soon as they are where they were last asked to be. `running`: more to

@@ -8,7 +8,7 @@
 // to the part, the colour, the depth: the GPU's own, never the CPU's). A ray the CPU finds leaving the
 // bar is written as nothing (w 0), as the GPU writes one.
 //
-//   globalThis.__marcam.exactCpuTail = true | { after: 1, max: 1200, workers: min(8, cores / 2), chunk: 6, timeout: 15000 }
+//   globalThis.__marcam.exactCpuTail = true | { early: 400, after: 1, max: 1200, workers: min(8, cores / 2), chunk: 6, timeout: 15000 }
 //
 // The workers are the mesh's (`mesh0` ...: one pool, one budget; a worker answers one call at a time, so a cast
 // waits for the mesh chunk it is behind, and falls back to the GPU's rounds after `timeout`). Each holds the scene
@@ -21,7 +21,7 @@
 export const poolSize = () => Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
 export const tailOpts = () => {
   const o = globalThis.__marcam?.exactCpuTail;
-  return o ? { after: 1, max: 1200, workers: poolSize(), chunk: 6, timeout: 15000, ...(o === true ? {} : o) } : null;
+  return o ? { after: 1, max: 1200, workers: poolSize(), chunk: 6, timeout: 15000, early: 400, ...(o === true ? {} : o) } : null;
 };
 
 /** The pixels of `rt`'s second target (the points) in `rects` ([x, y, w, h] each) whose w says stopped. */
@@ -124,31 +124,61 @@ export class CpuTail {
   }
 
   /** The pixels' rays cast on the workers, chunk by chunk as each is free; resolves with the entry for the log. */
-  async cast(pixels, cut, opts, u) {
+  async cast(pixels, cut, opts, u, ab = {}) {
     const t0 = performance.now();
     const { rays, tb } = raysOf(u, pixels);
     const t1 = performance.now();
     const hits = new Array(pixels.length);
-    let next = 0;
+    // (chunks: 0 waiting, 1 on a worker, 2 answered. A worker the mesh holds keeps its chunk until the mesh job is
+    // done: a worker with nothing left does such a chunk too, so one that answers first counts, the rest dropped)
+    const n = Math.ceil(pixels.length / opts.chunk);
+    const st = new Array(n).fill(0), since = new Array(n).fill(0), tries = new Array(n).fill(0);
+    let left = n, failed = null;
+    // (no loop outlives the wait for it: a worker that died never answers, and its chunk, tried twice, is never free again)
+    const dead = t1 + (opts.timeout ?? 15000) + 1000;
     const per = [];
-    await Promise.all(
-      Array.from({ length: opts.workers }, async (_, i) => {
-        let ms = 0, n = 0;
-        for (;;) {
-          const from = next;
-          next += opts.chunk;
-          if (from >= pixels.length) break;
-          const to = Math.min(pixels.length, from + opts.chunk);
-          const r = await this.ask(`mesh${i}`, { cut, rays: rays.slice(6 * from, 6 * to) });
-          if (r.error || !r.hits) throw new Error(r.error || "no answer");
+    await new Promise((resolve, reject) => {
+      const work = async (i) => {
+        let ms = 0, cnt = 0;
+        while (left > 0 && !ab.stop && !failed && performance.now() < dead) {
+          let c = st.indexOf(0);
+          if (c < 0) {
+            const now = performance.now();
+            c = st.findIndex((x, k) => x === 1 && tries[k] < 2 && now - since[k] > (opts.hedge ?? 150));
+            if (c < 0) {
+              await new Promise((z) => setTimeout(z, 10));
+              continue;
+            }
+          }
+          st[c] = 1;
+          tries[c]++;
+          since[c] = performance.now();
+          const from = c * opts.chunk, to = Math.min(pixels.length, from + opts.chunk);
+          let r;
+          try {
+            r = await this.ask(`mesh${i}`, { cut, rays: rays.slice(6 * from, 6 * to) });
+          } catch (e) {
+            r = { error: String(e) };
+          }
+          if (st[c] === 2) continue;
+          if (r.error || !r.hits) {
+            failed = failed || new Error(r.error || "no answer");
+            reject(failed);
+            return;
+          }
+          st[c] = 2;
+          left--;
           ms += r.ms;
-          n += to - from;
+          cnt += to - from;
+          ab.done = (ab.done || 0) + 1;
           for (let k = from; k < to; k++) hits[k] = Array.from(r.hits.slice(8 * (k - from), 8 * (k - from) + 8));
+          if (!left) resolve();
         }
-        per.push([n, Math.round(ms)]);
-      }),
-    );
-    return { hits, tb, castMs: performance.now() - t1, prepMs: t1 - t0, per };
+        per.push([cnt, Math.round(ms)]);
+      };
+      for (let i = 0; i < opts.workers; i++) work(i);
+    });
+    return { hits, tb, castMs: performance.now() - t1, prepMs: t1 - t0, per: per.slice() };
   }
 
   /** The answers written into `rt`'s targets as stopped rays' kept marches (see the header). */

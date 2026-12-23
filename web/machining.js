@@ -790,6 +790,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const ex = (m.exact = new ExactStock(v.THREE, res, colorOf));
     ex.key0 = key;
     ex.tailEngine = engineOn;
+    ex.meshBusy = () => (m.exactMesh?.heldMs?.() || 0) > 250;
     ex.ready = false;
     ex.mesh.visible = false;
     attachExact();
