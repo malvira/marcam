@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a probe-feature zero no longer turns A by the whole origin at feed on pose moves (2026-12-24)
+
+- With a work zero on a probe feature (`a_origin`, say 120 degrees) the post wrote A from that zero for rotary rapids and cuts, but a pose move (rotary wall, flowline, adaptive finish) was written from the machine's A: after rotary moves the next pose turned A by the whole origin in one feed move (`G1 X6 Z10 A-30 F100`, then `G1 X7 Y0 Z10 A90 F362`)
+- `shift_a_zero` now turns each pose's tip and tool direction about X by the origin, so its solved A is the origin less, as a cut's; the tip lands where it did. Without an origin nothing changes
+- Test `crates/marcam-core/tests/a_zero_pose.rs` fails before the fix and passes after. Simulation and the gouge checks read the toolpath as planned (before the post shifts it), so they need no change
+
 ### Fix: the playback's stock mesh no longer stops the page for 60 to 80 ms when it first appears (2026-12-22)
 
 - `perf.mjs --gate` on chug failed the knob and plate at x10 (a main-thread task of 64 to 77 ms in the first frame after Play, 82 ms on the PC too for the knob). A CPU profile and a trace show why: the kept mesh's chunks (the knob 272, 12.6 MB; the plate 783, 35 MB, each its own geometry) were all made in one task (`ExactMesh.take`, about 27 ms), and the first frame that drew them uploaded all of it, the page then waiting in native code for the GPU process to take it. `take` now makes the chunks a few at a time (8 ms of work, then the page may draw), puts each on the GPU as it is made by drawing it once into a 1 x 1 target (`warmUp` in `machining.js`), and a chunk's old mesh is given up only when its new one is in (a fresh answer's others once all are), so the stock is never seen with a hole. Nothing on the screen changes.

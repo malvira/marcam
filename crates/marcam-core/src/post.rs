@@ -233,13 +233,20 @@ fn fit_arc_pts(pts: &[[f64; 3]], feed: f64, tol: f64) -> Option<Arc> {
 }
 
 /// `tp` with its A words written from A0 at `a` degrees, and no zeroing of A at the start (the
-/// operator sets A0 on a probe feature).
+/// operator sets A0 on a probe feature). A pose's A is solved by the post from its tool
+/// direction, so the pose is turned instead, tip and direction about X by `a` (the part frame
+/// as the machine sees it with A0 moved): the solved A is then `a` less, as a cut's, and the
+/// tip lands where it did.
 pub fn shift_a_zero(tp: &Toolpath, a: f64) -> Toolpath {
     let mut t = tp.clone();
     for m in &mut t.moves {
         match m {
             Move::Rapid { a: Some(v), .. } => *v -= a,
             Move::Cut { a: v, .. } => *v -= a,
+            Move::Pose { tip, axis, .. } => {
+                *tip = crate::kinematics::to_machine(*tip, a);
+                *axis = crate::kinematics::to_machine(*axis, a);
+            }
             _ => {}
         }
     }
