@@ -1239,23 +1239,37 @@ fn a_3mf_of_nested_assemblies_is_bounded() {
     assert!(e.contains("objects") && e.contains("4000000"), "{e}");
 }
 
-/// FAILS (2026-12-24), and ends the test process (a stack overflow is not a panic): part files
-/// given together (`mesh::BUNDLE_MAGIC`) whose first file is again such a bundle, 10,000 deep:
-/// `Mesh::from_bytes` calls itself once a level and overflows a 2 MiB stack between 5,000 and
-/// 8,000 levels in a release build (22 bytes a level: a file of about 150 KiB; the browser's
-/// engine has a smaller stack). Wanted: an error at a few levels (the app writes one).
+/// Part files given together (`mesh::BUNDLE_MAGIC`) whose first file is again such a bundle,
+/// 10,000 deep (22 bytes a level): `Mesh::from_bytes` called itself once a level and overflowed
+/// a 2 MiB stack between 5,000 and 8,000 levels in a release build, which ends the process (a
+/// stack overflow is not a panic; the browser's engine has a smaller stack), until 2026-12-24.
+/// It now steps down without a call a level, `mesh::MAX_BUNDLE_DEPTH` (4) deep at most (the app
+/// writes one): deeper is an error.
 #[test]
-#[ignore = "a known fault: nested part-file bundles overflow the stack (aborts the process)"]
 fn part_files_nested_deep_are_an_error() {
-    let mut d = binary_stl();
-    for _ in 0..10_000 {
-        d = parts(&[("", &d)]);
-    }
+    let nested = |levels: usize| {
+        let mut d = binary_stl();
+        for _ in 0..levels {
+            d = parts(&[("", &d)]);
+        }
+        d
+    };
+    let d = nested(10_000);
     let read = std::thread::Builder::new()
         .stack_size(2 << 20)
-        .spawn(move || directed("mesh", "part files 10,000 deep", &d, &check_mesh))
+        .spawn(move || {
+            directed("mesh", "part files 10,000 deep", &d, &check_mesh);
+            let e = Mesh::from_bytes(&d).unwrap_err().to_string();
+            assert!(e.contains("more than 4 deep"), "{e}");
+        })
         .unwrap();
     read.join().unwrap();
+    // (the depth the app writes, and the deepest read: the mesh of the file itself)
+    let plain = Mesh::from_bytes(&binary_stl()).unwrap();
+    for levels in [1, marcam::mesh::MAX_BUNDLE_DEPTH] {
+        assert_eq!(Mesh::from_bytes(&nested(levels)).unwrap(), plain);
+    }
+    assert!(Mesh::from_bytes(&nested(marcam::mesh::MAX_BUNDLE_DEPTH + 1)).is_err());
 }
 
 /// FAILS (2026-12-24): every full circle of a large radius is 6,284 steps (`gcode_in.rs`, `arc`:
