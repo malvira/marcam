@@ -1,4 +1,4 @@
-// (EVALUATION, branch eval/matleft-surface-bake) The surface bake (web/gpu/bake.js) measured: Material left
+// (EVALUATION, branch eval/matleft-surface-bake-v3) The surface bake (web/gpu/bake.js) measured: Material left
 // turned on (the time to the first picture and which it was, the bake's levels, the exact picture whole), an
 // orbit (frame times, then the settle), the bake against the exact picture at rest (each pixel's material
 // left, mm), the Surface finish the same, and the bake's scallop against `marcam surface-finish --sites`
@@ -6,10 +6,16 @@
 //
 //   MARCAM_E2E_GPU=1 node web/tests/surface_bake.mjs --project <file | example> [--off] [--sites <json>]
 //       [--size 1400x900] [--out <dir>] [--name <file>] [--no-finish] [--assert] [--url <page>]
-//       [--knurl [--diag]] [--patchwork] [--res <0.2 to 1>] [--cputail 0]
+//       [--knurl [--diag]] [--patchwork [--rounds done] [--borders v2,0.5/0.1/0,...]] [--res <0.2 to 1>] [--cputail 0]
+//       [--settle [--reps 2] [--during first] [--redraw always]]
 //
 // --knurl (the knob) and --patchwork (Mar's impeller): the user's eye on the page's screenshots, one view three
 // ways (while it turns, the exact picture at rest, the moving view's picture held): docs/gpu.md, "The check".
+// --settle: how long the view takes to come to rest after an orbit, the bake on and off and the CPU hand-off on
+// and off in one page, from the same view each time (which goes first turned about each time), with what the
+// picture's job was at frame by frame; then, Surface finish turned on, the same while the scallop's sites are
+// measured, the picture first against a GPU batch each in turn (--during first: never in turn). --redraw always:
+// the bake's mesh drawn each frame while it stands at rest, as before.
 // --res: Material left's Resolution slider (the share of the view's pixels along a side cast at rest);
 // --cputail 0: the CPU hand-off of the last rays off (it is on by default).
 //
@@ -137,7 +143,7 @@ function coloursApart(a, b, rect, mask) {
 // The Surface finish's colours in two pictures of one view: each of the part's pixels given the legend's colour it is
 // nearest (by hue: the lighting changes how bright; 0 to 5 the bins, 6 the uncut's grey), where either picture is
 // coloured: the share with the same colour, within one bin, two or more bins apart (grey against a colour counted so),
-// and grey in `b` alone.
+// grey in `b` alone (greyOnly) and in `a` alone (greyLost): the two sides of a smear over a border of the uncut.
 const FIN_LEGEND = ["#2b6cb0", "#14a3c7", "#4caf50", "#e5c22e", "#f08a24", "#d0312d"]; // (exact.js FINISH_COLORS)
 function finAlike(a, b, rect, mask) {
   const leg = FIN_LEGEND.map((h) => hue(...[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))));
@@ -149,7 +155,7 @@ function finAlike(a, b, rect, mask) {
     leg.forEach((l, i) => { const d = Math.min(Math.abs(l - h), 360 - Math.abs(l - h)); if (d < bd) { bd = d; best = i; } });
     return best;
   };
-  const [x0, y0, x1, y1] = rect, c = { n: 0, same: 0, within1: 0, far: 0, greyOnly: 0, greyBoth: 0, classesA: [0, 0, 0, 0, 0, 0, 0], classesB: [0, 0, 0, 0, 0, 0, 0] };
+  const [x0, y0, x1, y1] = rect, c = { n: 0, same: 0, within1: 0, far: 0, greyOnly: 0, greyLost: 0, greyBoth: 0, classesA: [0, 0, 0, 0, 0, 0, 0], classesB: [0, 0, 0, 0, 0, 0, 0] };
   for (let y = y0; y < y1; y++)
     for (let x = x0; x < x1; x++) {
       // (the stock's pixels in the exact picture, less its outline's)
@@ -164,9 +170,10 @@ function finAlike(a, b, rect, mask) {
       if (ca === cb || (ca < 6 && cb < 6 && Math.abs(ca - cb) <= 1)) c.within1++;
       else c.far++;
       if (cb === 6 && ca < 6) c.greyOnly++;
+      if (ca === 6 && cb < 6) c.greyLost++;
     }
   const n = c.n || 1;
-  return { ...c, same: +(c.same / n).toFixed(3), within1: +(c.within1 / n).toFixed(3), far: +(c.far / n).toFixed(3), greyOnly: +(c.greyOnly / n).toFixed(3) };
+  return { ...c, same: +(c.same / n).toFixed(3), within1: +(c.within1 / n).toFixed(3), far: +(c.far / n).toFixed(3), greyOnly: +(c.greyOnly / n).toFixed(3), greyLost: +(c.greyLost / n).toFixed(3) };
 }
 function hue(r, g, b) {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn || 1;
@@ -213,14 +220,21 @@ const PAGE = `(() => {
     const bk = M().bake;
     return { ev, frames: stats(gaps), over100: gaps.filter((g) => g > 100).length, log: bk?.log, baker: bk?.baker?.stats };
   };
+  // (the view kept, and put back: the same view for each of the settles compared)
+  B.keep = () => { const v = window.__marcam.state.three; B.kept = [v.camera.position.clone(), v.controls.target.clone(), v.camera.up.clone()]; };
+  B.restore = () => { const v = window.__marcam.state.three; v.camera.position.copy(B.kept[0]); v.controls.target.copy(B.kept[1]); v.camera.up.copy(B.kept[2]); v.controls.update(); window.__marcam.kickView?.(); };
   B.orbit = async (n = 120, rad = 0.015) => {
     const ex = () => M().exact;
     await frame(); await frame();
     const orbit = []; let last = await frame(), bakeSeen = 0, quadSeen = 0;
     for (let i = 0; i < n; i++) { B.turn(rad); const t = await frame(); orbit.push(t - last); last = t; if (M().meshShown) bakeSeen++; if (ex().quad.visible) quadSeen++; }
     const t0 = performance.now(), post = [];
-    for (let i = 0; i < 6000; i++) { const t = await frame(); post.push(t - last); last = t; const e = ex(); if (B.lost != null) break; if (e.complete && !M().busy && e.quad.visible && t - t0 > 300) break; }
-    return { lostAt: B.lost, now: Math.round(performance.now() - B.t0), orbit: stats(orbit), orbitOver50: orbit.filter((g) => g > 50).length, bakeSeen, quadSeen, post: stats(post), settleMs: Math.round(performance.now() - t0), complete: !!ex().complete, quadBack: !!ex().quad.visible };
+    // (where the settle's time goes: what the exact picture's job is at, frame by frame, as runs of one state)
+    const tr = [], tl0 = (window.__marcam.exactTailLog || []).length;
+    const what = () => { const e = ex(), j = e.job, b = e.batchOf; return [e.complete ? "whole" : j ? (j.resume ? j.resume.phase || "resume" : "cast") : e.mv ? "move" : "none", b == null ? "-" : typeof b === "string" ? b : "job", M().meshShown ? "mesh" : "rays", M().meshStill ? "still" : "moving"].join(" "); };
+    for (let i = 0; i < 6000; i++) { const t = await frame(); post.push(t - last); last = t; const e = ex(); const w = what(), at = Math.round(t - t0); if (tr.length && tr[tr.length - 1][0] === w) { tr[tr.length - 1][2] = at; tr[tr.length - 1][3]++; } else tr.push([w, at, at, 1]); if (B.lost != null) break; if (e.complete && !M().busy && e.quad.visible && t - t0 > 300) break; }
+    B.lastTrace = { runs: tr, tail: (window.__marcam.exactTailLog || []).slice(tl0), wholeMs: Math.round(ex().wholeMs ?? -1), tickTiles: ex().tickTiles, rt: [ex().prev?.rt.width, ex().prev?.rt.height] };
+    return { trace: B.lastTrace, lostAt: B.lost, now: Math.round(performance.now() - B.t0), orbit: stats(orbit), orbitOver50: orbit.filter((g) => g > 50).length, bakeSeen, quadSeen, post: stats(post), settleMs: Math.round(performance.now() - t0), complete: !!ex().complete, quadBack: !!ex().quad.visible };
   };
   const readTarget = (rt, k, comps = 4) => {
     const v = window.__marcam.state.three, r = v.renderer, gl = r.getContext();
@@ -628,7 +642,8 @@ try {
     const t0 = Date.now();
     await js("window.__marcam.machining.toggle('finish'); true");
     const doneNow = () => js("(() => { const b = window.__marcam.state.machining.bake; return window.__marcam.surfaceBake === false || (!!b && (!!b.failed || ((b.whole ?? b.done) && b.wantFinish))); })()");
-    for (const at of [5, 40, 120, "done"]) {
+    // (--rounds done: only the picture of the bake done)
+    for (const at of arg("--rounds", "") === "done" ? ["done"] : [5, 40, 120, "done"]) {
       if (at === "done") await waitFor(doneNow, "the bake done", 900000);
       else while (Date.now() - t0 < at * 1000) await sleep(200);
       const r = await three(`fin-${at}`, true, 20);
@@ -646,10 +661,73 @@ try {
       P.rounds.push(r);
       if (at !== "done" && (await doneNow())) say(`(the bake was done ${r.s} s in)`);
     }
+    if (arg("--borders", "") && !has("--off")) {
+      // (the cut/uncut border's rules, bake.js BORDER, one after the other in this one view: the mesh coloured
+      // again from the same sites, held, against the exact finish picture already taken)
+      P.borders = {};
+      const tag = "fin-done", mask = await stockMask(), restShot = await shotAgain(`${tag}-rest`);
+      for (const b of arg("--borders").split(",")) {
+        // ("v2", or share/over/lift, as 0.5/0.1/0)
+        const [sh, ov, li] = b.split("/"), val = b === "v2" ? '"v2"' : JSON.stringify({ share: +sh, over: +ov, lift: li === "1" });
+        await js(`(() => { const m = window.__marcam.state.machining; window.__marcam.surfaceBake = { border: ${val} }; for (const c of m.exactMesh.group.children) c.geometry.userData.finOf = 0; window.__marcam.kickView(); return true; })()`);
+        await sleep(300);
+        await waitFor(doneNow, "the mesh coloured again", 120000);
+        await js("window.__marcam.surfaceBakeHold = true; window.__marcam.kickView(); true");
+        await waitFor(() => js("!!window.__marcam.state.machining.meshShown"), "the moving view's picture held", 20000).catch(() => {});
+        await sleep(700);
+        const heldShot = await shot(`border-${b.replace(/\//g, "_")}-held`);
+        const o = { bins: finAlike(restShot, heldShot, rect, mask), cli: sitesFile ? await call("window.__bk.cliShown(window.__sites)") : null };
+        await js("window.__marcam.surfaceBakeHold = false; window.__marcam.kickView(); true");
+        await restFin();
+        P.borders[b] = o;
+        say(`border ${b}: bins ${JSON.stringify(o.bins)}; at the CLI's sites ${JSON.stringify(o.cli)}`);
+      }
+      await js("window.__marcam.surfaceBake = undefined; true");
+    }
     P.finCells = has("--off") ? null : [await call("window.__bk.finCells(0.8)"), await call("window.__bk.finCells(0.4)")];
     say(`the finest scallop sites by cell: ${JSON.stringify(P.finCells)}`);
     R.bakeLog = await js("window.__marcam.state.machining.bake?.log || null");
     await call("window.__bk.triad(true)");
+  } else if (has("--settle")) {
+    // (how long the view takes to come to rest after an orbit, the bake on and off in one page, from the same
+    // view each time, the mesh there for both: with the CPU hand-off of the last rays and without)
+    const St = (R.settle = { rows: [], during: [] });
+    await waitFor(() => js("(() => { const x = window.__marcam.state.machining.exactMesh; return !!x && x.done === x.run; })()"), "the stock's mesh whole", 600000);
+    await js("window.__bk.keep(); true");
+    const rest = () => waitFor(() => js("(() => { const m = window.__marcam.state.machining, e = m.exact; return !!e?.complete && !m.busy && e.quad.visible && !m.meshShown; })()"), "the exact picture at rest", 180000);
+    const back = async () => { await js("window.__bk.restore(); true"); await sleep(300); await rest(); await sleep(300); };
+    const brief = (o) => ({ settleMs: o.settleMs, bakeSeen: o.bakeSeen, runs: o.trace.runs.reduce((a, [w, t0, t1]) => { const k = w.split(" ")[0]; a[k] = (a[k] || 0) + (t1 - t0); return a; }, {}), tail: o.trace.tail });
+    for (let rep = 0; rep < Number(arg("--reps", "2")); rep++)
+      for (const tail of [true, false])
+        // (which of the two goes first turned about each time: the second cast of the same rays is not the first)
+        for (const bake of rep % 2 ? [false, true] : [true, false]) {
+          await js(`window.__marcam.surfaceBake = ${bake ? (arg("--redraw", "") === "always" ? '{ redraw: "always" }' : "undefined") : "false"}; window.__marcam.exactCpuTail = ${tail ? "undefined" : "false"}; true`);
+          await back();
+          const a = await call("window.__bk.orbit()"), b = await call("window.__bk.orbit()");
+          if (a.lostAt != null || b.lostAt != null) throw new Error("the WebGL context was lost");
+          St.rows.push({ rep, bake, tail, first: brief(a), second: brief(b) });
+          say(`settle, bake ${bake ? "on" : "off"}, CPU tail ${tail ? "on" : "off"}: ${a.settleMs} ms, again ${b.settleMs} ms (${JSON.stringify(brief(a).runs)}; ${JSON.stringify(brief(b).runs)})`);
+        }
+    await js("window.__marcam.surfaceBake = undefined; window.__marcam.exactCpuTail = undefined; true");
+    await shot("settle-left-exact");
+    if (!has("--no-finish")) {
+      // (while the scallop's sites are measured: the picture first, against a batch each in turn)
+      await back();
+      await js("window.__marcam.machining.toggle('finish'); true");
+      await sleep(3000);
+      for (let i = 0; i < 8; i++) {
+        // (--during first: the picture first each time, none in turn between)
+        const turns = i % 2 && arg("--during", "") !== "first" ? "even" : "first";
+        if (await js("(() => { const b = window.__marcam.state.machining.bake; return !b || !!b.failed || (b.done && b.wantFinish); })()")) break;
+        await js(`window.__marcam.surfaceBake = ${turns === "even" ? '{ turns: "even" }' : "undefined"}; true`);
+        await back();
+        const a = await call("window.__bk.orbit()");
+        const done = await js("(() => { const b = window.__marcam.state.machining.bake; return !b || !!b.failed || (b.done && b.wantFinish); })()");
+        St.during.push({ turns, done, ...brief(a) });
+        say(`settle while the sites are measured, ${turns}: ${a.settleMs} ms${done ? " (the bake done meanwhile)" : ""}`);
+      }
+      await js("window.__marcam.surfaceBake = undefined; true");
+    }
   } else {
   R.orbitLeft = await call("window.__bk.orbit()");
   if (R.orbitLeft.lostAt != null) throw new Error(`the WebGL context was lost ${R.orbitLeft.lostAt} ms in (the orbit ended at ${R.orbitLeft.now - R.orbitLeft.settleMs})`);

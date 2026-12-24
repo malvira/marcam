@@ -1335,7 +1335,7 @@ The standard check for any operation that cuts to the part: judge it on the part
   `--sites <file>` also writes each site (its point, the part's normal, the scallop, the least and
   most material left along its lines, uncut, overcut) as JSON: what `web/tests/surface_bake.mjs`
   compares the page's bake with.
-- `web/tests/surface_bake.mjs` (branch `eval/matleft-surface-bake-v2`; real GPU, `MARCAM_E2E_GPU=1`,
+- `web/tests/surface_bake.mjs` (branch `eval/matleft-surface-bake-v3`; real GPU, `MARCAM_E2E_GPU=1`,
   pc-test-lock) measures the surface bake (docs/gpu.md, "Evaluation: Material left and the scallop
   baked on the part's surface"): `--project <file or example>`, Material left on (the time to the
   first picture, to each of the bake's steps and to the whole of it), two orbits of 120 frames (each
@@ -1358,7 +1358,17 @@ The standard check for any operation that cuts to the part: judge it on the part
     is messed up"): the same three pictures 5 s, 40 s and 120 s after Surface finish is turned on and
     when the bake is done; the moving view's colours must be the exact finish picture's on 60% of the
     part or more, two or more bins apart on 20% or less, and grey alone on 5% or less.
-  Both fail on fbf3445c (the first version) and pass since.
+  Both fail on fbf3445c (the first version) and pass since. `--rounds done` takes only the last
+  picture; `--borders v2,0.5/0.1/0,...` then colours the mesh again from the same sites under each
+  rule for the cut/uncut border (`v2`, or share/height/lift: `BORDER` in `web/gpu/bake.js`) and
+  compares each with the exact finish picture of that view and with the CLI's sites.
+  - `--settle [--reps 2] [--no-finish]` (either part): how long the view takes to come to rest after
+    an orbit, the bake on and off and the CPU hand-off on and off in one page, each from the same
+    view, which goes first turned about each time; what the picture's job was at (cast, resume
+    rounds, on the CPU) is kept frame by frame in the JSON. Then, Surface finish turned on, the same
+    while the scallop's sites are measured, the picture first against a batch each in turn
+    (`--during first`: never in turn). `--redraw always`: the mesh drawn each frame while it stands
+    at rest. Timings only, no limit: the machine's load moves them by a fifth.
   `--res <0.2 to 1>` sets the Material left colour bar's Resolution (through
   `__marcam.exactFinalRes`) and `--cputail 0` turns the CPU hand-off of the last rays off, for either
   check; under the slider the knurl's limit is 0.4, the exact picture being the coarser one.

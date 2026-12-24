@@ -637,7 +637,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
 The tri-dexel stays for everything else: the reports (material left, gouges, rapids through the
 stock), collisions, rest material and snapshots.
 
-## Evaluation: Material left and the scallop baked on the part's surface (branch `eval/matleft-surface-bake-v2`, not merged)
+## Evaluation: Material left and the scallop baked on the part's surface (branch `eval/matleft-surface-bake-v3`, not merged)
 
 Asked for by Mar's review (2026-12-24, group D): what Material left and Surface finish show is a
 property of the surface, so measure it once per toolpath change and draw it as colour while the view
@@ -671,20 +671,24 @@ what Mar saw" below; its two faults were of one kind, a moving picture that was 
   before it is whole**: until then the moving view is main's. Each vertex of the stock's mesh then
   takes the sites round it (`paint`): those within 0.3 mm along the site's face and 0.75 mm above or
   under it whose face is turned as the stock is there (within about 72 degrees: never the other side
-  of a thin blade), weighted by how near they are; uncut where most of that weight is uncut, else the
-  measured sites' weighted mean; stock 0.45 mm or more from the part is uncut; a vertex with no
-  measured site round it keeps material left's colour, as the exact picture leaves what is not on the
-  part. No vertex takes one site's value whole.
+  of a thin blade), weighted by how near they are: the cut sites' weighted mean; uncut where every
+  measured site round it is, and where both kinds are round it only when half that weight or more is
+  uncut and the vertex itself stands more than 0.1 mm from the part (third version, below); stock
+  0.45 mm or more from the part is uncut; a vertex with no measured site round it keeps material
+  left's colour, as the exact picture leaves what is not on the part. No vertex takes one site's
+  value whole.
 - **Drawn** by the mesh's own `MeshStandardMaterial` (uniform `exBaked`: 0 the operations, 1 material
   left, 2 the scallop; the legend's ramp and bins in the fragment shader, the ramp's ends live).
   A chunk's new buffers are put on the GPU by a draw into a 1 x 1 target before it is next shown.
-- **Its batches take turns** with the view's own through the same fence (`ex.gpuDone` /
-  `ex.fenced(..., "bake")`), about 30 ms of GPU each, never two in a row while the view's picture is
-  still being made.
+- **Its batches go through the view's own fence** (`ex.gpuDone` / `ex.fenced(..., "bake")`), about
+  30 ms of GPU each. **The picture first** (third version): while the view's picture is not whole the
+  bake puts a batch on only when the picture's step has left the GPU free three frames running (as
+  while its last rays are on the CPU); all of the GPU once the picture is whole.
 - **Cached by toolpath**: one bake an exact stock, dropped with it (`dropExact`) and made again after a
   replan. View changes never start it again.
 - **At rest after the mesh was shown** the exact picture is cast whole (`ex.noReuse`), not reprojected
-  from the last one.
+  from the last one; begun 60 ms after the view last moved (main: 120 ms, its moving frames going on
+  meanwhile), and shown in the frame it is whole.
 
 **Measured, second version** (chug, RTX 5080 through ANGLE/Vulkan, headless Chrome, view 966 x 640,
 `web/tests/surface_bake.mjs`, 2026-12-24 19:2x-19:3x UTC; one run each, the GPU shared with the
@@ -728,8 +732,8 @@ at 728 (98.6%), within one bin at 735; uncut by both 267, by one alone 0.
   the sites agree with it.
 - The scallop takes over two minutes on the impeller (404 rays a site); the moving view is main's
   meanwhile.
-- Coming back to the exact picture after an orbit takes longer than main's reprojection does, since it
-  is cast whole.
+- Coming back to the exact picture after an orbit: measured against main in one page under "Third
+  version" below (level with main on the first orbit, sooner on the next).
 - On the RTX 3080 Ti with 632 MiB free the WebGL context was lost in 3 of 6 runs, twice with the bake
   off: GPU memory there blocks the sharp view itself, bake or no bake. All figures are from the RTX
   5080 (0.7 to 1.2 GiB free).
@@ -837,3 +841,94 @@ Where the CLI's 1,005 sites are looked up on the mesh as drawn (778 found): the 
 729, within one bin on 698, two or more apart on 31; uncut in both 17, grey shown where the CLI has a
 value 9, a colour shown where the CLI says uncut 8. The sites themselves agree with the CLI (728 of
 738 the same bin, uncut the same 267 of 267); the rest is the blend between sites 0.2 mm apart.
+
+### Third version (branch `eval/matleft-surface-bake-v3`, 2026-12-24): the settle, and the uncut's border
+
+Two things Mar's second look left open: the view took longer to come to rest (8.4 s read on the
+impeller, against 5.3 s for main), and grey smeared over the border where the cut meets uncut stock.
+
+**The settle.** `surface_bake.mjs --settle` measures it in ONE page from ONE view: the bake on and off
+(`__marcam.surfaceBake = false`: main's behaviour), the CPU hand-off of the last rays on and off, which
+of the two goes first turned about each time, and what the picture's job was at frame by frame. The two
+figures above were not of one base: 5.3 s was main at 5ce64c69, before the CPU hand-off; on 89f80ad0,
+bake off, the same orbit takes 7 to 8.5 s. Where the time goes on the impeller (966 x 640, the bake
+off or on alike): about 4 s casting the tiles and in resume rounds until 1,200 rays or fewer are
+left, 3.0 s on the CPU, which times out there (`exacttail.js`, `timeout`; 1,150 to 1,200 rays left
+after 43 to 46 rounds), then about 1.3 s more rounds on the GPU. That is main's own, and worth a look there:
+the hand-off costs this view 3 s it does not get back.
+
+What the bake itself cost, and what was done:
+
+- **While the scallop's sites were measured** (two minutes on the impeller) the bake took a GPU batch in
+  turn with the picture's: 22 to 41 s to come to rest on the impeller and 2.3 to 3.3 s on the knob
+  (view 532 x 308), against 8.6 to 18.4 s and 0.9 to 1.6 s with the picture first (above), turn and
+  turn about in one page; 8.2 to 16.6 s on the impeller at 966 x 640.
+- **The whole cast began 120 ms after the last move with nothing made meanwhile** (main's moving
+  frames of the same view go on in that time and are kept): now 60 ms.
+- **The picture was shown a frame after it was whole** (the mesh hidden the frame after): the same frame.
+- **The mesh was drawn every frame while it stood at rest**, hundreds of chunks, the same picture each
+  time; while the last rays were on the CPU that kept the page's thread from the workers' answers (the
+  hand-off 0.3 to 0.5 s on the knob with it not drawn, 0.5 to 0.75 s drawn; two runs, one each way).
+  Not drawn then (ten times a second at most). Only then: with the picture's batches on the GPU an undrawn page made the rounds a third
+  longer (measured: `--redraw always` against none drawn at rest), so there every frame is drawn.
+
+Measured after (chug, RTX 5080, view 966 x 640, 2026-12-24 23:0x UTC, a full test suite running on the
+machine meanwhile, load 15 to 28: the spread is the machine's; `fable-review/d-shots/v3`), seconds to
+the exact picture whole after a 120-frame orbit, each figure one orbit, the pairs from the same view:
+
+| | bake on | bake off (main's behaviour) |
+| --- | --- | --- |
+| knob, first orbit | 1.68, 1.54, 1.96, 1.77 | 1.67, 1.77, 1.60, 1.71 |
+| knob, the next orbit | 0.77, 0.66, 1.01, 0.79 | 1.04, 1.16, 0.90, 1.08 |
+| knob, CPU hand-off off, first / next | 0.92, 0.92, 0.95, 0.94 / 0.48, 0.53, 0.46, 0.50 | 0.99, 1.35, 1.32, 0.99 / 0.53, 0.58, 0.55, 0.51 |
+| impeller, first orbit | 8.55, 8.44 | 8.09, 8.45 |
+| impeller, the next orbit | 1.30, 1.32 | 2.07, 3.77 |
+| impeller, CPU hand-off off, first / next | 5.08, 6.00 / 2.87, 3.22 | 9.62, 9.48 / 2.86, 2.77 |
+
+With the hand-off on (the default) the first orbit is level with main on both parts (the knob 2% over
+by the medians, the impeller 3% by the means, both inside the spread) and the next one sooner; with it
+off the bake is sooner on the first and level on the next (main spends 4.5 s there on a moving frame of
+the view at rest before it casts it whole). On the same harness with only the first and third of
+these changes in, impeller at 532 x 308: 4.35 against 4.35 s and 9.99 against 8.03 s.
+
+**The uncut's border.** In the second version a vertex was uncut where the greater weight of the sites
+round it was, and an uncut vertex's scallop was 0. Two faults at a border: the grey reached over stock
+that is cut (the weight of uncut sites up to 0.3 mm off deciding for a vertex lying on the cut surface),
+and a triangle crossing the border ran its scallop down to 0 at its uncut corner, a rim of the
+smoothest bins along the grey. Now (`BORDER` in `bake.js`): at a border a vertex is uncut only if it
+stands more than 0.1 mm from the part itself (its own distance, measured for Material left: stock no
+higher than `FINISH_UNCUT` is cut by `surface_finish.rs`'s own rule) and half the weight round it is
+uncut; and every vertex with a cut site round it carries the cut sites' scallop, the uncut ones too,
+so no triangle interpolates from a scallop to nothing. The uncut flag is still thresholded in the
+fragment shader, so the edge is a line inside a triangle (0.1 mm), not a blend.
+
+Compared in one page and one view on the impeller (`--patchwork --borders ...`: the mesh coloured again
+from the same sites under each rule, held, against the exact finish picture already on the screen;
+`fable-review/d-shots/v3/imp-borders2.log`):
+
+| rule | same colour as the exact picture | two or more bins apart | grey in the mesh alone | grey in the exact picture alone | at the CLI's sites: uncut in both / mesh alone / CLI alone |
+| --- | --- | --- | --- | --- | --- |
+| second version | 74.0% | 10.6% | 1.1% | 2.4% | 17 / 9 / 8 |
+| **third: half the weight and over 0.1 mm** | 74.1% | 10.5% | 0.7% | 2.4% | 17 / 8 / 8 |
+| ... and the vertex's height for its scallop there | 73.3% | 11.6% | 0.7% | 2.4% | 17 / 8 / 8 |
+| by the vertex's height alone, over 0.15 mm | 72.8% | 12.1% | 1.0% | 2.6% | 16 / 14 / 9 |
+| ... over 0.2 mm | 72.4% | 12.6% | 0.5% | 3.7% | 5 / 3 / 20 |
+| what the nearest site is (and over 0.1 mm) | 73.4% | 11.5% | 0.8% | 2.3% | 15 / 9 / 10 |
+| three quarters of the weight | 72.7% | 12.4% | 0.3% | 3.7% | 5 / 0 / 20 |
+
+The grey over cut stock is down by a third (1.1% to 0.7% of the part's pixels) and its edge is a line;
+the smoothness is kept (74% the same bin, 89.5% within one). **What is left is not the blend**: the
+exact finish picture is grey on 2.4% of the part where the mesh has a colour, under every rule tried,
+and of the CLI's 25 uncut sites found on the mesh 8 are coloured there, with 8 more grey where the CLI
+has a value, whichever way a vertex takes its sites. In the blades' root fillets the sites 0.2 mm
+apart are uncut and cut by turns along the fillet (most likely rest material about `FINISH_UNCUT`
+thick, the sites' lines ended by the blade's wall: not looked into further), where the exact picture,
+whose lines run on the screen, has a thin red line and one grey wedge. Sites finer than 0.2 mm or the
+uncut decided from the mesh's own distances would be the next thing to try. Pictures: the fillet
+under the second version, the third, and the exact picture, `fable-review/d-shots/smear-compare-v2_v3_exact.png`.
+
+**The knurl and the smoothness, again** (final code): the knob's alike 0.842, 0.826 and 0.732 as before;
+with `--res 0.5`, 0.546, 0.544 and 0.474, so the limit of 0.4 under the slider still stands where it
+should (the first version: 0.07 to 0.23; nothing in this version changes the mesh or the picture at
+rest); the impeller's finish 74.1% the same bin.
+

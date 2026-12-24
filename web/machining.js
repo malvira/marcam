@@ -934,30 +934,53 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       applyLayers();
     }
     const baking = !!bake && !bake.done && window.__marcam?.planIdle?.() !== false;
-    const bakeStep = () => bake.step(v.renderer, performance.now(), !!view.finish, { warm: (o) => warmUp(v, o, () => !!o.parent), kick: () => window.__marcam?.kickView?.() });
+    // (kick: the mesh's colours changed, to be drawn: see `quiet` below)
+    const bakeStep = () => bake.step(v.renderer, performance.now(), !!view.finish, { warm: (o) => warmUp(v, o, () => !!o.parent), kick: () => ((m.bakeDrew = true), window.__marcam?.kickView?.()) });
+    const layers0 = m.layersGen || 0;
     // (the mesh in its place while the view moves: no ray cast, and none behind it)
-    if (meshed && !m.meshStill) {
+    // (with the bake's mesh the picture of where the view rests is begun 60 ms after it last moved, not 120: main
+    // casts its moving frames of that view meanwhile and keeps them, the bake's whole cast had nothing by then)
+    const still = m.meshStill || (!!baked && performance.now() - (m.meshMoved ?? -1e9) >= 60);
+    if (meshed && !still) {
       ex.complete = false;
       // (the GPU is the bake's meanwhile)
       return baking ? bakeStep() : false;
     }
     // (a batch of the bake in turn with the exact picture's; all of the GPU once that is whole. One batch on the
     // GPU at a time: what is put on here, the exact picture's step below waits for)
-    // (in turn: not while the batch last put on was the bake's own, unless the picture's step has left the GPU
-    // free three frames running)
+    // (the picture first: while it is not whole the bake puts a batch on only when the picture's step has left
+    // the GPU free three frames running, as while its last rays are on the CPU. In turn with it, a batch each,
+    // the view took twice as long to come to rest while the scallop's sites were measured, minutes on a big part.
+    // `__marcam.surfaceBake = { turns: "even" }`: in turn, for the tests to measure that)
     let baked1 = false;
     if (baking) {
-      const turn = ex.complete || ex.batchOf !== "bake" || (m.bakeHeld = (m.bakeHeld || 0) + 1) > 3;
+      const even = window.__marcam?.surfaceBake?.turns === "even";
+      const pictures = !!ex.batchOf && ex.batchOf !== "bake";
+      if (pictures && !even) m.bakeHeld = 0;
+      const turn = ex.complete || (even ? ex.batchOf !== "bake" : false) || (m.bakeHeld = (m.bakeHeld || 0) + 1) > 3;
       if (turn) {
-        m.bakeHeld = 0;
+        if (even) m.bakeHeld = 0;
         baked1 = bakeStep();
       }
     }
     const busy = ex.step(v.renderer, v.camera, v.scene, v.groups.work) || baked1 || (baking && !bake.done);
+    // (the exact picture whole by this very step: shown in this frame, not the next; the mesh was only in its place)
+    if (baked && m.meshShown === baked && !bakeInstead(v, ex, bake)) {
+      m.meshShown = null;
+      applyLayers();
+    }
     if (view.finish) finishWaiting();
     if (ex.complete && !ex.gridAsked) askGrid(ex);
     if (ex.quad.visible !== (!!ex.showing && !m.meshShown)) applyLayers();
-    return busy;
+    // ("quiet": more to do, and nothing new to draw: the mesh in the bake's colours stands in the view at rest
+    // while the picture's last rays are on the CPU (exacttail.js), the same picture each frame. Drawn each frame
+    // meanwhile (the stock's mesh at 0.1 mm is hundreds of chunks), the page's own thread was kept from the
+    // workers' answers: the hand-off took 0.2 s longer on the knob with the bake than without. Only then: while
+    // the picture's batches are on the GPU a frame drawn is what gets them through it, and undrawn the rounds
+    // took a third longer. `__marcam.surfaceBake = { redraw: "always" }`: drawn each frame, for the tests)
+    const quiet = busy && !!baked && m.meshShown === baked && m.meshStill && ex.job?.resume?.phase === "tail" && layers0 === (m.layersGen || 0) && !m.bakeDrew && window.__marcam?.surfaceBake?.redraw !== "always";
+    m.bakeDrew = false;
+    return quiet ? "quiet" : busy;
   }
 
   /** (EVALUATION) The surface bake of the exact stock as it is (gpu/bake.js): made when Material left or
@@ -1332,6 +1355,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** The viewer's switches: toolpaths, rapids, the part (it turns under the tool without
    *  stock). */
   function applyLayers() {
+    // (what is drawn may have changed: exactStep's `quiet`)
+    m.layersGen = (m.layersGen || 0) + 1;
     const v = state.three;
     if (!v || v.failed || !v.groups.work) return;
     // (Mar: a replan clears the toolpaths and draws them again as they are planned: see app.js
