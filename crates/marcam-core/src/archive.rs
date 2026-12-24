@@ -59,7 +59,8 @@ pub(crate) fn declared(name: &str, size: u64, total: &mut u64) -> Result<(), Str
 
 /// `packed` unpacked through `decoder`, to `size` bytes at most (what the entry's header says,
 /// already under the cap): an entry that unpacks to more is an error, not more memory. The size
-/// is a claim, so only a part of it is reserved; the rest grows as the entry really unpacks.
+/// is a claim, so only a part of it is reserved; the rest grows as the entry really unpacks,
+/// and what comes back holds no more than it unpacked to.
 fn unpack(mut decoder: impl Read, size: usize, name: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(size.min(RESERVE_BYTES));
     // (one byte past the size is read, to tell an entry that ends there from one that goes on)
@@ -73,6 +74,9 @@ fn unpack(mut decoder: impl Read, size: usize, name: &str) -> Result<Vec<u8>, St
             "zip {name}: unpacks to more than the {size} bytes its header says"
         ));
     }
+    // (what was reserved on the header's word and not filled is given back: the caller holds
+    // what the entry unpacked to)
+    out.shrink_to_fit();
     Ok(out)
 }
 
@@ -313,6 +317,23 @@ pub(crate) mod tests {
         let z = declare(make_zip(&[("a.txt", b"hello".as_slice(), false)]), 0, 2);
         let es = super::entries(&z).unwrap();
         assert!(super::read(&z, "a.txt", &es).is_err());
+    }
+
+    #[test]
+    fn an_entry_holds_what_it_unpacked_not_what_its_header_says() {
+        // 64 bytes that say they are 16 MiB (the most reserved for a claim), stored and
+        // deflated: the bytes that come back hold 64, not the 16 MiB reserved while reading
+        for deflate in [false, true] {
+            let z = declare(
+                make_zip(&[("a", [0u8; 64].as_slice(), deflate)]),
+                0,
+                16 << 20,
+            );
+            let es = super::entries(&z).unwrap();
+            let got = super::read(&z, "a", &es).unwrap();
+            assert_eq!(got.len(), 64);
+            assert!(got.capacity() < 4096, "holds {} bytes", got.capacity());
+        }
     }
 
     #[test]
