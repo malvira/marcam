@@ -51,6 +51,7 @@ sh scripts/check.sh --fast
   what each guards against, is [History of the fast suite](#history-of-the-fast-suite) at the end of this page);
 - the command line's tests and the WebAssembly build under Node;
 - the web app's JS unit tests, with the installable app's `pwa.test.mjs`;
+- `scripts/check-doc-paths.mjs` (B5, under a second): every doc (README, CLAUDE, CONTRIBUTING, AGENTS, `docs/**`) names only repo paths that exist. It reads markdown links (from the doc's folder) and backticked paths that start with a top-level folder or end in a known extension (from the repo root; `crates/`, `web/`, `scripts/`, `docs/`, `examples/`, `adapters/`, `skills/` and `.github/` exactly, any other as the tail of a tracked path, so crate-relative `tests/golden.rs` passes), skips fenced code blocks, drops `:line` and `#anchor`, and wants a `*` glob to match a file. "Exists" means tracked by git. Paths meant not to exist (build output, local-only parts, SolidCraft's crates, files outside the repo, runtime file names) are in the `ALLOW` list at the top of the script, each with a reason; a stale reference is fixed in the doc, not allowed;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast`: the core path as a person drives it, plus the sections in its `IN_FAST`
   (among them "the warnings and errors bar").
