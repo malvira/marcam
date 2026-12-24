@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a short program of huge arcs does not take all the memory (2026-12-24)
+
+- A custom toolpath's (or an imported `.nc`'s) arcs are read as short lines, 0.002 mm from the circle at most. A full circle of a very large radius is 6,284 of them, from a line of 14 bytes: a made-up program of 400 such lines (5.6 KiB) became 2,513,601 steps, 384 MiB for one reading; 1 MiB of them would have asked for 26 GiB
+- A program's arcs may now become 200,000 steps, and 4 more for each byte of the program (`gcode_in::ARC_STEPS`, `ARC_STEPS_PER_BYTE`). The arc that would pass that ends the reading at its line, as a G code that is not read does, with one warning: `line N: the program's arcs are more than 222436 steps of lines (200000, and 4 for each byte of the program): the program is not read from this line on (not simulated or checked)`
+- Arcs under the bound are read to exactly the same steps as before (a full circle of 10 mm radius is 158; 2,000 of them in one program are read whole), so no custom toolpath or imported program that was read before changes. Tests: `reader_fuzz.rs`'s `gcode_arcs_are_bounded` (found by the fuzzing of 2026-12-24, not run until now), `gcode_in`'s `the_steps_of_a_programs_arcs_are_bounded`
+
 ### Fix: part files nested thousands deep are an error, not a crash (2026-12-24)
 
 - Several part files given to the engine together (a project whose setups have their own parts: the `MARCAM-MESHES` bundle the page writes) may have such a bundle as their first file. Reading the mesh went one call deeper for each level, so a made-up file of about 150 KiB, nested 10,000 deep, overflowed the stack: the program ended at once (in the browser, the engine), with no error to show

@@ -372,7 +372,9 @@ says nothing.
 **Custom toolpaths** ([custom-toolpaths.md](custom-toolpaths.md)) read outside G-code
 (`gcode_in.rs`) into the same moves, with the same checks. A G code it does not read (G93, a
 canned cycle, G53, G28, G90.1) ends the reading at that line (`Program::unread_from`, one warning):
-the lines after it are not taken for plain moves. One posted verbatim keeps its lines
+the lines after it are not taken for plain moves. So does the arc that would take the program's arcs
+past `ARC_STEPS` (200,000 steps of lines, and `ARC_STEPS_PER_BYTE`, 4, for each byte of the program:
+an arc is unrolled to lines, a full circle of a large radius to over 6,000 from a line of 14 bytes). One posted verbatim keeps its lines
 on its operation's marker (`Move::Operation`'s `verbatim`), with the line each move after the
 marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).

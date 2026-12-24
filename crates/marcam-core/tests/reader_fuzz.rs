@@ -1272,16 +1272,24 @@ fn part_files_nested_deep_are_an_error() {
     assert!(Mesh::from_bytes(&nested(marcam::mesh::MAX_BUNDLE_DEPTH + 1)).is_err());
 }
 
-/// FAILS (2026-12-24): every full circle of a large radius is 6,284 steps (`gcode_in.rs`, `arc`:
-/// a step of 0.001 rad at least), 56 bytes each, whatever the line's length: 400 lines of
-/// `G2X0I100000F9` (5.6 KiB) are 2,513,601 steps, 384 MiB held by one reading; a 1 MiB program would be
-/// 26 GiB. Wanted: a bound on a program's steps (an error or a warning that says so), or arcs
-/// kept as arcs.
+/// Every full circle of a large radius is 6,284 steps (`gcode_in.rs`, `arc`: a step of 0.001 rad
+/// at least), 96 bytes each, whatever the line's length: 400 lines of `G2X0I100000F9` (5.6 KiB)
+/// were 2,513,601 steps, 384 MiB held by one reading (a 1 MiB program: 26 GiB), until
+/// 2026-12-24. A program's arcs now become `gcode_in::ARC_STEPS` steps and 4 a byte at most:
+/// the arc that would pass it ends the reading at its line, with a warning.
 #[test]
-#[ignore = "a known fault: G-code arcs unroll to steps without bound"]
 fn gcode_arcs_are_bounded() {
     let text = format!("G0X0Y0Z0\n{}", "G2X0I100000F9\n".repeat(400));
     directed("gcode", "400 full circles", text.as_bytes(), &check_gcode);
+    let p = gcode_in::read(&text, Frame::Three);
+    let most = gcode_in::ARC_STEPS + gcode_in::ARC_STEPS_PER_BYTE * text.len();
+    assert!(p.steps.len() <= 1 + most, "{} steps", p.steps.len());
+    let cut = p.unread_from.expect("not read to its end");
+    assert!(p.warnings.iter().any(|w| {
+        w.starts_with(&format!(
+            "line {cut}: the program's arcs are more than {most} steps"
+        ))
+    }));
 }
 
 /// FAILS (2026-12-24): `read_bundle` keeps what `archive::inflate` reserved for each deflated
