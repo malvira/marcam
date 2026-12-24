@@ -15,57 +15,143 @@ the cut. Everything updates as you edit: there is no Generate button.
 > `.marcam`. Older files (`.4cam.json`, `.marcam.json`, `4cam-machine` / `4cam-tools`
 > profiles) still open. See [CHANGELOG.md](CHANGELOG.md).
 
-## What it looks like
+## What it does
 
-The knob's diamond knurl, cut by a V-bit while the part turns, played back on the stock in 3D:
+Every picture below is the real app, made by `node scripts/media.mjs` from the public example parts in
+this repository ([how it is refreshed](docs/release.md#refreshing-the-media)).
+
+### Setups and stock
+
+- **Three ways to hold the work.** A bar on the 4th axis (simultaneous), indexed 3+1 (the bar at
+  fixed angles), or a block or bar in a vise (3-axis). A later setup can take the piece the one
+  before left (carried over, turned any way), so a part can be cut in a vise and finished on the
+  4th axis. Round, square, hex or rectangular bars and blocks, fitted to the part or typed, or a
+  stock from a file (a blank or a casting); chuck, tailstock and vise jaws drawn and checked; a
+  work zero picked on the stock or the model (G54 and on).
+- **Parts** are STL, 3MF, STEP (SolidCraft's kernel) or OpenSCAD (its Customizer variables become
+  live fields), and SolidCraft designs with their parameters. Moved and scaled with handles in the
+  3D view.
+- **Operations are picked on the part.** Faces, edges, pockets (with any floor), holes, walls and
+  bosses are found on the model and picked with a click; patches, grow and brush refine a pick;
+  a replaced model finds every pick again. Everything updates live: there is no Generate button.
+
+![The knurled knob in the app: its toolpaths planned, played back on the stock in 3D, each operation in its colour](docs/media/app-knob.png)
+
+![A block in a vise: the op test block's operations in the tree, a facing's area as handles in the view](docs/media/app-3axis.png)
+
+### 3-axis operations
+
+Every operation the engine plans (`marcam ops list`), in the order of the registry:
+
+- **Roughing and clearing:** `face` (facing, an area set with handles), `pocket` (any shape with
+  islands, any floor; adaptive, trochoidal slots, rest machining, dogbones and T-bones),
+  `rough3d` (3D adaptive roughing, with rest levels, short links, a removal-rate feed cap, a cut-out
+  pass).
+- **Contours and edges:** `contour` (tabs, ramps, passes side by side, finish and spring pass,
+  open paths, picked walls), `outline` (the part's walls at every level, nothing to pick),
+  `trace` (picked edges at any heights).
+- **Holes and threads:** `drill` (pecking, spotting, dwell, G73/G82), `bore`, `thread_mill`
+  (inside holes and outside bosses, right or left hand), `probe_feature` (a bore, pocket or boss for
+  the operator to probe and set the work zero on).
+- **3D finishing:** `raster3d` (parallel, spiral, radial, morph or offset rings; rest and corner
+  finishing; a roughness target), `waterline` (levels from a scallop height, flats),
+  `adaptive_finish` (the whole surface at one scallop height).
+- **Marking and carving:** `engrave` (paths, text in TrueType and OpenType, wrapped on curved
+  faces), `vcarve` (with male inlay plugs), `chamfer` (outlines, holes and the part's own edges).
+- **Your own G-code:** `custom` (checked and posted like marcam's own; lines alone between
+  operations).
+
+![Thread milling in a picked hole and on a picked boss, the helix as the toolpath](docs/media/thread-milling.png)
+
+![A contour on picked walls: traced with the side of the mill from the stock's top down to each wall's foot](docs/media/contour-picked-walls.png)
+
+![A probe feature: a bore placed with handles, the work zero on its centre](docs/media/probe-feature-zero.png)
+
+### Rotary (4th-axis) operations
+
+X and A move together for the first group, the tool turned to face the walls where that helps.
+
+- **Turning and roughing:** `rotary_turning` (a profile in radial levels), `rotary_rough` (bar
+  stock down to a mesh plus an allowance, also on the stock the operations before left),
+  `rotary_pocket` (an impeller's channels cleared level by level).
+- **4-axis simultaneous finishing:** `rotary_parallel` (passes along X, rings or a spiral),
+  `rotary_flowline` (passes that follow the channels between the blades, the blade sides with the
+  tool turned to face the walls, a pencil pass along each blade-to-hub fillet, passes round the
+  blades' ends), `rotary_wall` (waterlines on the blades' faces, or the flank of the tool),
+  `rotary_adaptive_finish` (the whole surface round the bar at one scallop height).
+- **Features on a bar:** `helical_knurl` (diamond or straight), `flank_chamfer`, `rotary_thread`
+  (an outside screw thread, cut as a lathe cuts one), `rotary_deburr`, `parting` (a neck to saw by
+  hand, or cut right through).
+- **Limits as handles:** the X, Y and A range ends, a facing's area and depth, a thread's or
+  knurl's X ends, a chamfer's corner, the floor and the tip's radius are dragged in the 3D view and
+  written to the operation's fields.
+
+![Rotary flowline on the impeller's blade sides](docs/media/flowline-blade-sides.png)
+
+![The selected operation's X and A range as handles in the view](docs/media/range-handles.png)
+
+### Simulation and checks
+
+- **Playback.** The stock is simulated in the background (a tri-dexel of the bar or block, on the
+  GPU where there is one) and drawn in 3D, each surface in the colour of the operation that last
+  cut it. The playback runs from x1 to x1000 of machine time with a scrubber and each operation's
+  stretch under it.
+- **Exact stock.** At rest the stock is drawn sharp, ray by ray, never filled from a neighbour; a
+  mesh of it follows while the view moves or plays.
+- **Material left** colours the stock by how much is left over the part (a colour bar whose ends
+  can be typed); where the stock is inside the part, an overcut, it is solid fuchsia whatever the
+  bar's ends.
+- **Surface finish** colours it by the scallop the actual toolpaths leave between passes, with its
+  own legend; `marcam surface-finish` gives the same on the command line.
+- **Checks.** Every program is verified (no fast plunges, no low rapids), gouge-checked against
+  the part, and checked for the tool's shank and holder against the stock and the fixture (a
+  collision in red, a near miss within 0.5 mm in yellow); rapids through the stock are confirmed
+  on the 3D stock; overloaded moves, machine limits and workholding are checked too. The
+  **warnings and errors** bar lists them, each with a place that jumps the playback there.
+- **Finish test.** Tools > Finish test makes a block (or bar) of domes and dishes cut at different
+  scallops, graded by eye into a finish profile kept with the tool for that material; the chart
+  says which got which.
+
+![The knob at the end of its programs](docs/media/knob-3d-stock.png)
 
 ![The knob's knurl played back on the stock in 3D](docs/media/knob-knurl.gif)
 
-| The knob at the end of its programs | An impeller at rest after its five operations |
-| --- | --- |
-| ![The knob's stock in 3D at the end: the turned profile in blue, the knurl in yellow, the chamfer in green](docs/media/knob-3d-stock.png) | ![The impeller's simulated stock in 3D, coloured by the material left on the part](docs/media/impeller-3d-stock.png) |
+![An impeller's stock coloured by the material left](docs/media/impeller-3d-stock.png)
 
-An impeller cut from a bar (indexed 3+1 roughing, rest roughing, a rotary finish, its
-blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, played back at
-×1000:
+An impeller cut from a bar (the op test impeller: rotary roughing, pocket roughing, flowline, wall
+finishing, deburring, parting), played back:
 
 ![The impeller's playback from the bar to the finished part, each operation in its colour](docs/media/impeller-playback.gif)
 
-## What it does
+![The warnings and errors list, opened](docs/media/warnings-list.png)
 
-- **Setups:** a bar on the 4th axis (simultaneous), indexed 3+1 (the bar at fixed angles),
-  or a block or bar in a vise (3-axis). A later setup can take the piece the one before
-  left (carried over, turned any way), so a part can be cut in a vise and finished on the
-  4th axis.
-- **Rotary operations:** turning a profile, roughing and finishing a mesh, rotary parallel,
-  flowline, wall and adaptive finishing, pocket roughing and deburring (4-axis simultaneous, for an
-  impeller's channels and blades), diamond or straight knurls, V-bit flank chamfers, parting off.
-- **3-axis operations:** facing, pockets, 2D contours with tabs, outlines (the part's walls at
-  every level, nothing to pick), drilling and pecking,
-  boring, chamfers and deburring, thread milling, 3D roughing (adaptive), 3D parallel and
-  waterline finishing, engraving, V-carving, and custom toolpaths from your own G-code.
-- **Picked on the part:** faces, edges, pockets (with any floor: flat, filleted, domed,
-  sloped) and holes are found on the model and picked with a click; each pick plans the operation again as you go.
-- **Checks:** every program is verified (no fast plunges, no low rapids), gouge-checked
-  against the part, and checked for the tool's shank and holder against the stock and the
-  fixture (a collision in red, a near miss within 0.5 mm in yellow). The simulation finds
-  rapids through the stock (confirmed on a 3D model of the stock), operations that take more
-  than twice their tool's normal bite, and the material left on the part. A warning with a
-  place jumps the playback there when clicked.
-- **Simulation and playback:** the stock is simulated in the background as soon as it is
-  shown, then drawn in 3D (a tri-dexel of the bar), each surface in the colour of the
-  operation that last cut it. Material left colours it by how much is left over the part
-  instead (a colour bar whose ends can be typed); where the stock is inside the part, an
-  overcut, it is solid fuchsia, whatever the bar's ends (a knurl or an engraving, cut
-  into the part on purpose, is not). The playback simulates the stock as it plays, from ×1 to
-  ×1000 of machine time, with a scrubber; the background simulation runs on the GPU where
-  there is one.
-- **Machines and tools:** profiles for the Makera Z1, Carvera and Carvera Air (each with
-  4th axis) and a generic LinuxCNC machine (G93 inverse-time feeds), a starter tool library
-  with cutting data per material, and importers for Fusion 360 tool libraries and machine
-  definitions. See [docs/profiles.md](docs/profiles.md).
-- **Also:** a command line, a Python package, a WebAssembly package and an MCP server for
-  agents, all on the same JSON API.
+![The finish test's chart](docs/media/finish-test-chart.png)
+
+### G-code, machines and tools
+
+- **Posts and machines.** Profiles for the Makera Z1, Carvera and Carvera Air (each with 4th axis)
+  and a generic LinuxCNC machine (G93 inverse-time feeds); machine limits checked; work offsets,
+  canned cycles, G2/G3 arcs, per-setup G-code options. The G-code is computed on the CPU and is the
+  same on every host. See [docs/profiles.md](docs/profiles.md).
+- **Tools.** A starter tool library with cutting data per material, a finish profile per tool and
+  material, bull nose, V-bit, tapered ball and thread mill shapes, importers for Fusion 360 tool
+  libraries and machine definitions.
+- **Time and feeds.** A machining time estimate with the planner's queue in it; feeds from
+  engagement; micro-tool guards.
+- **Import and export.** `.nc` per program, `.marcam` projects (a zip of TOML and its part), custom
+  toolpaths in from other tools ([docs/custom-toolpaths.md](docs/custom-toolpaths.md)).
+
+### Agents, scripting and embedding
+
+- **A command line** (`marcam run`, `simulate`, `verify`, `left3d`, `surface-finish`, `suggest`,
+  `wizard flip`, `pickables`, ...), a **Python** package, a **WebAssembly/npm** package and a **C**
+  library, all on the same JSON API ([docs/embedding.md](docs/embedding.md)); examples for Rust, C,
+  .NET, Python and Node, and adapters for SolidCraft and FreeCAD.
+- **An MCP server** (`marcam mcp --allow <folder>`) so an agent can open and plan projects,
+  simulate, pick features and replace the model ([docs/mcp.md](docs/mcp.md)), and an **agent skill**
+  that takes a part idea to checked G-code ([skills/marcam/SKILL.md](skills/marcam/SKILL.md)).
+- **Embedding the app.** The engine is a library with a small, versioned API and nothing
+  host-specific in it; the web app is plain ES modules over the WebAssembly build.
 
 ### Milestones
 
@@ -157,13 +243,12 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   tool lifted over it (`ywindow.rs`); over the axis it must take Y 0 in. In the app it is two
   handles past the part's free end while the operation is selected. `rotary_wall` does the
   same with a ball (`follow_walls`, on by default): Y varies along its waterlines, from its `y_offset`
-  (0: from over the axis). With `flank` and a flat end mill (survey item 26) it cuts each wall
+  With `flank` and a flat end mill (survey item 26) it cuts each wall
   with the side of the tool instead, in one pass along X, the tool's axis along the wall's
   straight line from foot to top (walls ruled across the axis), its end at the foot clear of the
   hub, each pass coming in from beyond the part's free end; where the wall twists under the tool's diameter it is kept clear, leaving that much
   (with a warning past 0.025 mm), and `leave_radial` is the stock left on the walls.
 
-  (0: from over the axis).
   How far each point turns is `lean` (in all three, rotary adaptive finishing's steep levels too):
   `per_point` (the default) turns each point on its own; `smooth` chooses the lean along the whole
   pass at once, near the wall's and changing as little as it can, A's turn capped, so the tool does
@@ -178,9 +263,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   crossing); `geodesic` rings a stepover apart in from the picks' edge. Both turn the tool to face
   the part as `lean` says.
 
-  moves between, in 1 degree steps where the tool turns more.
-
-  (0: from over the axis). With faces picked (`faces`), `rotary_wall` finishes only their walls,
+  With faces picked (`faces`), `rotary_wall` finishes only their walls,
   where the tool rests on them alone (not on their edges); off them it lifts and links low, as the
   flowline does. No faces: every wall in its X range.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_parallel`,
@@ -205,13 +288,12 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   of descents: a first pass in the raw block, a corner the tools before did not reach. The
   program marks the descents fed so, and the NC check holds those to the cutting feed.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
-  cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
+  cleared adaptively level by level, then once round its walls at each level, off them by the stock to leave) and chamfering of the part's sharp edges with a V-bit.
 - `link` (`face`, `pocket`, `contour`, `engrave`, `vcarve`): how the tool gets from one cut to the
   next. `retract` (the default) up to the safe height every time, as before; `stay_down` along the
   floor where the way is already cleared (a pocket's next loop, a contour's next level, an open
   engraving back along its groove) or a hop just over the cleared stock, the safe height only where
   neither is sure or quicker.
-
 - `order` (rotary deburr, adaptive finishing and rotary adaptive finishing): the order their pieces
   (the edges to deburr, the chains of levels on steep walls) are cut in. `nearest` (the default) as
   before; `tour` a tour short as a whole, with less travel between the pieces.
@@ -222,9 +304,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   two halves; on a rib narrower than the tool, its middle; a pass along X each side of the seam
   then takes what the clearing left against the rib's walls there).
 
-  cleared adaptively level by level, then once round its walls at each level, off them by the
-  stock to leave) and chamfering of the part's sharp edges with a V-bit. With
-  faces picked (`faces`), `rotary_deburr` chamfers only their edges (one of an edge's two faces
+  With faces picked (`faces`), `rotary_deburr` chamfers only their edges (one of an edge's two faces
   picked), and `rotary_pocket` clears only where the tool comes down on them (a channel's floor
   picked: that channel); no faces: every edge, the whole range.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill` (Kiri:Moto set K7: `mark`, a spot
@@ -246,136 +326,128 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A shaped `pocket` and a `contour` take `corner_relief` (advanced; survey item 49): `dogbone` or `tbone` cuts into the sharp inside corners the tool's radius leaves round, so a square-cornered part fits. A `pocket` is cleared to a flat floor, or
+  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder).
 
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). An adaptive `pocket` slots where it has no way round; `slots = "trochoidal"` (advanced; survey item 18) trochoidal loops there instead where there is room. A `pocket` is cleared to a flat floor, or
+  Options of the 3-axis operations:
 
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A shaped `pocket` and a `contour` take `slot_feed` (advanced; survey item 48): the feed's share on passes cut full width (a `spiral`'s laps too). A `pocket` is cleared to a flat floor, or
-
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `raster3d` on picked faces links its passes along their edge at depth with `links = "coast"` (advanced; survey item 47), where that is quicker than lifting. A `pocket` is cleared to a flat floor, or
-
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own.
-  A flat tool given a `corner_radius` in the project (survey item 41) is a bull nose to the 3D
-  finishes and roughing: dropped as one, and a `raster3d`'s scallop sets its stepover (the
-  flat's width plus the corner's cusp on floors, less on slopes, found by dropping it on the
-  part). A `contour` is cut `climb` (the default, or the
-
-  A `raster3d` finish (survey item 37) runs in rows (`pattern` "zigzag", the default, or
-  "one_way"), or round its range's middle: "spiral" (out from it), "radial" (spokes, the
-  stepover apart at the range's edge) or "morph" (a spiral that keeps the range's shape). A `contour` is cut `climb` (the default, or the
-
-  A `pocket` with `rest_tool` (survey item 43: the bigger tool an earlier pocket cleared it with)
-  cuts only what that one could not reach, its corners and narrow slots. A `contour` is cut `climb` (the default, or the
-
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` of several regions takes `order` (advanced; survey item 44): `region` (the
-  default) cuts each to its full depth in turn; `level` cuts every region's level before any goes
-  deeper, so a thin wall between two (a tube's outside and its bore) is cut on both sides a level
-  at a time (with tabs: by region). A `contour` is cut `climb` (the default, or the
-
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` takes `corners` (advanced; survey item 26):
-  `sharp`, the default, runs out to where the offsets meet at each corner it goes round (an
-  outline's corners, a hole's inside ones) and back; `round` goes round them on an arc at the
-  tool's radius (the same cut, a shorter path with no sharp turn, written as G2/G3). A `contour` is cut `climb` (the default, or the
-
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own.
-  A `raster3d` given a `max_slope` (survey item 21) finishes only where the surface is at most
-  that steep: with a `waterline` whose `min_slope` is a few degrees less, a steep/shallow split
-  with an overlap band. A `contour` is cut `climb` (the default, or the
-
-  A `rough3d` on a vise with `short_links` (survey item 16) links pieces under three tool
-  diameters apart 1 mm over the stock it has left, not at the safe height. A `contour` is cut `climb` (the default, or the
-
-  A `rough3d` on a vise given an `mrr_cap` (mm3/s, survey item 15) has each cut's feed set from
-  the stock it really takes: slots slowed, light cuts and air sped up (a third of the feed to
-  twice it, eased between moves). A `contour` is cut `climb` (the default, or the
-
-  A `chamfer` with `edges = "part"` (survey item 42, a vise) chamfers the part's own sharp
-  edges with a face looking up, at any height (`min_angle`: how sharp; `x_range`, `y_range`:
-  where), the V-bit's axis through each edge. A `contour` is cut `climb` (the default, or the
-
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `custom` operation posted `verbatim` may be lines alone (an `M0` to stop and look between two operations; survey item 50). A `pocket` is cleared to a flat floor, or
-
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `custom` operation posted `verbatim` may be lines alone (an `M0` to stop and look between two operations; survey item 50). A `face` faces the stock's top, or only its `x_range` and `y_range` (an area set by hand or with its handles in the view; empty: the stock's), or a picked face. A `pocket` is cleared to a flat floor, or
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` is cut `climb` (the default, or the
-
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. Features picked for a pocket at one top and depth are one area, their outlines' union (Kiri:Moto set, K4), and an edge loop is an area down to its height; the area can be grown or shrunk (`area_offset`), its corners rounded (`area_smooth`), cleared by its walls' lap alone (`walls_only`), or with a `finish_cut` before that lap.
-  A tool given an `edge_radius` (and `runout`) in the project (survey item 39) has its cuts fed
-  fast enough for a clean chip ([docs/profiles.md](docs/profiles.md)). A `contour` is cut `climb` (the default, or the
-
-  A `raster3d` finish may run in rings (`pattern` "rings", Kiri:Moto set K5): offsets stepping in
-  from the area's edge (its X and Y ranges, or the faces picked), each dropped onto the surface,
-  the next reached at depth, so a round or pocket-shaped area has no row ends at its walls.
-  A `raster3d` finish may target a roughness (survey item 40): `ra` (microns) sets its scallop
-  from it, less the feed marks at its feed and the spindle's speed; the program and `marcam run`
-  say the estimate (Rz about scallop plus feed marks fz^2/8R, Ra about 0.257 Rz). A `contour` is cut `climb` (the default, or the
-  machine profile's `cut_direction`) or `conventional`, and can leave tabs holding the part:
-  `tabs` evenly round the outline, or placed by hand (`tab_at`, a click on the outline in the
-  app: a fraction of the way round the outline as written, so it stays put when the operation
-  is planned again, its direction changes or the model is replaced), each `tab_width` long
-  and `tab_height` high. A setup may carry tabs for all its cut-outs (Kiri:Moto set K8: `tabs = {
-  count, at, width, height }` on the setup: `count` evenly round the part's outline at its bottom,
-  one at each point of `at` beside it): an outside contour cutting down to the part's bottom and an
-  outline's outside walls leave them when they have no tabs of their own; 3D roughing's cut-out
-  says it cannot (its passes clear beside the part to the floor). A rapid that would come straight down into the stock (as the moves
-
-  and `tab_height` high. Its walls (survey item 28, each off by default, the contour as before):
-  `ramp` (down to each level along the contour at that angle, not plunged), `xy_passes` side by
-  side `xy_stepover` apart from the waste side in, `finish_pass` (wall stock the levels leave,
-  taken off by one pass at the full depth), `spring_pass`, `lead_overlap` (on past the start before
-  leaving), `tab_ramp` (up onto the tabs and down at an angle: tabs wider at the foot) and `open`
-  (an open path traced on it, each level back the way the last came). With any of them and no `ramp`,
-  `spiral` takes each level down along the contour a lap from the level above; with both, the
-  ramp wins. Wall and floor stock are
-  `leave_xy` and `leave_z`. A rapid that would come straight down into the stock (as the moves
-
-  and `tab_height` high; `tab_place` "auto" (survey item 31; "even" by default, as before) moves
-  each of the `tabs` to the nearest place clear of the outline's corners and of where the cut
-  comes down. A block in a vise is checked for its holding: a grip under 2 mm, jaws touching a
-  carried stock along less than half a Y face, a cut within 0.5 mm of a gripped face below the
-  jaws' top, and a cut right through that leaves the part free of what the jaws hold (no tabs):
-  each a warning beside the cuts into the jaws. A rapid that would come straight down into the stock (as the moves
-
-  and `tab_height` high. A `contour` also takes a picked `wall` (a closed vertical wall of the part, outer or
-  a pocket's): traced with the side of the mill from the stock's top down to the wall's foot; under an overhang (a
-  lip's ledge over a pocket's wall) as close as a cutter from above gets. Picking for a contour, the app lists the walls it found on the part (Found:, outer first) to pick with a click. A contour with `spiral` on (picking a wall turns it on) goes down in one continuous ramp round the outline, at most `step_down` a lap, then a lap at the bottom (with tabs: down to their top so, then level by level over them). A rapid that would come straight down into the stock (as the moves
-  before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
-  whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws;
-  with `inside_only` it clears only inside the part's outline seen from above, `omit_through` leaves
-  the part's through-holes uncut, and `cut_out` ends it with an `outline` pass round the part at
-  every level (Kiri:Moto's Rough, K3). An
-
-  whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws.
-  A `vcarve` (survey item 32) cuts in rows across (`vcarve_pattern` "raster", the default) or in
-  loops round the outline ("offset": the walls and corners cut along, true to the V); `inlay`
-  "male" cuts an inlay's plug instead, mirrored to fit the pocket turned over: `start_depth` deep
-  at its outline, `glue_gap` in from it. An
-
-  A `drill` (survey item 34) takes its holes `order` "as_given" (the default) or "shortest"
-  (nearest first, then 2-opt), and `chip_break` (as G73: after each peck back up only that much,
-  out of the hole at its bottom; 0, the default, out after every peck). An
-
-  A `raster3d` rest finish (`rest_tool`) runs in rows (`rest_mode` "parallel", the default) or
-  along the corners ("corner", survey item 33: loops round where the larger tool could not reach,
-  `stepover` apart, the last a pencil pass down their middle). An
-
-  `waterline` takes `flat_levels` (survey item 29, off by default): a level at the height of each
-  flat area of the part too, so no step of up to a step-down is left on a flat (an adaptive
-  `rough3d` has one at each flat always); a `waterline`'s `flat_finish` finishes the flats as well, at
-  their height, in passes across them `flat_stepover` apart (0: 0.4 of the tool); a `raster3d`'s `skip_flats` (advanced, off by default; Kiri:Moto's skip flats) then leaves them out of the parallel finish. An
-
-  A `waterline` with a `scallop` (survey item 30, 0 by default: levels `step_down` apart) sets
-  its levels from it: each as far below the last as the shallowest wall between them allows for
-  that scallop (a ball's arc, a flat end's stair), `step_down` apart at most. An
-
-  An adaptive `rough3d` takes `rest_step` (advanced, Rest levels; survey item 26; 0, none, the
-  default): after its levels, more this far apart between them, cutting only the terraces the
-  levels left on shallow slopes. An
-  `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
-  (as the finish test's own operations have it). An `engrave` or a `vcarve` on a vise with
-  `project` set (survey item 44) is cut onto the part: each point its depth below where the
-  tool rests on the part there (a curved or sloped face), not below a flat top.
+  - A shaped `pocket` and a `contour` take `corner_relief` (advanced; survey item 49): `dogbone` or
+    `tbone` cuts into the sharp inside corners the tool's radius leaves round, so a square-cornered
+    part fits.
+  - An adaptive `pocket` slots where it has no way round; `slots = "trochoidal"` (advanced; survey
+    item 18) cuts trochoidal loops there instead where there is room.
+  - A shaped `pocket` and a `contour` take `slot_feed` (advanced; survey item 48): the feed's share
+    on passes cut full width (a `spiral`'s laps too).
+  - A `raster3d` on picked faces links its passes along their edge at depth with `links = "coast"`
+    (advanced; survey item 47), where that is quicker than lifting.
+  - A `custom` operation posted `verbatim` may be lines alone (an `M0` to stop and look between
+    two operations; survey item 50).
+  - A `face` faces the stock's top, or only its `x_range` and `y_range` (an area set by hand or
+    with its handles in the view; empty: the stock's), or a picked face.
+  - A `pocket` is cleared to a flat floor, or (`follow_floor`, set by picking one whose floor is
+    not flat) level by level to the part's own. Features picked for a pocket at one top and depth
+    are one area, their outlines' union (Kiri:Moto set, K4), and an edge loop is an area down to
+    its height; the area can be grown or shrunk (`area_offset`), its corners rounded
+    (`area_smooth`), cleared by its walls' lap alone (`walls_only`), or with a `finish_cut` before
+    that lap. A `pocket` with `rest_tool` (survey item 43: the bigger tool an earlier pocket
+    cleared it with) cuts only what that one could not reach, its corners and narrow slots.
+  - A flat tool given a `corner_radius` in the project (survey item 41) is a bull nose to the 3D
+    finishes and roughing: dropped as one, and a `raster3d`'s scallop sets its stepover (the
+    flat's width plus the corner's cusp on floors, less on slopes, found by dropping it on the
+    part).
+  - A tool given an `edge_radius` (and `runout`) in the project (survey item 39) has its cuts fed
+    fast enough for a clean chip ([docs/profiles.md](docs/profiles.md)).
+  - A `raster3d` finish (survey item 37) runs in rows (`pattern` "zigzag", the default, or
+    "one_way"), or round its range's middle: "spiral" (out from it), "radial" (spokes, the
+    stepover apart at the range's edge) or "morph" (a spiral that keeps the range's shape); or in
+    rings (`pattern` "rings", Kiri:Moto set K5): offsets stepping in from the area's edge (its X
+    and Y ranges, or the faces picked), each dropped onto the surface, the next reached at depth,
+    so a round or pocket-shaped area has no row ends at its walls.
+  - A `raster3d` finish may target a roughness (survey item 40): `ra` (microns) sets its scallop
+    from it, less the feed marks at its feed and the spindle's speed; the program and `marcam run`
+    say the estimate (Rz about scallop plus feed marks fz^2/8R, Ra about 0.257 Rz).
+  - A `raster3d` given a `max_slope` (survey item 21) finishes only where the surface is at most
+    that steep: with a `waterline` whose `min_slope` is a few degrees less, a steep/shallow split
+    with an overlap band.
+  - A `raster3d` rest finish (`rest_tool`) runs in rows (`rest_mode` "parallel", the default) or
+    along the corners ("corner", survey item 33: loops round where the larger tool could not
+    reach, `stepover` apart, the last a pencil pass down their middle).
+  - A `raster3d`'s `skip_flats` (advanced, off by default; Kiri:Moto's skip flats) leaves the flat
+    areas out of the parallel finish.
+  - A `waterline` takes `flat_levels` (survey item 29, off by default): a level at the height of
+    each flat area of the part too, so no step of up to a step-down is left on a flat (an adaptive
+    `rough3d` has one at each flat always); its `flat_finish` finishes the flats as well, at their
+    height, in passes across them `flat_stepover` apart (0: 0.4 of the tool).
+  - A `waterline` with a `scallop` (survey item 30, 0 by default: levels `step_down` apart) sets
+    its levels from it: each as far below the last as the shallowest wall between them allows for
+    that scallop (a ball's arc, a flat end's stair), `step_down` apart at most.
+  - An adaptive `rough3d` takes `rest_step` (advanced, Rest levels; survey item 26; 0, none, the
+    default): after its levels, more this far apart between them, cutting only the terraces the
+    levels left on shallow slopes.
+  - A `rough3d` on a vise with `short_links` (survey item 16) links pieces under three tool
+    diameters apart 1 mm over the stock it has left, not at the safe height.
+  - A `rough3d` on a vise given an `mrr_cap` (mm3/s, survey item 15) has each cut's feed set from
+    the stock it really takes: slots slowed, light cuts and air sped up (a third of the feed to
+    twice it, eased between moves).
+  - A `rough3d` in a vise whose range ends at the part's outline (the default) clears on to the
+    block's edges, above the jaws; with `inside_only` it clears only inside the part's outline
+    seen from above, `omit_through` leaves the part's through-holes uncut, and `cut_out` ends it
+    with an `outline` pass round the part at every level (Kiri:Moto's Rough, K3).
+  - `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
+    (as the finish test's own operations have it).
+  - A `chamfer` with `edges = "part"` (survey item 42, a vise) chamfers the part's own sharp
+    edges with a face looking up, at any height (`min_angle`: how sharp; `x_range`, `y_range`:
+    where), the V-bit's axis through each edge.
+  - A `drill` (survey item 34) takes its holes `order` "as_given" (the default) or "shortest"
+    (nearest first, then 2-opt), and `chip_break` (as G73: after each peck back up only that much,
+    out of the hole at its bottom; 0, the default, out after every peck).
+  - A `vcarve` (survey item 32) cuts in rows across (`vcarve_pattern` "raster", the default) or in
+    loops round the outline ("offset": the walls and corners cut along, true to the V); `inlay`
+    "male" cuts an inlay's plug instead, mirrored to fit the pocket turned over: `start_depth`
+    deep at its outline, `glue_gap` in from it.
+  - An `engrave` or a `vcarve` on a vise with `project` set (survey item 44) is cut onto the part:
+    each point its depth below where the tool rests on the part there (a curved or sloped face),
+    not below a flat top.
+  - A `contour` is cut `climb` (the default, or the machine profile's `cut_direction`) or
+    `conventional`, and can leave tabs holding the part: `tabs` evenly round the outline, or
+    placed by hand (`tab_at`, a click on the outline in the app: a fraction of the way round the
+    outline as written, so it stays put when the operation is planned again, its direction
+    changes or the model is replaced), each `tab_width` long and `tab_height` high;
+    `tab_place` "auto" (survey item 31; "even" by default, as before) moves each of the `tabs` to
+    the nearest place clear of the outline's corners and of where the cut comes down.
+  - A setup may carry tabs for all its cut-outs (Kiri:Moto set K8: `tabs = { count, at, width,
+    height }` on the setup: `count` evenly round the part's outline at its bottom, one at each
+    point of `at` beside it): an outside contour cutting down to the part's bottom and an outline's
+    outside walls leave them when they have no tabs of their own; 3D roughing's cut-out says it
+    cannot (its passes clear beside the part to the floor).
+  - A block in a vise is checked for its holding (survey item 31): a grip under 2 mm, jaws touching
+    a carried stock along less than half a Y face, a cut within 0.5 mm of a gripped face below the
+    jaws' top, and a cut right through that leaves the part free of what the jaws hold (no tabs):
+    each a warning beside the cuts into the jaws.
+  - A `contour`'s walls (survey item 28, each off by default, the contour as before): `ramp` (down
+    to each level along the contour at that angle, not plunged), `xy_passes` side by side
+    `xy_stepover` apart from the waste side in, `finish_pass` (wall stock the levels leave, taken
+    off by one pass at the full depth), `spring_pass`, `lead_overlap` (on past the start before
+    leaving), `tab_ramp` (up onto the tabs and down at an angle: tabs wider at the foot) and `open`
+    (an open path traced on it, each level back the way the last came). With any of them and no
+    `ramp`, `spiral` takes each level down along the contour a lap from the level above; with both,
+    the ramp wins. Wall and floor stock are `leave_xy` and `leave_z`.
+  - A `contour` of several regions takes `order` (advanced; survey item 44): `region` (the default)
+    cuts each to its full depth in turn; `level` cuts every region's level before any goes deeper,
+    so a thin wall between two (a tube's outside and its bore) is cut on both sides a level at a
+    time (with tabs: by region).
+  - A `contour` takes `corners` (advanced; survey item 26): `sharp`, the default, runs out to where
+    the offsets meet at each corner it goes round (an outline's corners, a hole's inside ones) and
+    back; `round` goes round them on an arc at the tool's radius (the same cut, a shorter path with
+    no sharp turn, written as G2/G3).
+  - A `contour` also takes a picked `wall` (a closed vertical wall of the part, outer or a
+    pocket's): traced with the side of the mill from the stock's top down to the wall's foot; under
+    an overhang (a lip's ledge over a pocket's wall) as close as a cutter from above gets. Picking
+    for a contour, the app lists the walls it found on the part (Found:, outer first) to pick with
+    a click. A contour with `spiral` on (picking a wall turns it on) goes down in one continuous
+    ramp round the outline, at most `step_down` a lap, then a lap at the bottom (with tabs: down to
+    their top so, then level by level over them).
+  - A rapid that would come straight down into the stock (as the moves before left it) stops above
+    it and feeds the rest of the way, with a warning.
 - The rotary operations that otherwise cut all the way round (`rotary_turning`, `rotary_rough`,
   `rotary_flowline`, `rotary_wall`, `rotary_deburr`, `helical_knurl`, `flank_chamfer`,
   `rotary_thread`) take an `a_range` [from, to] (degrees, 0 to 360 by default): with less than a
