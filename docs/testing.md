@@ -1261,6 +1261,40 @@ The standard check for any operation that cuts to the part: judge it on the part
   the scallop the toolpaths leave on the exact simulated stock (`surface_finish.rs`): the spread over
   the legend's bins, percentiles, an Ra estimate, uncut and overcut sites. Informational: it never
   fails a job.
+  `--sites <file>` also writes each site (its point, the part's normal, the scallop, the least and
+  most material left along its lines, uncut, overcut) as JSON: what `web/tests/surface_bake.mjs`
+  compares the page's bake with.
+- `web/tests/surface_bake.mjs` (branch `eval/matleft-surface-bake-v2`; real GPU, `MARCAM_E2E_GPU=1`,
+  pc-test-lock) measures the surface bake (docs/gpu.md, "Evaluation: Material left and the scallop
+  baked on the part's surface"): `--project <file or example>`, Material left on (the time to the
+  first picture, to each of the bake's steps and to the whole of it), two orbits of 120 frames (each
+  frame's interval, how many frames drew the stock's mesh in the bake's colours, the time back to the
+  exact picture), the moving view's picture against the exact picture of the same view pixel by pixel
+  (mm), then the same for Surface finish (`--no-finish` leaves it out); `--off` the same with the bake
+  off (`__marcam.surfaceBake = false`: main's behaviour, the baseline); `--sites <json>` (of `marcam
+  surface-finish --sites`) has the page measure those very sites and compares them one by one;
+  `--out <dir>` and `--name` for its pictures and its JSON; `--url <address>` for a page already
+  served (another checkout's); `--assert` fails on a frame over 100 ms in the orbit or a picture more
+  than 0.02 mm off the exact one in over 5% of the pixels. It exits 88, "NOT MEASURED", when the
+  WebGL context is lost (GPU memory short), for whoever runs it to run it again.
+  - `--knurl [--diag] --assert` (the knob; Mar: "the knob lost it's knurls"): the user's eye on the
+    page's own screenshots, Material left, the same from near, then Surface finish: a shot while the
+    view turns, the exact picture where it rests, and the moving view's picture held in that view. The
+    knurl's grooves must be seen at rest and while turning, be the same grooves in the held picture as
+    in the exact one, and the colours must agree (the limits and why: docs/gpu.md, "The check").
+    `--diag` also lists what is drawn and hides each thing in turn (the moire's cause).
+  - `--patchwork --sites <json> --assert` (Mar's impeller, a local fixture; Mar: "surface finish view
+    is messed up"): the same three pictures 5 s, 40 s and 120 s after Surface finish is turned on and
+    when the bake is done; the moving view's colours must be the exact finish picture's on 60% of the
+    part or more, two or more bins apart on 20% or less, and grey alone on 5% or less.
+  Both fail on fbf3445c (the first version) and pass since.
+  `--res <0.2 to 1>` sets the Material left colour bar's Resolution (through
+  `__marcam.exactFinalRes`) and `--cputail 0` turns the CPU hand-off of the last rays off, for either
+  check; under the slider the knurl's limit is 0.4, the exact picture being the coarser one.
+- usereye's "the surface bake" (GPU only; said and skipped in software GL): the knob's bake made
+  (the stock's mesh's vertices measured), the mesh drawn through an orbit with no frame over 100 ms,
+  the exact picture back at rest and the mesh hidden, the two pictures of one view alike, and the same
+  for Surface finish with the legend not waiting meanwhile.
 - In tests: `cargo test -p marcam-core --test surface_finish`: a ball-nose raster over a flat and a
   rotary raster round a cylinder each within 5% of the analytic scallop (`ball_scallop_flat`,
   `ball_scallop_cylinder`), a finished flat beside stock left at 0.3 mm (the step is not a scallop:
