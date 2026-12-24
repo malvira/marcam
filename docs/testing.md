@@ -1269,10 +1269,10 @@ no overloaded move.
 
 ## GPU and WebGL
 
-- On Windows `e2e`, `usereye`, `stress`, `viewmonkey`, `simfuzz`, `same_plan`, `scad_eye` and `step`
-  run in software GL by default, as they do on CI. `MARCAM_E2E_GPU=1` puts them on the GPU.
+- `e2e`, `usereye`, `stress`, `viewmonkey`, `simfuzz`, `same_plan`, `scad_eye` and `step`
+  run in software GL by default (on chug, on Windows and on CI). `MARCAM_E2E_GPU=1` puts them on the GPU.
 - In software GL the app draws the simulated stock as tiles, not the sharp view. Checks of the
-  sharp view, of frame times and of WebGPU need a **real GPU: the PC**. Cloud containers and CI
+  sharp view, of frame times and of WebGPU need a **real GPU: chug's (or the PC's)**. Cloud containers and CI
   have none.
 - `perf.mjs`, the `exact_*` scripts and the rest take the machine-wide lock of
   `web/tests/gpu_guard.mjs`: one GPU test at a time, and a driver reset (event 153) ends it with

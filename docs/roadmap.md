@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-12-24 (`main` at 5ce64c69; the newest release v12.1.1 on :8000, the newest stable v12.0.0 on :8001). Update this page in the same change that does, starts
+Status as of 2026-12-24 (checked against `main` at 5ce64c69, v12.0.8; the newest stable is v12.0.0, on :8001). Update this page in the same change that does, starts
 or drops something. Details of what landed are in [CHANGELOG.md](../CHANGELOG.md); how it works is in
 [architecture.md](architecture.md).
 
@@ -82,7 +82,7 @@ The "done" rows below say the date of the release tag and the first version that
 | Micro-tool feed guard: edge radius and runout per tool (survey item 39; set in the project file, no tool-editor field: no UI change asked) | done (2026-12-13, v6.8.0) |
 | Roughness readout and Ra target for 3D finishing (survey item 40; not calibrated on a cut plate yet; height-grid topography simulation later) | done (2026-12-13, v6.7.0) |
 | Planner queue in the time estimate (survey item 13; Smoothieware's arc segmentation and a split into cutting, linking and acceleration not done) | done (2026-12-13, v6.6.0) |
-| Material left face by face, reach by 4-axis lean, rest picks (survey item 11, `left3d --faces`; the colours in the view only if Mar asks) | done (2026-12-13, v6.7.0) |
+| Material left face by face, reach by 4-axis lean, rest picks (survey item 11, `left3d --faces`; the colours in the view only if Mar asks) | done (2026-12-13, v6.5.0) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Descents fed by the stock (survey item 45; 3D finish, waterline, adaptive finish, rotary wall, flowline and adaptive finish; rotary parallel's spiral and line not done: they were the helical and line rotary finishes, until 2026-12-20) | done (2026-12-14, v7.20.0) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
@@ -153,7 +153,7 @@ Steps 3, 5 and 6 wait for Mar.
   cross-origin isolated). The same G-code.
   Not split yet: indexed roughing, the holder check in 3D. Not started: a finer rotary index, the
   too-fine budget estimated before planning.
-- **Thread milling on bosses** (2026-12-05, Mar asked; merged 2026-12-11, v1.10.0):
+- **Thread milling on bosses** (2026-12-05, Mar asked; released that day, v1.10.0):
   round bosses picked for thread milling, threaded outside at their size; the size guess from M1 up.
   Rotary thread milling round the A axis (`rotary_thread`) came with it.
 - **An operation's limits as handles in the 3D view** (2026-12-08, Mar asked; merged 2026-12-09): X,
@@ -161,8 +161,8 @@ Steps 3, 5 and 6 wait for Mar.
   the top and the depth dragged, written to the operation's fields (`web/rangegizmo.js`). A facing's
   area (`x_range`, `y_range`, new, unset: the stock's) and depth (Mar asked 2026-12-13, 0.1 mm snaps,
   Shift fine).
-- **A limits for the rotary operations that cut all the way round** (Mar asked 2026-12-09; merged
-  2026-12-11, v4.3.0): an `a_range` for rotary turning, roughing, flowline, wall,
+- **A limits for the rotary operations that cut all the way round** (Mar asked 2026-12-09; released
+  that day, v4.3.0): an `a_range` for rotary turning, roughing, flowline, wall,
   deburr, knurl, flank chamfer and rotary thread, their moves cut to it (`awindow.rs`), with A handles.
 - **Rotary flowline Y extents** (Mar asked 2026-12-17): a `y_range` for rotary flowline, the Y the
   tool's centre line may be at, kept by the strategy and cut to after it (`ywindow.rs`), with two
@@ -191,7 +191,7 @@ Steps 3, 5 and 6 wait for Mar.
    a 128 px tile at a time (a ten-thousandth of a millimetre apart, on the shader before the
    rewrite too; allowed in `exact_same`'s budget check, Mar 2026-12-10), found and removed
    ([gpu.md](gpu.md)).
-6. SolidCraft designs as parts with their parameters (Mar asked, 2026-12-13; merged 2026-12-18,
+6. SolidCraft designs as parts with their parameters (Mar asked, 2026-12-13; released 2026-12-19,
    v9.13.0): `.sc` parts in the engine, the command line, MCP,
    Python and the web app's Part pane, picks following faces by their SolidCraft names. Open: a
    configuration row can suppress but not bring back a feature the file suppresses (SolidCraft's

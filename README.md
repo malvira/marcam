@@ -35,13 +35,11 @@ this repository ([how it is refreshed](docs/release.md#refreshing-the-media)).
   bosses are found on the model and picked with a click; patches, grow and brush refine a pick;
   a replaced model finds every pick again. Everything updates live: there is no Generate button.
 
-![The knurled knob in the app: its toolpaths planned, played back on the stock in 3D, each operation in its colour](docs/media/app-knob.png)
-
 ![A block in a vise: the op test block's operations in the tree, a facing's area as handles in the view](docs/media/app-3axis.png)
 
 ### 3-axis operations
 
-Every operation the engine plans (`marcam ops list`), in the order of the registry:
+Every 3-axis operation the engine plans (`marcam ops list` names them all), grouped by what they do:
 
 - **Roughing and clearing:** `face` (facing, an area set with handles), `pocket` (any shape with
   islands, any floor; adaptive, trochoidal slots, rest machining, dogbones and T-bones),
@@ -50,7 +48,7 @@ Every operation the engine plans (`marcam ops list`), in the order of the regist
 - **Contours and edges:** `contour` (tabs, ramps, passes side by side, finish and spring pass,
   open paths, picked walls), `outline` (the part's walls at every level, nothing to pick),
   `trace` (picked edges at any heights).
-- **Holes and threads:** `drill` (pecking, spotting, dwell, G73/G82), `bore`, `thread_mill`
+- **Holes and threads:** `drill` (pecking, chip breaking, spotting, a dwell; G81/G82/G83 canned cycles where the machine has them), `bore`, `thread_mill`
   (inside holes and outside bosses, right or left hand), `probe_feature` (a bore, pocket or boss for
   the operator to probe and set the work zero on).
 - **3D finishing:** `raster3d` (parallel, spiral, radial, morph or offset rings; rest and corner
@@ -69,7 +67,8 @@ Every operation the engine plans (`marcam ops list`), in the order of the regist
 
 ### Rotary (4th-axis) operations
 
-X and A move together for the first group, the tool turned to face the walls where that helps.
+X and A move together; the simultaneous finishes also turn the tool to face the walls where that
+helps.
 
 - **Turning and roughing:** `rotary_turning` (a profile in radial levels), `rotary_rough` (bar
   stock down to a mesh plus an allowance, also on the stock the operations before left),
@@ -566,15 +565,13 @@ Worked examples (a 4th-axis handle, a vise plate, a SolidCraft bushing) are in
 
 ## Web app
 
-Build the engine and serve the repository. Either command does both:
+Build the engine and serve the repository (Linux, macOS, or Git Bash on Windows):
 
 ```bash
 sh web/serve.sh
 ```
 
-```powershell
-powershell -File web/serve.ps1
-```
+In Windows PowerShell, `powershell -File web/serve.ps1` does the same.
 
 Then open <http://localhost:8000/web/>. Nothing is uploaded: the engine runs in your
 browser. Served by `scripts/serve.py`, the page says in its lower right corner which release it is
@@ -758,10 +755,11 @@ After deploying, run usereye again against the deployed app
 until that passes. Engine tests and `e2e.mjs` are not enough on their own: they set the
 project directly and can pass while the feature is hidden from a person.
 
-On Windows the browser suites run in software GL; only the timing ones (`perf.mjs`, the probes)
-use the GPU, one at a time on the whole machine, and stop (exit 86) when the GPU driver resets
-(`web/tests/gpu_guard.mjs`). `MARCAM_E2E_GPU=1` runs a suite on the GPU, with the same guard.
-On Linux the guard also shares the GPUs with an llm-server ([docs/testing.md](docs/testing.md#gpu-and-webgl)).
+The browser suites run in software GL (on Linux, on Windows and in CI); only the timing ones
+(`perf.mjs`, the probes) use the GPU, one at a time on the whole machine (`web/tests/gpu_guard.mjs`).
+`MARCAM_E2E_GPU=1` runs a suite on the GPU, with the same guard. On Windows the guard also stops a
+run (exit 86) when the GPU driver resets; on Linux it shares the GPUs with an llm-server
+([docs/testing.md](docs/testing.md#gpu-and-webgl)).
 
 The merge checklist:
 
