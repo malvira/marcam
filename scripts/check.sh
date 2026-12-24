@@ -139,6 +139,8 @@ if [ "$1" = "--fast" ]; then
   step "View > Text size: steps, keys, remembered" node web/tests/uiscale.test.mjs
   step "SolidCraft parts: parameters, values, files" node web/tests/solidcraft.test.mjs
   step "installable app: manifest, icons, worker shell, serve.py headers" node web/tests/pwa.test.mjs
+  step "docs name only paths that exist" node scripts/check-doc-paths.mjs
+
   step "the server: no dot paths, no listings, only the app's folders" node web/tests/serve.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
   # (Mar) the core path as a person drives it: real clicks and typing
@@ -212,6 +214,8 @@ step "View > Text size: steps, keys, remembered" $RETRY web/tests/uiscale.test.m
 step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
 step "SolidCraft parts: parameters, values, files" $RETRY web/tests/solidcraft.test.mjs
 step "installable app: manifest, icons, worker shell, serve.py headers" $RETRY web/tests/pwa.test.mjs
+step "docs name only paths that exist" node scripts/check-doc-paths.mjs
+
 step "the server: no dot paths, no listings, only the app's folders" $RETRY web/tests/serve.test.mjs
 PART=e2e
 step "web app (e2e)" $RETRY web/tests/e2e.mjs

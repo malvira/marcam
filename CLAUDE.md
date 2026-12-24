@@ -23,7 +23,7 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
 
 `crates/marcam-cli/src/mcp.rs` embeds several docs (`include_str!`): `mcp.md`,
 `custom-toolpaths.md`, `api.md`, `profiles.md`, `embedding.md`, `roadmap.md` and
-`adapters/solidcraft.md` (all under `docs/`). Moving or renaming one breaks the build.
+`docs/adapters/solidcraft.md` (the others all under `docs/`). Moving or renaming one breaks the build.
 
 ## Scope
 

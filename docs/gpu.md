@@ -311,7 +311,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   not depend on where in it the ray is: the run of its poses that meet the ray, from the one that
   held the point, to the furthest end any of them gives, refined between poses by a golden search
   (16 looks). Of near-equal exits the furthest wins. Against the march before it (v2.0.0, kept as
-  `How::STEPS` in `exact.rs` for `examples/exact_ab.rs`): the colour the same on every ray, `t`
+  `How::STEPS` in `exact.rs` for `crates/marcam-core/examples/exact_ab.rs`): the colour the same on every ray, `t`
   within 1e-6 mm (the few further off are nearer the true exit, by 20,001 poses), the slowest 1%
   of the impeller's rays 5 to 8 times faster on the CPU. Which piece is named, and so the normal,
   may differ where two pieces' surfaces coincide (a tie; Mar accepted it, 2026-12-07).
@@ -600,7 +600,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   longer to come whole after a turn: not taken.)
 - **Checks.** `cargo test -p marcam-core exact` compares straight sweeps with brute force, and
   turning moves with the tool's poses every 0.01° (no miss, no invented material, no material
-  passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis
+  passed over). `crates/marcam-core/examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis
   helix into a bar and works out each pixel by brute force from the tool's poses. The CPU cast
   matches it exactly, and `web/tests/exact_probe.mjs` holds the GPU's within 1 px at operation
   boundaries at four views, extreme zoom included, every ray to its end (`exWorkMax` 0); with
