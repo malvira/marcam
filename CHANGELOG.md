@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: a program on a probe-feature zero starts from that zero's A, and a hole indexed there is written from it (2026-12-24)
+
+- With a work zero on a probe feature (`a_origin`, say 120 degrees) a program whose first rapid names no A (rotary roughing) was written `G0 X.. Y0.000 A0.000` and its first cut then `G1 X.. Z8.000 A-119.906`: A turned by the whole origin while the tool fed down into the stock. A toolpath starts at the setup's A 0, which is the origin less from the probed zero: the post now starts there (`G0 .. A-120.000`)
+- The Y offset's poses (`offset_poses`, rotary parallel and adaptive finishing) are worked out before the A zero is applied, not after, so their start is the setup's A 0 too; a program on a probed zero always writes A on its first moves, also one of poses that all stand at the origin's own angle
+- `probe_feature.rs` checks the bar's second hole (poses at A 90 in the setup) is written at A -30 throughout: before the pose fix it was rapided to A -30 and then cut at A 90. Its `G92 A0` check now reads the start's re-zero only: the program's end turns A back to the probed zero (`G0 A-0.000`) and writes `G92 A0` there, which moves nothing, as at the end of every program that ends off A 0
+- `a_zero_pose.rs` plans rotary roughing and then a flowline on blade sides, a wall finish, an adaptive finish and a parallel finish with a Y offset on a setup zeroed on a probe feature at A 120, 5 mm along the bar: every line is the same move as without the zero, X 5 mm and A 120 degrees less, and no feed move turns A more than the planner's 45 degrees. Both files are in the fast suite now. Without a probed zero nothing changes
+
 ### Fix: a probe-feature zero no longer turns A by the whole origin at feed on pose moves (2026-12-24)
 
 - With a work zero on a probe feature (`a_origin`, say 120 degrees) the post wrote A from that zero for rotary rapids and cuts, but a pose move (rotary wall, flowline, adaptive finish) was written from the machine's A: after rotary moves the next pose turned A by the whole origin in one feed move (`G1 X6 Z10 A-30 F100`, then `G1 X7 Y0 Z10 A90 F362`)

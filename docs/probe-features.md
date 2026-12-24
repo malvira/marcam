@@ -157,7 +157,11 @@ A later setup's work zero on it, on a bar setup:
   the feature at the machine and sets A0 there. The program's A words are written from that zero (an
   op indexed to A 90 in the setup posts as A -30 with A0 at 120), and the program no longer zeroes A
   where it starts (`G92 A0`), since the operator has set it. The header comment says so ("probe it
-  and set A0 at its angle"). Y0 and Z0 stay on the rotation axis, as they always do on a bar.
+  and set A0 at its angle"). Every move is written from it: rotary moves, the poses of an indexed
+  or simultaneous operation, and the program's start (the setup's A 0 is the angle less). A
+  program that ends with A outside 0 to 360 from that zero turns A back to the nearest whole turn,
+  the probed zero again, and writes `G92 A0` there, as every program does: the zero stays where it
+  was probed. Y0 and Z0 stay on the rotation axis, as they always do on a bar.
 - A carry that leaves the feature not facing straight out from the axis (a bar turned about Z, say)
   is refused for the zero ("does not face out from the rotation axis in this setup").
 - The Work zero list names it with its angle ("probe bore centre (probe1, A 120°)").
