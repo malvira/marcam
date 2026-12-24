@@ -5,6 +5,11 @@
 //   const result = cam.planAndPost(jobObject, "makera-z1");
 //
 // Every function returns plain JSON-able objects; failures come back as { error: "..." }.
+//
+// A panic in the engine (a bug) is not such a failure: the call throws an Error whose message
+// names the panic and where it was raised ("engine panic: ... at src/x.rs:12:5"), with
+// `error.trap === true`, and the engine is finished: its memory is as the panic left it, so
+// every later call throws too. Load the module again (in the page: a new worker).
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -71,13 +76,42 @@ export async function load(source, opts = {}) {
     return enc.encode(JSON.stringify(v));
   }
 
+  // (set by the first call that trapped: the engine is not called again)
+  let dead = null;
+
+  /** What a call that threw inside the engine becomes: an Error that names the panic (the
+   *  engine's panic hook kept its message and location: fc_panic) or, where nothing panicked
+   *  (out of memory, a stack overflow, a callback of the host that threw), what was thrown. */
+  function trapped(e) {
+    let said = "";
+    try {
+      const p = inst.exports.fc_panic?.();
+      if (p) said = dec.decode(new Uint8Array(memory.buffer, p + 4, new DataView(memory.buffer).getUint32(p, true)).slice());
+    } catch {}
+    const err = new Error(said ? `engine panic: ${said}` : `engine stopped: ${e && e.message ? e.message : e}`, { cause: e });
+    err.trap = true;
+    return err;
+  }
+
   function call(name, a, b, c) {
-    const args = [enc.encode(name), arg(a), arg(b), arg(c)].map(put);
-    const res = fc_call(...args.flat());
-    for (const [p, n] of args) if (p) fc_free(p, n);
-    const len = new DataView(memory.buffer).getUint32(res, true);
-    const text = dec.decode(new Uint8Array(memory.buffer, res + 4, len));
-    fc_free(res, len + 4);
+    if (dead) {
+      const err = new Error(`${dead.message} (the engine stopped then: load it again)`);
+      err.trap = true;
+      throw err;
+    }
+    const raw = [enc.encode(name), arg(a), arg(b), arg(c)];
+    let text;
+    try {
+      const args = raw.map(put);
+      const res = fc_call(...args.flat());
+      for (const [p, n] of args) if (p) fc_free(p, n);
+      const len = new DataView(memory.buffer).getUint32(res, true);
+      text = dec.decode(new Uint8Array(memory.buffer, res + 4, len));
+      fc_free(res, len + 4);
+    } catch (e) {
+      // (the call left half way: nothing in the engine's memory can be relied on after it)
+      throw (dead = trapped(e));
+    }
     return JSON.parse(text);
   }
 
@@ -202,5 +236,7 @@ export async function load(source, opts = {}) {
     // WebGPU stock simulation: inputs for web/gpu/stamp.wgsl, then the report for a stock
     gpuOpen: (job, opts, meshBytes) => call("gpu_open", job, opts || {}, meshBytes),
     gpuStats: (opts, keyBytes) => call("gpu_stats", opts || {}, "", keyBytes),
+    // (for tests of what a host does after a panic) panics with `message`: throws, as above
+    testPanic: (message) => call("test_panic", String(message ?? "test panic")),
   };
 }

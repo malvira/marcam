@@ -1,5 +1,5 @@
-//! WebAssembly build of marcam. No wasm-bindgen: the module exports `fc_alloc`, `fc_free` and
-//! `fc_call`, and `js/marcam.js` wraps them. Every call takes up to three byte strings (UTF-8
+//! WebAssembly build of marcam. No wasm-bindgen: the module exports `fc_alloc`, `fc_free`,
+//! `fc_call` and `fc_panic` (the last panic's message and location, after a call trapped), and `js/marcam.js` wraps them. Every call takes up to three byte strings (UTF-8
 //! JSON or raw mesh bytes) and returns a JSON document.
 //!
 //! The [`api`] functions are plain Rust so they are tested natively.
@@ -4237,8 +4237,61 @@ unsafe fn slice<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     }
 }
 
+/// The last panic: its message and where it was raised ("file:line:column"), as a 4-byte
+/// little-endian length and that many bytes of UTF-8 (what [`fc_panic`] hands the host).
+static PANIC: std::sync::Mutex<Option<Box<[u8]>>> = std::sync::Mutex::new(None);
+
+/// What the panic hook keeps of a panic: "message at file:line:column".
+fn panic_text(info: &std::panic::PanicHookInfo<'_>) -> String {
+    let message = info.payload_as_str().unwrap_or("(no message)");
+    match info.location() {
+        Some(l) => format!("{message} at {}:{}:{}", l.file(), l.line(), l.column()),
+        None => message.to_string(),
+    }
+}
+
+/// The panic hook, set once: a panic's message and location are kept for [`fc_panic`]. In
+/// WebAssembly a panic ends the call as a trap ("unreachable") that says nothing of what failed
+/// or where; the host reads it here, and must not call the instance again (js/marcam.js).
+pub fn keep_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let text = panic_text(info).into_bytes();
+            let mut buf = Vec::with_capacity(4 + text.len());
+            buf.extend_from_slice(&(text.len() as u32).to_le_bytes());
+            buf.extend_from_slice(&text);
+            // (a lock poisoned by a panic while it was held: the text is kept all the same)
+            *PANIC.lock().unwrap_or_else(|e| e.into_inner()) = Some(buf.into_boxed_slice());
+            before(info);
+        }));
+    });
+}
+
+/// The last panic as text ("message at file:line:column"), if there was one.
+pub fn last_panic() -> Option<String> {
+    let kept = PANIC.lock().unwrap_or_else(|e| e.into_inner());
+    kept.as_ref()
+        .map(|b| String::from_utf8_lossy(&b[4..]).into_owned())
+}
+
+/// The last panic, for the host after a call trapped: a pointer to a 4-byte little-endian length
+/// followed by that many bytes of UTF-8 ("message at file:line:column"), or null when nothing
+/// panicked. The memory stays the module's: not freed by the host.
+#[no_mangle]
+pub extern "C" fn fc_panic() -> *const u8 {
+    match PANIC.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        Some(b) => b.as_ptr(),
+        None => std::ptr::null(),
+    }
+}
+
 /// Call `name` with three byte-string arguments. Returns a pointer to a 4-byte little-endian
 /// length followed by that many bytes of JSON; free it with `fc_free(ptr, 4 + length)`.
+///
+/// `name` "test_panic" panics with its first argument as the message (for the tests of what a
+/// host does after a panic; nothing else calls it).
 ///
 /// # Safety
 /// Each pointer/length pair must describe readable memory (or be null/0).
@@ -4258,7 +4311,11 @@ pub unsafe extern "C" fn fc_call(
     marcam::set_phase_hook(phase_to_js);
     marcam::set_moves_hook(stream_moves);
     marcam::set_cache_hook(cached_to_js);
+    keep_panics();
     let name = String::from_utf8_lossy(slice(name_ptr, name_len)).into_owned();
+    if name == "test_panic" {
+        panic!("{}", String::from_utf8_lossy(slice(a_ptr, a_len)));
+    }
     let out = api::call(
         &name,
         slice(a_ptr, a_len),
@@ -4279,6 +4336,32 @@ pub unsafe extern "C" fn fc_call(
 #[cfg(test)]
 mod tests {
     use super::api;
+
+    #[test]
+    fn a_panic_is_kept_with_its_message_and_location() {
+        // (the hook as `fc_call` sets it; a panic cannot unwind out of `fc_call` itself, an
+        // `extern "C"` function, so its "test_panic" is tested in WebAssembly: js/test.mjs)
+        super::keep_panics();
+        let r = std::panic::catch_unwind(|| panic!("{}", String::from("forced by the test")));
+        assert!(r.is_err());
+        // (no other test of this binary panics: the last panic is this one)
+        let text = super::last_panic().unwrap();
+        assert!(text.starts_with("forced by the test at "), "{text}");
+        let at = text.rsplit(' ').next().unwrap();
+        let mut parts = at.rsplitn(3, ':');
+        let (col, line, file) = (parts.next(), parts.next(), parts.next().unwrap());
+        assert!(file.ends_with("lib.rs"), "{text}");
+        assert!(line.unwrap().parse::<u32>().unwrap() > 0 && col.unwrap().parse::<u32>().is_ok());
+        // what the host reads after the trap: the same text behind its length
+        let p = super::fc_panic();
+        assert!(!p.is_null());
+        // SAFETY: fc_panic's pointer is to 4 bytes of length and that many bytes, kept
+        let read = unsafe {
+            let n = u32::from_le_bytes(*(p as *const [u8; 4])) as usize;
+            std::slice::from_raw_parts(p.add(4), n).to_vec()
+        };
+        assert_eq!(String::from_utf8(read).unwrap(), text);
+    }
 
     #[test]
     fn example_runs_through_the_json_api() {

@@ -368,7 +368,7 @@ const SECTION_S = {
   "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
-  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
+  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30],
   "rotary adaptive finish across its slider at 0": [0, 0], "rotary adaptive finish across its slider at 0.4": [0, 0],
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
   "the impeller's material left turned on": [0, 0],
@@ -17655,6 +17655,44 @@ try {
     check("dropped operations in another setup: Ctrl+Z takes the import back, setup B's operation with it", /setupB:opMisfitB/.test(n2), n2);
     check("dropped operations in another setup: and the bar is empty again after the plan that follows", !left, left);
     await clean("dropped operations in another setup");
+  }
+  // ---------------------------------------------------------------- the engine after a panic
+  // (the review of 2026-12-24, A5) a panic in the engine ends the call as a WebAssembly trap; the
+  // worker went on calling the same instance, its memory as the panic left it, and the error said
+  // "unreachable". Now the error names the panic and where it was raised, and the worker is started
+  // again: the next plan is a new engine's. The panic is forced (window.__marcam.callPanic).
+  if (want("the engine after a panic")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const said = () => read("JSON.stringify({ error: document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent.trim(), status: document.getElementById('status').textContent.trim(), stale: !!window.__marcam.state.stale, programs: (window.__marcam.state.result?.programs || []).length, traps: window.__marcam.traps || [], gcode: (window.__marcam.state.result?.programs || []).map((p) => { let h = 0; for (let i = 0; i < p.gcode.length; i++) h = (Math.imul(h, 31) + p.gcode.charCodeAt(i)) | 0; return p.gcode.length + ':' + h; }).join('|') })").then(JSON.parse);
+    // (an edit that plans again: the first operation's first feed, 7 mm/min more each time)
+    const edit = () => read("(() => { window.__marcam.tree.edit((doc) => { const op = doc.setups[0].operations[0]; const k = Object.keys(op).find((k) => /feed/.test(k) && typeof op[k] === 'number'); op[k] += 7; return 'Feed changed.'; }); return true; })()");
+    const a = await said();
+    check("the engine after a panic: the example planned first, nothing in the bar", a.programs > 0 && !a.error && !a.traps.length, JSON.stringify({ ...a, gcode: undefined }));
+    await read("(() => { window.__marcam.callPanic.planAndPost = 'forced by usereye'; return true; })()");
+    await edit();
+    await waitFor(() => read("(window.__marcam.traps || []).length > 0 && !document.getElementById('error').classList.contains('hidden')"), "the plan that panics", 120000 * SLACK).catch(() => {});
+    await settled();
+    const b = await said();
+    await shot("panic_said");
+    check("the engine after a panic: the plan fails, and the bar names the panic and where it was raised (file:line:column)", /engine panic: forced by usereye at \S*lib\.rs:\d+:\d+/.test(b.error) && b.status === "Failed", JSON.stringify({ error: b.error, status: b.status }));
+    check("the engine after a panic: the planning worker was ended and started again, once", b.traps.length === 1 && /^main: planAndPost: engine panic: forced by usereye/.test(b.traps[0]), JSON.stringify(b.traps));
+    check("the engine after a panic: the last good results stay, marked out of date", b.programs === a.programs && b.stale && b.gcode === a.gcode, JSON.stringify({ programs: b.programs, stale: b.stale }));
+    // the next plan, on the new engine
+    await edit();
+    await waitFor(() => read("document.getElementById('error').classList.contains('hidden') && !window.__marcam.state.stale && document.body.dataset.state !== 'busy'"), "the next plan", 120000 * SLACK).catch(() => {});
+    await settled();
+    const c = await said();
+    check("the engine after a panic: the next plan succeeds: new G-code with the feed as edited, the bar empty, no other panic", !c.error && !c.stale && c.programs === a.programs && c.gcode !== a.gcode && c.status !== "Failed" && c.traps.length === 1, JSON.stringify({ ...c, gcode: c.gcode === a.gcode ? "as before" : "new" }));
+    // a call waiting behind the one that panics is asked again of the new worker, and answered
+    const q = await read("(async () => { const M = window.__marcam; M.callPanic.version = 'forced behind'; const first = M.engine('version').then(() => 'answered', (e) => e.message); const second = M.engine('profileList').then((r) => (r.result && !r.result.error ? 'answered' : 'error'), (e) => e.message); return JSON.stringify([await first, await second, M.traps.length]); })()").then(JSON.parse);
+    check("the engine after a panic: a call waiting behind the one that panicked is answered by the new worker", /^engine panic: forced behind at /.test(q[0]) && q[1] === "answered" && q[2] === 2, JSON.stringify(q));
+    // the simulating worker's engine: the same, and it answers again
+    const r = await read("(async () => { const M = window.__marcam; M.callPanic.simClose = 'forced in the simulation'; const first = await M.engine('simClose').then(() => 'answered', (e) => e.message); const second = await M.engine('simClose').then(() => 'answered', (e) => e.message); return JSON.stringify([first, second, M.traps.length, M.traps[2] || '']); })()").then(JSON.parse);
+    check("the engine after a panic: the simulating worker too: its call names the panic, the next is answered", /^engine panic: forced in the simulation at /.test(r[0]) && r[1] === "answered" && r[2] === 3 && /^sim: simClose/.test(r[3]), JSON.stringify(r));
+    await settled();
+    await clean("the engine after a panic");
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
