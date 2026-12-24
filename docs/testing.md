@@ -818,6 +818,10 @@ Every program the examples, the dome test bar and a finned hub (rotary flowline,
 the bar) post, for the Z1, the Carvera and LinuxCNC, writes X, Y, Z (and A, if it turns A) before its first
 cut after the start and after each tool change, from at least the cut's height:
 `crates/marcam-core/tests/post_full_position.rs`.
+`crates/marcam-core/tests/post_unknown_z3.rs` posts hand-made 3-axis toolpaths: a `Rapid3` across right
+after a tool change is written after a Z (the safe height, or the height the program was at), a `Line3`
+after a stop or a tool change is written after up, across, back down, and a program that writes its
+place itself is as it was.
 
 An NC export of some of a program's operations writes in its header only their warnings and the
 program's own notes; the whole program, all of them (Mar's impeller-13: the flowline file repeated the

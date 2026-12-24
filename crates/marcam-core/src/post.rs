@@ -926,6 +926,14 @@ pub fn post_lines(
                 s.known = [true; 4];
             }
             Move::Rapid3 { x, y, z } => {
+                // (not across from an unknown height, as the rotary rapid: down or up to it
+                // first; after a tool change the machine is anywhere)
+                if (x.is_some() || y.is_some()) && z.is_none() && !s.known[2] {
+                    let z = s.z.unwrap_or(tp.safe_r);
+                    out.push(format!("G0 {}", word(2, z)));
+                    s.z = Some(z);
+                    s.known[2] = true;
+                }
                 let mut w = String::from("G0");
                 for (k, v, st) in [(0, x, &mut s.x), (1, y, &mut s.y), (2, z, &mut s.z)] {
                     if let Some(v) = v {
@@ -950,6 +958,14 @@ pub fn post_lines(
                 out.push(w);
             }
             Move::Line3 { x, y, z, feed, .. } => {
+                // (after a tool change or a stop the machine is anywhere: never fed from there.
+                // Up, across to where this move starts, back down; a move with no start yet
+                // comes down on its end from the safe height)
+                if !(s.known[0] && s.known[1] && s.known[2]) {
+                    s.x.get_or_insert(*x);
+                    s.y.get_or_insert(*y);
+                    settle(&mut out, &mut s, &word_fn, rotary, tp.safe_r, [false; 4]);
+                }
                 let p0 = [s.x.unwrap_or(*x), s.y.unwrap_or(*y), s.z.unwrap_or(*z)];
                 let len = ((x - p0[0]).powi(2) + (y - p0[1]).powi(2) + (z - p0[2]).powi(2)).sqrt();
                 if len < 1e-6 {
