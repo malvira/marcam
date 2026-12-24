@@ -1,0 +1,90 @@
+# Names that are HTML markup (web/tests/usereye.mjs "names with markup"): a project is a file, and
+# its setups', operations' and outputs' names are whatever the file says. The page shows them as the
+# text they are: no element is made of them and nothing in them runs (each <img> would set
+# window.__markup if it did). The first setup is the warnings bar's (1 error, 2 warnings: its boxes
+# fold, their keys hold the output's name); the second is a plain copy, to compare the page's markup.
+schema_version = "0.2"
+name = 'markup <img src=x onerror="window.__markup=1"><b>names</b>'
+models = []
+
+[[tools]]
+number = 1
+description = '3.175 mm flat <img src=x onerror="window.__markup=1"><b>tool</b>'
+kind = "flat"
+diameter = 3.175
+flute_length = 5.0
+shank_diameter = 3.175
+stickout = 20.0
+holder_diameter = 20.0
+
+[[setups]]
+id = "vise1"
+name = 'Vise <img src=x onerror="window.__markup=1"><b>setup</b> & "one"'
+machine = "makera-carvera-4axis"
+clearance = 3.0
+spindle_rpm = 40000
+part = []
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "op1"
+name = 'Pocket <img src=x onerror="window.__markup=1"><b>op</b>'
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [15.0, 10.0, 45.0, 30.0]
+depth = 6.0
+step_down = 1.0
+stepover = 0.5
+feed = 30000.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = 'nm<img src=x onerror="window.__markup=1"><b>out</b>&amp;" data-markup="1'
+title = 'nm <img src=x onerror="window.__markup=1"><b>title</b>'
+reset_a = false
+operations = ["op1"]
+
+[[setups]]
+id = "vise2"
+name = "Plain"
+machine = "makera-carvera-4axis"
+clearance = 3.0
+spindle_rpm = 12000
+part = []
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "op2"
+name = "Pocket"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [15.0, 10.0, 45.0, 30.0]
+depth = 2.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "plain"
+title = "plain"
+reset_a = false
+operations = ["op2"]

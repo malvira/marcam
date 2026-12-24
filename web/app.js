@@ -2185,7 +2185,9 @@ const folds = new Map();
 /** A block of the results that folds: its line, and its entries under it. */
 function foldHtml(key, cls, id, head, items) {
   const open = folds.get(key) === true;
-  return `<details class="fold ${cls}" id="${id}" data-fold="${key}" ${open ? "open" : ""}><summary>${head}</summary><ul>${items.join("")}</ul></details>`;
+  // (the key holds an output's name: in the attribute as text, whatever characters it has)
+  const attr = String(key).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  return `<details class="fold ${cls}" id="${id}" data-fold="${attr}" ${open ? "open" : ""}><summary>${head}</summary><ul>${items.join("")}</ul></details>`;
 }
 /** An entry that goes to move `move` of program `prog` in the playback (null: no place). */
 function jumpLi(prog, move, html) {
@@ -2257,7 +2259,12 @@ function renderTabs() {
     b.dataset.index = i;
     // (and cuts into the part)
     const n = p.issues.length + (p.collisions?.count || p.collisions?.error ? 1 : 0) + (p.warnings || []).filter((w) => /^GOUGE: /.test(w)).length;
-    b.innerHTML = `${p.name}<span class="badge ${n ? "bad" : "ok"}">${n ? `${n} issue${n > 1 ? "s" : ""}` : "OK"}</span>`;
+    // (the output's name as text, never as markup: it is whatever the project's file says)
+    b.textContent = p.name;
+    const badge = document.createElement("span");
+    badge.className = `badge ${n ? "bad" : "ok"}`;
+    badge.textContent = n ? `${n} issue${n > 1 ? "s" : ""}` : "OK";
+    b.appendChild(badge);
     b.addEventListener("click", () => selectTab(i));
     tabs.appendChild(b);
   });
@@ -2349,7 +2356,7 @@ function selectTab(i) {
   const summaryHtml = `
     ${state.stale && document.body.classList.contains("stale") ? '<div class="stale-banner" id="staleBanner">Out of date: the project changed since these results were made. <button type="button" id="staleRegen">Generate again</button></div>' : ""}
     <div><strong>${esc(p.title)}</strong> &middot; <span id="lineCount">${p.lines.toLocaleString("en")}</span> lines
-      &middot; ${state.result.machine}${p.tool ? ` &middot; T${p.tool[0]} ${esc(p.tool[1])}` : ""}</div>
+      &middot; ${esc(String(state.result.machine ?? ""))}${p.tool ? ` &middot; T${p.tool[0]} ${esc(p.tool[1])}` : ""}</div>
     ${lim0.ok}
     ${p.time ? `<div class="small" id="timeEst">Estimated time: <strong>${fmtTime(p.time.total_s)}</strong> (cutting ${fmtTime(p.time.feed_s)}, rapids ${fmtTime(p.time.rapid_s)}, tool changes/dwells ${fmtTime(p.time.other_s)})${state.result.programs.length > 1 ? ` &middot; all files ${fmtTime(state.result.time_total_s)}` : ""}</div>` : ""}
     ${col0.ok}

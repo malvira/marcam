@@ -658,7 +658,16 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       row.className = "oprow";
       const hid = m.hiddenTags.has(o.tag);
       row.classList.toggle("op-hidden", hid);
-      row.innerHTML = `<input type="color" value="${hex}" data-tag="${o.tag}" aria-label="Colour for ${o.program} ${o.kind}"> <span>${o.program}: ${o.kind.replace(/_/g, " ")}${o.project_id ? ` (${o.project_id})` : ""}${hid ? " (hidden)" : ""}</span>`;
+      // (built as elements: the output's name, the operation's id and its colour are whatever the
+      // project's file says, and are text and attribute values here, never markup)
+      const input = document.createElement("input");
+      input.type = "color";
+      input.setAttribute("value", hex);
+      input.dataset.tag = o.tag;
+      input.setAttribute("aria-label", `Colour for ${o.program} ${o.kind}`);
+      const label = document.createElement("span");
+      label.textContent = `${o.program}: ${o.kind.replace(/_/g, " ")}${o.project_id ? ` (${o.project_id})` : ""}${hid ? " (hidden)" : ""}`;
+      row.append(input, " ", label);
       box.appendChild(row);
     });
     renderOpStrip();
