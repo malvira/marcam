@@ -1199,7 +1199,13 @@ The retired Rotary finish (the same toolpath as Rotary parallel's "line" and "sp
 
 **Names with markup (2026-12-24).** The usereye section "names with markup" opens `tests/fixtures/markup_names.marcam.toml` (the warnings bar's pocket, its project, tool, setup, operation and output named with an `<img onerror>` that would set `window.__markup`, a `<b>`, an `&amp;` and a quote that would end an attribute; a second setup with plain names): the output's tab shows the name as its text, then its badge; with the bar unfolded, the playback open and the setup's form open, no element or attribute anywhere on the page was made of a name and nothing ran; the bar's folded boxes are keyed by the whole name; the legend's line and its colour's label carry the name as text; the setup form lists the setup to carry from by its name; and for the plain setup the tab's and the legend line's markup, and the form's machine and material options, are character for character what they were.
 
+**What the server serves (2026-12-24).** `node web/tests/serve.test.mjs` (no browser, in the fast gate, about 2 s): `scripts/serve.py` on a folder laid out as a checkout, with a `.git/config`, a `.env`, sources, `target/` and `tests/local/` of its own holding the word SECRET: the app, its engine, an example and a fixture answer 200 with `no-cache`; `/.git/config` and 17 other spellings of a dot path (`%2egit`, `/web/../.git/config`, `..%2f`, a backslash, `//`) are 404 on GET and HEAD and never answer with the file; `Cargo.toml`, `crates/`, `scripts/`, `target/`, `tests/local/` and `tests/golden/` are 404; no folder is listed; `/` is a 302 to `/web/`; a folder that is not a checkout gives its files but no dot path and no listing; and this checkout itself answers for the page, a script, the worker, an example and a fixture and not for `.git`, with every `src` and `href` of `index.html` inside `web/`.
+
 ## Ports
+
+`scripts/serve.py` serves only `web/`, `examples/` and `tests/fixtures/` of a checkout: a browser test that
+fetches a file from its server keeps it under one of those (usereye fetches `/tests/fixtures/...`, also from
+a deployed server with `--url`).
 
 Test instances never use ports 8000 and 8001: those are Mar's. The suites pick a random free port
 (`freePort()` in `web/tests/harness.mjs` never returns those); a server you start by hand uses 8002

@@ -10,16 +10,24 @@ a plan shared by the engine's workers in step (web/aheadpool.js). Without it the
 one worker, as before.
 
 `--cert`, `--key`: serve over HTTPS (docs/release.md, "Installing the app").
+
+What is served. Never a path with a part that starts with a dot (`.git`, `.github`, `.env`), and
+never a folder's listing: those are 404. From a marcam checkout (a directory with
+`web/index.html`) only what the app and its browser tests ask for: `web/`, `examples/` and
+`tests/fixtures/`; `/` goes to `/web/`. Any other directory (the folder with the LAN's root
+certificate, docs/release.md) is served whole, but for its dot paths and listings.
 """
 
 import functools
 import http.server
 import os
+import posixpath
 import re
 import ssl
 import subprocess
 import sys
 import time
+import urllib.parse
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -29,12 +37,53 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
 
+# what a marcam checkout serves: the app, the examples it opens, and the fixtures its browser
+# tests fetch (usereye.mjs, also against a deployed server). Nothing else of the checkout: not its
+# sources, its build (`target/`), or Mar's own parts (`tests/local/`).
+CHECKOUT_SERVES = ("web", "examples", "tests/fixtures")
+
+
+def served(path, checkout):
+    """Whether the request path `path` (as sent: with its query, percent-encoded) is served; see
+    the top of this file. `checkout`: the directory served is a marcam checkout."""
+    path = urllib.parse.unquote(path.split("?", 1)[0].split("#", 1)[0]).replace("\\", "/")
+    parts = [p for p in path.split("/") if p]
+    # (a dot path anywhere, `..` and `.` included: they have no place in what a page asks for)
+    if any(p.startswith(".") for p in parts):
+        return False
+    if not checkout:
+        return True
+    rel = posixpath.join(*parts) if parts else ""
+    return any(rel == a or rel.startswith(a + "/") for a in CHECKOUT_SERVES)
+
+
 class NoCache(http.server.SimpleHTTPRequestHandler):
     # (connections kept and used again, as a browser expects)
     protocol_version = "HTTP/1.1"
     timeout = 60
 
     isolated = False
+    # (the directory served is a marcam checkout: set in main)
+    checkout = False
+
+    def send_head(self):
+        # (GET and HEAD both come through here)
+        path = self.path.split("?", 1)[0].split("#", 1)[0]
+        if self.checkout and path == "/":
+            self.send_response(302)
+            self.send_header("Location", "/web/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        if not served(self.path, self.checkout):
+            self.send_error(404)
+            return None
+        return super().send_head()
+
+    def list_directory(self, path):
+        # (a folder with no index.html: its listing would name every file in it)
+        self.send_error(404)
+        return None
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")
@@ -118,6 +167,7 @@ def main():
         sys.exit("serve.py: --cert and --key go together")
     port = int(argv[0]) if argv else 8000
     root = argv[1] if len(argv) > 1 else "."
+    NoCache.checkout = os.path.isfile(os.path.join(root, "web", "index.html"))
     handler = functools.partial(NoCache, directory=root)
     with Server((bind, port), handler) as httpd:
         if opts:
