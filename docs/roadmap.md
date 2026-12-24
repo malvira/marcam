@@ -182,6 +182,9 @@ Steps 3, 5 and 6 wait for Mar.
 - **Surface finish view** (Mar, 2026-12-17): the expected finish from the actual toolpaths, a view
   toggle beside Material left with its legend, and `marcam surface-finish`. Next (Mar): the impeller
   finished with each rotary finish, compared on it, and the generators refined.
+- **Coverage report** (review item C1, 2026-12-24): `marcam coverage`, the finished surface against the
+  part in numbers (material left, scallop, gouged and uncut areas, pass spacing, by face class and by
+  operation). The rotary flowline's spacing and coverage options (C2 to C4) are judged by it.
 
 ## Next
 

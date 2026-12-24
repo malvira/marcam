@@ -747,6 +747,21 @@ mesh at hand there) are still along Z.
   surface outside the part's box, the fixture, left out). The app's Material left view
   (`stock_surface`) starts from the same stock.
 - **Rest material warning** (`rest_check.rs`, 2026-12-19): a check of its own, never run by planning. Rotary finishing operations with picks (no stock left on purpose) are measured with Surface finish's uncut test on the exact stock after the whole job, at up to 200 sites (80 on the wasm's one thread, two lines through each, in a scattered order and in batches that stop once the 10% verdict is settled); over 10% uncut (at least 30 sites seen) is a warning `REST: <kind> [op#k] ...`, not a note of the toolpath, so not in the NC header. The CLI and MCP run it at once. In the page, `plan_and_post` only reads the answer kept in `CheckCache::rest` (per setup, keyed by the job but its programs, the part, the checked operations' picks and leaves and the toolpaths' move positions) and says `rest_pending` and `rest_key`; the page then asks `restCheck` of a worker of its own (`rest`, seeded with the plan's toolpaths only for this, so the playback and Material left, on the simulating worker, never wait for it, and kept while idle, 15 s, with its cache and the part's face regions for a later check of the same part; with `only_seeded` a restarted worker answers skipped and never plans the setup). The page keeps the answers by key and shows them in the first render of a plan with the same key; a plan with another key shows the previous warnings, marked "(updating...)", until the new answer lands (taken off if it is skipped, fails or has no key), so nothing flickers; an answer for results no longer current is dropped. Answers are kept by the program's place and named as the job names it now (a renamed output keeps its warning). The browser's 80 sites against the CLI's 200 can differ by a few points. Impeller: 0.5-1 s cold on every core (the exact stock 0.11 s, the part's face regions 0.25 s kept for the next check on the same part, the sites the rest), 1.7-3.9 s on one thread, 0.01 s kept.
+- **Coverage report** (`coverage.rs`, review item C1; `marcam coverage`): one report of how well the
+  finished surface matches the part, built only from what is already here: the exact scene's cast (one ray
+  down each site's normal for the material left, the piece it stops on for the operation that cut the
+  site, a cutoff at each operation's last segment for what was left after it), Surface finish's scallop
+  and uncut test at the same sites, and `left3d`'s nearest-point index for a gouge's depth and for whether
+  a ball fits. A ray that meets no stock is told by the stock as it came (`Shape::span`): never covered, or
+  cut right through, which is a gouge as deep as the ray runs inside the part (`cut_depth`, which also keeps
+  a ray that runs along a shallow cut from reading its length: the depth the face the cut came in through
+  reads, a face that looks towards the tool, `axis_at`, as much as the site's own). It refuses an open mesh
+  (`open_gap`: the edges one facet uses that no other facet covers, in groups of ends within `CRACK`, each
+  gap its own area: no inside to measure from), one whose facets do not all face one way (`turned`: over `TURNED_SHARE` of it turned
+  against the rest) and more sites or rays than `MAX_SITES` and `MAX_RAYS`
+  (`coverage::check`, asked before planning). Each operation's pass spacing is read off the scene's pieces (the ball's centres). It is a
+  check of its own: planning, the post and the other checks never call it, and it is not in the wasm's API.
+  What it measures and how to read it: [testing.md](testing.md#coverage-report).
 - **Surface finish** (`surface_finish.rs`, Mar 2026-12-17): the scallop the toolpaths leave,
   measured on the exact scene (`exact::Scene::of_job`, the reference cast) at sites on the part (or
   its picked faces): the scallop (the prominence of the hill the site stands on: its top over the higher

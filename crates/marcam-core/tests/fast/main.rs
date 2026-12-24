@@ -14,6 +14,7 @@ mod picked_strip;
 mod a_zero_pose;
 mod circular_stepover;
 mod collision;
+mod coverage_meshes;
 mod custom;
 mod export;
 mod flowline_picked_strict;
