@@ -44,6 +44,13 @@ Anything else is a **warning with its line number**. Nothing is dropped silently
   only. Posted with marcam's post it ends there; posted verbatim its own lines are all
   written, the ones from that line on unchecked. With no feed move before that line it is an
   error.
+- Arcs are read as short lines, so a short program of large circles could become millions of
+  them. A program's arcs of 1 m radius at most may become 2,000,000 lines, and 8 more for
+  each byte of the program (a full circle of 10 mm radius is 158, one of 100 mm 497; a
+  100 KiB program may hold 2,800,000); its arcs of a larger radius, counted apart, 200,000,
+  and 4 for each byte. The arc that would pass either stops the reading as a G code that is
+  not read does: `line N: the program's arcs are more than ... steps of lines (...): the
+  program is not read from this line on (not simulated or checked)`.
 
 **Errors** (the program is not planned): a move off the 4th axis (Y not 0), `A` on a vise, an
 arc whose ends are not on one circle, an `R` too small for its ends, `A` changing along an
@@ -154,7 +161,7 @@ without adding it to the project.
 ## Proof
 
 - `cargo test -p marcam-core --lib gcode_in`: the reader (modes, units, arcs by IJK and R,
-  helices, the 4th axis, warnings with lines, JSON moves);
+  helices, the 4th axis, warnings with lines, the bounds on the arcs' steps, JSON moves);
 - `cargo test -p marcam-core --test custom`: a vise program planned, posted clean and cutting
   where it says (simulated), read back from the post as the same path, verbatim (each move on
   the line it was planned from, on a vise and on the 4th axis), the 4th
