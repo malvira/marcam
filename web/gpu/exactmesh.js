@@ -5,6 +5,8 @@
 // worker), on the finest grid and on one twice as coarse: only the chunks the new moves cut into are
 // made again, of the finest as long as it keeps up with the playhead, of the other one else.
 
+import { FINISH_BINS, FINISH_COLORS, FINISH_UNCUT_COLOR } from "./exact.js";
+
 /** How far off the exact surface the mesh of an `h` mm grid is (mm; 99 points of 100 are nearer). */
 export const meshOff = (h) => 0.3 * h * h;
 /** The most of that on the screen for the mesh to be shown (pixels). */
@@ -18,6 +20,8 @@ const SOON_MS = 90;
  *  long one (perf.mjs). */
 const SLICE_MS = 8;
 
+/** A legend colour ("#rrggbb") as GLSL. */
+const glsl = (h) => `vec3(${[1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(5)).join(", ")})`;
 const floats = (b) => new Float32Array(b.buffer, b.byteOffset, b.byteLength >> 2);
 
 export class ExactMesh {
@@ -61,12 +65,48 @@ export class ExactMesh {
     this.run = 0;
     this.log = []; // (each level: its grid, how long it took, its size; for the tests)
     const m = (this.material = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.15 }));
+    // (EVALUATION, the surface bake, gpu/bake.js: `bake`, set by whoever made this before its first draw, { on, lo,
+    // hi } uniforms. on 1: the mesh in material left's colours, each vertex's distance to the part in aLeft (aLK:
+    // overcut, past the part's ends), measured by the bake; on 2: in the Surface finish's, each vertex's scallop in
+    // aF (aG: uncut, measured; not measured: material left's colour, as the exact picture's). The stock's own
+    // shape whatever it is coloured by: a knurl's grooves, stock left standing, a step. Drawn so only once every
+    // chunk has its values: see SurfaceBake.ready)
+    this.bake = null;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.exOps = ops;
       sh.vertexShader = "attribute float aOp;\nflat varying float vOp;\n" + sh.vertexShader.replace("void main() {", "void main() {\n\tvOp = aOp;");
       sh.fragmentShader = "uniform highp sampler2D exOps;\nflat varying float vOp;\n" + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.rgb = texelFetch(exOps, ivec2(int(vOp + 0.5), 0), 0).rgb;");
+      const bake = this.bake;
+      if (!bake) return;
+      Object.assign(sh.uniforms, { exBaked: bake.on, exBakedLo: bake.lo, exBakedHi: bake.hi });
+      sh.vertexShader =
+        "attribute float aLeft;\nattribute vec2 aLK;\nattribute float aF;\nattribute vec2 aG;\nvarying float vLeft;\nvarying vec2 vLK;\nvarying float vF;\nvarying vec2 vG;\n" +
+        sh.vertexShader.replace("void main() {", "void main() {\n\tvLeft = aLeft;\n\tvLK = aLK;\n\tvF = aF;\n\tvG = aG;");
+      sh.fragmentShader =
+        "uniform int exBaked;\nuniform float exBakedLo;\nuniform float exBakedHi;\nvarying float vLeft;\nvarying vec2 vLK;\nvarying float vF;\nvarying vec2 vG;\n" +
+        // (after the operation's colour is set, which it replaces: put before it, the first version's stock that
+        // stands away came out in the operations' colours)
+        sh.fragmentShader.replace(
+          "texelFetch(exOps, ivec2(int(vOp + 0.5), 0), 0).rgb;",
+          `texelFetch(exOps, ivec2(int(vOp + 0.5), 0), 0).rgb;
+	if (exBaked > 0) {
+		float ft = clamp((vLeft - exBakedLo) / max(1e-6, exBakedHi - exBakedLo), 0.0, 1.0) * 3.0;
+		vec3 f0 = vec3(40.0, 60.0, 200.0) / 255.0, f1 = vec3(30.0, 190.0, 210.0) / 255.0, f2 = vec3(240.0, 210.0, 40.0) / 255.0, f3 = vec3(210.0, 40.0, 40.0) / 255.0;
+		vec3 bc = ft < 1.0 ? mix(f0, f1, ft) : ft < 2.0 ? mix(f1, f2, ft - 1.0) : mix(f2, f3, ft - 2.0);
+		if (vLK.y > 0.5) bc = texelFetch(exOps, ivec2(0, 0), 0).rgb;
+		else if (vLK.x > 0.5) bc = vec3(1.0, 0.0, 1.0);
+		else if (exBaked == 2 && vG.y > 0.5) {
+			if (vG.x > 0.5) bc = ${glsl(FINISH_UNCUT_COLOR)};
+			else {
+				bc = ${glsl(FINISH_COLORS[5])};
+				${[4, 3, 2, 1, 0].map((i) => `if (vF <= ${FINISH_BINS[i].toFixed(4)}) bc = ${glsl(FINISH_COLORS[i])};`).join("\n\t\t\t\t")}
+			}
+		}
+		diffuseColor.rgb = bc;
+	}`,
+        );
     };
-    m.customProgramCacheKey = () => "marcam-exact-mesh";
+    m.customProgramCacheKey = () => (this.bake ? "marcam-exact-mesh-baked" : "marcam-exact-mesh");
   }
 
   /** Make it, cut up to `cut` segments (those of a setup before counted in): each finer one shown as
@@ -401,6 +441,8 @@ export class ExactMesh {
     const nrm = new Int8Array(r.nrm.buffer, r.nrm.byteOffset, r.nrm.byteLength);
     const op = new Uint16Array(r.op.buffer, r.op.byteOffset, r.op.byteLength >> 1);
     const g = this.buffers(pos, nrm, op, new Uint32Array(r.idx.buffer, r.idx.byteOffset, r.idx.byteLength >> 2));
+    // (kept for the surface bake, which measures at them: the attributes' own arrays go once on the GPU)
+    if (this.bake) g.userData.baked = { pos, nrm, op };
     const { lo, hi } = r;
     const box = (g.boundingBox = new THREE.Box3(new THREE.Vector3(...lo), new THREE.Vector3(...hi)));
     g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());

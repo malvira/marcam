@@ -636,3 +636,204 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
 
 The tri-dexel stays for everything else: the reports (material left, gouges, rapids through the
 stock), collisions, rest material and snapshots.
+
+## Evaluation: Material left and the scallop baked on the part's surface (branch `eval/matleft-surface-bake-v2`, not merged)
+
+Asked for by Mar's review (2026-12-24, group D): what Material left and Surface finish show is a
+property of the surface, so measure it once per toolpath change and draw it as colour while the view
+moves, instead of casting a ray a pixel again for every view. **The picture at rest is unchanged: a
+ray a pixel, every ray to its end, no pixel filled from a neighbour, no mesh in its place.** The bake
+is drawn only while the view moves, and after it stops until the exact picture of that view is whole.
+`__marcam.surfaceBake = false` turns it off (main's behaviour); `__marcam.surfaceBakeHold = true`
+keeps the moving view's picture on screen at rest (tests only).
+
+**Second version (2026-12-24, after Mar tried the first): the colours are carried by the stock's own
+mesh, not drawn on the part's surface.** The first version is described under "The first version, and
+what Mar saw" below; its two faults were of one kind, a moving picture that was not the stock's.
+
+**How it is made** (`web/gpu/bake.js`, `web/gpu/exactmesh.js`):
+
+- **The shape drawn is the stock's**: the exact stock's mesh (`exactmesh.js`, main's own mesh for
+  the moving view in the operations' colours, 0.4, 0.2, then 0.1 mm grids), so a knurl's grooves, an
+  engraving, stock left standing and steps are there as in the exact picture. It is shown under main's
+  own rule (`fits`: under a pixel and a half off the exact surface in this view); zoomed in past that,
+  or before the mesh or its values are there, the moving view is main's (rays, reprojected).
+- **Material left**: each vertex of that mesh has its distance to the part measured, as the cast
+  measures it at a pixel's hit point (`EX_BAKE_POINT`: a point a texel of a sheet of 1024 x 512, the
+  part's triangles' tree walked on the GPU; half a million vertices take 30 to 90 ms). Kept as vertex
+  attributes (`aLeft`, and `aLK`: overcut, by the cast's own rule, never where a knurl or an engraving
+  cut by intent; past the part's ends, the uncut stock's colour). A finer mesh level is measured when
+  it arrives; the mesh is not drawn in these colours until every chunk of it has its values.
+- **The scallop** (Surface finish on): sites on the part's surface 0.2 mm apart (`subdivide`,
+  `cluster`), at each `surface_finish.rs`'s four lines of 101 rays 0.02 mm apart (404 rays a site,
+  `RayBaker`: the cast's own program built as `EX_BAKE`) and its `prominence` ported to JavaScript
+  line for line, so the sites' numbers are the CLI's. **One level, the finest, and nothing of it drawn
+  before it is whole**: until then the moving view is main's. Each vertex of the stock's mesh then
+  takes the sites round it (`paint`): those within 0.3 mm along the site's face and 0.75 mm above or
+  under it whose face is turned as the stock is there (within about 72 degrees: never the other side
+  of a thin blade), weighted by how near they are; uncut where most of that weight is uncut, else the
+  measured sites' weighted mean; stock 0.45 mm or more from the part is uncut; a vertex with no
+  measured site round it keeps material left's colour, as the exact picture leaves what is not on the
+  part. No vertex takes one site's value whole.
+- **Drawn** by the mesh's own `MeshStandardMaterial` (uniform `exBaked`: 0 the operations, 1 material
+  left, 2 the scallop; the legend's ramp and bins in the fragment shader, the ramp's ends live).
+  A chunk's new buffers are put on the GPU by a draw into a 1 x 1 target before it is next shown.
+- **Its batches take turns** with the view's own through the same fence (`ex.gpuDone` /
+  `ex.fenced(..., "bake")`), about 30 ms of GPU each, never two in a row while the view's picture is
+  still being made.
+- **Cached by toolpath**: one bake an exact stock, dropped with it (`dropExact`) and made again after a
+  replan. View changes never start it again.
+- **At rest after the mesh was shown** the exact picture is cast whole (`ex.noReuse`), not reprojected
+  from the last one.
+
+**Measured, second version** (chug, RTX 5080 through ANGLE/Vulkan, headless Chrome, view 966 x 640,
+`web/tests/surface_bake.mjs`, 2026-12-24 19:2x-19:3x UTC; one run each, the GPU shared with the
+llm-server). Material left was turned on as soon as the plan was done, while the stock's mesh was
+still being made; the first version's figures in brackets.
+
+| | knob (example) | Mar's impeller (355,710 triangles) |
+| --- | --- | --- |
+| Material left on: first picture | 20 ms (the exact picture, already there) | 19 ms (the same) |
+| Mesh in material left's colours: first (0.4 mm grid) | 1.6 s [0.4 s] | 9.6 s [2.9 s] |
+| ... its 0.2 / 0.1 mm grids | 3.1 s / 10.5 s [0.9 / 2.1 s] | 18.4 s / 46.1 s [6.0 / 12.4 s] |
+| ... of which measuring the vertices | 0.3 s for 2.4 M vertices (the three grids) | 0.2 s for 1.0 M vertices |
+| Orbit, 120 frames: p50 / p95 / worst | 16.7 / 18.2 / 20.8 ms, 120 of 120 frames the mesh [16.7 / 17.1 / 30.6] | 16.6 / 17.7 / 18.9 ms, 120 of 120 [16.7 / 16.9 / 24.0; main 16.8 / 37.2 / 141] |
+| Second orbit | 16.7 / 17.8 / 19.4 ms | 16.7 / 17.2 / 18.0 ms |
+| Back to the exact picture after the orbit | 1.1 s, 0.5 s | 5.3 s, 2.9 s |
+| Moving picture against the exact picture, same view, pixel by pixel (mm): p50 / p95 / p99 / worst | 0 / 0.0002 / 0.0017 / 0.047 over 10,010 pixels [0 / 0.0068 / 0.060 / 0.30] | 0.0003 / 0.0025 / 0.0065 / 0.127 over 16,858 [0.0004 / 0.0155 / 0.063 / 0.219] |
+| ... pixels over 0.02 mm apart | 3 (0.03%) [2.1%] | 80 (0.5%) [4.1%] |
+| ... the two surfaces over 0.1 mm apart (the shape) | 10 of 80,184 pixels [17,307 of 80,041: the knurl] | not measured |
+| Scallop: sites measured and the mesh coloured | 27.9 s, 16.1 M rays, colouring 2.0 M vertices 0.5 s [39 s, first blocks at 3.9 s] | 133 s, 13.3 M rays, colouring 0.9 M vertices 1.1 s [215 to 240 s, first blocks at 37 s] |
+| Orbit with Surface finish: p50 / p95 / worst | 16.7 / 18.0 / 19.5 ms [16.7 / 17.8 / 61.7] | 16.7 / 19.2 / 23.1 ms [16.6 / 17.9 / 34.5] |
+| Scallop against the finish picture, same view: same bin | 925 of 947 pixels | 352 of 659 pixels (569 within one bin) [354 of 613, 553] |
+| The same from the screen (the legend's colour by hue, the part's pixels) | 99.4% the same colour | 74% the same, 89% within one bin, 10.6% two or more apart [43 to 51% the same, 38 to 47% two or more apart] |
+
+Against `marcam surface-finish` on the impeller (its 1,005 sites 1 mm apart, `--sites`, measured again
+by the page's baker at the same points and normals): 738 sites measured by both, the same legend bin
+at 728 (98.6%), within one bin at 735; uncut by both 267, by one alone 0.
+
+**What it shows.**
+
+- While the view moves the frames are the display's on both parts, the colours current and the shape
+  the stock's. The mesh takes longer to be there than the first version's first level did (it is made
+  by the engine's workers after the plan: 10 s on the knob and 46 s on the impeller for the 0.1 mm
+  grid); until then the moving view is main's.
+- Material left on the mesh is nearer the exact picture than it was on the part's surface (p99 0.002
+  to 0.007 mm against 0.06): it is measured where the stock's surface is, as the picture's rays measure
+  it, not along the part's normal.
+- The scallop on the mesh is not the exact finish picture and must not stand in for it: three pixels
+  in four have the same colour on the impeller, nine in ten within one bin. The two measure along
+  different lines (the picture's neighbours on screen, the sites' four lines on the part) and the mesh
+  blends sites 0.2 mm apart, so its bands are wider than the picture's. The CLI is the reference, and
+  the sites agree with it.
+- The scallop takes over two minutes on the impeller (404 rays a site); the moving view is main's
+  meanwhile.
+- Coming back to the exact picture after an orbit takes longer than main's reprojection does, since it
+  is cast whole.
+- On the RTX 3080 Ti with 632 MiB free the WebGL context was lost in 3 of 6 runs, twice with the bake
+  off: GPU memory there blocks the sharp view itself, bake or no bake. All figures are from the RTX
+  5080 (0.7 to 1.2 GiB free).
+
+### The first version, and what Mar saw (2026-12-24)
+
+The first version (commits ed6e10eb, fbf3445c) cut the PART's triangles up into samples 0.4, 0.2 and
+0.1 mm apart, cast a ray a sample along the part's normal, and drew the part's surface coloured by
+them, lit by the part's own normals; the scallop the same at 0.8, 0.4 and 0.2 mm, each level shown as
+it was done; of the stock's mesh only what stood 0.45 mm or more from the part was drawn over it.
+Mar, on :8024:
+
+1. **"material left is faster but the knob lost it's knurls"** (the Knob example, Material left on,
+   the view turned). Reproduced (`surface_bake.mjs --knurl`, `fable-review/d-out/knurl-fix/before2`):
+   at rest the exact picture shows the knurl; while the view turned, and until the exact picture of
+   the new view was whole (about a second here), the knob was a smooth blue cone. **Cause: the shape
+   drawn was the part's.** The knurl is cut INTO the part by intent (its operation is in the cast's
+   `intended` set, so the stock inside the part there is not an overcut and its material left is 0):
+   the bake's colour was right, blue, and it was painted on the part's smooth cone. The moving
+   picture's surface was over 0.1 mm from the exact picture's on 17,307 of 80,041 pixels of that view
+   (p90 0.79 mm); with the stock's mesh, on 10 of 80,184 (p99 0.006 mm). The same hid the stock left
+   standing under 0.45 mm on the impeller (its roughing's fins were drawn as the blue part), and the
+   stock's mesh's own colours were the operations' (the shader's colour was set before the
+   operation's, which then replaced it: the knob's shoulder, 0.5 mm of stock, came out blue, not red),
+   and chunks of a finer mesh level never measured were not drawn at all (the uncut bar gone from
+   Mar's picture).
+2. **The moire** (fine dotted rings at the cone's end and on the shoulder, rainbow rings on the neck).
+   Not two surfaces in one place: with every other object in the scene hidden and the bake's one mesh
+   drawn alone the dots are still there (`knob-on-knurl-diag-bake-alone.png`), the scene held one bake
+   mesh and nothing else within 0.45 mm of it, and the depth buffer (24 bits, near 0.1, far 2000)
+   tells surfaces 0.006 mm apart at that distance. **It was the samples**: single samples differing
+   from their neighbours, drawn about a pixel each, beat against the pixel grid. At the knob's end
+   7,240 of the 61,200 samples in that millimetre of X found no stock within the ray's reach (the
+   chamfer and the grooves had cut it away along the ray) and were left as holes between samples
+   that did; on the neck the samples' material left had a deviation of 0.07 mm with one edge in 20 to 40
+   joining samples over 0.1 mm apart (the roughing's ridges, finer than the samples), which is the
+   rainbow. The rainbow on the neck was not reproduced in the test's own views; the dots were.
+   Gone with the part's surface no longer drawn: the stock's mesh is one closed surface whose
+   vertices' values vary as the stock does.
+3. **"surface finish view is messed up w/ impeller"**: a patchwork of flat blocks a millimetre or so
+   across, bins apart side by side, and blocky grey. Reproduced (`--patchwork`, pictures 5 s, 40 s,
+   120 s after Surface finish is turned on and when the bake is done): Mar's picture is most likely the
+   0.8 mm level (shown from about 40 s after Surface finish was turned on until the 0.4 mm level was
+   done, a minute later; the 0.2 mm level at 240 s), drawn while the view turned or before the finish
+   picture of the new view was whole. **Cause: one site's scallop was given whole to
+   every sample of its cell** (`cluster`: the samples of a cell take "the first of them met"), no
+   blending, on a surface whose scallop changes every 0.2 mm: of the 1,770 cells of 0.8 mm that the
+   0.2 mm level's values fall in, 1,005 hold values of two or more bins and 687 values two or more bins
+   apart. The sites themselves were right (against the CLI's 1,005 sites: 738 measured by both, the
+   same bin at 728; uncut by both 267 of 267); what was shown at the CLI's sites was not: the same bin
+   at 493 of 708 with the 0.8 mm level, 553 of 715 with 0.4 mm, 599 of 722 with 0.2 mm, and grey where
+   the CLI is not uncut at 30, 23 and 16 sites. Against the exact finish picture of the same view,
+   from the screen: the same colour on 43 to 51% of the part, two or more bins apart on 38 to 47%
+   (after: 74% and 10.6%, and nothing baked is drawn before the sites are whole).
+   Also found: turned on after Material left's bake was whole, the scallop was never baked (the bake
+   was only stepped while it had something to make, and only its step noted that the scallop was
+   wanted).
+
+**The check** (`web/tests/surface_bake.mjs`, with the GPU, through the test lock): `--knurl --assert`
+on the knob and `--patchwork --assert` on the impeller (a local fixture, so not in usereye, whose
+"the surface bake" section stays for the knob's orbit). Both look at the page's own screenshots, as a
+person would: one view three ways, a shot while it turns, the exact picture where it rests, and the
+moving view's picture held in that same view.
+
+- The knob, Material left, the same from near, and Surface finish: the knurl's grooves are fine detail
+  of the picture (each pixel's brightness less the mean of the 5 x 5 round it, over the stock's pixels
+  inside its outline). At rest that detail must be there (rms 1.5 of 255 or more: 5 to 7 measured);
+  while turning, at least half of it; held, alike the exact picture's (correlation 0.5 or more: the
+  same grooves in the same places; 0.07 to 0.23 on the first version, 0.73 to 0.84 now), and the
+  colours no more than 48 of 255 apart on 90% of the stock (15 to 21% apart on the first version in
+  Material left, under 0.1% now).
+- The impeller, Surface finish, 5 s, 40 s and 120 s in and when the bake is done: the part's pixels'
+  colours named by hue as the legend's bins (grey: uncut), the moving view's picture against the exact
+  one: the same colour on 60% or more, two or more bins apart on 20% or less, grey where the exact
+  picture is not on 5% or less. 60 and 20 because the exact finish picture and the sites measure along
+  different lines and agree on about three pixels in four at best (above), while the patchwork was at
+  43 to 51% and 38 to 47%: the limits sit between. Before the sites are whole the moving view is rays,
+  and agrees with itself.
+- A bound on fine detail the exact picture does not have (a moire: under 2% of the stock's pixels) is
+  kept, but it did not tell the first version's dots from none at these zooms (0.3 to 0.6% both), so
+  the moire's absence rests on the part's surface no longer being drawn, not on that number.
+
+### On v12.4.0 (branch `eval/matleft-surface-bake-v2`, 2026-12-24)
+
+The same change put on main at 89f80ad0 (v12.4.0) as one commit (the published
+`eval/matleft-surface-bake` is left as it was). Main's three releases since meet the bake in the exact
+view only: the Resolution slider and the CPU hand-off of the last rays change how the picture at rest
+is made, not the stock's mesh or its colours. Run again there (RTX 5080, view 966x640):
+
+| | knob | impeller-13 |
+|---|---|---|
+| orbit, Material left: p50 / p95 / worst | 16.7 / 17.7 / 21.4 ms | 16.7 / 17.5 / 18.8 ms |
+| orbit, Surface finish | 16.7 / 18.3 / 20.0 ms | 16.7 / 17.6 / 18.3 ms |
+| the mesh's colours whole after | 11.4 s | 44 s |
+| the finish's sites and paint after | 28 s | 125 s |
+
+`--knurl` and `--patchwork` pass with the hand-off on (the default) and with `--cputail 0`, with the
+same numbers on the knob (alike 0.842, 0.826, 0.732). With `--res 0.5` the picture at rest is the
+coarser of the two (a quarter of the rays, enlarged), so the mesh's grooves agree with it less: alike
+0.546, 0.544 and 0.474 on the knob, the moving picture's own detail unchanged (5.81, 4.35, 4.86 of
+255). The check's limit under the slider is 0.4 for that reason (the first version gave 0.07 to
+0.23); the impeller's finish colours agree on 72% of the part at 50% (74% at 100%).
+
+Where the CLI's 1,005 sites are looked up on the mesh as drawn (778 found): the same bin on 586 of
+729, within one bin on 698, two or more apart on 31; uncut in both 17, grey shown where the CLI has a
+value 9, a colour shown where the CLI says uncut 8. The sites themselves agree with the CLI (728 of
+738 the same bin, uncut the same 267 of 267); the rest is the blend between sites 0.2 mm apart.

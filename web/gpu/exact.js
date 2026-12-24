@@ -148,6 +148,11 @@ uniform highp sampler2D exReusePos;
 // (the box of what the moves played since the samples were cast cut: a sample in it cast again)
 uniform vec3 exDirtyLo;
 uniform vec3 exDirtyHi;
+#ifdef EX_BAKE
+uniform highp sampler2D exBakeOrg;
+uniform highp sampler2D exBakeDir;
+uniform float exBakeReach;
+#endif
 bool exReused;
 // (the hit point in the stock's own frame, w 1: kept with each sample, so a sample moved into
 // the next frame is moved by the very point it saw, never re-derived from a pixel's centre)
@@ -919,6 +924,21 @@ vec3 exSampleColor(float tag, float w) {
   return c;
 }
 
+#ifdef EX_BAKE_POINT
+// (the surface bake, gpu/bake.js: a point's distance to the part and no ray, for the stock's mesh's
+// vertices: as the cast measures it at a pixel's hit point. exT: the distance with its sign, inside the
+// part negative, for the overcut; 15: not measured here, past the part's ends)
+void exactCast() {
+  vec4 bakeO = texelFetch(exBakeOrg, ivec2(gl_FragCoord.xy), 0);
+  if (bakeO.w < 0.5) discard;
+  float leftD = 15.0;
+  if (exLeftHere(bakeO.xyz)) leftD = min(exLeftAt(bakeO.xyz), 14.0);
+  exPosV = vec4(bakeO.xyz, 1.0 + clamp(leftD, 0.0, 15.0) / 512.0);
+  exNrmV = vec4(0.0);
+  exT = leftD;
+  exOp = 0.0;
+}
+#else
 // The visible point on the stock: sets exNormalView, exColor, exViewPos, exDepth (or discards).
 void exactCast() {
   exReused = false;
@@ -1025,6 +1045,14 @@ void exactCast() {
       }
     }
   }
+#ifdef EX_BAKE
+  // (the surface bake, gpu/bake.js: the ray is not a pixel's but a sample's on the part, read from
+  // two textures, its origin (w 0: none here) and its direction; the same march)
+  vec4 bakeO = texelFetch(exBakeOrg, ivec2(gl_FragCoord.xy), 0);
+  if (bakeO.w < 0.5) discard;
+  vec3 o = bakeO.xyz;
+  vec3 d = texelFetch(exBakeDir, ivec2(gl_FragCoord.xy), 0).xyz;
+#else
   vec2 ndc = ((gl_FragCoord.xy - exViewport.xy) / exViewport.zw) * 2.0 - 1.0;
   vec3 o = exCam;
   // (by the camera's axes in the stock's frame, worked out in double precision on the page: an
@@ -1034,6 +1062,7 @@ void exactCast() {
     o = exCam + ndc.x * exRayX + ndc.y * exRayY;
     d = normalize(exRayF);
   }
+#endif
   // (counted from the ray's point nearest the stock's middle: small numbers)
   float tb = dot(exMid - o, d);
   o = o + d * tb;
@@ -1071,7 +1100,13 @@ void exactCast() {
   }
   // (from the near plane on: what is nearer the camera is cut away, as drawing clips it; the
   // camera inside the stock sees a flat cap there, not the solid it sits in)
+#ifdef EX_BAKE
+  // (from the sample's own start, exBakeReach mm at most: stock at the start is w 2, as the cap is)
+  float tNear = -tb;
+  t1 = min(t1, exBakeReach - tb);
+#else
   float tNear = exNear / dot(d, exRayF) - tb;
+#endif
   bool capped = false;
   if (tNear > t0) { t0 = tNear; n0 = -d; capped = true; }
   if (t0 >= t1) discard;
@@ -1359,6 +1394,7 @@ void exactCast() {
   vec4 clip = exMVP * vec4(hitObj, 1.0);
   exDepth = 0.5 * clip.z / clip.w + 0.5;
 }
+#endif
 #endif
 `;
 
@@ -1687,6 +1723,8 @@ export class ExactStock {
     const pt = data.part_tris ? floats(data.part_tris) : new Float32Array(12);
     this.partTextures = [dataTexture(THREE, pn), dataTexture(THREE, pt), dataTexture(THREE, partSkips(pn))];
     const partCount = pt.length / 12;
+    // (the part's triangles as the cast has them, for the surface bake: gpu/bake.js)
+    this.part = { tris: data.part_x ? pt : new Float32Array(0), sign: data.part_sign ?? 1 };
     const u = (this.uniforms = {
       exLeftMode: { value: 0 },
       exNoFill: { value: 0 },
@@ -2182,7 +2220,9 @@ void main() {
       const resized = !sizeSame && !!this.prev && fixed.split(",")[2] === (this.fixed || "").split(",")[2];
       // (a frame being cast for a later playhead, or the first there is, goes on by the pose it
       // was begun with: its points are the stock's, moved on to this view once it is whole)
-      if (!(this.job?.keep && sizeSame && this.job.cut <= cut)) {
+      // (noReuse: the surface bake is what is shown while the view moves, gpu/bake.js: a picture is cast
+      // whole for where the view rests, none carried on from a view gone by)
+      if (!(this.job?.keep && sizeSame && this.job.cut <= cut) || this.noReuse) {
         // (its rays on the workers, if any, are not wanted: the mesh wants the workers now)
         this.tail?.stop(this.tailAb);
         this.job = null;
@@ -2210,7 +2250,7 @@ void main() {
       // (sought back: what is shown, exact, of where it was, until the frame of where it is is cast)
       const back = !!this.prev && cut < this.prev.cut;
       if (back && sizeSame && !this.job) this.job = { cut, copy: false, keep: true, vals: this.vals, rect: this.barRect(camera, work, size), cursor: 0, from: now };
-      if (this.prev && (sizeSame || resized) && !globalThis.__marcam?.exactNoReuse) {
+      if (this.prev && (sizeSame || resized) && !globalThis.__marcam?.exactNoReuse && !this.noReuse) {
         // (played on meanwhile: what the new moves cut cast again; much of the view, the stock as
         // it was while the view moves, exact, and on with it once the view is still)
         let at = back ? this.prev.cut : cut;
@@ -2748,6 +2788,11 @@ void main() {
     const ms = this.gpuMs ?? this.batchMs;
     // (the finish pass's own: its time kept for itself, not the cast's work scale; whoever finds the
     // fence signalled, the cast's job or the finish's own step, the time is kept for finishTimed)
+    // (the surface bake's own, gpu/bake.js: its time kept for it, the cast's work scale left alone)
+    if (this.batchOf === "bake") {
+      this.bakeMs = this.gpuMs ?? (this.batchMs != null ? Math.max(1, this.batchMs - FENCE_LATE_MS) : null);
+      return true;
+    }
     if (this.batchOf === "finish") {
       // (the batch's time: the timer's, and the fence's less the frame it is seen done late by, the greater:
       // on Mar's RTX 5080 the timer read 6 to 12 us for batches of 11 to 27 tiles of the whole
