@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a 3-axis rapid after a stop or a tool change rises to the safe height, never back down (2026-12-24)
+
+- A 3-axis rapid across (X or Y, no Z) right after a stop (`M600`/`M0`) or a tool change went first to the Z the program was last at, which may be a cut depth: `M600`, `G0 Z-1.000`, `G0 X30.000 Y5.000` rapided back down into the part (with the new tool after a change) and across at that depth. It now rises to the safe height first (or stays at the height it was at when that is higher). Tests: `crates/marcam-core/tests/post_unknown_z3.rs`; marcam's own operations retract before every tool change and stop, so their programs do not change
+
 ### Feature: Material left's last rays are finished on the CPU by default (Mar, 2026-12-24)
 
 - Mar, after trying the test build: "you can merge and deploy this." The hand-off of the few rays the GPU is still resuming after a turn to the engine's workers (added behind a flag in v10.4.x) is now on by default: Mar's impeller settles in 4.0 to 4.6 s after a turn instead of 6.1 to 6.5 s (RTX 3080 Ti); the picture is the GPU's own to 0.16 um. After a live orbit, while the mesh is using the workers, nothing is handed over and the settle is as before. `?cputail=0` in the page's address turns it off (as does `__marcam.exactCpuTail = false`). On a computer with fewer than 8 threads (under 4 workers) it stays off: not measured there. The picture waits 3 s at most for the CPU (it was 15 s behind the flag); then the GPU's rounds go on. docs/gpu.md.
