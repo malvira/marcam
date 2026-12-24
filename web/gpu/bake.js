@@ -46,6 +46,12 @@ export const FINISH_H = 0.2;
 const BLEND = 1.5;
 /** ... and within this far above or under the site's face (mm): the rays' own reach, START and half as deep. */
 const BLEND_OFF = 0.75;
+/** Where sites cut and uncut are both round a vertex of the stock's mesh: the vertex is uncut when it stands more
+ *  than `over` mm from the part itself and `share` of the measured sites' weight round it is uncut; else it is
+ *  cut. `lift`: stock standing at such a border is coloured by its height where that is more than the cut sites'
+ *  scallop. (`__marcam.surfaceBake = { border }`, for the tests: another such, or "v2", the second version's: by
+ *  the greater weight alone, an uncut vertex's scallop 0.) */
+const BORDER = { share: 0.5, over: FINISH_UNCUT, lift: false };
 /** Stock this far from the part or more (mm) is uncut to the Surface finish (the old bake's and the legend's). */
 const FAR = 0.45;
 /** The rays' spacing along a site's line (mm): surface_finish.rs's default step. */
@@ -765,9 +771,11 @@ export class SurfaceBake {
   /** The chunks' vertices given the scallop of the sites round them (a generator: the page's own work, in slices).
    *  A vertex takes every site within BLEND spacings of it along the site's face and BLEND_OFF above or under it,
    *  whose face is turned as the stock is there (not the other side of a thin wall), each weighted by how near it
-   *  is: uncut where most of that weight is uncut, else the measured ones' mean; none measured: left to material
+   *  is: the cut ones' mean; uncut where all of them are, and at a border between the two by the vertex's own
+   *  distance to the part and the site nearest it (never by the weights: a grey smear over the border); none measured: left to material
    *  left's colour, as the exact picture leaves what is not on the part. */
   *paint(t) {
+    const border = opts()?.border ?? BORDER, rule = border === "v2" ? "v2" : "", B = rule ? BORDER : border;
     const S = this.sites, R = BLEND * S.h, R2 = R * R, inv = 1 / R, { head, next, cell, pos: sp, fn: sn, F } = S, mask = head.length - 1;
     for (const mesh of t.list) {
       const g = mesh.geometry, b = g.userData.baked, { pos, nrm, d, lk } = b, V = pos.length / 3;
@@ -803,10 +811,21 @@ export class SurfaceBake {
                   }
                 }
               }
-        if (!(seen > 0) || seen < 0.5 * W) continue;
+        if (!(seen > 0) || seen < 0.5 * W) {
+          // (not measured: material left's colour; the cut sites' scallop kept all the same, for the triangle that
+          // crosses to a measured corner, or a 0 here would run its scallop down to the smoothest bin on the way)
+          if (wm > 0 && rule !== "v2") f[v] = hs / wm;
+          continue;
+        }
         gg[2 * v + 1] = 255;
-        if (un > wm) gg[2 * v] = 255;
-        else f[v] = hs / wm;
+        const mean = wm > 0 ? hs / wm : 0;
+        // (cut or uncut where sites of both kinds are round the vertex: see BORDER)
+        const uncut = rule === "v2" ? un > wm : wm > 0 ? un > 0 && un >= B.share * seen && d[v] > B.over : un > 0;
+        if (uncut) gg[2 * v] = 255;
+        if (rule === "v2") f[v] = uncut ? 0 : mean;
+        // (an uncut corner's scallop: the cut sites' round it, for the triangle that crosses the border; and with
+        // `lift`, stock standing at a border coloured by its height where that is more)
+        else f[v] = B.lift && un > 0 ? Math.max(mean, d[v]) : mean;
       }
       t.verts += V;
       g.setAttribute("aF", new this.THREE.BufferAttribute(f, 1));

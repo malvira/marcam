@@ -2621,8 +2621,11 @@ async function makeThree() {
       // (the playback's exact stock drawn on while the view rests: see machining.js exactStep)
       const exactBusy = window.__marcam.machining?.exactStep?.() || false;
       const sig = signature();
-      const busy = t < activeUntil || state.machining?.playing || cube.busy() || exactBusy;
-      if (!busy && sig === lastSig && t - lastDraw < 500) return;
+      // ("quiet", the surface bake's mesh standing in the view at rest while the exact picture is cast: nothing
+      // new to draw, whatever was last moved; the view's own signature still says when there is)
+      const quiet = exactBusy === "quiet";
+      const busy = quiet ? state.machining?.playing || cube.busy() : t < activeUntil || state.machining?.playing || cube.busy() || exactBusy;
+      if (!busy && sig === lastSig && t - lastDraw < (quiet ? 100 : 500)) return;
       lastSig = sig;
       lastDraw = t;
       renderer.render(scene, camera);
