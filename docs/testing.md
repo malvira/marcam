@@ -789,6 +789,8 @@ cut after the start and after each tool change, from at least the cut's height:
 after a tool change is written after a Z up to the safe height (never back down to the depth the program was at), a `Line3`
 after a stop or a tool change is written after up, across, back down, and a program that writes its
 place itself is as it was.
+`crates/marcam-core/tests/post_unknown_r.rs` is the rotary twin: a `Rapid` across after a stop or a tool change
+from a cut radius is written after a Z up to the safe radius, never back down to the cut.
 
 An NC export of some of a program's operations writes in its header only their warnings and the
 program's own notes; the whole program, all of them (Mar's impeller-13: the flowline file repeated the
