@@ -1222,3 +1222,139 @@ fn ops_check_takes_what_the_engine_reads() {
         );
     }
 }
+
+/// `marcam coverage` on the plate example's dome (a ball raster over a curved top, 0.3 mm
+/// stepover): the top is finished within tolerance, the underside the vise holds
+/// is all uncut, the dome's raster is told its own surface and its passes' spacing, and the
+/// text report says the same as --json.
+#[test]
+fn coverage_reports_the_plate_examples_dome() {
+    let o = bin()
+        .args(["coverage", "examples/plate/plate.marcam.toml", "--json"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let f = |x: &serde_json::Value| x.as_f64().unwrap();
+    let class = |name: &str| {
+        v["classes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["class"] == name)
+            .unwrap()
+            .clone()
+    };
+    // (the dome's mesh: 276 mm2, a site each 0.25 mm2)
+    assert!((f(&v["area"]) - 276.4).abs() < 1.0, "{}", v["area"]);
+    assert_eq!(v["rotary"], false);
+    assert_eq!(v["ball_radius"], 1.5875);
+    let (top, under) = (class("top"), class("under"));
+    assert!(f(&top["area"]) > 60.0, "{top}");
+    assert!(f(&top["left"]["max"]) < 0.02, "{top}");
+    assert_eq!(f(&top["over_tolerance"]), 0.0, "{top}");
+    assert_eq!(f(&top["uncut"]), 0.0, "{top}");
+    assert!(f(&top["scallop"]["p95"]) < 0.02, "{top}");
+    assert_eq!(f(&under["uncut"]), f(&under["area"]), "{under}");
+    // (gouges are not measured: the report says where they are)
+    assert!(v["whole"].get("gouge").is_none(), "{}", v["whole"]);
+    assert!(v.get("worst_gouge").is_none());
+    assert_eq!(v["notes"].as_array().unwrap().len(), 1, "{}", v["notes"]);
+    assert!(v["notes"][0].as_str().unwrap().contains("gouge check"));
+    // (the underside is all at the rays' start: the mean is a lower bound, and says so)
+    assert_eq!(v["whole"]["left"]["mean_is_lower_bound"], true);
+    assert_eq!(top["left"]["mean_is_lower_bound"], false);
+    assert_eq!(v["whole"]["scallop"]["mean_is_lower_bound"], false);
+    assert!(v.get("unnamed").is_none(), "{}", v["unnamed"]);
+    let ops = v["operations"].as_array().unwrap();
+    assert_eq!(ops.len(), 6);
+    // (the flat tool's operations cut the block round the dome, none of the part's surface)
+    for op in &ops[..5] {
+        assert_eq!(op["cut"], true, "{op}");
+        assert_eq!(f(&op["last_cut"]["area"]), 0.0, "{op}");
+        assert!(op["pass_spacing"].is_null(), "{op}");
+    }
+    let dome = &ops[5];
+    assert_eq!(dome["kind"], "raster3d");
+    // (the sixth planned is the project's fifth: the plan follows the programs)
+    assert_eq!(dome["id"], "op5");
+    assert_eq!(dome["name"], "Dome");
+    assert_eq!(dome["after"]["on"], "part");
+    assert!(f(&dome["last_cut"]["area"]) > 140.0, "{dome}");
+    // (passes 0.3 mm apart in Y: the ball's centres that far apart on the crown, further on
+    // the slopes)
+    let sp = &dome["pass_spacing"]["spread"];
+    assert!((f(&sp["p5"]) - 0.3).abs() < 0.005, "{sp}");
+    assert!(f(&sp["p50"]) > 0.3 && f(&sp["p50"]) < 0.35, "{sp}");
+    let o = bin()
+        .args(["coverage", "examples/plate/plate.marcam.toml"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{text}");
+    for want in [
+        "coverage of setup vise1: 1105 sites 0.5 mm apart",
+        "whole part, after every operation",
+        "by the way the faces look",
+        "op 6 [op5, \"Dome\"] raster3d (T3, ball radius 1.5875 mm), program plate_2_dome",
+        "pass spacing (ball centres): p5 0.300",
+        "gouges: not measured here",
+        // (the underside is at the rays' start: the whole part's mean is that or more)
+        "material left   max >=0.500, p95 >=0.500, p50 0.027, mean >=0.2",
+    ] {
+        assert!(text.contains(want), "{want:?} not in:\n{text}");
+    }
+    assert!(!text.contains("not named"), "{text}");
+}
+
+/// `marcam coverage` refuses what it cannot measure, before it plans and with the reason: an
+/// image relief's open mesh (it would be measured inside out), a spacing and a step too fine.
+#[test]
+fn coverage_refuses_an_open_mesh_and_too_fine_a_spacing() {
+    for (args, want) in [
+        (
+            vec!["examples/plaque/plaque.marcam.toml"],
+            "not a closed solid",
+        ),
+        (
+            vec!["examples/plate/plate.marcam.toml", "--spacing", "0.001"],
+            "the finest spacing for this part is 0.0118 mm",
+        ),
+        (
+            vec!["examples/plate/plate.marcam.toml", "--step", "1e-9"],
+            "the finest step at this spacing and window is",
+        ),
+        (
+            vec!["examples/plate/plate.marcam.toml", "--spacing", "inf"],
+            "--spacing: inf (a number of mm over 0)",
+        ),
+    ] {
+        let o = bin().arg("coverage").args(&args).output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success(), "{args:?}");
+        assert!(o.stdout.is_empty(), "{args:?}");
+        assert!(err.contains(want), "{args:?}: {err}");
+    }
+}
+
+/// The ring example's engraving and V-carve are cuts below the model's surface: the report
+/// reads them as 0 left (cut away), gives no depth for them and points to the gouge checks.
+#[test]
+fn coverage_leaves_gouges_to_the_gouge_checks() {
+    let o = bin()
+        .args(["coverage", "examples/ring/ring.marcam.toml"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{text}");
+    assert!(!text.contains("deepest gouges"), "{text}");
+    assert!(!text.contains("gouged"), "{text}");
+    assert!(
+        text.contains("gouges: not measured here") && text.contains("`marcam simulate`"),
+        "{text}"
+    );
+    assert!(
+        text.contains("op 3 [op3, \"Diamond band\"] vcarve"),
+        "{text}"
+    );
+}

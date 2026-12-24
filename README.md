@@ -103,6 +103,9 @@ helps.
   bar's ends.
 - **Surface finish** colours it by the scallop the actual toolpaths leave between passes, with its
   own legend; `marcam surface-finish` gives the same on the command line.
+- **A coverage report** on the command line (`marcam coverage`): the material left, scallop and
+  uncut areas of the finished surface (gouges are the gouge checks'), for the whole part, by face class and by operation, with the
+  spacing between each ball operation's passes ([docs/testing.md](docs/testing.md#coverage-report)).
 - **Checks.** Every program is verified (no fast plunges, no low rapids), gouge-checked against
   the part, and checked for the tool's shank and holder against the stock and the fixture (a
   collision in red, a near miss within 0.5 mm in yellow); rapids through the stock are confirmed
@@ -150,7 +153,7 @@ finishing, deburring, parting), played back:
 
 ### Agents, scripting and embedding
 
-- **A command line** (`marcam run`, `simulate`, `verify`, `left3d`, `surface-finish`, `suggest`,
+- **A command line** (`marcam run`, `simulate`, `verify`, `left3d`, `surface-finish`, `coverage`, `suggest`,
   `wizard flip`, `pickables`, ...), a **Python** package, a **WebAssembly/npm** package and a **C**
   library, all on the same JSON API ([docs/embedding.md](docs/embedding.md)); examples for Rust, C,
   .NET, Python and Node, and adapters for SolidCraft and FreeCAD.

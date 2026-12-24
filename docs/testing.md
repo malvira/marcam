@@ -1326,6 +1326,200 @@ The standard check for any operation that cuts to the part: judge it on the part
   (a stock from a file 0.3 mm over a finned part, nothing cut: 0.3 left, not the bar's gaps).
 - In the app: Material left, coloured over the part.
 
+## Coverage report
+
+`marcam coverage <project> [--setup <id>] [--spacing <mm>] [--tolerance <mm>] [--ball <radius>]
+[--window <mm>] [--step <mm>] [--json]` (review item C1; `coverage.rs`) says in one report how well the
+finished surface matches the part. It simulates nothing of its own: the stock is the exact one
+(`exact::Scene`, what Material left draws), the scallop and the uncut test are Surface finish's, the
+distance to the part is `left3d`'s. It writes no file, changes no toolpath and exits 0 whatever it finds (an error only where it cannot measure, below).
+
+**What it does not measure: gouges.** A site whose stock is cut down to the part or below it reads 0 left,
+and nothing in the report says how deep the cut went. For gouge depths use the gouge checks: `marcam run`
+and `marcam simulate` (which fail on a gouge) or `marcam left3d --faces` (the deepest gouge face by face).
+The report says so on a line of its own (`notes` in `--json`). Why: the only reading the report has at a
+site is its ray along the site's normal, and a cut-away stretch along that ray is not a depth. A tool's flank
+0.01 mm into a wall, within tolerance, takes off a layer down the wall's whole height; a site on the top within
+0.01 mm of that edge has its ray run down the layer and would read the wall's height (12 mm on
+`tests/fixtures/thin_walls` at `--spacing 0.1`). Rules that ask the faces round the stretch (v3 to v5 of this
+report) each read some case wrong (a slot through a block's edge read its width, or a flank overcut read the
+wall's height), so the depth was taken out rather than given wrong.
+
+At a site every `--spacing` mm (default 0.5) of the part's surface, each standing for the same area:
+
+- **material left**: one ray down the site's normal from 0.5 mm above it. Above the part: the stock left
+  (a ray that starts in stock reads `>=0.500`: that much or more). At or below it, or no stock left along the
+  ray though the stock as it came covered the site (cut right through): 0. Max, p95, median and mean; a mean over sites of which some are at `>=0.500` is
+  a lower bound and is printed with `>=` too (`mean >=0.220`). **Over tolerance** is the area with more than
+  `--tolerance` (default 0.02 mm) left.
+- **uncut**: Surface finish's test (the valley under the site has more than 0.1 mm left).
+- **scallop**: Surface finish's measure at the cut sites (p50, p95, max, mean), and the area over tolerance.
+- **ball cannot fit**: a ball of `--ball` (default: the smallest ball that cuts in the setup) touching the
+  part there would be inside the part elsewhere; the over-tolerance area is split by it.
+- **the stock as it came never covered**: the part reaches out of the stock there; it has no left. Stock
+  that was there and is cut away, right through the part, reads 0 left, not this.
+
+It gives these for the whole part after every operation, by the way the faces look (on the 4th axis
+`floor`: out from or in to the axis, `wall_sides`: round it, `along_x`; in a vise `top`, `walls`, `under`:
+each face is the class its normal is nearest), and for each operation:
+
+- **after it**: the material left once its last move is made, on its picked faces (else the whole part),
+  with the area its own ball cannot fit;
+- **pass spacing** (a ball tool): the distance from the ball's centre on one pass to its centre on the pass
+  beside it, p5 to max, along the cutting moves within 0.3 mm of touching the part (lead-ins, links in the
+  air and a roughing's upper levels are left out). "Beside" is the nearest other stretch of the path that
+  runs alongside (within 45 degrees), square to the path and along the surface (each within 30 degrees),
+  no further than the ball's radius. A stretch within 0.005 mm of another is the same pass cut again and is
+  counted apart, as is the length with no pass beside it;
+- **the surface it cut last**: the sites whose stock it was the last to cut (the operation the exact view
+  colours them by), with the same figures and face classes as the whole part. An operation a later one cuts
+  over everywhere has none.
+
+The first setup is measured, or `--setup`'s. `--json` gives everything (`coverage::Report`: areas in mm2,
+each spread with `count`, `mean`, `p5`, `p50`, `p95`, `p99`, `max` and `mean_is_lower_bound`, true where some
+of the material left's values stop at 0.5 mm, the text's `mean >=`; never for a scallop or a pass spacing)
+and up to 10 of the sites with the most left on a cut surface. Each operation is headed by its number in the plan and, from a project, its id and name
+there (`op 6 [op5, "Dome"]`: the plan follows the programs, not the tree; `id` and `name` in `--json`). They
+are named only where the setup plans as many operations as the report has, each of the same type and tool;
+otherwise none is, and the report says why on a line of its own ("operations by their number in the plan
+only, not named: ...", `unnamed` in `--json`).
+
+It refuses, before it plans, what it cannot measure, and says why:
+
+- a part that is not a closed solid (an image relief's sheet, a surface: `examples/plaque`): with open edges
+  inside and outside cannot be told apart and every figure would be measured from the wrong side. Open
+  edges are the ones only one facet uses; taken in groups (ends within 0.02 mm of each other: one gap), the
+  gaps' areas over 1% of the surface refuse it. Each gap counts its own area, so a tube open at both ends is
+  refused (the two ends' areas, taken together, would cancel); a crack between facets or a T-junction, whose
+  two sides run opposite ways, has none and is let by, and an open edge another facet covers (its middle
+  within 0.1 mm of a facet that touches neither of its ends: a fin set on a hub, `tests/fixtures/finned_hub.stl`)
+  is no gap. What it lets by is said in the report: the open edges taken for cracks and T-junctions, and
+  those let by as lying on another facet. The latter includes a one-sided sheet resting on a closed body (a
+  heightfield bump on a block's top): it passes as a fin on a hub does, and the body's top under it is
+  measured as part surface. The check files each facet under the cells of a grid it reaches into (split
+  along its longest edge until a piece spans two cells each way at most), not every cell of its box: a
+  closed cylinder 1000 mm long on the slant, 4,097 facets, takes milliseconds (it took 20 s and 3 GB). Past
+  20 million cells (`OPEN_CHECK_CELLS`) it is not done, and the report says "open-mesh check: not done (mesh
+  too large for the check)" and measures the part as if closed;
+- a part whose facets do not all face the same way (some turned over against the rest, two facets wound
+  alike along an edge, over 5% of the surface): the sites on the turned ones would be measured from inside,
+  and it says so, not that the part is open. Under 5% is let by (the finned hubs in `tests/fixtures`, each
+  fin's end cap half wound the wrong way: 2%), those sites read from the wrong side. A mesh with every
+  facet turned in is measured the other way round, as it is;
+- more than 2 million sites (`--spacing` too fine: it names the finest that fits the part) or more than
+  4e8 scallop rays a line (`--step` too fine for the window and the sites: it names the finest that fits).
+
+Reading it: the whole-part figures count every face of the part's mesh, so a face this setup is not
+meant to cut (the underside in the vise, the end still on the bar) is all uncut and at `>=0.500`. Compare
+a change by the operation's own figures, by the face classes, or by the difference between two runs.
+A cut that goes below the model's surface, meant (an engraving, a V-carve, a chamfer: `examples/ring`) or
+not, reads 0 left, as a surface cut exactly to the part does; the gouge checks tell them apart.
+
+The plate example's dome (`examples/plate/plate.marcam.toml`, a 3.175 mm ball rastered 0.3 mm apart over a
+curved top; about 2.5 s with planning):
+
+```
+$ marcam coverage examples/plate/plate.marcam.toml
+coverage of setup vise1: 1105 sites 0.5 mm apart on 276.4 mm2 of part (0.250 mm2 each), 1.7 s
+tolerance 0.02 mm left, uncut over 0.1 mm; left is told apart up to 0.5 mm (a mean with sites at 0.5 mm or more reads >=: at least that); ball radius 1.5875 mm
+gouges: not measured here (a site cut down to the part or below it reads 0 left); how deep a cut goes below the part is the gouge check's: `marcam run` and `marcam simulate` (or `marcam left3d --faces`)
+
+whole part, after every operation
+  material left   max >=0.500, p95 >=0.500, p50 0.027, mean >=0.220 mm
+  over tolerance  138.8 mm2 (50.2%), of it 0.0 mm2 where the ball cannot fit
+  uncut           128.3 mm2 (46.4%)
+  scallop         p50 0.0066, p95 0.0156, max 0.0552, mean 0.0080 mm over 592 sites; 4.3 mm2 (1.5%) over tolerance
+  ball cannot fit 0.0 mm2 (0.0%); the stock as it came never covered 0.0 mm2 (0.0%)
+
+by the way the faces look
+  faces        area mm2 left p50      p95      max   over tol     uncut scallop p95
+  top              77.5    0.000    0.005    0.007       0.0%      0.0%      0.0097
+  walls            85.8    0.004    0.281    0.392      30.0%     17.8%      0.0218
+  under           113.1  >=0.500  >=0.500  >=0.500     100.0%    100.0%      0.0000
+
+(op 1 to op 5, the flat tool's: each "the surface it cut last: 0.0 mm2 (0.0%)")
+
+op 6 [op5, "Dome"] raster3d (T3, ball radius 1.5875 mm), program plate_2_dome
+  after it, on the part (276.4 mm2): left max >=0.500, p95 >=0.500, p50 0.027, mean >=0.220 mm; over tolerance 138.8 mm2 (50.2%), of it 0.0 mm2 where its ball cannot fit
+  pass spacing (ball centres): p5 0.300, p50 0.312, p95 0.435, p99 0.790, max 1.531 mm over 1209 mm of passes on the part; 823 mm cut again by another pass, 0 mm with no pass within 1.5875 mm
+  the surface it cut last: 163.3 mm2 (59.1%)
+    material left   max 0.392, p95 0.199, p50 0.001, mean 0.026 mm
+    over tolerance  25.8 mm2 (15.8%), of it 0.0 mm2 where the ball cannot fit
+    uncut           15.3 mm2 (9.3%)
+    scallop         p50 0.0066, p95 0.0156, max 0.0552, mean 0.0080 mm over 592 sites; 4.3 mm2 (2.6%) over tolerance
+    faces        area mm2 left p50      p95      max   over tol     uncut scallop p95
+    top              77.5    0.000    0.005    0.007       0.0%      0.0%      0.0097
+    walls            85.8    0.004    0.281    0.392      30.0%     17.8%      0.0218
+
+most left on a cut surface where the ball fits
+  0.392 mm at X 46.14, Y 14.03, Z -4.43
+  0.384 mm at X 44.62, Y 14.17, Z -4.48
+  0.377 mm at X 45.99, Y 25.96, Z -4.41
+  0.367 mm at X 50.41, Y 15.93, Z -4.50
+  0.365 mm at X 40.80, Y 22.99, Z -4.49
+```
+
+The top is finished (nothing over tolerance; scallop p95 0.0097 mm, where a 0.3 mm stepover on a flat
+leaves 0.0071 mm: the dome slopes). The walls' 30% is the foot of the dome, where the raster stops at its
+floor (Z -4.5). The underside is the mesh's own base, inside the block. 823 of the 1209 mm of passes are
+cut again: the raster's three levels (step down 1.5) each follow the surface they have reached. The knob
+(`examples/knob/knob_finish.marcam.toml`, on the 4th axis, about 50 s) is the other public part:
+
+```
+$ marcam coverage examples/knob/knob_finish.marcam.toml
+whole part, after every operation
+  material left   max >=0.500, p95 0.020, p50 0.000, mean >=0.015 mm
+  over tolerance  77.8 mm2 (5.1%), of it 0.0 mm2 where the ball cannot fit
+  uncut           32.3 mm2 (2.1%)
+  scallop         p50 0.0160, p95 0.0239, max 0.1735, mean 0.0152 mm over 5927 sites; 380.3 mm2 (25.1%) over tolerance
+  ball cannot fit 174.0 mm2 (11.5%); the stock as it came never covered 0.0 mm2 (0.0%)
+
+by the way the faces look
+  faces        area mm2 left p50      p95      max   over tol     uncut scallop p95
+  floor           978.8    0.002    0.017    0.150       2.1%      0.4%      0.0235
+  along_x         535.3    0.000  >=0.500  >=0.500      10.6%      5.3%      0.1632
+...
+op 2 [op2] rotary_parallel (T3, ball radius 1.5875 mm), program knob_4_finish_along
+  pass spacing (ball centres): p5 0.242, p50 0.525, p95 0.602, p99 0.606, max 0.607 mm over 3357 mm of passes on the part; 0 mm cut again by another pass, 42 mm with no pass within 1.5875 mm
+```
+
+(passes 3 degrees apart: 0.607 mm between ball centres at the body's 10 mm radius, 0.24 mm on the 3 mm stem.)
+
+Mar's parts are run the same way from the local fixtures folder; their numbers are never committed.
+
+- In tests: `coverage.rs`'s own (in `--lib`, so in the fast gate): a ball raster over a flat slab reads its
+  stepover as the pass spacing and the analytic scallop, and the report's notes say only that gouges are not
+  measured (`a_raster_over_a_flat_reads_its_stepover_scallop`); a second operation 0.1 mm too deep over
+  a third of the top reads 0 left there, and the half no pass came to is uncut
+  (`a_pass_too_deep_reads_none_left_and_a_half_not_cut_is_uncut`);
+  a slot right through the slab reads 0 left
+  from the top and from under, not "the stock never covered" (`a_slot_right_through_the_part_is_cut_not_no_stock`);
+  a ball's shank 0.01 and 0.05 mm into a 10 mm wall (the top's, wall's and underside's sites over the
+  overcut read 0, never the wall's height), a slot 6 mm deep through a block's edge and a thin rib cut away
+  all read 0 left, no figure below 0 (`cuts_below_the_part_read_none_left_not_a_depth`,
+  `a_thin_rib_cut_away_reads_none_left`); an open mesh, a spacing and a step too fine are
+  refused with the reason (`an_open_mesh_and_too_many_sites_are_refused`); a box open at both ends is
+  refused as open, its top turned over as facets that do not all face the same way, one facet of a side
+  turned is let by, a box turned inside out is measured, a T-junction and a crack all along a seam are let by,
+  a one-sided sheet resting on the top is let by as covered, each said in the notes, and past its most cells
+  the open-mesh check is not done (`open_ends_and_turned_facets_are_told_apart`); a mean with sites at 0.5 mm
+  is marked a lower bound
+  (`a_mean_at_the_cap_is_a_lower_bound`); the operations are named from the project only where they match
+  it, else the report says why (`operations_are_named_only_where_they_match_the_project`); the face
+  classes; the ball's fit.
+- `cargo test -p marcam-core --test fast coverage_meshes::` (in the fast gate): every mesh of the examples
+  and `tests/fixtures` is one coverage measures (closed, its facets all one way) but
+  `rough_flats/pocket_block.stl`, whose pocket's walls face in (8% of it, refused for that), and so is every mesh of
+  Mar's projects, impeller-13 among them, when the local fixtures folder has them;
+  `the_open_mesh_check_of_a_long_slanted_cylinder_is_quick`: a closed cylinder 1000 mm long along
+  (1, 1, 1) with a T-junction (4,097 facets) is checked in under a second, the T-junction let by and said.
+- `cargo test -p marcam-cli --test cli coverage` (in the fast gate, about 7 s):
+  `coverage_reports_the_plate_examples_dome` runs the command on the plate example, `--json` and text;
+  `coverage_refuses_an_open_mesh_and_too_fine_a_spacing` (the plaque's relief, `--spacing 0.001`,
+  `--step 1e-9`, `--spacing inf`: an error and the reason, nothing printed);
+  `coverage_leaves_gouges_to_the_gouge_checks` (the ring's engraving and V-carve: no gouge figure, the line
+  that points to the gouge checks).
+
 ## Surface finish
 
 - `marcam surface-finish <project> [--picks <ids>] [--spacing] [--window] [--step] [--json]` measures
