@@ -146,7 +146,8 @@ and its `reference.md` before the first SolidCraft command.
 ### Optional: marcam as an MCP server
 
 The same engine as tools (`describe`, `open_project`, `operation_defaults`, `plan`, `simulate`,
-`feeds`, `pickables`, `replace_model`, `add_custom_toolpath`), files only inside allowed folders:
+`feeds`, `pickables`, `replace_model`, `add_custom_toolpath`; with `import_nc: true` it adds a `.nc`
+as an Import NC operation: its `T`/`M6` tool changes are the project's tools by number), files only inside allowed folders:
 
 ```bash
 claude mcp add marcam -- /full/path/to/marcam mcp --allow /full/path/to/work

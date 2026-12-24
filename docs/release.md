@@ -82,6 +82,68 @@ this run finds them. Its reds go into the normal fix queue.
 - The version in `Cargo.toml` is the crates' own, for packages ([packaging.md](packaging.md)); deploys
   do not change it.
 
+## Installing the app (PWA)
+
+The web app is an installable app (Mar, 2026-12-24): `web/manifest.webmanifest`, the icons in
+`web/icons/` (SVG sources; `node scripts/make-pwa-icons.mjs` draws the PNGs), the service worker
+`web/sw.js` and its registration `web/pwa.js`. There is no install button of our own; the
+browser's is the way in.
+
+- **Where the servers are.** On chug (an Incus container bridged onto the LAN) `:8000` and `:8001` are
+  systemd user services, `marcam-server-8000` and `marcam-server-8001`, each running
+  `python3 scripts/serve.py <port> . --bind 0.0.0.0 --isolated` from the `marcam-serve` and
+  `marcam-serve-8001` worktrees. The same `serve.py` stamps the worker's release and serves the manifest's
+  MIME type there. Addresses: `localhost` (on chug), `chug.home` and `192.168.50.133` (the LAN).
+- **From `localhost:8000`** (Chrome, Edge, on chug itself): open <http://localhost:8000/web/>, then the install
+  icon at the right of the address bar (or the menu: *Cast, save and share*, *Install marcam*). `localhost`
+  counts as a secure context, so plain http works. The installed app is that origin: it uses `:8000`'s
+  server and shows its release in the corner. Install from `:8001` for a stable one; the two are separate
+  apps (a different origin each).
+- **From another machine** (LAN): `http://chug.home:8000/web/` or `http://192.168.50.133:8000/web/` is *not*
+  a secure context: no service worker and no install. **Installing over the LAN needs HTTPS**, so chug
+  also serves the same two checkouts over TLS: **<https://chug.home:8443/web/>** (the checkout of `:8000`,
+  the bleeding edge) and **<https://chug.home:8444/web/>** (the checkout of `:8001`, stable: it has the app
+  only after the next stable promotion). `https://192.168.50.133:8443/web/` works too. Each https address is
+  a different origin, so its install is a separate app from the http one.
+- **HTTPS on chug.** `scripts/serve.py ... --cert FILE --key FILE` serves over TLS (both or neither; the
+  handshake runs in the connection's own thread). The certificates are made with `openssl` in
+  `~/ClaudeCode/marcam-ca/` (outside every repo, mode 0700, **never committed**): `ca.key` and `ca.crt` are
+  a local certificate authority ("marcam chug local CA", ten years); `server.crt`/`server.key` are the
+  server certificate for `chug.home`, `chug`, `localhost`, `192.168.50.133` and `127.0.0.1` (valid
+  825 days, to 2029-03-28; to renew, sign `server.csr` again with the CA: `openssl x509 -req -in server.csr
+  -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -sha256 -extfile ext.cnf -out server.crt`, then restart
+  the two units). Three more systemd user services, beside the plain `:8000`/`:8001` ones, which are not
+  changed: `marcam-server-8443` and `marcam-server-8444` (the same command with `--cert`/`--key`, from the
+  `marcam-serve` and `marcam-serve-8001` worktrees: they need a checkout whose `scripts/serve.py` has the
+  options, so they are started after the deploy that brings them) and `marcam-ca-8442`, a plain-http server
+  of one folder, `~/ClaudeCode/marcam-ca/public/`, holding only the public root certificate.
+- **Trusting the certificate, once per device.** Download <http://chug.home:8442/marcam-ca.crt> (or
+  `http://192.168.50.133:8442/marcam-ca.crt`) and install it as a trusted root *only on a device you own*:
+  - *Windows (Chrome, Edge)*: double-click the file, *Install Certificate*, *Current User*, *Place all
+    certificates in the following store*, *Trusted Root Certification Authorities*, Finish, accept the
+    warning. Restart the browser.
+  - *Android (Chrome)*: Settings, Security (and privacy), More security settings, Encryption and
+    credentials, *Install a certificate*, *CA certificate*, *Install anyway*, pick the file. Then open the
+    https address and use *Install app* in Chrome's menu.
+  - *Linux Chrome*: Settings, Privacy and security, Security, Manage certificates, Authorities, Import.
+  Whoever holds the CA's key could make a certificate for any site this device trusts: keep `ca.key`
+  where it is, and remove the root from a device by deleting it in the same place.
+- **How it stays current.** `web/sw.js` is network-first for every same-origin file with
+  `cache: "no-cache"` (the server's `Cache-Control` does not matter): online, a load always shows what
+  the server has, and the copy kept is replaced; the kept copy answers only when the network fails. Its
+  cache is named `marcam-<git describe>`: `scripts/serve.py` swaps `__BUILD__` in `/web/sw.js` for the
+  checkout's `git describe --tags --always`, so every deploy is a new worker (installed at the next load,
+  taking over at once), which fetches the shell again and deletes the other `marcam-*` caches. A server
+  that does not stamp it (a plain static server) uses one cache, `marcam-dev`, kept fresh the same way.
+  The shell list in `sw.js` (`SHELL`) must name every `web/*.js`, the CSS, the fonts and `web/gpu/`:
+  `web/tests/pwa.test.mjs` fails when a new file is missing from it.
+- **A deploy changes nothing here**: `web/pkg` is still copied as [below](#deploying-to-port-8000); the worker keeps `pkg/marcam.js`
+  and `pkg/marcam.wasm` (not the optional `openscad`, `marcam_step` and `marcam_sc` modules, which are
+  kept the first time they are used). Rolling back is the same as before.
+- To uninstall or clear a stale worker while developing: DevTools, Application, Service workers,
+  Unregister, and Storage, Clear site data. The tests' pages open with `?testNoSW` so the worker never
+  sits between a test and the app; `pwa_eye.mjs` is the one that runs with it.
+
 ## Deploying to port 8000
 
 Where everything lives on chug (Linux; all under `~/ClaudeCode`, beside the main clone `marcam`):
@@ -96,6 +158,7 @@ Where everything lives on chug (Linux; all under `~/ClaudeCode`, beside the main
 | the test lock | `pc-test-lock/pc-test-lock.sh` |
 | the nightly's checkout, and its logs | `marcam-nightly`, `marcam-nightly-logs` |
 | the systemd units | `~/.config/systemd/user/marcam-*.service` and `*.timer` |
+| the local certificate authority and the HTTPS servers' certificate (never committed; [Installing the app](#installing-the-app-pwa)) | `marcam-ca` |
 
 `:8000` serves `marcam-serve` with `scripts/serve.py` (`Cache-Control: no-cache`, so a browser never runs
 stale JavaScript). It serves the files on disk: a deploy swaps files, and the server keeps running. It
@@ -124,7 +187,9 @@ puts them back (`sh scripts/get-openscad.sh` fetches OpenSCAD again). **If STEP 
 module changed, build it yourself** (`sh scripts/build-step-wasm.sh`) and copy the result into
 `marcam-serve/web/pkg`: the script does not. The server keeps running; restart it only if
 `scripts/serve.py` itself changed (`systemctl --user restart marcam-server-8000`, and say so: the gap is
-seconds).
+seconds; `marcam-server-8443` runs the same file from the same checkout, so restart it too).
+`https://chug.home:8443/web/` serves the same files as `:8000`, so the deploy reaches it with no step of
+its own.
 
 Then run the user-eye check against `:8000`, through the test lock; if OpenSCAD parts could be affected, also
 `node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/`.
@@ -151,6 +216,15 @@ journalctl --user -u marcam-server-8000 -n 50                      # its log
 ```
 
 Never start them as children of your own shell: they end with it. The units are the one way.
+
+The HTTPS servers and the certificate's server ([Installing the app](#installing-the-app-pwa)) are units of
+the same kind and are left alone in the same way; tests never use their ports either:
+
+| Unit | Port | Serves | State (checked 2026-12-24) |
+| --- | --- | --- | --- |
+| `marcam-server-8443` | 8443, HTTPS | `marcam-serve`, the same checkout as `:8000` | enabled, running (v12.2.0) |
+| `marcam-server-8444` | 8444, HTTPS | `marcam-serve-8001`, the same checkout as `:8001` | installed, not enabled or started: the stable checkout (v12.0.0) has no `--cert`/`--key` in its `scripts/serve.py` yet |
+| `marcam-ca-8442` | 8442, plain http | `~/ClaudeCode/marcam-ca/public/`, the root certificate only | enabled, running |
 
 ### The nightly starts on chug
 
@@ -197,6 +271,10 @@ What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitH
 4. Check that `:8001` serves it: its files are the commit's, and the core path passes
    (`node web/tests/usereye.mjs --fast --url http://127.0.0.1:8001/web/`).
 5. `node scripts/release.mjs stable`, then report the commit, the tag and the run's link.
+6. The first promotion of a commit that has v12.2.0's `scripts/serve.py` (`--cert`, `--key`): start the
+   stable checkout's HTTPS server, `systemctl --user enable --now marcam-server-8444`, and check
+   <https://chug.home:8444/web/> answers. `:8001`'s own unit needs a restart only if `scripts/serve.py`
+   changed since the stable before (say so: the gap is seconds).
 
 A run that is red in a gating job (not pre-existing), or a GPU part that failed or was not run, promotes nothing; a monitor
 job's red is queued and does not hold it back. After a reboot both start by themselves (systemd, above).

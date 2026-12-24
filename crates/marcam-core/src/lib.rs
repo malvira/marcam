@@ -158,6 +158,7 @@ fn op_name(op: &Operation) -> &'static str {
         Operation::Vcarve(_) => "vcarve",
         Operation::Parting(_) => "parting",
         Operation::Custom(_) => "custom",
+        Operation::ImportNc(_) => "import_nc",
     }
 }
 
@@ -2329,7 +2330,10 @@ fn writes_poses(op: &Operation) -> bool {
 pub fn is_surface_op(op: &Operation) -> bool {
     matches!(
         op,
-        Operation::Engrave(_) | Operation::Vcarve(_) | Operation::Custom(_)
+        Operation::Engrave(_)
+            | Operation::Vcarve(_)
+            | Operation::Custom(_)
+            | Operation::ImportNc(_)
     )
 }
 
@@ -2686,7 +2690,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .ramp_angle()
             .map_or(0.0, |deg| deg.clamp(0.0, 89.0).to_radians().dtan());
         let op_label = format!("op {op_at} {}", op_name(op));
-        let number = op.tool();
+        let number = match op {
+            // (an imported .nc starts with its own first tool, when the project has it)
+            Operation::ImportNc(o) => {
+                let known: Vec<u32> = job.tools.iter().map(|t| t.number).collect();
+                strategy::custom::start_tool(o, three, &known).unwrap_or(o.tool)
+            }
+            _ => op.tool(),
+        };
         let tool = job.tool(number).ok_or_else(|| Error::UnknownTool {
             program: prog.name.clone(),
             tool: number,
@@ -2777,7 +2788,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 ToolShape::Flat { .. },
             ) => None,
             (Operation::Engrave(_), _) => None,
-            (Operation::Custom(_), _) => None,
+            (Operation::Custom(_) | Operation::ImportNc(_), _) => None,
             (Operation::Vcarve(_), ToolShape::Vbit { .. }) => None,
             (Operation::Chamfer(_), ToolShape::Vbit { .. }) => None,
             (Operation::Chamfer(_), _) => return Err(wrong("vbit")),
@@ -2888,6 +2899,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 }
                 let first = b.moves.len();
                 let start = (b.x, b.r, b.a);
+                // (an imported .nc may have changed tool on its way: the last one is in hand)
+                let last_change = moves.iter().rev().find_map(|m| match m {
+                    Move::ToolChange { tool, .. } => Some(*tool),
+                    _ => None,
+                });
                 b.moves.extend(moves);
                 // (what the planning warned about comes first, as on a plan with no cache)
                 b.warnings.extend(hit.warnings.iter().cloned());
@@ -2935,6 +2951,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 if kept && current != Some(number) {
                     current = Some(number);
                     first_tool.get_or_insert((number, tool.description.clone()));
+                }
+                if let (true, Operation::ImportNc(_), Some(t)) = (kept, op, last_change) {
+                    current = Some(t);
                 }
                 continue;
             }
@@ -4286,10 +4305,21 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     }
                 }
             }
-            (Operation::Custom(o), _) => {
+            (Operation::Custom(o) | Operation::ImportNc(o), _) => {
                 let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
                 let plan_from = b.moves.len();
-                let own = strategy::custom::plan(&mut b, o, three, safe_r).map_err(err)?;
+                let known: Vec<u32> = job.tools.iter().map(|t| t.number).collect();
+                let by_tool =
+                    matches!(op, Operation::ImportNc(_)).then(|| strategy::custom::ByTool {
+                        start: number,
+                        known: &known,
+                        rpm: job.spindle_rpm,
+                    });
+                let (own, hand) =
+                    strategy::custom::plan_by_tool(&mut b, o, three, safe_r, by_tool.as_ref())
+                        .map_err(err)?;
+                // (the tool the program left in hand: the next operation changes from it)
+                current = Some(hand);
                 // (verbatim: its own lines posted for its moves; see post)
                 if let Some((lines, at)) = own {
                     // (each move's line: counted from the move after the operation's marker)
@@ -5527,7 +5557,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::AdaptiveFinish(o) => Some(o.plunge_feed),
                         Operation::Engrave(o) => Some(o.plunge_feed),
                         Operation::Vcarve(o) => Some(o.plunge_feed),
-                        Operation::Custom(o) => Some(o.plunge_feed),
+                        Operation::Custom(o) | Operation::ImportNc(o) => Some(o.plunge_feed),
                         Operation::RotaryWall(o) => Some(o.plunge_feed),
                         Operation::RotaryFlowline(o) => Some(o.plunge_feed),
                         Operation::RotaryAdaptiveFinish(o) => Some(o.plunge_feed),

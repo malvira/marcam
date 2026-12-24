@@ -61,6 +61,30 @@ in the same frame and units.
   probe call. They are written where the operation stands, between the operations before and
   after it, in one program. Not verbatim, a program with no feed moves is refused as before.
 
+## Import NC
+
+`import_nc` (Mar, 2026-12-23: "marcam should have the ability to import .nc files ... the imported
+nc would use the same tool indexes as is in the marcam project, and the stock in the project") is
+a custom toolpath for a whole `.nc` file, with the project's tools:
+
+- **Tools by number.** `T` with `M6` (a program with no `M6` takes each `T`) changes to the
+  project's tool of that number, in the middle of the operation: up to the safe height, the
+  change, on. The operation starts with the program's own first tool when the project has it
+  (else its `tool` field). A `T` the project lacks is a warning (`T5 is not one of the
+  project's tools`) and the program goes on with the tool it has. The form lists the tools the
+  program names as the project's (`T4 · Vbit...`) or not.
+- **The project's stock.** The coordinates are the setup's own (the frame above), so it cuts the
+  stock the operations before it left, shows in the 3D view and the simulation, and is checked
+  for gouges, holder and fixture collisions and machine limits.
+- **Posted** through the machine's post (its tool changes written as the others'); never verbatim.
+  What it cannot read is listed with its line, as for a custom toolpath.
+
+In the app: Add operation, *Import NC (.nc file)*, then choose the file. From the command line:
+`marcam add-custom part.marcam.toml vise1 job.nc --import-nc`; through MCP: `add_custom_toolpath`
+with `import_nc: true`; from Python and the engine's `add_custom`: the option `"type": "import_nc"`.
+A program that changes tools many times is one operation in the tree (the tools it uses are not
+counted as used by the tool list).
+
 ## How to add one
 
 **In the app**: Add operation → *Custom toolpath (G-code)*, then paste the program or choose
@@ -127,5 +151,6 @@ without adding it to the project.
 - `cargo test -p marcam-cli --test mcp`: `add_custom_toolpath` on the plate and the knob,
   refused off the axis, and through `plan`;
 - `scripts/test-python.sh`: `add_custom_toolpath` from Python;
+- `cargo test -p marcam-core --test import_nc`: Import NC (see [testing.md](testing.md));
 - `web/tests/usereye.mjs`: Custom toolpath picked in the app, a `.nc` made by a Python script
   chosen, its path and the simulated cut on the screen.

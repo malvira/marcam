@@ -3,14 +3,20 @@
 stale JavaScript after an update (Mar's Ctrl+F5 still saw an old app).
 
     python scripts/serve.py [port] [directory] [--bind 127.0.0.1] [--isolated]
+                         [--cert cert.pem --key key.pem]
 
 `--isolated`: the page cross-origin isolated (COOP/COEP headers), so it has SharedArrayBuffer:
 a plan shared by the engine's workers in step (web/aheadpool.js). Without it the app plans on
 one worker, as before.
+
+`--cert`, `--key`: serve over HTTPS (docs/release.md, "Installing the app").
 """
 
 import functools
 import http.server
+import os
+import re
+import ssl
 import subprocess
 import sys
 import time
@@ -52,6 +58,20 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        # the service worker, stamped with the release: a new deploy is a new worker (web/sw.js)
+        if self.path.split("?")[0] == "/web/sw.js":
+            try:
+                with open(os.path.join(self.directory, "web", "sw.js"), "rb") as f:
+                    body = f.read().replace(b"__BUILD__", re.sub(r"[^\w.+-]", "", describe(self.directory)).encode() or b"__BUILD__", 1)
+            except OSError:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         super().do_GET()
 
 
@@ -73,7 +93,7 @@ def describe(root):
     return out
 
 
-NoCache.extensions_map = {**NoCache.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm"}
+NoCache.extensions_map = {**NoCache.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json"}
 
 
 def main():
@@ -86,10 +106,25 @@ def main():
     if "--isolated" in argv:
         argv.remove("--isolated")
         NoCache.isolated = True
+    # (HTTPS, for a page that is not on localhost to be a secure context: installable, with a worker)
+    #   --cert FILE --key FILE      serve over TLS; both or neither
+    opts = {}
+    for name in ("--cert", "--key"):
+        if name in argv:
+            k = argv.index(name)
+            opts[name] = argv[k + 1]
+            del argv[k : k + 2]
+    if len(opts) == 1:
+        sys.exit("serve.py: --cert and --key go together")
     port = int(argv[0]) if argv else 8000
     root = argv[1] if len(argv) > 1 else "."
     handler = functools.partial(NoCache, directory=root)
     with Server((bind, port), handler) as httpd:
+        if opts:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(opts["--cert"], opts["--key"])
+            # (the handshake waits for the connection's own thread: a client that stalls blocks no one)
+            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)
         httpd.serve_forever()
 
 

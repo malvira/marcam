@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-12-24 (checked against `main` at 5ce64c69, v12.0.8; the newest stable is v12.0.0, on :8001). Update this page in the same change that does, starts
+Status as of 2026-12-24 (checked against `main` at 5b2eed10, v12.2.0, which is what :8000 serves; the newest stable is v12.0.0, on :8001). Update this page in the same change that does, starts
 or drops something. Details of what landed are in [CHANGELOG.md](../CHANGELOG.md); how it works is in
 [architecture.md](architecture.md).
 
@@ -172,6 +172,11 @@ Steps 3, 5 and 6 wait for Mar.
   number fields as in Blender (`web/scrub.js`) with every number centred, separate planning and
   simulation view modes, the stock drawn live while its size is scrubbed, and handles for the
   stock's size in the 3D view, a vise's bar too (`web/stockgizmo.js`).
+- **Installable app** (Mar asked 2026-12-24): the web app is a PWA (`web/manifest.webmanifest`,
+  `web/sw.js`, `web/pwa.js`, [release.md](release.md#installing-the-app-pwa)): installs from `localhost`
+  with the browser's own button, starts offline, never serves a stale shell after a deploy. Installs over the LAN go
+  through HTTPS (v12.2.0): `scripts/serve.py --cert --key`, chug's `:8443` (and `:8444` for the stable
+  checkout, from the next stable promotion on) with a local certificate authority.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 - **Surface finish view** (Mar, 2026-12-17): the expected finish from the actual toolpaths, a view
@@ -184,7 +189,8 @@ Steps 3, 5 and 6 wait for Mar.
 2. The remaining 4-axis simultaneous strategies above.
 3. Cutting and grading a real finish test block, then adaptive finishing's next steps.
 4. Custom operations: script generators, then plugins. A proposal under review
-   ([operation-plugins.md](operation-plugins.md)); static G-code is done.
+   ([operation-plugins.md](operation-plugins.md)); static G-code is done, and so is Import NC
+   (a `.nc` file as one operation with the project's tools by number, Mar, 2026-12-23).
 5. Material left phase 3 (Mar, 2026-12-09: "still needs the stutters and long pauses sped up"):
    the sharp picture's load hold (6.5 to 7.3 s on a busy PC, aim under 6 s) first, then the
    stutters and pauses measured on Mar's impeller; and the GPU's cast taking one of two answers

@@ -225,7 +225,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const kind = toolInfo(x).kind;
     // (a drill only drills, a thread mill only mills threads)
     if (ty && (kind === "drill" || kind === "thread_mill")) {
-      return ty.kind === kind || ty.kind === "custom" ? "" : `${ty.title} does not take a ${kind.replace("_", " ")}`;
+      return ty.kind === kind || ty.kind === "custom" || ty.kind === "import_nc" ? "" : `${ty.title} does not take a ${kind.replace("_", " ")}`;
     }
     if (!ty?.tool_shapes?.length || !kind || ty.tool_shapes.includes(kind)) return "";
     return `${ty.title} takes ${ty.tool_shapes.join(" or ")} tools`;
@@ -1891,6 +1891,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const lines = text.split("\n");
     const msgs = [...r.errors.map((m) => ["error", m]), ...r.warnings.map((m) => ["warn", m])];
     const head = `<div class="${r.errors.length ? "error" : "muted"}">${r.feeds} feed move${r.feeds === 1 ? "" : "s"} read${r.tools.length ? `, tools ${r.tools.map((x) => "T" + x).join(", ")}` : ""}; ${r.errors.length} error${r.errors.length === 1 ? "" : "s"}, ${r.warnings.length} warning${r.warnings.length === 1 ? "" : "s"}</div>`;
+    // (an imported .nc: each tool it changes to, as the project's tool of that number, or not)
+    const swaps =
+      op.type === "import_nc" && r.changes?.length
+        ? `<div class="small import-tools">${[...new Set(r.changes)]
+            .map((n) => {
+              const x = (t.doc.tools || []).find((y) => y.number === n);
+              return x ? `<span class="muted">${esc(toolLabel(x))}</span>` : `<span class="warn">T${n} is not one of the project's tools</span>`;
+            })
+            .join(" · ")}</div>`
+        : "";
     const rows = msgs
       .map(([kind, m]) => {
         const ln = +(/^line (\d+)/.exec(m)?.[1] || 0);
@@ -1898,7 +1908,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         return `<div class="gcode-msg ${kind === "error" ? "error" : "warn"}">${src}${esc(m.replace(/^line \d+: /, ""))}</div>`;
       })
       .join("");
-    return head + rows;
+    return head + swaps + rows;
   }
 
   /** What a 3D parallel finish will do: its stepover, rows and levels (and a hint when no 3D
@@ -1972,7 +1982,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const ty = typeOf(d.op.type);
     const name = ty?.title || d.op.type;
     if (unpicked(d.op)) {
-      if (d.op.type === "custom") return `${name} is not in the list yet: it has no G-code. Load or type its program below.`;
+      if (d.op.type === "custom" || d.op.type === "import_nc") return `${name} is not in the list yet: it has no G-code. Load or type its program below.`;
       const mode = pickModeOf(ty);
       return `${name} is not in the list yet. ${mode ? nothingPicked(d.op, ty, mode) : "Nothing picked."} (Or type its coordinates under Advanced.)`;
     }
@@ -1990,7 +2000,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const was = t.lastDraft;
     t.lastDraft = t.draft ? { draft: t.draft, gen: t.gen, title: typeOf(t.draft.op.type)?.title || t.draft.op.type, picked: !unpicked(t.draft.op) } : null;
     if (!was || t.draft || was.gen !== t.gen || was.draft.done) return;
-    t.addNote = `${was.title} was not added: ${was.draft.refused || (was.picked ? "it was left before its fields were complete" : was.draft.op.type === "custom" ? "it had no G-code" : "nothing was picked for it")}.`.replace(/\.\.$/, ".");
+    t.addNote = `${was.title} was not added: ${was.draft.refused || (was.picked ? "it was left before its fields were complete" : was.draft.op.type === "custom" || was.draft.op.type === "import_nc" ? "it had no G-code" : "nothing was picked for it")}.`.replace(/\.\.$/, ".");
   }
 
   /** (Mar's picking rule) a new operation of those types with nothing picked and no
@@ -1998,7 +2008,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  contour round the whole bar showed a red holder collision before its pick). */
   function unpicked(op) {
     // (a new custom toolpath: nothing to plan until its program is given)
-    if (op?.type === "custom") return !!(t.draft && t.draft.op.id === op.id) && !op.gcode?.trim() && !op.moves?.length;
+    if (op?.type === "custom" || op?.type === "import_nc") return !!(t.draft && t.draft.op.id === op.id) && !op.gcode?.trim() && !op.moves?.length;
     if (!op || !NEEDS_PICK.has(op.type) || !(t.draft && t.draft.op.id === op.id) || op.picks?.length) return false;
     return ![...(t.edited || [])].some((k) => TYPED_GEOMETRY.has(k));
   }

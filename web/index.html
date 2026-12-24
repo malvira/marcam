@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>marcam</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#343840" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1f26" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="marcam">
 <link rel="stylesheet" href="style.css">
 <!-- View > Text size, put on before the first paint (web/uiscale.js keeps it after); in a function,
      so it leaves no global behind (a page's own `s` once clashed with it) -->
@@ -350,6 +358,7 @@
 </dialog>
 <datalist id="sdMaterials"></datalist>
 <script type="module" src="app.js"></script>
+<script type="module" src="pwa.js"></script>
 <!-- (Mar) the release this is, in the lower right corner (see scripts/serve.py: version.txt) -->
 <div id="appVersion" class="app-version hidden" role="note"></div>
 </body>

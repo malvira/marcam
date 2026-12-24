@@ -138,6 +138,7 @@ if [ "$1" = "--fast" ]; then
   step "the tool list: remove, reorder, renumber" node web/tests/toolorder.test.mjs
   step "View > Text size: steps, keys, remembered" node web/tests/uiscale.test.mjs
   step "SolidCraft parts: parameters, values, files" node web/tests/solidcraft.test.mjs
+  step "installable app: manifest, icons, worker shell, serve.py headers" node web/tests/pwa.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
   # (Mar) the core path as a person drives it: real clicks and typing
   step "web app: the core path as a person drives it" node web/tests/usereye.mjs --fast
@@ -209,6 +210,7 @@ step "the tool list: remove, reorder, renumber" $RETRY web/tests/toolorder.test.
 step "View > Text size: steps, keys, remembered" $RETRY web/tests/uiscale.test.mjs
 step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
 step "SolidCraft parts: parameters, values, files" $RETRY web/tests/solidcraft.test.mjs
+step "installable app: manifest, icons, worker shell, serve.py headers" $RETRY web/tests/pwa.test.mjs
 PART=e2e
 step "web app (e2e)" $RETRY web/tests/e2e.mjs
 if [ -n "$MARCAM_PREBUILT" ]; then
@@ -230,6 +232,7 @@ PART=e2e
 # the exact stock the same however it came to be drawn
 step "the exact stock, the same however drawn" $RETRY web/tests/exact_same.mjs --project knob_indexed
 step "OpenSCAD parts as a person sees them" $RETRY web/tests/scad_eye.mjs
+step "installable app: worker, offline start, never stale after a deploy" $RETRY web/tests/pwa_eye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
 PART=stress
 if [ -n "$MARCAM_PARALLEL" ]; then

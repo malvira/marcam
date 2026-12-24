@@ -363,7 +363,7 @@ const SECTION_S = {
   "a flat pocket on a bar, indexed": [41, 44], "a tool's reach on the stock as cut": [41, 0],
   "sharp with an operation selected": [40, 83], "under an overhang": [40, 44],
   "rotary deburr (4-axis simultaneous)": [39, 49], "rotary wall finishing (4-axis simultaneous)": [38, 51],
-  "a custom toolpath": [38, 46], "tree rows: the whole row": [38, 45],
+  "a custom toolpath": [38, 46], "import nc": [38, 46], "tree rows: the whole row": [38, 45],
   "Makera's tools in the library": [37, 42], "the playback in 3D": [33, 65],
   "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
@@ -2596,6 +2596,83 @@ try {
     if (!simState.on) await drag(simToggle, simToggle, 1);
     await clean("a custom toolpath");
   }
+  // ---------------------------------------------------------------- import nc
+  // (Mar: "marcam should have the ability to import .nc files ... an op called import nc; the
+  // imported nc would use the same tool indexes as is in the marcam project, and the stock in
+  // the project") the plate (its tools are T1, T3 and T4): Import NC picked from the operation
+  // list, a .nc with a slot cut by T1 and a line by T4 chosen in its form: its tools shown as the
+  // project's, its path on the screen in the project's stock, its tool changes in the NC
+  if (want("import nc")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-import-nc-"));
+    const nc = join(dir, "two_tools.nc");
+    writeFileSync(nc, "%\n(a program from another CAM)\nG21 G90 G17\nT1 M6\nS12000 M3\nG0 X10 Y10 Z5\nG1 Z-1 F60\nG1 X40 F400\nG0 Z5\nT4 M6\nS12000 M3\nG0 X10 Y30 Z5\nG1 Z-0.5 F60\nG1 X40 F400\nG0 Z5\nM5\nM30\n%\n");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    const offered = await read("[...document.getElementById('treeAddType').options].some((o) => o.value === 'import_nc' && /Import NC/.test(o.textContent))");
+    check("import nc: the operation picker offers \"Import NC\"", offered);
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'import_nc'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "3\\.175"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "3\\.175");
+    await waitFor(() => where("#opForm [name=gcode]"), "the import's form", 60000);
+    await settled();
+    const chooser = new Promise((resolve) => {
+      const t0 = events.length;
+      const tick = setInterval(() => {
+        const e = events.slice(t0).find((x) => x.method === "Page.fileChooserOpened");
+        if (e) {
+          clearInterval(tick);
+          resolve(e.params);
+        }
+      }, 50);
+    });
+    await click("#opForm label.filebtn", "G-code file");
+    const fc = await Promise.race([chooser, sleep(10000).then(() => null)]);
+    if (!fc) throw new Error("import nc: no file chooser from its file button");
+    await S("DOM.setFileInputFiles", { files: [nc], backendNodeId: fc.backendNodeId });
+    await waitFor(() => read("/feed moves read/.test(document.getElementById('gcodeLines')?.textContent || '')"), "the program read", 60000).catch(() => {});
+    // (the import went into the plate's last program, the dome's: its tab opened, as a person does)
+    await read("(() => { document.querySelectorAll('#tabs button')[1]?.click(); return true; })()");
+    await sleep(1500);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy' && /T4 M6/.test(document.getElementById('gcode').value)"), "planned", 60000 * SLACK).catch(() => {});
+    await settled();
+    const lines = await read("document.getElementById('gcodeLines')?.textContent || ''");
+    await read("(() => { document.querySelectorAll('#tabs button')[1]?.click(); return true; })()");
+    await sleep(2500);
+    const prog = await read(`(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'import_nc'); const nc = document.getElementById('gcode').value; return { op: !!op, tool: op?.tool, lines: (op?.gcode || '').split('\\n').length, changes: [...nc.matchAll(/^T(\\d+) M6/gm)].map((m) => +m[1]), title: nc.split('\\n').slice(0, 3).join(' | ').slice(0, 160), tLines: nc.split('\\n').filter((l) => /^T\\d|M6/.test(l)).join(' | ').slice(0, 300), sel: document.querySelector('#tabs [aria-selected=true]')?.textContent,  active: [...document.querySelectorAll('#tabs button')].map((b) => b.className + ':' + b.textContent).join(','), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    check("import nc: the .nc chosen in its form: read, its tools shown as the project's (T1 and T4, by number), in the project, starting with its own first tool",
+      /\d+ feed moves read/.test(lines) && /0 errors/.test(lines) && /T1 · /.test(lines) && /T4 · /.test(lines) && !/is not one of the project/.test(lines) && prog.op && prog.tool === 1 && prog.lines > 10 && !prog.error, `${lines.slice(0, 220)} | ${JSON.stringify(prog)}`);
+    check("import nc: its tool changes are in the posted NC, the project's tools by number, T4 in the middle of the operation", prog.changes.includes(1) && prog.changes.includes(4) && prog.changes.indexOf(1) < prog.changes.indexOf(4), JSON.stringify(prog));
+    // its path on the screen, in the project's stock (the simulated stock on, as a person looks)
+    const simOn0 = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'");
+    if (!simOn0) {
+      await click(".view-toggles button[title^='Simulated stock']");
+      await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the simulation", 180000 * SLACK).catch(() => {});
+      await settled();
+    }
+    await read("window.__marcam.setView('top', {})");
+    await sleep(1200);
+    const img = await shot("import_nc_path");
+    const at = (x, y) => read(`(() => { const v = window.__marcam.state.three; const p = new v.THREE.Vector3(${x}, ${y}, -0.5).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height]; })()`);
+    const blueNear = async (x, y) => {
+      const [px, py2] = await at(x, y);
+      let n = 0;
+      for (let dy = -8; dy <= 8; dy++)
+        for (let dx = -8; dx <= 8; dx++) {
+          const q = img.at(Math.round(px + dx), Math.round(py2 + dy));
+          if (q && q[2] > 120 && q[2] > q[0] + 40) n++;
+        }
+      return n;
+    };
+    const slot = await blueNear(25, 10), line = await blueNear(25, 30);
+    check("import nc: its path on the screen, in the project's stock (T1's slot and T4's line)", slot > 3 && line > 3, JSON.stringify({ slot, line }));
+    if (!simOn0) await click(".view-toggles button[title^='Simulated stock']");
+    await clean("import nc");
+  }
   // ---------------------------------------------------------------- facing to the stock's edge
   // (Mar's knob3: the bar's corners left at the top when facing round the part) the plate on
   // the vise: Facing added, its "clear to stock" and "outward only" ticked as a person ticks
@@ -4236,7 +4313,12 @@ try {
       await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 300000 * SLACK).catch(() => {});
       await sleep(800);
       const endTris = await triangles();
+      const tWarm = Date.now();
       await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.snapshotInfo && !m.warming; })()"), "the snapshots built", 120000 * SLACK).catch(() => {});
+      const warmS = (Date.now() - tWarm) / 1000;
+      // (2026-12-23: the exact picture's mesh calls kept the snapshots waiting, 62 s against 4 s) what they wait behind
+      const blockers = await read(`JSON.stringify([["exactPatch", "mesh0"], ["exactMesh", "mesh3"], ["exactCast", "mesh1"], ["simSurface", "sim"], ["simHeavy", "sim"], ["simWarm", "sim"], ["planAndPost", "main"], ["restCheck", "rest"], ["exactGrid", "pool0"]].map(([cmd, worker]) => window.__marcam.machining.warmBlockers([{ cmd, worker }]).length))`).then(JSON.parse);
+      check("the snapshots wait behind planning and the like, not behind the exact picture's mesh calls nor the 3D extras", JSON.stringify(blockers) === "[0,0,0,0,0,1,1,1,1]", `${JSON.stringify(blockers)}; built in ${warmS.toFixed(1)} s with the exact picture ${await read("!!window.__marcam.machining.state.exactMesh")}`);
       const info = await read("JSON.stringify({ built: (window.__marcam.machining.state.snapshots || []).length, ...window.__marcam.machining.state.snapshotInfo })").then(JSON.parse);
       const sr = await read("(() => { const r = document.getElementById('simScrub').getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()");
       const jumps = [];
@@ -17474,10 +17556,13 @@ try {
     await click("#tree .tree-setup.active [data-act=part]");
     await waitFor(() => where("#ptInch"), "the Part pane", 30000);
     await click("#ptInch");
-    await waitFor(async () => JSON.stringify((await look()).stock) !== JSON.stringify(b0.stock), "the stock made bigger", 120000 * SLACK).catch(() => {});
-    await settled();
+    // (what is read is the project, which holds the scaled part, stock, picks and depth as soon as the setup is re-made: not the
+    // plan after it, which on a part 25.4 times bigger runs about 10 minutes on chug, and the next section loads a page anyway; an error that plan would raise is not looked for here)
+    const K = 25.4;
+    await waitFor(async () => { const b = await look(); return JSON.stringify(b.stock) !== JSON.stringify(b0.stock) && b.picks === b0.picks && Math.abs(b.depth - 8 * K) < 0.2; }, "the setup re-made in inches", 120000 * SLACK).catch(() => {});
+    await sleep(1500);
     const b1 = await look();
-    const K = 25.4, want1 = K * (b0.top - b0.t[2]) + b1.t[2];
+    const want1 = K * (b0.top - b0.t[2]) + b1.t[2];
     check("File in inches: the pocket keeps its picks, its depth is 8 x 25.4 and its top where the step is on the scaled part", b1.picks === b0.picks && Math.abs(b1.depth - 8 * K) < 0.2 && Math.abs(b1.top - want1) < 0.2, JSON.stringify({ b0, b1, want1 }));
     await clean("a picked pocket through File in inches");
   }
@@ -17558,6 +17643,17 @@ try {
     const said = await read("JSON.stringify(window.__said)");
     check("dropped operations in another setup: the misfit was in setup B, and the import dropped it", /setupB:opMisfitB/.test(n0) && !/opMisfitB/.test(n1), JSON.stringify({ put, n0, n1 }));
     check("dropped operations in another setup: the message names it and its setup", /removed \(they do not fit this setup\).*Other side: opMisfitB/.test(said), said);
+    // (the import is one step of Undo: the part and setup B's operation come back. The notice is gone once the plan the undo starts
+    // has finished (a plan clears the bar when it starts), so the bar is read after that plan settles, and then clean() is read on it.
+    // The focus is taken off the page's fields first, as a person clicking the view would: Ctrl+Z in a field is the field's own undo)
+    await read("(() => { document.activeElement?.blur?.(); return true; })()");
+    await key("z", 2);
+    await waitFor(() => read("/opMisfitB/.test(document.getElementById('job').value)"), "the import undone", 60000 * SLACK).catch(() => {});
+    await settled();
+    const n2 = await ids();
+    const left = await read("document.getElementById('error').textContent.trim()");
+    check("dropped operations in another setup: Ctrl+Z takes the import back, setup B's operation with it", /setupB:opMisfitB/.test(n2), n2);
+    check("dropped operations in another setup: and the bar is empty again after the plan that follows", !left, left);
     await clean("dropped operations in another setup");
   }
 } catch (e) {

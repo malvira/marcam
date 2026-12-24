@@ -21,6 +21,24 @@ pub fn program(o: &Custom, three: bool) -> Program {
 /// from (1-based, in those lines; 0 for the moves to and from the safe height).
 pub type Verbatim = (Vec<String>, Vec<u32>);
 
+/// What an imported `.nc` (`import_nc`) knows of its project: the tool numbers it has, and
+/// the spindle speed its tool changes ask for, and the tool in hand where it starts.
+pub struct ByTool<'a> {
+    pub start: u32,
+    pub known: &'a [u32],
+    pub rpm: u32,
+}
+
+/// The tool an imported program starts with: the first tool change before its first move,
+/// when the project has that tool.
+pub fn start_tool(o: &Custom, three: bool, known: &[u32]) -> Option<u32> {
+    let p = program(o, three);
+    p.tool_changes
+        .first()
+        .filter(|(at, t)| *at == 0 && known.contains(t))
+        .map(|(_, t)| *t)
+}
+
 /// Plan `o` into `b` (3-axis on a vise, else on the 4th axis), from and back to the safe
 /// height/radius `safe`. Its warnings go to `b.warnings`; returns its own lines for a
 /// verbatim post (`o.verbatim`) with each move's line among them, or an error (the program
@@ -31,6 +49,20 @@ pub fn plan(
     three: bool,
     safe: f64,
 ) -> Result<Option<Verbatim>, String> {
+    plan_by_tool(b, o, three, safe, None).map(|(v, _)| v)
+}
+
+/// [`plan`], and with `by_tool` (an imported `.nc`) the program's own tool changes: `T` with
+/// `M6` change to the project's tool of that number (to the safe height first); a number the
+/// project lacks is a warning and the tool stays. Returns the tool in hand at the end.
+pub fn plan_by_tool(
+    b: &mut Builder,
+    o: &Custom,
+    three: bool,
+    safe: f64,
+    by_tool: Option<&ByTool>,
+) -> Result<(Option<Verbatim>, u32), String> {
+    let mut hand = by_tool.map_or(o.tool, |bt| bt.start);
     let p = program(o, three);
     if o.gcode.trim().is_empty() && o.moves.is_empty() {
         return Err("a custom toolpath with no G-code (or moves)".into());
@@ -48,7 +80,7 @@ pub fn plan(
     for w in &p.warnings {
         b.warnings.push(w.replace('(', "[").replace(')', "]"));
     }
-    if !p.tools.is_empty() && !p.tools.contains(&o.tool) {
+    if by_tool.is_none() && !p.tools.is_empty() && !p.tools.contains(&o.tool) {
         b.warnings.push(format!(
             "the program names {}: planned with the operation's tool, T{}",
             p.tools
@@ -71,7 +103,30 @@ pub fn plan(
     }
     at.resize(b.moves.len().saturating_sub(base), 0);
     let feed_of = |f: Option<f64>| f.filter(|f| *f > 0.0).unwrap_or(o.feed);
-    for s in &p.steps {
+    let mut changes = p.tool_changes.iter().peekable();
+    for (k, s) in p.steps.iter().enumerate() {
+        // (a tool change before this move: the project's tool of that number)
+        // (several with no move between: only the last is made)
+        let mut due = None;
+        while let Some(&(_, t)) = changes.next_if(|(at, _)| *at <= k) {
+            due = Some(t);
+        }
+        if let (Some(t), Some(bt)) = (due, by_tool) {
+            if t != hand && !bt.known.contains(&t) {
+                b.warnings.push(format!(
+                    "T{t} is not one of the project's tools: the program goes on with T{hand}"
+                ));
+            } else if t != hand {
+                if three {
+                    b.rapid3(None, None, Some(safe));
+                } else {
+                    b.rapid_r(safe);
+                }
+                b.tool_change(t, bt.rpm);
+                hand = t;
+                at.resize(b.moves.len().saturating_sub(base), 0);
+            }
+        }
         if three {
             if s.rapid {
                 b.rapid3(s.x, s.y, s.z);
@@ -102,7 +157,10 @@ pub fn plan(
         b.rapid_r(safe);
     }
     at.resize(b.moves.len().saturating_sub(base), 0);
-    Ok(o.verbatim.then(|| (verbatim_lines(o, three), at)))
+    Ok((
+        (o.verbatim && by_tool.is_none()).then(|| (verbatim_lines(o, three), at)),
+        hand,
+    ))
 }
 
 /// For each line of `text`: its number (1-based) among the lines a verbatim post keeps, 0 if

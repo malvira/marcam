@@ -47,10 +47,10 @@ sh scripts/check.sh --fast
 
 - format and clippy;
 - the engine's unit tests, the goldens, export, gouge, collision and simulation tests, and one
-  regression test per fixed bug in rotary, pocket, roughing and flowline planning (the list, with
+  regression test per fixed bug in rotary, pocket, roughing and flowline planning, and Import NC (`import_nc.rs`) (the list, with
   what each guards against, is [History of the fast suite](#history-of-the-fast-suite) at the end of this page);
 - the command line's tests and the WebAssembly build under Node;
-- the web app's JS unit tests;
+- the web app's JS unit tests, with the installable app's `pwa.test.mjs`;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast`: the core path as a person drives it, plus the sections in its `IN_FAST`
   (among them "the warnings and errors bar").
@@ -962,7 +962,17 @@ node web/tests/usereye.mjs --only "work zero (WCS)"   # a setup's work zero
 node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"   # after a deploy
 ```
 
-Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
+Screenshots go to `web/tests/screenshots/usereye/`. The installable app has its own, with a manifest and
+service worker (`web/sw.js`): `node web/tests/pwa.test.mjs` (no browser, in the fast suite: the manifest, its
+icons at their sizes, the page's links, `sw.js`'s `SHELL` naming every script, style, font and shader, and
+`scripts/serve.py`'s MIME types and release stamp, and its `--cert`/`--key` over TLS with a throwaway certificate) and `node web/tests/pwa_eye.mjs` (full suite: the app
+served by `serve.py --isolated`, the worker registered at `/web/` and active, the shell and engine kept in
+`marcam-<release>`, the browser's own installability check empty (`Page.getInstallabilityErrors`), no install
+button on the page, three.js kept once the page has run under the worker, the server then stopped and the
+app started from the kept copy with its engine running and no page error; and a small git site where a
+deploy is seen at the next load at once, the new worker deletes the old cache, and an offline start shows
+the new copy). Every other browser test opens its page with `?testNoSW` (`newOpsRun`), so the worker never sits
+between a test and the app. OpenSCAD parts have their own:
 `node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it). It also imports a
 .scad with Windows line ends (`tests/fixtures/scad_crlf`, kept CRLF by `.gitattributes`) and an LF copy:
 the Variables pane lists every variable before `[Hidden]` in its group, with the comment above it
@@ -1291,13 +1301,17 @@ no overloaded move.
   else failed: neither a pass nor a failure. A budget kept beside it counts as a pass. The other probes only
   print their times and don't look: compare theirs only from an idle server. `node web/tests/llm_share.test.mjs`
   checks all this against a stand-in server.
+- The playback's snapshots no longer wait behind the exact picture's mesh calls (any call in a `mesh<n>` worker): they did, and took 62.5 s with the exact picture on against 4.0 s off in a real window (2026-12-23); on chug headless `perf.mjs` they now build in about 5 s. usereye's "the playback in 3D" checks what they wait behind (`machining.warmBlockers`).
 - Frame budgets on chug (`perf.mjs --gate`, the llm-server idle). Headless Chrome there composites by reading the canvas
-  back (`GLES2::ReadPixels`, then `CommandBufferHelper::Finish`, in the frame's commit), so a frame the GPU is late with
-  shows as a main-thread task of 100 to 270 ms that holds no JavaScript: traced for the snapshots in the background (GPU 0
-  50 to 86% busy with the page's own drawing, nothing else on it); the replan and the plate at x1000 are not traced yet. A
-  CPU profile (CDP `Profiler`, 100 us) shows such a task as one "(program)" stretch; a trace (`Tracing.start`, categories
-  `toplevel`, `devtools.timeline`, `gpu`, `cc`) shows what it waits for. A task that does hold JavaScript there (the
-  playback's first frame: the kept mesh made and uploaded whole) is the page's own and is fixed in it.
+  back (`GLES2::ReadPixels`, then `CommandBufferHelper::Finish`, in the frame's commit), so a GPU draw that runs long shows
+  as a main-thread task of 100 to 270 ms that holds no JavaScript. Found for the snapshots check (the knob's playback
+  with its stock open, the view orbiting): `window.__marcam.noExact = true` gives 0 long tasks and the snapshots in 4 s,
+  the exact picture's ray-march draws (`gpu/exact.js`, its fenced batches, "one ray can hold the GPU a fifth of a second")
+  being the cause; the chunk meshes are not (`noExactMesh` alone leaves ~5 long tasks a second, and merging the chunks into
+  a third of the draw calls changed nothing). With `noExact = true` the whole `perf.mjs --gate` passes (the plate at x1000 and the replan too), so all the remaining failures have this one cause. A CPU profile (CDP
+  `Profiler`, 100 us) shows such a task as one "(program)" stretch; a trace (`Tracing.start`, categories `toplevel`,
+  `devtools.timeline`, `gpu`, `cc`) shows what it waits for. A task that does hold JavaScript (the playback's first frame:
+  the kept mesh made and uploaded whole, fixed in v12.0.8) is the page's own.
 
 ## Environment variables
 
@@ -1350,7 +1364,15 @@ What the fast suite's checks were added for, moved here from the fast suite's li
   the person typed (`replace_keep.rs`, under a second: `tests/fixtures/replace_keep/`, the
   survey's item 44 plate; a spot drill's typed 1 mm depth became the holes' 10.5 until
   2026-12-11), and custom toolpaths (`custom.rs`, under a second: until 2026-12-12 a verbatim
-  one's moves were all on its last line), and the gouge check of a tool touching a shoulder
+  one's moves were all on its last line), Import NC (`import_nc.rs`, under a second: a program
+  with T1 and T4 on the plate, whose tools are 1, 3 and 4, its tool changes made by number in the
+  middle of the operation, posted clean and checked on every machine (`nc_check`); a T the project
+  lacks warned and the tool kept; the program's own first tool; a second import starting with the
+  tool the first left; and the round trip, the plate's two programs in one exported and imported:
+  the same tool changes, the same stock cut within 0.05 mm, the re-posted cutting length within
+  0.2 %; the reader's tool changes are in `cargo test -p marcam-core --lib gcode_in`; usereye's
+  "import nc": Import NC picked from the list, a `.nc` with T1 and T4 chosen in its form, its tools
+  shown as the project's, the tool changes in the posted NC, its path on the screen), and the gouge check of a tool touching a shoulder
   (`gouge_touch.rs`, 17 s: op_sculpt's and op_impeller's rotary finishes to a shoulder or disc,
   `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
   until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and

@@ -57,7 +57,8 @@ Every 3-axis operation the engine plans (`marcam ops list` names them all), grou
 - **Marking and carving:** `engrave` (paths, text in TrueType and OpenType, wrapped on curved
   faces), `vcarve` (with male inlay plugs), `chamfer` (outlines, holes and the part's own edges).
 - **Your own G-code:** `custom` (checked and posted like marcam's own; lines alone between
-  operations).
+  operations), and `import_nc` (a whole `.nc` file as one operation: it cuts the project's stock,
+  and its `T` with `M6` tool changes are the project's tools by number).
 
 ![Thread milling in a picked hole and on a picked boss, the helix as the toolpath](docs/media/thread-milling.png)
 
@@ -142,7 +143,10 @@ finishing, deburring, parting), played back:
 - **Time and feeds.** A machining time estimate with the planner's queue in it; feeds from
   engagement; micro-tool guards.
 - **Import and export.** `.nc` per program, `.marcam` projects (a zip of TOML and its part), custom
-  toolpaths in from other tools ([docs/custom-toolpaths.md](docs/custom-toolpaths.md)).
+  toolpaths and whole `.nc` programs in from other tools
+  ([docs/custom-toolpaths.md](docs/custom-toolpaths.md), [Import NC](docs/custom-toolpaths.md#import-nc)).
+- **An installable app.** The web app installs with the browser's own button and then starts
+  offline ([docs/release.md](docs/release.md#installing-the-app-pwa)).
 
 ### Agents, scripting and embedding
 
@@ -457,6 +461,11 @@ finishing, deburring, parting), played back:
   turn they cut only there, the tool lifted to the safe radius to turn between.
 - `custom`: a toolpath from your own G-code (or JSON moves), checked and posted like
   marcam's own. See [docs/custom-toolpaths.md](docs/custom-toolpaths.md).
+- `import_nc`: a `.nc` file imported whole into a setup (Mar). Its coordinates are the setup's,
+  so it cuts the project's stock, and its tool changes (`T` with `M6`) are the project's tools
+  by number, changed in the middle of the operation (a `T` the project lacks is a warning).
+  Planned, simulated, checked and posted like the others.
+  See [docs/custom-toolpaths.md](docs/custom-toolpaths.md#import-nc).
 
 Each library tool can carry cutting data per stock material and operation type (the tool
 library's form); a setup's `material` picks it for new operations, and a project can give a
@@ -577,6 +586,11 @@ Then open <http://localhost:8000/web/>. Nothing is uploaded: the engine runs in 
 browser. Served by `scripts/serve.py`, the page says in its lower right corner which release it is
 (`git describe` of the checkout: a tag such as `v1.2.0`, `v1.2.0-2-gabc1234` two commits past it, or
 the commit alone).
+
+The app installs from `localhost` with the browser's own install button (Chrome, Edge) and then starts
+without the server, from a copy it keeps current while online. From another machine a browser installs
+it only over HTTPS: `scripts/serve.py --cert FILE --key FILE` serves over TLS
+([docs/release.md](docs/release.md#installing-the-app-pwa)).
 
 - **File:** New, Open (a `.marcam` project, a `.marcam.toml`, or an older `.marcam.json` /
   `.project.json` / `.job.json`; or drop the file on the page), Save / Save as (one

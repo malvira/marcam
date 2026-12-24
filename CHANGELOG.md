@@ -6,6 +6,39 @@
 
 - README "What it does" lists every operation and view; pictures and GIFs under `docs/media` come from `node scripts/media.mjs` ([release.md](docs/release.md#refreshing-the-media))
 - CLAUDE.md, CONTRIBUTING.md, release.md, roadmap.md and testing.md match chug, the current rules and the merged branches
+- Brought up to v12.2.0: README "What it does" names `import_nc` and the installable app; roadmap.md says the LAN's HTTPS is built; release.md lists the `marcam-server-8443`, `marcam-server-8444` and `marcam-ca-8442` services with the `:8000`/`:8001` ones, and when `:8444` is started; testing.md's fast suite list names Import NC and `pwa.test.mjs`
+
+### Feature: marcam installs as an app, and starts offline (Mar, 2026-12-24)
+
+- Mar: "make marcam a PWA installable app". In Chrome or Edge, open <http://localhost:8000/web/> and use the browser's own install button (the icon at the right of the address bar, or the menu's *Install marcam*); it then opens in its own window with no browser bar. Nothing on the page changed: there is no install button of our own. A web manifest (`web/manifest.webmanifest`: standalone, the app bar's colour, icons in `web/icons/`, drawn by `scripts/make-pwa-icons.mjs`) and a service worker (`web/sw.js`, registered by `web/pwa.js` a second after the page loads) keep the app shell, the engine (`pkg/marcam.wasm`) and three.js, so it starts with the server stopped or the network down, once it has been opened online.
+- Over the LAN (Mar, 2026-12-24: "Yes, add HTTPS on the LAN"): `scripts/serve.py --cert FILE --key FILE` serves over TLS, and chug serves the two checkouts at <https://chug.home:8443/web/> and `:8444` with a local certificate authority; each device trusts its root certificate (<http://chug.home:8442/marcam-ca.crt>) once, and can then install the app from there. Steps for Windows and Android: `docs/release.md`.
+- Never stale: while online every file is fetched from the network, revalidated, and the kept copy replaced; the kept copy is used only when the network fails. The cache is named for the release (`scripts/serve.py` puts `git describe` into the worker, so each deploy is a new worker, which deletes the old cache). Offline, planning and simulation work (the engine is in the browser); opening `.scad` parts needs `web/pkg/openscad` to have been used once online.
+- Browsers install a page only from `localhost` or HTTPS: <http://localhost:8000/web/> installs; `http://<the PC's address>:8000/` on another machine does not (see docs/release.md, "Installing the app"). Tests run with the worker off (`?testNoSW`), except `web/tests/pwa_eye.mjs`.
+
+### Fix: the playback's snapshots no longer wait behind the exact picture's mesh (Mar, 2026-12-23)
+
+- The 3D playback's background snapshots waited while any engine call but the 3D extras was in flight, and the exact picture's mesh (`exactPatch`, `exactMesh`, `exactCast`, in the `mesh<n>` workers) asks again all the while the playback sits: on the knob in a real window they took 62.5 s with the exact picture on and 4.0 s off. Calls in the mesh workers no longer count (`warmBlockers`); on chug headless `perf.mjs` they build in about 5 s. No change to the exact picture's batch size or any budget. usereye's "the playback in 3D" checks what they wait behind.
+
+### Feature: Import NC, a `.nc` file as one operation with the project's tools (Mar, 2026-12-23)
+
+- Mar: "marcam should have the ability to import .nc files. You could make this as an op called 'import nc' the imported nc would use the same tool indexes as is in the marcam project, and the stock in the project." Add operation, *Import NC (.nc file)*, then choose the file (or paste it). Its `T` with `M6` changes are the project's tools by number, changed in the middle of the operation (the plate's tools are T1, T3 and T4: a program's T4 is the plate's V-bit), the form lists the tools the program names as the project's, and a `T` the project lacks is a warning (the program goes on with the tool it has). Its coordinates are the setup's, so it cuts the project's stock: simulated, checked, estimated and posted like the others, never verbatim; what it can't read is listed with its line. Custom toolpath (G-code) is as it was (one tool, the operation's).
+- Also `marcam add-custom ... --import-nc`, the MCP tool `add_custom_toolpath` with `import_nc: true` and the engine's `add_custom` with `"type": "import_nc"`. docs/custom-toolpaths.md.
+
+### Test fix: scripts/check-step.sh prints the time before each command (2026-12-22)
+
+- The STEP import job took 7 to 8 minutes up to 12-13, 19 to 28 on 12-14 to 12-18, 80 on 12-21 and was cancelled at its 90-minute limit on 12-21 and 12-22 (nightlies full-40 and full-41); on chug the whole script passes in about 12 minutes (clippy and tests 8, the wasm builds, step.mjs, solidcraft.test.mjs and `usereye --only solidcraft` 4, also with software GL), so the log of a cancelled run could not say which command it was in. Each command is now preceded by `=== HH:MM:SS <command>`. Nothing else changed.
+
+### Test fix: usereye's "dropped operations in another setup" takes its own import back with Ctrl+Z (2026-12-22)
+
+- The section (added with 12.0.1) checked that the import's notice ("Setup changed: removed (they do not fit this setup): Other side: opMisfitB...") is shown, and then called `clean()`, which fails on any red text in the bar, the notice included: it failed on every run on chug and in the nightly full-41 (usereye-3, Ubuntu and Windows). The notice is meant to stay until the next action, and the import is one step of Undo (the project's history keeps it: `importParsed` writes the project through `writeJob`, which records the step). The section now takes the focus off the page's fields (Ctrl+Z in a field is the field's own undo) and presses Ctrl+Z: setup B's operation is back, and once the plan the undo starts has settled the bar is empty (that plan clears it as it starts, not Undo itself), both checked, and then `clean()` finds nothing. No app change: Undo after an import works.
+
+### Test fix: usereye's "a picked pocket through File in inches" no longer waits for the replan of the part 25.4 times bigger (2026-12-22)
+
+- On chug the section took about 10 minutes: File in inches makes the picked pocket about 610 x 508 mm and the engine's `planAndPost` for it ran 10 minutes ("Updating the toolpaths..."), which the section waited for through `settled()` although it only reads the project. It now waits until the project holds the scaled stock, the same picks and the depth 8 x 25.4, and reads it; the checked values and the pass condition are as they were. The replan is left running: loading the next section's page (or the end of the run) ends it, and a red error that plan would raise is no longer looked for in this section. 650 s to 37 s.
+
+### Docs: what the remaining perf gate failures on chug wait for (2026-12-22)
+
+- `docs/testing.md`: the snapshots check's long tasks are the exact picture's GPU ray-march draws seen through headless Chrome's canvas readback (`noExact` removes them), not the chunk meshes; nothing else changed.
 
 ### Fix: the playback's stock mesh no longer stops the page for 60 to 80 ms when it first appears (2026-12-22)
 
