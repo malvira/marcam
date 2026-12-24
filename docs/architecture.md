@@ -771,7 +771,7 @@ mesh at hand there) are still along Z.
 | Agents (MCP) | `crates/marcam-cli/src/mcp.rs` | `marcam mcp`, [mcp.md](mcp.md) |
 | C and others | `crates/marcam-capi` | `marcam.h`, JSON in and out, `marcam_abi_version` |
 | Python | `crates/marcam-py` | pyo3, one abi3 wheel |
-| Browser, Node | `crates/marcam-wasm` | raw exports `fc_alloc`, `fc_free`, `fc_call`; `js/marcam.js` wraps them, no wasm-bindgen |
+| Browser, Node | `crates/marcam-wasm` | raw exports `fc_alloc`, `fc_free`, `fc_call`, and `fc_panic` (the last panic's message and place, kept by a panic hook: read after a call trapped); `js/marcam.js` wraps them, no wasm-bindgen |
 | SolidCraft, FreeCAD | `adapters/` | plugins; both use `body.rs` |
 
 **STEP** (`crates/marcam-step`) reads B-rep files through SolidCraft's kernel, pinned to one git
@@ -843,6 +843,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   default since 2026-12-10 (`?planHelpers=N` turns it on): opening Mar's knob took 25 s in step and 6 s
   on one worker, the impeller 192 s and 171 s.
   Each helper holds as much memory as the planner (the impeller: ~785 MB).
+- **An engine that panicked is not used again.** A panic ends the call as a WebAssembly trap; the engine's memory is then as the panic left it. `marcam.js` reads the panic's message and place (`fc_panic`), throws `engine panic: ... at file:line:column` with `trap: true`, and refuses later calls. `worker.js` answers `{ok: false, error, trap: true}` and then nothing more; the page (`engineTrapped` in `app.js`) fails that call with the text, ends the worker and starts another: the planner's seeded with the operations planned so far (`planKept`, as `dropPlan` does) and what else waited on it asked again in order; the simulating one through `cancelEngine` (its playback and sessions are gone with it); the others started again when next asked. `window.__marcam.traps` lists them, and `window.__marcam.callPanic.<command> = "message"` is the tests' way to force one (the engine's `test_panic`).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one: the planning worker is ended and started
   again at once (the only way to stop a call in WebAssembly; it ran on to its end before, minutes on

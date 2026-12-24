@@ -30,7 +30,11 @@ In every case:
 - **Results:** plan-and-post returns one entry per program: `gcode`, `lines`, `issues`, the
   gouge and holder/shank checks, `time`, and a toolpath polyline for previews.
 - **Errors:** an invalid project is an error result (`{"error": "..."}`, or an exception in
-  Python), never a crash.
+  Python), never a crash. A panic is a bug in marcam, not an error result. In WebAssembly it
+  ends the call as a trap: the JavaScript wrapper throws `engine panic: <message> at
+  <file>:<line>:<column>` (an `Error` with `trap === true`; the trap itself is its `cause`), and
+  that engine must not be called again, since its memory is as the panic left it: every later
+  call throws the same. Load the module again (in a page: a new Worker), and please report the text.
 - **Building documents:** don't hand-write operations. `opTypes` lists every operation's
   fields, and `opDefaults` returns a new operation with every field filled from the tool,
   machine and part.
@@ -128,6 +132,10 @@ const sim = cam.simulate(project, { res: "normal" }, meshBytes);
 - `scripts/build-npm.sh` builds the package into `target/pkg/npm`.
 - In a page, `load(url)` takes your own URL for `marcam.wasm`.
 - Heavy calls block: run them in a Web Worker, as `web/app.js` does.
+- With your own loader instead of `marcam.js`: after a call traps, the export `fc_panic()` gives a
+  pointer to a 4-byte little-endian length and that many bytes of UTF-8 (`message at
+  file:line:column`), or 0 when nothing panicked (out of memory, a stack overflow). Do not free
+  it, and do not call `fc_call` on that instance again.
 
 Operation fields come from the registry (`ops::registry()`, the `describe` tool), so a new field such as `rotary_parallel`'s `ring_spacing` needs nothing more in a host: it is a `choice` with a default.
 

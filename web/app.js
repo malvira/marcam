@@ -56,6 +56,9 @@ const TEST_PLAN_BUSY = Math.max(0, +new URLSearchParams(location.search).get("te
 // each such call holds its worker N ms before it runs, so a test can edit the project while that one
 // call is waiting for its answer; timing only)
 const TEST_CALL_BUSY = Object.assign(Object.create(null), Object.fromEntries((new URLSearchParams(location.search).get("testCallBusyMs") || "").split(",").filter(Boolean).map((x) => x.split(":")).map(([c, n]) => [c, +n || 0])));
+// (a test's knob, `window.__marcam.callPanic.cmd = "message"` as the test goes: the engine panics with
+// that message in the next such call, once; see engineTrapped)
+const TEST_CALL_PANIC = Object.create(null);
 let nextId = 1;
 const pending = new Map();
 /** A worker: started at load, and the simulating one again after a cancel (which ends it,
@@ -134,8 +137,13 @@ function startWorker(which = "main") {
       setTimeout(() => pending.get(id) === p && w.onmessage(ev), TEST_SIM_DELAY);
       return;
     }
+    // (a worker already replaced after its engine stopped: what waited on it was asked again of the
+    // new one, which answers)
+    if (ev.data.trap && workers[which] !== w) return;
     pending.delete(id);
     simCallDone(p.cmd);
+    // (the engine itself stopped in this call: this worker is done, see engineTrapped)
+    if (ev.data.trap) return void engineTrapped(which, w, p, error);
     ok ? p.resolve({ result, ms }) : p.reject(new Error(error));
     endWhenIdle(which, w);
   };
@@ -147,6 +155,27 @@ function startWorker(which = "main") {
     setStatus(`Engine failed to start: ${ev.message || "see console"}`, "error");
   };
   workers[which] = w;
+}
+/** Worker `which`'s engine stopped in call `p` (a panic in the engine, which `error` names with
+ *  where it was raised; out of memory): the call fails with that, and the worker is ended, since
+ *  its engine's memory is as the panic left it and nothing it answered afterwards could be
+ *  relied on. A new one is started in its place, as after a cancel or a plan dropped: the
+ *  planner's is given the operations planned so far (planKept) and what else waited on it is
+ *  asked again, in order; the simulating one's playback is gone with it (cancelEngine). */
+function engineTrapped(which, w, p, error) {
+  (window.__marcam.traps ||= []).push(`${which}: ${p.cmd}: ${error}`);
+  console.error(`marcam: the engine stopped in ${p.cmd} (worker ${which}): ${error}`);
+  p.reject(new Error(error));
+  if (which === "sim") return void cancelEngine(error);
+  if (which === "stats") return void dropStats(error);
+  clearTimeout(w.idleTimer);
+  w.terminate();
+  delete workers[which];
+  const waiting = [...pending.values()].filter((q) => q.worker === which);
+  if (which !== "main" && !waiting.length) return;
+  startWorker(which);
+  if (which === "main" && planKept.size) engineOn("main", "seedPlanCache", `[${[...planKept].map(([k, op]) => `[${JSON.stringify(k)},${op}]`).join(",")}]`).catch(() => {});
+  for (const q of waiting) workers[which].postMessage(q.msg);
 }
 /** The pool's workers ended once idle a while: they hold nothing the next call needs, and an engine's
  *  memory never shrinks (80 MB each after the impeller's angles, kept for good). Started again
@@ -415,9 +444,14 @@ function engineOn(which, cmd, ...args) {
   const step = stepCall;
   stepCall = null;
   if (step) workers[which].stepped = true;
+  // (a test's forced panic, see TEST_CALL_PANIC: this call only)
+  const panic = TEST_CALL_PANIC[cmd];
+  if (panic) delete TEST_CALL_PANIC[cmd];
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, cmd, args, worker: which, t0: performance.now(), step });
-    workers[which].postMessage({ id, cmd, args, ...(step ? { box: step.box } : {}), ...(TEST_PLAN_BUSY && cmd === "planAndPost" ? { busyMs: TEST_PLAN_BUSY } : which === "held" && TEST_CALL_BUSY[cmd] > 0 ? { busyMs: TEST_CALL_BUSY[cmd] } : {}) });
+    const msg = { id, cmd, args, ...(step ? { box: step.box } : {}), ...(TEST_PLAN_BUSY && cmd === "planAndPost" ? { busyMs: TEST_PLAN_BUSY } : which === "held" && TEST_CALL_BUSY[cmd] > 0 ? { busyMs: TEST_CALL_BUSY[cmd] } : {}) };
+    // (msg: as posted, for a worker started in this one's place, see engineTrapped)
+    pending.set(id, { resolve, reject, cmd, args, worker: which, t0: performance.now(), step, msg });
+    workers[which].postMessage(panic ? { ...msg, panic } : msg);
   });
 }
 
@@ -434,7 +468,7 @@ const state = {
 };
 /** The engine calls not answered yet: command, worker and seconds waited (for diagnostics). */
 const inFlight = () => [...pending.values()].map((p) => ({ cmd: p.cmd, worker: p.worker, s: Math.round((performance.now() - p.t0) / 100) / 10, ...(p.phase ? { phase: p.phase, phaseS: Math.round((performance.now() - p.phaseT) / 100) / 10 } : {}) }));
-window.__marcam = { state, engine, calls, cancelEngine, simRing, inFlight, restPage, callBusy: TEST_CALL_BUSY };
+window.__marcam = { state, engine, calls, cancelEngine, simRing, inFlight, restPage, callBusy: TEST_CALL_BUSY, callPanic: TEST_CALL_PANIC };
 
 function setStatus(text, mode = "") {
   $("status").textContent = text;

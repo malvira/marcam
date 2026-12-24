@@ -276,7 +276,10 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 
 ## WebAssembly (`web/pkg/marcam.js`)
 
-All calls take and return JSON. No wasm-bindgen is needed.
+All calls take and return JSON. No wasm-bindgen is needed. A call throws only when the engine
+itself stopped (a panic: `engine panic: <message> at <file>:<line>:<column>`, `error.trap ===
+true`); that engine then refuses every later call and the module is loaded again
+([embedding.md](embedding.md)). `testPanic(message)` forces one, for tests of a host.
 
 `version()` returns `{name, version, schema_version, sim_tolerance}`; `sim_tolerance` (mm,
 `sim::DEVIATION_TOL`) is how far the simulated stock may differ from the part before it is said:

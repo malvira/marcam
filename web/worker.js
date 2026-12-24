@@ -1,6 +1,8 @@
 // Runs the marcam WebAssembly engine off the main thread.
 // Messages in:  { id, cmd, args }   (cmd: version | exampleJob | machine | planAndPost | simulate | meshTriangles)
-// Messages out: { id, ok, result } or { id, ok: false, error }
+// Messages out: { id, ok, result } or { id, ok: false, error }; with `trap: true` when the engine
+// itself stopped (a panic, named in `error` with where it was raised; out of memory): this worker
+// then answers nothing more, and the page starts another in its place (startWorker in app.js).
 //
 // The large arrays a result carries (base64 text, or long lists of numbers) are turned into
 // typed arrays here and handed over without a copy (transferred): decoding or cloning them
@@ -150,10 +152,15 @@ function prepare(cmd, result, transfer, args = []) {
     }
 }
 
+// (the engine trapped: its memory is as the panic left it, and nothing more is asked of it)
+let trapped = false;
 self.onmessage = async (ev) => {
   const { id, cmd, args, busyMs } = ev.data;
+  if (trapped) return;
   try {
     const cam = await ready;
+    // (a call that was waiting for the engine to load when another trapped it)
+    if (trapped) return;
     box = ev.data.box || null;
     // (a test's knob: this worker held as a long plan holds it, see testPlanBusyMs in app.js)
     if (busyMs) for (const end = performance.now() + busyMs; performance.now() < end; );
@@ -162,6 +169,8 @@ self.onmessage = async (ev) => {
     current = id;
     let result;
     try {
+      // (a test's knob: the engine panics in this call, see callPanic in app.js)
+      if (ev.data.panic) cam.testPanic(ev.data.panic);
       result = cam[cmd](...(args || []));
     } finally {
       current = null;
@@ -174,6 +183,7 @@ self.onmessage = async (ev) => {
       self.postMessage({ id, ok: true, result, ms: performance.now() - t0 }, transfer);
     }
   } catch (e) {
-    self.postMessage({ id, ok: false, error: String(e && e.message ? e.message : e) });
+    if (e && e.trap) trapped = true;
+    self.postMessage({ id, ok: false, error: String(e && e.message ? e.message : e), ...(e && e.trap ? { trap: true } : {}) });
   }
 };

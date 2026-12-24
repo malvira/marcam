@@ -35,6 +35,10 @@ export interface Marcam {
   simGrid(doc: Doc, opts?: object, mesh?: Bytes): Json;
   gpuOpen(doc: Doc, opts?: object, mesh?: Bytes): Json;
   gpuStats(opts: object, keys: Bytes): Json;
+  /** For tests of what a host does after a panic: panics with `message`. Like any panic in the
+   *  engine it throws an Error with `trap === true` whose message names the panic and where it
+   *  was raised, and every later call of this engine throws: load the module again. */
+  testPanic(message?: string): never;
 }
 
 /** Load the bundled engine (Node: from disk; browser: next to this module). */

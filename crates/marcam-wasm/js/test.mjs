@@ -32,6 +32,34 @@ assert.ok(lc.programs[0].gcode.includes("G93"));
 const bad = cam.planAndPost("{", "");
 assert.ok(bad.error);
 
+// a panic in the engine: the call throws an error that names the panic and where it was raised,
+// and that engine is not called again (its memory is as the panic left it); one loaded anew works
+{
+  const doomed = await load(readFileSync(wasmPath));
+  assert.equal(doomed.version().name, "marcam");
+  let err = null;
+  try {
+    doomed.testPanic("forced by test.mjs");
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err, "a panic throws");
+  assert.equal(err.trap, true);
+  assert.match(err.message, /^engine panic: forced by test\.mjs at \S*lib\.rs:\d+:\d+$/);
+  assert.ok(err.cause instanceof WebAssembly.RuntimeError, "the trap itself is the cause");
+  for (const call of [() => doomed.version(), () => doomed.planAndPost(job, "makera-z1")]) {
+    assert.throws(call, (e) => e.trap === true && /^engine panic: forced by test\.mjs at .*load it again/.test(e.message));
+  }
+  // (an argument that cannot be sent is the caller's error, not the engine's: it goes on)
+  const round = {};
+  round.self = round;
+  const other = await load(readFileSync(wasmPath));
+  assert.throws(() => other.checkProject(round), TypeError);
+  assert.equal(other.version().name, "marcam");
+  assert.equal(cam.version().name, "marcam");
+  console.log(`panic: ${err.message}`);
+}
+
 // mesh job: needs the STL, then plans, finishes and simulates
 const meshJob = JSON.parse(readFileSync(join(root, "examples", "knob", "knob_finish.job.json"), "utf8"));
 const stl = readFileSync(join(root, "examples", "knob", "knob.stl"));
