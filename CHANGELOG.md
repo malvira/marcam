@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test: the post round trip, every bundled machine profile (2026-12-24)
+
+- New `crates/marcam-core/tests/post_roundtrip.rs` (fast gate, about 8 s): each program of the examples and small fixtures is posted for every bundled machine profile and read back with `gcode_in::read`; every point read lies within 0.001 mm of the planned path of its operation, and every planned feed end point is reached, in order (arcs the post made of runs of moves within their fit tolerance). Also with a probe zero at A 120. The `linuxcnc-4axis` profile's G93 is asserted to stop the reader (`unread_from`, G93 named) and is read again with G93 as G94; operations with Y off the axis are left out, said in the test's output. No change to the engine or to any NC output.
+
 ### Fix: a custom toolpath is not read past a G code marcam does not support (2026-12-24)
 
 - After a G code it does not read (inverse time `G93`, a canned cycle `G81`..`G89`, `G53`, `G28`, absolute arc centres `G90.1`, any other) the reader skipped that one line and read the lines after it as plain moves: a cycle's next holes as rapids or cuts, inverse-time F words as mm/min, moves after `G53`/`G28` from the wrong place. That was simulated and checked as if it were what the machine would do
