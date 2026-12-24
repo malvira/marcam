@@ -801,7 +801,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## The web app
 
-`web/` is plain ES modules served as static files; three.js comes from a CDN. Nothing is uploaded.
+`web/` is plain ES modules served as static files; three.js 0.160.0 is in the checkout (`web/vendor/`, named by the import map in `index.html`), so the page asks no other server for anything. Nothing is uploaded.
 
 | File | What |
 | --- | --- |

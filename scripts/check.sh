@@ -1,7 +1,7 @@
 #!/bin/sh
 # Everything the project promises, in one go: format, lints, Rust tests, the WebAssembly
 # package (tested under Node), the Python wheel (tested in a fresh venv) and the web app
-# (headless Chrome/Edge; needs network for three.js).
+# (headless Chrome/Edge; no network needed: three.js is in web/vendor/).
 #
 # Two suites. --fast: what merges are gated on, 10 minutes at most, serious breakage only: it
 # builds, the engine's own tests and every golden G-code, gouges and collisions caught, the

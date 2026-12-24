@@ -34,6 +34,10 @@
 - `shift_a_zero` now turns each pose's tip and tool direction about X by the origin, so its solved A is the origin less, as a cut's; the tip lands where it did. Without an origin nothing changes
 - Test `crates/marcam-core/tests/a_zero_pose.rs` fails before the fix and passes after. Simulation and the gouge checks read the toolpath as planned (before the post shifts it), so they need no change
 
+### Fix: three.js is part of the app, so the 3D view works with no internet (2026-12-24)
+
+- From the code review of 2026-12-24 (A9). The page loaded three.js 0.160.0 from cdn.jsdelivr.net: on a machine with no way out to it (a workshop PC, a blocked network, the CDN down) there was no 3D view, and the page ran whatever that server sent, unchecked. The same three files are now in the checkout (`web/vendor/three-0.160.0/`: `build/three.module.js` and the Orbit and Transform controls, 1.3 MB, MIT, with their licence; byte for byte the npm package's, docs/THIRD-PARTY.md) and the page's import map points at them. The page now asks no server but its own for anything. They are in the installed app's shell, so an offline start has the 3D view even on a first visit. Nothing looks different.
+
 ### Fix: the app's server no longer serves `.git` or the rest of the checkout (2026-12-24)
 
 - From the code review of 2026-12-24 (A8). `scripts/serve.py` (ports 8000 and 8001, the LAN's https ports, every test server) served its whole directory: `http://<server>:8000/.git/config`, the sources, `target/`, `tests/local/` (Mar's own parts) and a listing of every folder, to anyone on the network. Now a path with a part that starts with a dot is 404 however it is spelt (`.git`, `.github`, `.env`, `%2egit`, `..`), no folder is listed, and from a marcam checkout only `web/`, `examples/` and `tests/fixtures/` are served (what the app and its browser tests ask for); `/` goes to `/web/`. A directory that is not a checkout (the folder with the LAN's root certificate, port 8442) is still served whole, less dot paths and listings. The app is unchanged. **The running servers keep the old behaviour until they are restarted with the new script** (docs/release.md).

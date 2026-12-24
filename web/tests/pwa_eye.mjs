@@ -70,8 +70,9 @@ try {
   await waitFor(() => js("!!navigator.serviceWorker.controller && ['ready','done'].includes(document.body.dataset.state)"), "the page under the worker", 120000);
   check("the reloaded page is controlled by the worker", true);
   await sleep(1500);
-  const cdn = await js(`caches.open(${JSON.stringify(keys[0])}).then((c) => c.keys()).then((k) => k.filter((r) => r.url.includes('cdn.jsdelivr.net')).length)`);
-  check("three.js from the CDN kept once the page ran under the worker", cdn >= 1, `${cdn}`);
+  // (three.js is in the checkout, web/vendor/: part of the shell, from this server like the rest)
+  const kept = JSON.parse(await js(`caches.open(${JSON.stringify(keys[0])}).then((c) => c.keys()).then((k) => JSON.stringify({ three: k.filter((r) => /\\/vendor\\/three-0\\.160\\.0\\/build\\/three\\.module\\.js$/.test(r.url)).length, other: k.filter((r) => new URL(r.url).origin !== location.origin).map((r) => r.url) }))`));
+  check("three.js kept with the shell, from this server; nothing kept from any other", kept.three === 1 && !kept.other.length, JSON.stringify(kept));
 
   if (given) throw null; // (a deployed server: parts 2 and 3 need one of our own)
   // ---------------------------------------------------------------- 2. offline start

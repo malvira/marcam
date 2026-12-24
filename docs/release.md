@@ -161,7 +161,8 @@ Where everything lives on chug (Linux; all under `~/ClaudeCode`, beside the main
 | the local certificate authority and the HTTPS servers' certificate (never committed; [Installing the app](#installing-the-app-pwa)) | `marcam-ca` |
 
 `:8000` serves `marcam-serve` with `scripts/serve.py` (`Cache-Control: no-cache`, so a browser never runs
-stale JavaScript). It serves the files on disk: a deploy swaps files, and the server keeps running. It
+stale JavaScript). It serves the files on disk: a deploy swaps files, and the server keeps running
+(three.js is among them, `web/vendor/`: the checkout brings it, and the page asks no other server). It
 also answers `/web/version.txt` with `git describe --tags --always` of its checkout, asked again at most
 every 5 s, which the app shows in its lower right corner: after the deploy `v1.4.0-1-gabc1234` (the commit
 past the last tag), once `release.mjs` has tagged it `v1.4.1`. `:8001` shows its stable tag the same way.

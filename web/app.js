@@ -2640,7 +2640,7 @@ async function makeThree() {
     $("viewNote").textContent = "Drag to orbit, scroll to zoom. Blue: cuts, red: rapids. The part turns, so the path is drawn around it (A rotates about X).";
   } catch (e) {
     state.three = { failed: true };
-    $("viewNote").textContent = `3D preview unavailable (three.js could not be loaded from cdn.jsdelivr.net: ${e.message}). Everything else works.`;
+    $("viewNote").textContent = `3D preview unavailable (three.js could not be loaded: ${e.message}). Everything else works.`;
   }
   return state.three;
 }
