@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: on the 4th axis an arc that leaves Y 0 is refused, not planned as something else (2026-12-24)
+
+- A custom toolpath (or an imported `.nc`) on the 4th axis moves in X, Z (the radius) and A, the tool on Y 0: a line to another Y is an error with its line. An arc in G17 (X Y) or G19 (Y Z) was only looked at where it ends. `G0 X0 Y0 Z15` then `G17 G2 X10 Y0 I5 J0`, a half circle that goes to Y 5 on the machine, was read without a word, and then planned, simulated and checked with its Y left out: a straight line along the bar
+- Such an arc is now an error like the line to that Y, found on the circle itself (an arc so small it is one step too): `line 2: the arc goes to Y5, off the 4th axis: a custom toolpath on it moves in X, Z (the radius) and A only`. The program is not planned until it is put right, as with every error of the reader; write the arcs of a 4th-axis program in G18, the X Z plane
+- An arc that stays on Y 0 (0.000001 mm from it at most, as for a line), every G18 arc and every arc on a vise are read to exactly the same steps as before. Test: `gcode_in`'s `the_4th_axis_refuses_an_arc_that_swings_off_y_0`
+
 ### Fix: a project file holds what it unpacked to, not what its entries claim (2026-12-24)
 
 - Reading a zip entry (a `.marcam`, a 3MF, a `.tools`, a `.f3d`) reserves memory on the word of the entry's header, 16 MiB at most, and that stayed reserved after an entry that unpacked to less. A made-up `.marcam` of 11,863 bytes, 120 entries of 64 bytes each saying 16 MiB, opened without an error and held 1,920 MiB

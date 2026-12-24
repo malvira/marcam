@@ -13,7 +13,7 @@ It works in any setup: 3-axis on a vise, and on the 4th axis.
 | Setup | Axes | Meaning |
 | --- | --- | --- |
 | Vise (3-axis) | X Y Z | The tool tip in the setup's own coordinates: X0 Y0 the stock's low corner, Z0 its top (a moved work zero does not change them: only what is posted) |
-| 4th axis | X Z A | X along the bar (0 at its front, negative towards the chuck), Z the radius from the axis, A degrees about +X. Y stays 0: moves off the axis are refused |
+| 4th axis | X Z A | X along the bar (0 at its front, negative towards the chuck), Z the radius from the axis, A degrees about +X. Y stays 0: moves off the axis are refused, and so is an arc that leaves Y 0 between its ends (the arcs of G17 and G19; write arcs in G18, the X Z plane) |
 
 Units are mm (G21) unless the program says G20 (inches, read and turned into mm).
 
@@ -52,7 +52,7 @@ Anything else is a **warning with its line number**. Nothing is dropped silently
   not read does: `line N: the program's arcs are more than ... steps of lines (...): the
   program is not read from this line on (not simulated or checked)`.
 
-**Errors** (the program is not planned): a move off the 4th axis (Y not 0), `A` on a vise, an
+**Errors** (the program is not planned): a move off the 4th axis (Y not 0, or an arc in G17 or G19 that goes to a Y off it between its ends: `line N: the arc goes to Y5, off the 4th axis: ...`), `A` on a vise, an
 arc whose ends are not on one circle, an `R` too small for its ends, `A` changing along an
 arc, a feed move before the position is known (start with a `G0` to a point), a program with
 no feed moves.
@@ -161,7 +161,7 @@ without adding it to the project.
 ## Proof
 
 - `cargo test -p marcam-core --lib gcode_in`: the reader (modes, units, arcs by IJK and R,
-  helices, the 4th axis, warnings with lines, the bounds on the arcs' steps, JSON moves);
+  helices, the 4th axis (and its arcs off Y 0 refused), warnings with lines, the bounds on the arcs' steps, JSON moves);
 - `cargo test -p marcam-core --test custom`: a vise program planned, posted clean and cutting
   where it says (simulated), read back from the post as the same path, verbatim (each move on
   the line it was planned from, on a vise and on the 4th axis), the 4th

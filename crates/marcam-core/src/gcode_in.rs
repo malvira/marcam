@@ -14,7 +14,8 @@
 //!
 //! Frames: on a vise (3-axis) X Y Z are the setup's work coordinates (the tool tip). On the
 //! 4th axis, as the posts write it: X along the bar, Z the radius from the axis, A degrees
-//! about +X; Y must stay 0 (moves off the axis are refused).
+//! about +X; Y must stay 0 (moves off the axis are refused, and arcs that leave it between their
+//! ends: those of G17 and G19).
 
 use std::fmt::Write as _;
 
@@ -331,7 +332,18 @@ pub fn read(text: &str, frame: Frame) -> Program {
                         .push(format!("line {ln}: A changes along an arc: not supported"));
                     continue;
                 }
-                match arc(&pos, &target, plane, m == 2, ijk, rword, &mut arc_room) {
+                // (the 4th axis: the whole arc on Y 0, not its end only)
+                let on_axis = frame == Frame::Rotary;
+                match arc(
+                    &pos,
+                    &target,
+                    plane,
+                    m == 2,
+                    ijk,
+                    rword,
+                    on_axis,
+                    &mut arc_room,
+                ) {
                     Ok(Unrolled::Points(points)) => {
                         for q in points {
                             p.steps.push(step(ln, false, q, feed));
@@ -393,7 +405,10 @@ fn step(line: usize, rapid: bool, t: [Option<f64>; 4], feed: Option<f64>) -> Ste
 /// radius `r` (negative: the larger arc); the plane's normal axis (and A) moves linearly
 /// (a helix). The last point is `to`. The points are taken from `room`: the ordinary arcs'
 /// (its first) or, for a radius over [`ARC_ORDINARY_RADIUS`], the larger arcs'; an arc of
-/// more points than are left there is [`Unrolled::Over`] (none is made).
+/// more points than are left there is [`Unrolled::Over`] (none is made). With `on_axis` (the
+/// 4th axis) an arc that leaves Y 0 anywhere along it is an error, as a line to that Y is:
+/// in G17 and G19 Y is one of the circle's own axes, so all but the flattest do.
+#[allow(clippy::too_many_arguments)]
 fn arc(
     from: &[Option<f64>; 4],
     to: &[Option<f64>; 4],
@@ -401,6 +416,7 @@ fn arc(
     cw: bool,
     ijk: [Option<f64>; 3],
     r: Option<f64>,
+    on_axis: bool,
     room: &mut [usize; 2],
 ) -> Result<Unrolled, String> {
     // the plane's axes (u, v) and the normal (w), as indices into XYZ, and the centre words
@@ -452,6 +468,33 @@ fn arc(
     let mut sweep = if cw { a0 - a1 } else { a1 - a0 };
     if sweep <= 1e-9 {
         sweep += tau; // (same ends: a full circle)
+    }
+    if on_axis && (u == 1 || v == 1) {
+        // Y along the circle is furthest from 0 at an end or where the circle turns back in
+        // Y: looked for on the circle itself, not on its chords (a small arc is one step)
+        let turns = if u == 1 {
+            [0.0, tau / 2.0]
+        } else {
+            [tau / 4.0, -tau / 4.0]
+        };
+        let (centre, mut far) = (if u == 1 { cu } else { cv }, 0.0_f64);
+        for (ang, at) in turns.map(|c| (c, true)).into_iter().chain([(a0, false)]) {
+            // (how far round from the start the turn is, the way the arc goes)
+            let round = if cw { a0 - ang } else { ang - a0 }.rem_euclid(tau);
+            if at && round > sweep {
+                continue;
+            }
+            let y = centre + rs * if u == 1 { ang.cos() } else { ang.sin() };
+            if y.abs() > far.abs() {
+                far = y;
+            }
+        }
+        if far.abs() > 1e-6 {
+            return Err(format!(
+                "the arc goes to Y{}, off the 4th axis: a custom toolpath on it moves in X, Z (the radius) and A only",
+                fmt_num(far)
+            ));
+        }
     }
     let step = 2.0 * (1.0 - ARC_TOL / rs).clamp(-1.0, 1.0).acos();
     let n = ((sweep / step.max(1e-3)).ceil() as usize).clamp(1, 100_000);
@@ -676,6 +719,91 @@ mod tests {
         assert!(bad.errors[0].contains("off the 4th axis"));
         let vise = read("G0 X0 Y0 Z5 A90\n", Frame::Three);
         assert!(vise.errors[0].contains("no rotary axis"));
+    }
+
+    /// (review item A16) On the 4th axis an arc in G17 (X Y) or G19 (Y Z) leaves Y 0 between
+    /// its ends, where only its end was looked at: refused like a line to that Y, with its
+    /// line. An arc that stays on Y 0, the G18 arcs and a vise's arcs are read as before.
+    #[test]
+    fn the_4th_axis_refuses_an_arc_that_swings_off_y_0() {
+        let off = |text: &str, want: &str| {
+            let p = read(text, Frame::Rotary);
+            assert_eq!(p.errors, vec![want.to_string()], "{text:?}");
+            // (the arc is not made: the moves before and after it only)
+            assert!(p.steps.iter().all(|s| s.line != 2), "{text:?}");
+            assert!(p.steps.iter().all(|s| s.y.unwrap_or(0.0) == 0.0));
+            assert_eq!(p.unread_from, None);
+            // on a vise the same program is an arc as it was
+            let v = read(text, Frame::Three);
+            assert!(v.errors.is_empty(), "{text:?}: {:?}", v.errors);
+            assert!(v.steps.iter().any(|s| s.line == 2), "{text:?}");
+            p
+        };
+        let only = "a custom toolpath on it moves in X, Z (the radius) and A only";
+        // G17: a half circle from X0 to X10 about X5, over Y 5 (clockwise) or Y -5
+        let p = off(
+            "G0 X0 Y0 Z15\nG17 G2 X10 Y0 I5 J0 F100\nG1 X12\n",
+            &format!("line 2: the arc goes to Y5, off the 4th axis: {only}"),
+        );
+        // (the line after it starts where the arc did)
+        assert_eq!(p.steps.len(), 2);
+        assert_eq!((p.steps[1].line, p.steps[1].x), (3, Some(12.0)));
+        off(
+            "G0 X0 Y0 Z15\nG3 X10 Y0 I5 J0 F100\n",
+            &format!("line 2: the arc goes to Y-5, off the 4th axis: {only}"),
+        );
+        // (by R, and a full circle)
+        off(
+            "G0 X0 Y0 Z15\nG17 G2 X10 Y0 R5 F100\n",
+            &format!("line 2: the arc goes to Y5, off the 4th axis: {only}"),
+        );
+        off(
+            "G0 X0 Y0 Z15\nG2 X0 Y0 I5 F100\n",
+            &format!("line 2: the arc goes to Y5, off the 4th axis: {only}"),
+        );
+        // G19: a half circle from Z15 to Z5 about Z10, by Y -5 (clockwise from +X) or Y 5,
+        // a helix along X too
+        off(
+            "G0 X0 Y0 Z15\nG19 G2 Y0 Z5 K-5 F100\n",
+            &format!("line 2: the arc goes to Y5, off the 4th axis: {only}"),
+        );
+        off(
+            "G0 X0 Y0 Z15\nG19 G3 X-4 Y0 Z5 K-5 F100\n",
+            &format!("line 2: the arc goes to Y-5, off the 4th axis: {only}"),
+        );
+        // (an arc so small it is one step, its end on Y 0: off it between its ends all the same)
+        off(
+            "G0 X0 Y0 Z15\nG17 G2 X0.002 Y0 I0.001 F100\n",
+            &format!("line 2: the arc goes to Y0.001, off the 4th axis: {only}"),
+        );
+        // an arc that stays on Y 0 (as near as a line's Y may be: 0.000001) is read as it was,
+        // step for step what a vise reads
+        for flat in [
+            "G0 X0 Y0 Z15\nG17 G2 X0.001 Y0 R1000 F100\nG1 X2\n",
+            "G0 X0 Y0 Z15\nG19 G3 Y0 Z15.001 R1000 F100\nG1 X2\n",
+        ] {
+            let (r, v) = (read(flat, Frame::Rotary), read(flat, Frame::Three));
+            assert!(r.errors.is_empty(), "{flat:?}: {:?}", r.errors);
+            assert_eq!(r.steps.len(), 3, "{flat:?}");
+            assert_eq!(r.steps, v.steps, "{flat:?}");
+        }
+        // G18 (Z X, the plane the tool is in): every arc as before, Y not given or 0, helical
+        // in neither
+        for xz in [
+            "G0 X0 Z15 A0\nG1 Z9 F100\nG18 G2 X-24 Z5 R20\nG3 X-24 Z5 K4\n",
+            "G0 X0 Y0 Z15 A90\nG1 Z9 F100\nG18 G3 X8 Y0 Z9 I4\n",
+        ] {
+            let p = read(xz, Frame::Rotary);
+            assert!(p.errors.is_empty(), "{xz:?}: {:?}", p.errors);
+            assert!(p.steps.len() > 40, "{xz:?}: {}", p.steps.len());
+            assert!(p.steps.iter().all(|s| s.y.unwrap_or(0.0) == 0.0));
+        }
+        // (step for step a vise's, where a vise reads the program: A 0)
+        let xz = "G0 X0 Y0 Z15 A0\nG1 Z9 F100\nG18 G2 X-24 Z5 R20\nG3 X-24 Z5 K4\n";
+        assert_eq!(read(xz, Frame::Rotary).steps, read(xz, Frame::Three).steps);
+        // (and what was refused before still is, in the same words: Y never given)
+        let p = read("G0 X0 Z15\nG17 G2 X10 I5 F100\n", Frame::Rotary);
+        assert_eq!(p.errors, vec!["line 2: an arc before Y is known"]);
     }
 
     #[test]
