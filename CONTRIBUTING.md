@@ -32,8 +32,9 @@ The entry point for contributors, most of whom are AI agents. The standing rules
 
 ## Quick start
 
-You need Rust (CI pins 1.99.1, with `rustfmt`, `clippy` and the `wasm32-unknown-unknown` target),
-Node 22, Python 3, and Chrome, Edge or Chromium. On Windows the `.sh` scripts run in Git Bash.
+You need Rust (CI pins 1.99.1 in `.github/workflows/*.yml`, with `rustfmt`, `clippy` and the
+`wasm32-unknown-unknown` target; the repo has no `rust-toolchain` file), Node 22, Python 3, and
+Chrome, Edge or Chromium. The project is developed on Linux (chug); on Windows the `.sh` scripts run in Git Bash.
 
 Build the command line and plan an example:
 
@@ -93,7 +94,8 @@ sh scripts/check.sh --fast
 2. Make the change, its tests, and **its doc update**.
 3. A feature, or anything a person sees: add or extend its user-eye check
    ([docs/testing.md](docs/testing.md#user-eye-checks)).
-4. `sh scripts/check.sh --fast`, then the user-eye check on a test port.
+4. `sh scripts/check.sh --fast`, then the user-eye check on a test port, both inside chug's test lock
+   (`~/ClaudeCode/pc-test-lock/pc-test-lock.sh <name> -- <command>`, [testing.md](docs/testing.md)).
 5. Merge, deploy, check on `:8000`, and tag the deploy (`node scripts/release.mjs feature|fix "..."`):
    [docs/release.md](docs/release.md).
 6. The full suite runs behind; its failures go to the fix queue and are fixed in a batch.
@@ -115,34 +117,12 @@ A PR uses [the template](.github/pull_request_template.md), its "Docs updated" b
 
 ## Project rules
 
-- **Feature freeze** since 2026-11-20, except true simultaneous 4-axis toolpaths. Otherwise
-  stability and glitch fixes, and whatever Mar asks for.
-- **No UI changes** (layout, controls, appearance) unless Mar explicitly asks. Glitch fixes are
-  pure bug fixes.
-- **Live, in the background.** No Generate buttons. View actions never plan again. Background
-  updates never reset fields, jump the camera or flicker (except a replan's toolpaths: cleared and
-  drawn again live as they are planned, Mar 2026-12-09). Results show current or updating;
-  exports always use up-to-date results. The one hold is the person's: a click on an operation's
-  badge pauses it (a pause mark; the ones after it wait), another resumes it with one plan. New
-  operations start paused.
-- **Screen space goes to the viewer.**
-- **Every operation field is pre-filled** with a sensible default from the engine's registry.
-- **Operations are driven by picking** model features. Path coordinates typed by hand are a
-  hidden Advanced option.
-- **Parting leaves a neck for a hand saw by default**; it cuts right through only when set to
-  (Right through, Mar 2026-12-05).
-- **Dev work runs on Mar's PC** (FRACTAL-WIN), not in the cloud.
-- **Part generators are test fixtures**, outside the engine.
-- **Mar's model and project files stay out of this public repo.** Makera's vendor files are not
-  vendored: profiles are written from the facts in them, with the sources cited.
-- **Ports 8000 and 8001 always run** (the deployed build and the stable one), for Mar; `start-marcam-servers.cmd` starts whichever is down, and the "marcam servers" task starts them at log on and restarts one that stops; a deploy that stops one writes `marcam-servers.deploying` first ([release.md](docs/release.md#ports-8000-and-8001-always-run)).
-- **Every deploy to port 8000 is a tagged release**: a minor bump for a feature, a patch bump for fixes,
-  and each stable release (port 8001) the next major ([docs/release.md](docs/release.md#versions)).
-  **One fix, one commit, one patch**: a bug fix is never mixed with a feature; each fix is a commit of
-  its own, with its own CHANGELOG entry and its own patch version.
-  **Port 8001** serves the stable one, all green on the full suite.
-- **The engine stays embeddable**: a small, stable, versioned API, no host-specific assumptions.
-- **Docs are updated with every change** (top of this page).
+The rules (scope, how the app must behave, working, never commit) live in one place:
+**[CLAUDE.md](CLAUDE.md)**. Read it; they are not repeated here. Two points about this page:
+
+- The workflow above is how a change goes from a branch to `:8000`; CLAUDE.md says what it may
+  contain and what must never be committed.
+- **Docs are updated with every change** (the box at the top of this page).
 
 ### Git
 

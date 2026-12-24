@@ -43,7 +43,7 @@ at once are pushed in order and each is tagged in turn, oldest first:
 `node scripts/release.mjs fix "what it fixes" --commit <its commit>` (each gets the next patch, and its
 notes are its own entry). The deploy and its check on `:8000` are of the last of them.
 
-Run it from your own clone, right after the check on `:8000` passes. The script fetches the tags, takes the
+Run it from your own clone (or worktree), right after the check on `:8000` passes. The script fetches the tags, takes the
 commit `marcam-serve` is at, picks the number (never choose one by hand), makes an annotated tag and
 pushes it. The notes are what CHANGELOG.md gained since the last release, and the commits; nothing
 in the repo changes, and entries stay under "Unreleased". `--dry-run` shows it all first. When two
@@ -67,7 +67,7 @@ from there: a feature 1.0.0 to 1.1.0, a fix 1.1.0 to 1.1.1. `git tag --list 'sta
 lists the stables, the newest first (the older `stable-v0.x` tags were made before this rule).
 
 Right after each stable release (Mar, 2026-12-03), the full suite runs again on the released commit, on
-GitHub: the next `full-*` tag (no full run on the PC, Mar 2026-12-04). While a stable is being wrapped up,
+GitHub: the next `full-*` tag (no full run on the PC, Mar 2026-12-04; that was before chug). While a stable is being wrapped up,
 only the parts that failed are run again; the fixes made for it can break checks that passed before, and
 this run finds them. Its reds go into the normal fix queue.
 
@@ -84,98 +84,109 @@ this run finds them. Its reds go into the normal fix queue.
 
 ## Deploying to port 8000
 
-There is no deploy script. `:8000` serves `C:\Users\malvira\ClaudeCode\marcam-serve`, a git worktree
-of the main clone, detached at the deployed commit and kept clean, with `scripts/serve.py`
-(`Cache-Control: no-cache`, so a browser never runs stale JavaScript). It serves the files on disk: a
-deploy swaps files, and the server keeps running. It also answers `/web/version.txt` with `git describe
---tags --always` of its checkout, asked again at most every 5 s, which the app shows in its lower right
-corner: after the deploy `v1.4.0-1-gabc1234` (the commit past the last tag), once `release.mjs` has tagged
-it `v1.4.1`. `:8001` shows its stable tag the same way. (`marcam-serve` is a worktree of the main clone, not of
-yours: `release.mjs` fetches each tag it pushes into the server's checkout, so the corner says it within 5 s.)
-`:8000` and `:8001` run with `--isolated` (since the in-step merge, 2026-12-09): the server also sends COOP/COEP headers
-(the page cross-origin isolated: SharedArrayBuffer, so plans are shared by the workers in step); without
-it the app plans on one worker.
+Where everything lives on chug (Linux; all under `~/ClaudeCode`, beside the main clone `marcam`):
 
-1. Build the engine at the merged commit, in your own clone: `sh scripts/build-wasm.sh` (and
-   `sh scripts/build-step-wasm.sh` if STEP import changed). Then
-   `node scripts/pkg-check.mjs`: it fails if `web/pkg` is not this commit's engine (a stale wrapper or
-   wasm once let a test pass without the change it tested).
-2. Keep a copy of `marcam-serve`'s `web/pkg`, for a rollback.
-3. In `marcam-serve`: check that `git status` is clean, fetch, and
-   `git checkout --detach <merged commit>`. Straight after it, copy your `web/pkg/marcam.js` and
-   `web/pkg/marcam.wasm` (and `marcam_step.wasm`, if rebuilt) into its `web/pkg`: between the two, the
-   page and the engine do not match.
-4. **Keep `web/pkg/openscad` and `web/pkg/marcam_step.wasm` there.** `web/pkg` is not in git, so
-   nothing puts them back (`sh scripts/get-openscad.sh` fetches OpenSCAD again).
-5. Run the user-eye check against `:8000`; if OpenSCAD parts could be affected, also
-   `node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/`.
+| What | Path |
+| --- | --- |
+| `:8000`'s checkout (a worktree of the main clone, detached at the deployed commit, kept clean) | `marcam-serve` |
+| `:8001`'s checkout (the stable one) | `marcam-serve-8001` |
+| the deploy script | `marcam-deploy.sh` (outside the repo) |
+| the previous `web/pkg`, for a rollback | `marcam-serve-pkg-prev` |
+| the engine build cache for deploys (its own `CARGO_TARGET_DIR`) | `target-serve` |
+| the test lock | `pc-test-lock/pc-test-lock.sh` |
+| the nightly's checkout, and its logs | `marcam-nightly`, `marcam-nightly-logs` |
+| the systemd units | `~/.config/systemd/user/marcam-*.service` and `*.timer` |
 
-To roll back: check out the previous commit there and put its `web/pkg` copy back.
+`:8000` serves `marcam-serve` with `scripts/serve.py` (`Cache-Control: no-cache`, so a browser never runs
+stale JavaScript). It serves the files on disk: a deploy swaps files, and the server keeps running. It
+also answers `/web/version.txt` with `git describe --tags --always` of its checkout, asked again at most
+every 5 s, which the app shows in its lower right corner: after the deploy `v1.4.0-1-gabc1234` (the commit
+past the last tag), once `release.mjs` has tagged it `v1.4.1`. `:8001` shows its stable tag the same way.
+(`marcam-serve` is a worktree of the main clone, not of yours: `release.mjs` fetches each tag it pushes
+into the server's checkout, so the corner says it within 5 s.) Both servers run with `--isolated` (since
+the in-step merge, 2026-12-09): the server also sends COOP/COEP headers (the page cross-origin isolated:
+SharedArrayBuffer, so plans are shared by the workers in step); without it the app plans on one worker.
+They bind `0.0.0.0`, so Mar reaches them from other machines.
+
+The deploy is a script, `sh ~/ClaudeCode/marcam-deploy.sh [<ref>]` (default: the newest `v*` tag; give a
+commit or tag to deploy another). It does, in `marcam-serve`:
+
+1. refuses if `git status` is not clean;
+2. fetches, then keeps a copy of the current `web/pkg` in `marcam-serve-pkg-prev` (the rollback);
+3. checks out the ref detached, and builds `marcam-wasm` (`release-wasm` profile, `CARGO_TARGET_DIR=target-serve`);
+4. copies `marcam.wasm` and `marcam.js` into `web/pkg` straight after the checkout, and runs
+   `node scripts/pkg-check.mjs` (it fails if `web/pkg` is not this commit's engine: a stale wrapper or
+   wasm once let a test pass without the change it tested);
+5. says `deployed <git describe> to :8000`.
+
+It leaves `web/pkg/openscad`, `marcam_step.wasm` and `marcam_sc.wasm` alone, as they are not in git and nothing
+puts them back (`sh scripts/get-openscad.sh` fetches OpenSCAD again). **If STEP import or the SolidCraft
+module changed, build it yourself** (`sh scripts/build-step-wasm.sh`) and copy the result into
+`marcam-serve/web/pkg`: the script does not. The server keeps running; restart it only if
+`scripts/serve.py` itself changed (`systemctl --user restart marcam-server-8000`, and say so: the gap is
+seconds).
+
+Then run the user-eye check against `:8000`, through the test lock; if OpenSCAD parts could be affected, also
+`node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/`.
+
+To roll back: in `marcam-serve`, `git checkout --detach <previous commit>` and put `marcam-serve-pkg-prev`'s files
+back into `web/pkg`.
 
 ### Ports 8000 and 8001 always run
 
 Mar uses both directly. Never stop either, never run tests or probes on their ports, never edit their
-checkouts except to deploy or promote. If `scripts/serve.py` itself changed, restart it straight away, so
-the gap is seconds. A thread never ends its work, or its session, with either down (Mar, 2026-12-04: they
-were left down when the usage ran out, and he could not start them).
+checkouts except to deploy or promote. A thread never ends its work, or its session, with either down
+(Mar, 2026-12-04: they were left down when the usage ran out, and he could not start them).
 
-After a reboot, or if one died, `C:\Users\malvira\ClaudeCode\start-marcam-servers.cmd` (on Mar's
-Desktop: "Start marcam servers") starts whichever of the two is not answering, and says what each serves
-(`git describe` of its checkout). It starts each detached and hidden, so it keeps running when its window,
-or the Claude session that ran it, ends. By hand, one of them:
+On chug they are **systemd user services**, `marcam-server-8000.service` and `marcam-server-8001.service`
+(`~/.config/systemd/user/`), enabled, `Restart=always` with `RestartSec=3`, running
+`python3 scripts/serve.py <port> . --bind 0.0.0.0 --isolated` in `marcam-serve` and `marcam-serve-8001`. Lingering is on
+for the user, so they start at boot without anyone logged in, and one that dies is started again 3 s later.
+There is no watchdog script and no "deploying" marker file (the Windows PC had both until 2026-12-21).
 
-```powershell
-Start-Process python -ArgumentList 'scripts\serve.py','8000','.','--isolated' -WorkingDirectory C:\Users\malvira\ClaudeCode\marcam-serve -WindowStyle Hidden
+```bash
+systemctl --user status marcam-server-8000 marcam-server-8001      # both should be active (running)
+systemctl --user start marcam-server-8000                          # if one is down (8001 the same)
+journalctl --user -u marcam-server-8000 -n 50                      # its log
 ```
 
-(`8001` in `marcam-serve-8001` for the stable one.) Both with `--isolated` (2026-12-09): without it the app
-still works, but plans on one worker. Never start them as children of your own shell: they
-end with it.
+Never start them as children of your own shell: they end with it. The units are the one way.
 
-**They start at log on, and come back if one stops** (Mar, 2026-12-05). A Task Scheduler task, "marcam
-servers" (user malvira, normal rights, trigger At log on), runs
-`C:\Users\malvira\ClaudeCode\marcam-servers-watchdog.ps1` with no window (through
-`marcam-servers-watchdog.vbs` beside it). Every 15 s it asks each port for `/web/`; one that has not
-answered twice, 10 s apart, with nothing listening on its port, is started again as above, each in its own
-checkout (`:8001` keeps serving its stable one), with `--isolated`. Its log is `marcam-servers-watchdog.log`, and each
-server it starts writes to `marcam-server-<port>.log` (all beside it). It never fights a deploy: while
-`C:\Users\malvira\ClaudeCode\marcam-servers.deploying` exists (younger than 10 minutes) it starts
-nothing, so **a deploy that stops a server writes that file first and deletes it once the server is
-back**. Tested: `:8000` stopped by hand was answering again 28 s later, `:8001` untouched.
+### The nightly starts on chug
 
-### The nightly starts on the PC
+(2026-12-08: GitHub's crons and the cloud's scheduled tasks fire hours late, so neither starts the nightly.)
+The systemd user timer `marcam-nightly.timer` fires daily at 09:17 UTC (2:17 AM Denver) and starts
+`marcam-nightly.service`, which runs `~/ClaudeCode/marcam-nightly.sh`. That wrapper brings its own checkout,
+`~/ClaudeCode/marcam-nightly` (detached; nobody works in it), to `origin/main`'s head, then runs
+`sh scripts/nightly-pc.sh` there. That runs `scripts/nightly-tag.sh` in a hold of the test lock (holder `nightly`): the
+next `full-<n>`, GitHub's full run on it ([testing.md](testing.md)). If no run has started 15 minutes later
+(exit 3), it starts chug's own full run on that commit (`scripts/pc-full.mjs`, its own hold). It runs whether
+or not a Claude session is up. Its log is `~/ClaudeCode/marcam-nightly-logs/<date>.log`, and each night adds a line to
+`marcam-nightly-logs/last` saying how it ended.
 
-(2026-12-08: GitHub's crons and the cloud's scheduled tasks fire hours late, so neither starts the nightly.) A
-Task Scheduler task, "marcam nightly tag" (user malvira, normal rights, run only when logged on, trigger daily at
-2:17 AM local time), runs `C:\Users\malvira\ClaudeCode\marcam-nightly.vbs` with no window. That wrapper
-brings its own checkout, `C:\Users\malvira\ClaudeCode\marcam-nightly` (detached; nobody works in it), to
-`main`'s head, then runs `sh scripts/nightly-pc.sh` there. That runs `scripts/nightly-tag.sh` in a hold of the
-PC's test lock (holder `nightly`): the next `full-<n>`, GitHub's full run on it ([testing.md](testing.md)). If
-no run has started 15 minutes later (exit 3), it starts the PC's own full run on that commit
-(`scripts/pc-full.mjs`, its own hold). It runs whether or not a Claude session is up. Its log is
-`marcam-nightly-logs\<date>.log`, and each night adds a line to `marcam-nightly-logs\last` saying how it
-ended (both beside the clones).
+`marcam-cleanup.timer` (daily) runs `marcam-cleanup.sh`: it deletes the test runs' leftovers in `/tmp`
+(`marcam-e2e-*`, `marcam-web-*`, `marcam-*-profile*`, over a day old), `timings/` files over 30 days old and nightly logs over 60.
 
-A desktop-app scheduled task on the PC, "marcam nightly check" (3:00 AM), sends the bug-fix thread's session a
-message. That session reads `last` and the run (`node scripts/full-suite.mjs`, or `pc-full.mjs --status`),
-fixes the reds and reports. To try it without a tag: `sh scripts/nightly-pc.sh --dry-run`, which does
-everything but the tag's push and the full run, and logs to `<date>-dry.log`. To run the task now:
-`Start-ScheduledTask "marcam nightly tag"`.
+On the PC a desktop-app scheduled task, "marcam nightly check" (3:00 AM), sent the bug-fix thread's session a
+message; this app on chug has no scheduled task (checked 2026-12-24), so a thread reads `last` and the run itself
+(`node scripts/full-suite.mjs`, or `pc-full.mjs --status`), fixes the reds and reports. To try the nightly without a tag: `sh scripts/nightly-pc.sh --dry-run` (from `marcam-nightly`), which does
+everything but the tag's push and the full run, and logs to `<date>-dry.log`. To run it now:
+`systemctl --user start marcam-nightly.service`; `systemctl --user list-timers` shows the next firing.
 
 ## Promoting to port 8001
 
 What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitHub's full run (the nightly, a tag
-`full-<n>` on `main` pushed from Mar's PC at 2:17 AM Denver, or any other tag `full-*`, [testing.md](testing.md)) has every gating job green on a commit that is on `main`:
+`full-<n>` on `main` pushed from chug at 2:17 AM Denver, or any other tag `full-*`, [testing.md](testing.md)) has every gating job green on a commit that is on `main`:
 
 1. Both of these on that commit (Mar, 2026-12-04):
    - **GitHub's full run**, every gating job: `node scripts/full-suite.mjs --run <id>` exits 0 and says
-     the commit it ran on (Windows' e2e, usereye and stress are monitors, and a red that was red on the
+     the commit it ran on (Windows' e2e, usereye and stress on GitHub are monitors, and a red that was red on the
      current stable too is pre-existing: neither blocks, [testing.md](testing.md));
-   - **the GPU part** on the PC: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet:
+   - **the GPU part** on chug: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet:
      run it, on that commit (`node scripts/gpu-part.mjs` in a clean checkout of it).
 
    Or, in place of GitHub's run (Mar, 2026-12-06: "start the full run on my PC now. if good, push as
-   stable"): **the PC's full run** on that commit, every part (the GPU part's among them): `node
+   stable"): **the local full run** (then on the PC, now chug) on that commit, every part (the GPU part's among them): `node
    scripts/pc-full.mjs --status <commit>` exits 0 ([testing.md](testing.md); v2.0.0 was promoted so). A
    red that GitHub's run of the same commit shows and the PC's did not is fixed as any other, and said.
    Promote exactly that commit, not a later `main`. The monitor jobs' reds are queued and fixed like any
@@ -188,5 +199,4 @@ What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitH
 5. `node scripts/release.mjs stable`, then report the commit, the tag and the run's link.
 
 A run that is red in a gating job (not pre-existing), or a GPU part that failed or was not run, promotes nothing; a monitor
-job's red is queued and does not hold it back. After a reboot, start it as `:8000` is started, with
-`8001` and `marcam-serve-8001`.
+job's red is queued and does not hold it back. After a reboot both start by themselves (systemd, above).

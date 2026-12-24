@@ -1,12 +1,35 @@
 # Testing
 
-| | Fast suite | Full suite | User-eye check |
+## One page: how to run, what gates
+
+On chug (Linux, since 2026-12-21) every browser, GPU or user-eye run goes through the test lock, one
+holder at a time:
+
+```bash
+bash ~/ClaudeCode/pc-test-lock/pc-test-lock.sh <your-name> -- sh scripts/check.sh --fast
+bash ~/ClaudeCode/pc-test-lock/pc-test-lock.sh --status        # who holds it
+```
+
+| What | Command | Gates a merge | Time |
 | --- | --- | --- | --- |
-| Command | `sh scripts/check.sh --fast` | `sh scripts/check.sh` | `node web/tests/usereye.mjs --only "<heading words>"` |
-| For | serious breakage only | everything | one feature, as a person uses it |
-| Time | 10 minutes at most | long (CI allows almost 6 hours) | minutes |
-| Gates a merge | **yes** | **never** | **yes**, for that feature |
-| On a failure | stops | runs on, lists them all at the end | lists its FAILs |
+| Fast suite | `sh scripts/check.sh --fast` (log ends `FAST CHECKS PASSED in N s`) | **yes** | 10 min at most |
+| The feature's own user-eye check | `node web/tests/usereye.mjs --only "<heading words>"` on a test port, not 8000/8001 | **yes**, for that feature | minutes |
+| The same, after deploy | `... --url http://127.0.0.1:8000/web/ --only "<heading words>"`; only now is it "live" | yes | minutes |
+| Full suite | `sh scripts/check.sh`; or GitHub's `full-*` tag run, read with `node scripts/full-suite.mjs` | **never** | long |
+| GPU part (before a stable) | `node scripts/gpu-part.mjs` | gates `:8001` only | |
+| Frame budgets | `node web/tests/perf.mjs --gate` (`MARCAM_E2E_GPU=1`) | no | |
+
+- The browser suites run in software GL; the exact stock view, frame times and WebGPU need
+  `MARCAM_E2E_GPU=1` and the GPU lock ([GPU and WebGL](#gpu-and-webgl)). Exit 86 means the GPU was
+  reset, 87 that the llm-server was generating during a frame-time run (neither a pass nor a failure).
+- The fast suite stops at its first failure; the full suite runs on and lists every failure at the end
+  (`--stop` ends it at the first). A user-eye check lists its FAILs.
+- Read the result, not a wrapper's exit code. Report only what the log says. A skip is a skip.
+- Don't edit a checkout while a suite runs in it (the browser tests serve it live).
+- While fixing, rerun only what failed; run the whole gate once at the end.
+- A change that alters what the app does updates `e2e.mjs` and its user-eye section in the same commit.
+- The fixtures that are Mar's own parts (`fixtures-local`) are never committed; tests that use them skip
+  when they are absent.
 
 Before a feature merges: the fast suite and its own user-eye check. After it is deployed: its
 user-eye check against `:8000` ([release.md](release.md)).
@@ -23,73 +46,14 @@ sh scripts/check.sh --fast
 [fast.yml](../.github/workflows/fast.yml) runs the same on every push to a branch and PR (Ubuntu). It covers:
 
 - format and clippy;
-- the engine's unit tests, goldens, export, gouge, collision and simulation tests, 3D
-  roughing's rapids, rest roughing (`rest.rs`, 2 s: v1.1.12's change to its hops slipped past
-  the gate without it), and rotary adaptive finishing off a boss's edge (`studded_bar.rs`, 3 s: on
-  `tests/fixtures/studded_bar.py`'s bar, made from the toolpath survey's item 7, a 2 mm ball ran
-  0.15 mm under an edge until 2026-12-10), and an adaptive pocket's wall laps round a corner of the part
-  standing into it (`pocket_corner_clear.rs`, under a second), and a rotary pocket down to a
-  faceted groove floor whole step-downs and half a step under the stock (`rotary_pocket_floor.rs`,
-  v4.8.8 left the survey's seam groove floor a whole step high, the version before it half
-  a step where the stock was not whole steps over it; and out to its walls, 15 s: until 2026-12-12
-  a strip of each wall 0.4 to 0.5 mm wide was left the groove's whole depth), and rotary wall finishing on one picked wall
-  (`rotary_wall_picked.rs`, 3 s: until 2026-12-12 its picks were dropped and every wall cut) and
-  rotary deburring of one picked fin (`rotary_deburr_picked.rs`, under a second: the same) and a
-  rotary pocket of one picked channel (`rotary_pocket_picked.rs`, under a second: the same), and a replaced model keeping what
-  the person typed (`replace_keep.rs`, under a second: `tests/fixtures/replace_keep/`, the
-  survey's item 44 plate; a spot drill's typed 1 mm depth became the holes' 10.5 until
-  2026-12-11), and custom toolpaths (`custom.rs`, under a second: until 2026-12-12 a verbatim
-  one's moves were all on its last line), and the gouge check of a tool touching a shoulder
-  (`gouge_touch.rs`, 17 s: op_sculpt's and op_impeller's rotary finishes to a shoulder or disc,
-  `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
-  until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and
-  the most left beside a wall along the ray (`left_walls.rs`, under a second: a fin 0.1 mm
-  thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
-  operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut
-  fed over it again at every level), and adaptive roughing's flats (`rough_flats.rs`, about 4 s: until
-  2026-12-14 a pocket's floor between two step-downs was left up to a step-down high), and a
-  rotary flowline on picked faces staying on them (`flowline_picked_strict.rs`, 27 s: on
-  the impeller's hub face over the axis and with both blade sides, a picked blade side, and the
-  same part wound inside out and wound both ways; until 2026-12-17 the passes rolled past the picks' edge: 101 of 6916
-  poses off-pick, 9 with both sides; and each fails if the last pass beside a blade's root is
-  dropped, not held off the wall),
-  and the rest material check (`rest_warning.rs`, in the fast gate, about 5 s: a revolved groove 10 mm wide, its floor picked: a 3.175 ball leaves more than 10% uncut and warns on its operation, a 1 mm ball does not, nor an operation with no picks, a roughing, or one leaving 0.05 mm or more on purpose (`leave_radial` or `leave_axial`, the boundary tested); the warning is on the right program and `[op#k]`, "nothing cuts here" only where nothing was cut; a later smaller-ball finish in another output clears it, in either order; an adaptive finish is checked too; the plan's toolpaths are byte-identical before and after the check and carry no note of it; the same answer on one thread and all, and from the cache; a renamed output keeps its warning from the cache; the cache key misses on a tool, stock, part, pick or leave change and hits on a feed or name edit; the 30-site minimum and the early stops in a unit test; and in the WebAssembly engine `crates/marcam-wasm/tests/rest_check.rs` and `js/test.mjs`: `plan_and_post` says `rest_pending` and `rest_key`, `restCheck` answers with the project id (`by_program`, `key`, `skipped` without a seed), and the next plan has the warning in `programs[].warnings`, also after a feed edit), and usereye's "rest material warning" (`tests/fixtures/rest_material.marcam.toml`, bundled with the knob's STL: the warning in the bar after Updated, kept without a flicker through a feed edit, a toolpath edit and an output rename, only ever a call of the rest worker, the playback open, a 0.5 mm ball clearing it, no REST text in the NC),
-  and a circular rotary parallel's ring spacing, constant, mean and steepest (`circular_stepover.rs`, in the fast gate, under a second),
-  and a rotary parallel on picks joining pieces near each other by a low hop, not the safe radius and a long dive (`rotary_parallel_links.rs`, in the fast gate, about a minute, on op_sculpt's setup 2: every link between near pieces is a hop, not left as planned; each hop's crossing stays 0.65 mm over the whole part's drop-cutter at every 0.05 mm; no hops with the tool offset in Y; the linked path cached; no pose off the picks, no gouge, no rapid through the stock), and rotary adaptive finish linking passes a turn apart low, not by the slow A rapid at the safe radius (`rotary_adaptive_finish.rs`, on the dome bar at finish 0.3 upright and 0.9 with the walls faced, in the 1-2 minutes the file takes: the rapids at most 0.65 and 0.85 of what they were, 137 s and 176 s; the operation no slower (1%); also the 6 mm shank ball, 0.6; no gouge, no rapid through the bar, no shank in it, no warning), and a job planned on two machines with one plan cache planning the second again, not reusing the first's (`plan_cache_machine.rs`, seconds), and a vise adaptive finish planning the same moves as before (`adaptive_finish.rs`, a hash of the moves), and a rotary parallel on a picked band staying on it (`rotary_parallel_strict.rs`, 14-25 s: on op_sculpt's setup 2, the rings at the band's ends held off
-  the shoulders beside it and still cut; until 2026-12-18, 9 of 9033 poses on the shoulder beyond
-  it, 2.65 mm onto it),
-  and a rotary wall on picked faces staying on them (`rotary_wall_strict.rs`, about 35 s: on the
-  impeller, the hub alone upright over the axis plans nothing and warns, and off the axis and
-  facing the walls cuts its floor; a blade's side with the hub, over the axis and facing the
-  walls; until 2026-12-18 the hub alone had 56 poses off the picks facing the walls, 2 off the
-  axis and 1640 of 9039 upright, with a side 49, 2 and 1214), and, in the full suite only, what
-  that wall still cuts on the picks (`rotary_wall_coverage.rs`, about 60 s: a blade's side over
-  the axis, off it and facing the walls, all eight sides over the axis and facing the walls, and
-  a side with the hub off the axis, no fewer poses on the part than before);
-- the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
-  the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
-  keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
-  flat's side goes 0.28 mm into the bar and passing it 0.1 mm clear, since 2026-12-11: the
-  toolpath survey's item 26f, red in the app, passed by `run`; MCP `plan`'s rapid count; `run`
-  failing a pocket whose stepover `ops check` refuses, `simulate` and `toolpath` warning of it,
-  since 2026-12-12), and the
-  WebAssembly build under Node;
-- the web app's JS unit tests (with SolidCraft parts' `solidcraft.test.mjs`, its module half skipped
-  where `web/pkg/marcam_sc.wasm` is not built);
+- the engine's unit tests, the goldens, export, gouge, collision and simulation tests, and one
+  regression test per fixed bug in rotary, pocket, roughing and flowline planning (the list, with
+  what each guards against, is [History of the fast suite](#history-of-the-fast-suite) at the end of this page);
+- the command line's tests and the WebAssembly build under Node;
+- the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
-- `usereye.mjs --fast` (the core path as a person drives it, with a Z +90° turn of the part, and a
-  tool added from the library both ways, File > Save and an operation's picking started while a plan holds its worker:
-  `?testPlanBusyMs=N` makes each plan hold it N ms longer), and the sections in its `IN_FAST`: "the
-  warnings and errors bar" (`tests/fixtures/near_miss.marcam.toml` clean, "0 issues";
-  `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a
-  click and folded again, its limits' entries and the near miss's link into the playback; in light and in
-  dark, about a minute; each fixture's bar read only once the file is the one opened and every program
-  shown is one of its outputs, not the page's startup knob, whose 1 warning it once read under load;
-  a badge check that fails prints the bar's entries and whose results they are). Other sections read
-  the bar's boxes opened (`SUMMARY_LINES`, `openIssues`), and the summary's lines with the bar's as
-  one text (`RESULT_TEXT`: the verifier's line, gouges, holder collisions, limits, the vise jaws;
-  full-35 read the summary alone and its "... clean" checks found no verifier line). e2e reads the
-  Carvera's limits with the bar unfolded.
+- `usereye.mjs --fast`: the core path as a person drives it, plus the sections in its `IN_FAST`
+  (among them "the warnings and errors bar").
 
 Rules:
 
@@ -99,7 +63,7 @@ Rules:
   the background, record the code: `sh scripts/check.sh --fast > fast.log 2>&1; echo "check exit $?"`.
 - Don't edit or update a checkout while a suite runs in it: the browser tests serve it live.
 - Stopping a background run can leave its children building. End the whole process tree (on
-  Windows, `taskkill /T` on that run's own PID) before starting another.
+  Linux `kill -- -<pgid>` of the run's process group, on Windows `taskkill /T` on its PID) before starting another.
 
 ## The full suite (behind the work)
 
@@ -294,12 +258,13 @@ jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MAR
 own Ubuntu job: on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml` covers each push and PR). The
 nightly is such a tag (Mar, 2026-12-07): GitHub's scheduled runs came 8 to 9 hours late or not at all (12-06's
 09:17 UTC slot ran at 17:52, 12-07's not by 09:32), so `ci.yml` has no schedule, and at 2:17 AM Denver (09:17 UTC)
-Mar's PC runs `sh scripts/nightly-tag.sh` inside a hold of its test lock, started by the PC itself: the Task
-Scheduler task "marcam nightly tag" runs `scripts/nightly-pc.sh` ([release.md](release.md#the-nightly-starts-on-the-pc);
+chug runs `sh scripts/nightly-tag.sh` inside a hold of its test lock, started by chug itself (since 2026-12-21;
+before, Mar's PC): the systemd user timer `marcam-nightly.timer` runs `scripts/nightly-pc.sh`
+([release.md](release.md#the-nightly-starts-on-chug);
 scheduled tasks in the cloud fire hours late too, 12-08's 2:17 AM wake came at 6:48). It pushes the next `full-<n>` on `main`'s
 head, unless that head already has a `full-*` tag whose run is green or under way (main unchanged: nothing new to
 run; a red one is run again), and waits up to 15 minutes for the run to start. If none has started by 2:32 AM
-(exit 3), the PC runs its own full suite on that commit instead (`scripts/pc-full.mjs`, below). The first job,
+(exit 3), chug runs its own full suite on that commit instead (`scripts/pc-full.mjs`, below). The first job,
 `nightly` ("once a night"), only ever cancelled a second scheduled run of a night; a tag or on-demand run always
 runs, and `scripts/full-suite.mjs` passes over cancelled runs. A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
 merge. A `build` job per OS makes the engine once a run (`web/pkg/marcam.wasm`, `marcam.js` and the release
@@ -1363,3 +1328,76 @@ no overloaded move.
 
 `web/tests/matleft_stragglers.mjs` (real GPU, not in the fast gate): Material left's settle after a turn with the CPU tail off and on (`exactCpuTail`, docs/gpu.md), round-robin; every pixel of the settled picture compared (colour, point in mm, normal in degrees, stock or nothing; the pure GPU against itself as the noise floor); one more turn with the live rays and batch times per resume round. `--assert` checks the allowances (impeller-13, 1,200 live: t over 1 um on 0 px, operation colour 40 px, normals over 1 degree 20 px; the pure GPU's own points, operations and normals the same run to run), that the hand-off ran, and exits 87 when the llm-server generated during the run (`--pictures-only`: only the pictures are judged, not the times, so it does not); `--dump pic.json` saves the first pure-GPU picture's points and normals and `--against pic.json` compares them with another build's (main's, served with `--root <checkout>`, `MARCAM_STALE_PKG_OK=1`): with the flag off the picture is as main's, t and operations the same, normals within 0.1 degree (the ramp colours differ run to run on the GPU itself, so exact bytes cannot be asked). Real GPU, `MARCAM_E2E_GPU=1`. on chug wrap in `bash ~/ClaudeCode/pc-test-lock/pc-test-lock.sh <holder> -- <command>`, one hold; chug's GPUs are shared with the llm-server (omdp18:8080): look at its `/slots` (every slot `is_processing` false, `id_task` unchanged) before and after each timed run. `cargo run --release -p marcam-core --example exact_stragglers -- <project> [--w 966 --h 496] [--k 300] [--dump dir]` times the rays with most work one at a time on the CPU (sum, worst, wall on 1/4/8 workers) and dumps a scene for the WASM timing.
 `web/tests/post_orbit_frames.mjs` (real GPU, `MARCAM_E2E_GPU=1`, pc-test-lock): Material left on, an orbit of 120 frames, then every frame's interval until the picture is whole: p50/p95/worst and the settle; `--assert 300` (main is 450 to 770 ms, the fix 140 to 290 on the knob at 2560x1440) fails on a frame over 100 ms after the orbit; `--size 2560x1440`. Resume batches are sized to about 40 ms of GPU time (docs/gpu.md).
+
+## History of the fast suite
+
+What the fast suite's checks were added for, moved here from the fast suite's list (2026-12-24). Each is a regression test for a bug that once got through; the dates are when it was fixed.
+
+- format and clippy;
+- the engine's unit tests, goldens, export, gouge, collision and simulation tests, 3D
+  roughing's rapids, rest roughing (`rest.rs`, 2 s: v1.1.12's change to its hops slipped past
+  the gate without it), and rotary adaptive finishing off a boss's edge (`studded_bar.rs`, 3 s: on
+  `tests/fixtures/studded_bar.py`'s bar, made from the toolpath survey's item 7, a 2 mm ball ran
+  0.15 mm under an edge until 2026-12-10), and an adaptive pocket's wall laps round a corner of the part
+  standing into it (`pocket_corner_clear.rs`, under a second), and a rotary pocket down to a
+  faceted groove floor whole step-downs and half a step under the stock (`rotary_pocket_floor.rs`,
+  v4.8.8 left the survey's seam groove floor a whole step high, the version before it half
+  a step where the stock was not whole steps over it; and out to its walls, 15 s: until 2026-12-12
+  a strip of each wall 0.4 to 0.5 mm wide was left the groove's whole depth), and rotary wall finishing on one picked wall
+  (`rotary_wall_picked.rs`, 3 s: until 2026-12-12 its picks were dropped and every wall cut) and
+  rotary deburring of one picked fin (`rotary_deburr_picked.rs`, under a second: the same) and a
+  rotary pocket of one picked channel (`rotary_pocket_picked.rs`, under a second: the same), and a replaced model keeping what
+  the person typed (`replace_keep.rs`, under a second: `tests/fixtures/replace_keep/`, the
+  survey's item 44 plate; a spot drill's typed 1 mm depth became the holes' 10.5 until
+  2026-12-11), and custom toolpaths (`custom.rs`, under a second: until 2026-12-12 a verbatim
+  one's moves were all on its last line), and the gouge check of a tool touching a shoulder
+  (`gouge_touch.rs`, 17 s: op_sculpt's and op_impeller's rotary finishes to a shoulder or disc,
+  `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
+  until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and
+  the most left beside a wall along the ray (`left_walls.rs`, under a second: a fin 0.1 mm
+  thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
+  operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut
+  fed over it again at every level), and adaptive roughing's flats (`rough_flats.rs`, about 4 s: until
+  2026-12-14 a pocket's floor between two step-downs was left up to a step-down high), and a
+  rotary flowline on picked faces staying on them (`flowline_picked_strict.rs`, 27 s: on
+  the impeller's hub face over the axis and with both blade sides, a picked blade side, and the
+  same part wound inside out and wound both ways; until 2026-12-17 the passes rolled past the picks' edge: 101 of 6916
+  poses off-pick, 9 with both sides; and each fails if the last pass beside a blade's root is
+  dropped, not held off the wall),
+  and the rest material check (`rest_warning.rs`, in the fast gate, about 5 s: a revolved groove 10 mm wide, its floor picked: a 3.175 ball leaves more than 10% uncut and warns on its operation, a 1 mm ball does not, nor an operation with no picks, a roughing, or one leaving 0.05 mm or more on purpose (`leave_radial` or `leave_axial`, the boundary tested); the warning is on the right program and `[op#k]`, "nothing cuts here" only where nothing was cut; a later smaller-ball finish in another output clears it, in either order; an adaptive finish is checked too; the plan's toolpaths are byte-identical before and after the check and carry no note of it; the same answer on one thread and all, and from the cache; a renamed output keeps its warning from the cache; the cache key misses on a tool, stock, part, pick or leave change and hits on a feed or name edit; the 30-site minimum and the early stops in a unit test; and in the WebAssembly engine `crates/marcam-wasm/tests/rest_check.rs` and `js/test.mjs`: `plan_and_post` says `rest_pending` and `rest_key`, `restCheck` answers with the project id (`by_program`, `key`, `skipped` without a seed), and the next plan has the warning in `programs[].warnings`, also after a feed edit), and usereye's "rest material warning" (`tests/fixtures/rest_material.marcam.toml`, bundled with the knob's STL: the warning in the bar after Updated, kept without a flicker through a feed edit, a toolpath edit and an output rename, only ever a call of the rest worker, the playback open, a 0.5 mm ball clearing it, no REST text in the NC),
+  and a circular rotary parallel's ring spacing, constant, mean and steepest (`circular_stepover.rs`, in the fast gate, under a second),
+  and a rotary parallel on picks joining pieces near each other by a low hop, not the safe radius and a long dive (`rotary_parallel_links.rs`, in the fast gate, about a minute, on op_sculpt's setup 2: every link between near pieces is a hop, not left as planned; each hop's crossing stays 0.65 mm over the whole part's drop-cutter at every 0.05 mm; no hops with the tool offset in Y; the linked path cached; no pose off the picks, no gouge, no rapid through the stock), and rotary adaptive finish linking passes a turn apart low, not by the slow A rapid at the safe radius (`rotary_adaptive_finish.rs`, on the dome bar at finish 0.3 upright and 0.9 with the walls faced, in the 1-2 minutes the file takes: the rapids at most 0.65 and 0.85 of what they were, 137 s and 176 s; the operation no slower (1%); also the 6 mm shank ball, 0.6; no gouge, no rapid through the bar, no shank in it, no warning), and a job planned on two machines with one plan cache planning the second again, not reusing the first's (`plan_cache_machine.rs`, seconds), and a vise adaptive finish planning the same moves as before (`adaptive_finish.rs`, a hash of the moves), and a rotary parallel on a picked band staying on it (`rotary_parallel_strict.rs`, 14-25 s: on op_sculpt's setup 2, the rings at the band's ends held off
+  the shoulders beside it and still cut; until 2026-12-18, 9 of 9033 poses on the shoulder beyond
+  it, 2.65 mm onto it),
+  and a rotary wall on picked faces staying on them (`rotary_wall_strict.rs`, about 35 s: on the
+  impeller, the hub alone upright over the axis plans nothing and warns, and off the axis and
+  facing the walls cuts its floor; a blade's side with the hub, over the axis and facing the
+  walls; until 2026-12-18 the hub alone had 56 poses off the picks facing the walls, 2 off the
+  axis and 1640 of 9039 upright, with a side 49, 2 and 1214), and, in the full suite only, what
+  that wall still cuts on the picks (`rotary_wall_coverage.rs`, about 60 s: a blade's side over
+  the axis, off it and facing the walls, all eight sides over the axis and facing the walls, and
+  a side with the hub off the axis, no fewer poses on the part than before);
+- the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
+  the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
+  keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
+  flat's side goes 0.28 mm into the bar and passing it 0.1 mm clear, since 2026-12-11: the
+  toolpath survey's item 26f, red in the app, passed by `run`; MCP `plan`'s rapid count; `run`
+  failing a pocket whose stepover `ops check` refuses, `simulate` and `toolpath` warning of it,
+  since 2026-12-12), and the
+  WebAssembly build under Node;
+- the web app's JS unit tests (with SolidCraft parts' `solidcraft.test.mjs`, its module half skipped
+  where `web/pkg/marcam_sc.wasm` is not built);
+- `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
+- `usereye.mjs --fast` (the core path as a person drives it, with a Z +90° turn of the part, and a
+  tool added from the library both ways, File > Save and an operation's picking started while a plan holds its worker:
+  `?testPlanBusyMs=N` makes each plan hold it N ms longer), and the sections in its `IN_FAST`: "the
+  warnings and errors bar" (`tests/fixtures/near_miss.marcam.toml` clean, "0 issues";
+  `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a
+  click and folded again, its limits' entries and the near miss's link into the playback; in light and in
+  dark, about a minute; each fixture's bar read only once the file is the one opened and every program
+  shown is one of its outputs, not the page's startup knob, whose 1 warning it once read under load;
+  a badge check that fails prints the bar's entries and whose results they are). Other sections read
+  the bar's boxes opened (`SUMMARY_LINES`, `openIssues`), and the summary's lines with the bar's as
+  one text (`RESULT_TEXT`: the verifier's line, gouges, holder collisions, limits, the vise jaws;
+  full-35 read the summary alone and its "... clean" checks found no verifier line). e2e reads the
+  Carvera's limits with the bar unfolded.
