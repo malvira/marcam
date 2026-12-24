@@ -75,9 +75,9 @@ as the npm registry gives it), 1.3 MB together:
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
-| `build/three.module.js` | 1,272,972 | `76dea8151bc9352aef3528b4262e249b2604f62543828328db978d060d61a495` |
-| `examples/jsm/controls/OrbitControls.js` | 29,868 | `5a44a9e86a2a0fb11933eed69bc2cd33c76a496854c1aed6ed776efa87d7b064` |
-| `examples/jsm/controls/TransformControls.js` | 40,573 | `487861c18e017a6c69cc302827c6f506993f05dafce220da0bad095d6fe5808d` |
+| `web/vendor/three-0.160.0/build/three.module.js` | 1,272,972 | `76dea8151bc9352aef3528b4262e249b2604f62543828328db978d060d61a495` |
+| `web/vendor/three-0.160.0/examples/jsm/controls/OrbitControls.js` | 29,868 | `5a44a9e86a2a0fb11933eed69bc2cd33c76a496854c1aed6ed776efa87d7b064` |
+| `web/vendor/three-0.160.0/examples/jsm/controls/TransformControls.js` | 40,573 | `487861c18e017a6c69cc302827c6f506993f05dafce220da0bad095d6fe5808d` |
 
 To move to another version: unpack that version's npm tarball, copy the same three files and its
 `LICENSE` to `web/vendor/three-<version>/`, and change the import map in `web/index.html`, the

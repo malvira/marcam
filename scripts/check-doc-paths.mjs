@@ -27,7 +27,7 @@ const ALLOW = [
   [/^(~|\$HOME|\/)/, "absolute or home-directory path on a machine, not the repo"],
   [/^crates\/(theme|look|craft-plugin)\//, "SolidCraft's own crates (docs/THIRD-PARTY.md, docs/adapters/solidcraft.md, architecture.md), not in this repo"],
   [/^(plugin|view|toolpaths|tools|claude_desktop_config)\.json$|^name\.marcam\.toml$/, "files inside a plugin zip, a saved project or a user's config, named by their kind, not repo files"],
-  [/^(perf-assessment|matleft-cpu-stragglers)\//, "notes kept beside the checkout / on chug, outside the repo"],
+  [/^(perf-assessment|matleft-cpu-stragglers|matleft-combined)\//, "notes kept beside the checkout / on chug, outside the repo"],
   [/^tests\/firmware-timing$/, "programs on the survey branch (docs/profiles.md), not on main"],
   [/^(marcam-deploy\.sh|marcam-cleanup\.sh|pc-test-lock\/)/, "chug's deploy, cleanup and test-lock scripts, outside the repo (docs/release.md)"],
   [/^https?:|^[a-z]+:\/\//, "URL"],
