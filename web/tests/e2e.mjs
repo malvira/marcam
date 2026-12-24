@@ -1771,10 +1771,11 @@ try {
       side === "side_face" && Math.abs(Math.abs(face.index_a) - 180) < 1e-6 && Math.abs(face.depth - 28) < 1e-6, `${side}; index_a ${face.index_a}; depth ${face.depth}`);
     await shot("17e_indexed_side_face");
     // every operation type offers picking (but Outline: the part's walls at every level, nothing
-    // picked, as Kiri:Moto's; the engine's pickables test leaves it out too)
+    // picked, as Kiri:Moto's, and Import NC: a whole .nc program like a custom toolpath, docs/custom-toolpaths.md;
+    // the engine's pickables test leaves them out too)
     // (probe_feature: placed by hand with handles, no picks: docs/probe-features.md)
-    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom' && t.kind !== 'outline' && t.kind !== 'probe_feature').map((t) => t.kind)");
-    check("every operation type takes picks (but a custom toolpath, Outline and a probe feature)", types.length === 0, types.join(", "));
+    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom' && t.kind !== 'import_nc' && t.kind !== 'outline' && t.kind !== 'probe_feature').map((t) => t.kind)");
+    check("every operation type takes picks (but a custom toolpath, Import NC, Outline and a probe feature)", types.length === 0, types.join(", "));
   }
 
   // 8n. (Mar) removing every operation keeps the model: part and stock come from the project,

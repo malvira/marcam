@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: "every operation type takes picks" leaves Import NC out, as a custom toolpath (2026-12-24)
+
+- Import NC (a whole .nc program, nothing picked: docs/custom-toolpaths.md) was added to the types but not to the exclusions of `web/tests/e2e.mjs`'s "every operation type takes picks" check and of `pickables.rs`'s same check, so both listed `import_nc` as a type without picking. Both now leave out a custom toolpath, Import NC, Outline and a probe feature. Test only; no engine change.
+
 ### Test: the post round trip, every bundled machine profile (2026-12-24)
 
 - New `crates/marcam-core/tests/post_roundtrip.rs` (fast gate, about 8 s): each program of the examples and small fixtures is posted for every bundled machine profile and read back with `gcode_in::read`; every point read lies within 0.001 mm of the planned path of its operation, and every planned feed end point is reached, in order (arcs the post made of runs of moves within their fit tolerance). Also with a probe zero at A 120. The `linuxcnc-4axis` profile's G93 is asserted to stop the reader (`unread_from`, G93 named) and is read again with G93 as G94; operations with Y off the axis are left out, said in the test's output. No change to the engine or to any NC output.
