@@ -39,7 +39,7 @@ colours, simulation tags and picks key off them.
 knob's G-code identical either way. Old job files still open.
 
 **Files (`project_file.rs`).** TOML is written, TOML and JSON are read; `.marcam` is a zip of
-`project.toml` and the part files. Old names (`.4cam.json`, ...) still open. Numbers are read as written, to the last bit (serde_json's `float_roundtrip`): its quicker reading was a bit off for some, and the project the engine gave back was not the page's.
+`project.toml` and the part files. Every zip read (`archive.rs`: 3MF, Fusion `.tools` and `.f3d`; `read_bundle` for `.marcam`) distrusts the sizes the file declares: an entry may unpack to 1 GiB at most and an archive's entries to 2 GiB together (`MAX_ENTRY_BYTES`, `MAX_TOTAL_BYTES`), checked before anything is allocated, and an entry that unpacks to more than its header says is an error. Old names (`.4cam.json`, ...) still open. Numbers are read as written, to the last bit (serde_json's `float_roundtrip`): its quicker reading was a bit off for some, and the project the engine gave back was not the page's.
 
 **Carried stock (`carry.rs`, `carry_mesh.rs`).** A setup can start from what any earlier one left,
 turned, moved, or passed between the vise and the 4th axis. A stock from a file (`StockDef::File`,
