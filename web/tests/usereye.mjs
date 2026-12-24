@@ -14289,6 +14289,76 @@ try {
     check("view modes: each set remembered in this browser", saved.plan.paths === "all" && saved.sim.paths === "off" && saved.sim.stock === true, JSON.stringify(saved));
     await clean("view modes");
   }
+  // ---------------------------------------------------------------- only the selected, the playback closed
+  // (Mar, 2026-12-24: the tree's operation selected and Only on showed every toolpath until the
+  // playback was opened) the plate, the playback closed: an operation clicked in the tree, Only
+  // clicked: its cuts alone are drawn, whichever lines draw them (the playback's own at rest, or
+  // the view's without it while the operation's faces are there to pick); another operation
+  // clicked: that one's; Only off: all of them again; nothing planned, the camera still
+  if (want("only the selected, the playback closed")) {
+    await read("localStorage.removeItem('marcam.view.plan'); localStorage.removeItem('marcam.view.sim'); true");
+    await S("Page.navigate", { url });
+    await appUp();
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.open && !m.busy && document.body.dataset.state === 'done'; })()"), "the plate planned", 240000 * SLACK);
+    await settled();
+    // the cuts a person sees: the segments drawn (not folded to a point) of the lines shown, per operation
+    const seenCuts = () => read(`(() => { const st = window.__marcam.state, m = st.machining, v = st.three;
+      const seen = (o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; };
+      const drawn = (line, k) => { const p = line.geometry.attributes.position.array, r = line.geometry.drawRange; return 2 * k >= r.start && 2 * k < r.start + r.count && (p[6 * k] !== p[6 * k + 3] || p[6 * k + 1] !== p[6 * k + 4] || p[6 * k + 2] !== p[6 * k + 5]); };
+      const by = {}; let lines = "none";
+      if (m.paths && m.session && seen(m.paths.cut[0])) {
+        lines = "playback";
+        const ids = {}; for (const o of m.session.ops) ids[o.tag] = o.project_id;
+        for (let k = 0; k < m.session.segments; k++) if (drawn(m.paths.cut[0], k)) { const id = ids[m.session.path[7 * k + 6]] ?? "?"; by[id] = (by[id] || 0) + 1; }
+      } else if (seen(v.cutLines) && v.cutBase) {
+        lines = "view";
+        for (let k = 0; k < v.cutBase.op.length; k++) if (drawn(v.cutLines, k)) { const id = v.cutBase.ids[v.cutBase.op[k]] ?? "?"; by[id] = (by[id] || 0) + 1; }
+      } else if (seen(v.cutLines)) { lines = "view"; by["?"] = v.cutLines.geometry.attributes.position.count / 2; }
+      return { lines, by, total: Object.values(by).reduce((a, b) => a + b, 0), sel: st.tree.selected, only: m.view.only, playback: document.body.dataset.playback === "open" }; })()`);
+    const cam = () => read("(() => { const c = window.__marcam.state.three.camera; return [...c.position.toArray(), c.zoom].map((x) => +x.toFixed(4)).join(','); })()");
+    const plans = () => read("(window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0)");
+    const all = await seenCuts();
+    const cut = Object.keys(all.by).filter((id) => id !== "?" && all.by[id] > 0);
+    check("only the selected: the plate's toolpaths drawn, of two operations or more, the playback closed", cut.length >= 2 && !all.playback, JSON.stringify(all));
+    const p0 = await plans();
+    const steps = [];
+    let cam0 = null;
+    for (const id of cut.slice(0, 3)) {
+      await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+      await settled();
+      await sleep(600);
+      cam0 ??= await cam();
+      const off = await seenCuts();
+      await click("#viewToggles button[data-v=only]");
+      await sleep(400);
+      const on = await seenCuts();
+      if (!steps.length) await shot("only_selected_closed");
+      steps.push({ id, off, on });
+      await click("#viewToggles button[data-v=only]");
+      await sleep(300);
+    }
+    for (const { id, off, on } of steps) {
+      check(`only the selected: ${id} selected with the playback closed, Only off: its toolpath and the others' drawn`, off.sel === id && !off.playback && off.by[id] > 0 && Object.keys(off.by).length >= 2, JSON.stringify(off));
+      check(`only the selected: ${id} selected with the playback closed, Only on: its toolpath alone drawn (the others' not)`, on.only && !on.playback && on.by[id] > 0 && Object.keys(on.by).every((x) => x === id) && on.by[id] === off.by[id], JSON.stringify(on));
+    }
+    // Only left on, another operation clicked: that one's alone; Only off: all again
+    await click("#viewToggles button[data-v=only]");
+    await click(`#tree .tree-op[data-op="${cut[1]}"] .tree-label`);
+    await settled();
+    await sleep(600);
+    const moved = await seenCuts();
+    check("only the selected: Only on, another operation clicked: that one's toolpath alone", moved.sel === cut[1] && moved.by[cut[1]] > 0 && Object.keys(moved.by).every((x) => x === cut[1]), JSON.stringify(moved));
+    await click("#viewToggles button[data-v=only]");
+    await sleep(400);
+    const back = await seenCuts();
+    check("only the selected: Only off again: the toolpaths drawn as before it", !back.only && JSON.stringify(back.by) === JSON.stringify(steps[1].off.by), JSON.stringify(back));
+    const p1 = await plans();
+    const cam1 = await cam();
+    check("only the selected: nothing planned, the camera still", p1 === p0 && cam1 === cam0, JSON.stringify({ p0, p1, cam0, cam1 }));
+    await clean("only the selected");
+  }
   // ---------------------------------------------------------------- stock live
   // (Mar: "using the blender sliders should live update the view on the right"; "stock sizing
   // should get visual gizmos as well") the plate's Stock: its X size dragged as a scrub field (the

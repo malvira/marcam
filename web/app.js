@@ -989,14 +989,18 @@ function resimulate() {
     if (document.body.dataset.state !== "busy" && state.result) simLock.run("batch", () => simulateLocked({ quiet: true }), { quiet: true });
   }, 200);
 }
+/** The shown setup's operations in planning order (a 0.1 job shown as a project: its program's
+ *  operations are named by their place in it). */
+function plannedIds() {
+  const s = state.tree?.doc?.setups?.find((x) => x.id === state.tree?.setup);
+  return s ? s.outputs.flatMap((o) => o.operations).filter((id) => { const o = s.operations.find((op) => op.id === id); return o?.enabled !== false && !cleared(o); }) : [];
+}
 /** Each preview point of program `p`: whether its operation is hidden (null: none is). */
 function hiddenMask(p) {
   const ops = p.toolpath.ops || [];
   if (!state.hidden.size || !ops.length) return null;
   const setupId = state.tree?.setup;
-  // a 0.1 job shown as a project: operations by planning order
-  const s = state.tree?.doc?.setups?.find((x) => x.id === setupId);
-  const planned = s ? s.outputs.flatMap((o) => o.operations).filter((id) => { const o = s.operations.find((op) => op.id === id); return o?.enabled !== false && !cleared(o); }) : [];
+  const planned = plannedIds();
   const n = p.toolpath.points.length / 4;
   const mask = new Uint8Array(n);
   ops.forEach((o, k) => {
@@ -3311,7 +3315,7 @@ async function updateView() {
     clear(groups.path);
     const pts = p.toolpath.points;
     const n = pts.length / 4;
-    const cut = [], rap = [], cutCol = [];
+    const cut = [], rap = [], cutCol = [], cutOp = [];
     const cutUpTo = new Uint32Array(n + 1), rapUpTo = new Uint32Array(n + 1);
     // (Mar: every path blue when an operation was picked for) each cut in its operation's
     // colour, as the tree's swatch and the playback show it; the colour set for cuts where
@@ -3323,6 +3327,9 @@ async function updateView() {
     };
     const fallback = rgbOf(colorNum("cut"));
     const opRgb = starts.map((o) => (o.id && opColors.has(o.id) ? rgbOf(opColors.get(o.id)) : fallback));
+    // (Only the selected: whose each cut is, as hiddenMask names them)
+    const planned = plannedIds();
+    const opIds = starts.map((o) => o.id ?? planned[o.index] ?? null);
     let at = -1;
     for (let i = 1; i < n; i++) {
       while (at + 1 < starts.length && starts[at + 1].start <= i) at++;
@@ -3337,6 +3344,7 @@ async function updateView() {
         cut.push(...a, ...b);
         const c = at >= 0 ? opRgb[at] : fallback;
         cutCol.push(...c, ...c);
+        cutOp.push(at);
       } else rap.push(...a, ...b);
       cutUpTo[i + 1] = cut.length / 6;
       rapUpTo[i + 1] = rap.length / 6;
@@ -3351,6 +3359,9 @@ async function updateView() {
     v.rapLines = lines(rap, colorNum("rapid"), 0.5);
     v.cutUpTo = cutUpTo;
     v.rapUpTo = rapUpTo;
+    // (Only the selected operation's toolpath: folded from these, see onlySelected)
+    v.cutBase = { pos: v.cutLines.geometry.attributes.position.array.slice(), op: cutOp, ids: opIds };
+    v.onlyKey = null;
     groups.path.add(v.cutLines, v.rapLines);
     // (the results they are of: hidden while a plan replacing them streams, see pathsCovered)
     v.pathsOf = res;
@@ -3384,6 +3395,25 @@ async function updateView() {
   }
 }
 
+/** Only the selected operation's toolpath (the corner toggle, O) in the view without a playback,
+ *  as the playback draws it (machining.js applySelection): the other operations' cuts folded to
+ *  a point, and back with the toggle off or nothing selected. View only: nothing planned. */
+function onlySelected() {
+  const v = state.three;
+  if (!v?.cutLines || !v.cutBase) return;
+  const sel = (state.machining?.view?.only && state.tree?.selected) || null;
+  if (v.onlyKey === sel) return;
+  v.onlyKey = sel;
+  const { pos: pos0, op, ids } = v.cutBase;
+  const at = v.cutLines.geometry.attributes.position;
+  const pos = at.array;
+  for (let k = 0; k < op.length; k++) {
+    const other = sel != null && ids[op[k]] !== sel;
+    for (let j = 0; j < 6; j++) pos[6 * k + j] = other ? pos0[6 * k + (j % 3) + 3] : pos0[6 * k + j];
+  }
+  at.needsUpdate = true;
+}
+
 /** What the view without a playback shows (the part, the stock, the simulated stock, the
  *  toolpath and its tip, an operation's live preview): as the corner toggles say, and none of
  *  it while the playback shows (it draws its own). The one place their visibility is set. */
@@ -3413,6 +3443,7 @@ function legacyLayers() {
   const bare = !state.result?.programs?.length && !simShown && (!groups.part.children.length || !!view?.stock);
   groups.stock.visible = wcs || bare || ($("showStock").checked && (view ? view.part || view.stock : true) && !simShown);
   groups.path.visible = paths && !wcs && !pathsCovered(v.pathsOf);
+  onlySelected();
   if (v.rapLines) v.rapLines.visible = rapids;
   groups.tool.visible = tool;
   // (the 4th axis's chuck and tailstock: their toggles, off by default)

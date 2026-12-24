@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Only the selected operation's toolpath works with the playback closed (Mar, 2026-12-24)
+
+- With an operation selected in the tree and its faces there to pick, the view draws the toolpaths itself (the playback's scene steps aside), and those lines ignored the *Only the selected operation's toolpath* toggle (O): every toolpath stayed drawn until the playback was opened. The toggle now hides the other operations' cuts there too, as it does in the playback. View only: nothing is planned again, and nothing else on the screen changes. Checked by usereye's "only the selected, the playback closed" and e2e's "the viewer's toggles".
+
 ### Fix: a custom toolpath is not read past a G code marcam does not support (2026-12-24)
 
 - After a G code it does not read (inverse time `G93`, a canned cycle `G81`..`G89`, `G53`, `G28`, absolute arc centres `G90.1`, any other) the reader skipped that one line and read the lines after it as plain moves: a cycle's next holes as rapids or cuts, inverse-time F words as mm/min, moves after `G53`/`G28` from the wrong place. That was simulated and checked as if it were what the machine would do
