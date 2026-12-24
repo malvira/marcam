@@ -142,6 +142,19 @@ USAGE:
       the tool, the surface's slope or the 4th axis.
       Prints its spread over <=0.005/0.010/0.020/0.050/0.100 mm bins, percentiles, an
       Ra estimate, and the uncut (the valley under the site over 0.1 mm left) and overcut sites.
+  marcam coverage <project> [--setup <id>] [--spacing <mm>] [--tolerance <mm>] [--gouge <mm>]
+                  [--ball <radius mm>] [--window <mm>] [--step <mm>] [--json]
+      How well the finished surface matches the part, measured on the exact simulated
+      stock at a site every --spacing mm (default 0.5) of the part's surface: the
+      material left (max, p95, median, mean; the area with more than --tolerance,
+      default 0.02 mm), the scallop between passes, the area cut more than --gouge
+      (default 0.02 mm) below the surface, the area left uncut (over 0.1 mm) and the
+      area a ball of --ball (default: the smallest ball that cuts) cannot fit into.
+      For the whole part, by the way its faces look (4th axis: floor, wall sides, faces
+      along X; vise: top, walls, under), and for each operation: the surface it was the
+      last to cut, what was left after it on its picked faces (or the part), and for a
+      ball tool the spacing between neighbouring passes (ball centres). A report only:
+      it writes no file and exits 0 whatever it finds. The first setup, or --setup's.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
   marcam suggest <file.stl|file.3mf> [--margin 2] [--reach 12] [--json]
@@ -1153,6 +1166,19 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             rest,
             &["picks", "spacing", "window", "step", "json?"],
         )?),
+        "coverage" => cmd_coverage(&parse(
+            rest,
+            &[
+                "setup",
+                "spacing",
+                "tolerance",
+                "gouge",
+                "ball",
+                "window",
+                "step",
+                "json?",
+            ],
+        )?),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)
@@ -1934,6 +1960,286 @@ fn cmd_surface_finish(o: &Opts) -> Result<ExitCode, String> {
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `coverage`: see [`marcam::coverage`].
+fn cmd_coverage(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let text = read(path)?;
+    let (setup, job, mesh) = job_of_setup(o, path, &text)?;
+    let mut opts = marcam::coverage::Opts::default();
+    let mut ball = 0.0;
+    for (k, v) in [
+        ("spacing", &mut opts.spacing),
+        ("tolerance", &mut opts.tolerance),
+        ("gouge", &mut opts.gouge),
+        ("window", &mut opts.window),
+        ("step", &mut opts.step),
+        ("ball", &mut ball),
+    ] {
+        if let Some(s) = o.flag(k) {
+            *v = s
+                .parse()
+                .ok()
+                .filter(|x: &f64| *x > 0.0)
+                .ok_or(format!("--{k}: {s}"))?;
+        }
+    }
+    if ball > 0.0 {
+        opts.ball = Some(ball);
+    }
+    // (a revolved profile's part: revolved, as the exact view's material left does)
+    let part = match &mesh {
+        Some(m) => m.clone(),
+        None => job
+            .part
+            .profile
+            .as_ref()
+            .map(|p| marcam::Mesh::revolve(p, 360))
+            .ok_or("coverage needs the part's mesh")?,
+    };
+    // (what it cannot measure, said before the planning: an open mesh, a spacing too fine)
+    marcam::coverage::check(&part, &opts)?;
+    let tps = plan_with_mesh(&job, mesh.as_ref()).map_err(|e| e.to_string())?;
+    let t = std::time::Instant::now();
+    let mut r = marcam::coverage::report(&job, &tps, &part, &opts)?;
+    let secs = t.elapsed().as_secs_f64();
+    // (the operations' ids and names in the project, where it is one: in the order planned)
+    if let Ok((p, _)) = marcam::project::Project::from_json_any(&text) {
+        if let Some(s) = p.setups.iter().find(|s| s.id == setup) {
+            let ids = p.planned_op_ids(s);
+            if ids.len() == r.operations.len() {
+                for (op, id) in r.operations.iter_mut().zip(ids) {
+                    op.name = s
+                        .operations
+                        .iter()
+                        .find(|o| o.id == id)
+                        .map(|o| o.name.clone())
+                        .filter(|n| !n.is_empty());
+                    op.id = Some(id);
+                }
+            }
+        }
+    }
+    if o.has("json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?
+        );
+    } else {
+        print!("{}", coverage_text(&setup, &r, secs));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// [`cmd_coverage`]'s report as text.
+fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String {
+    use marcam::coverage::{Cover, Dist};
+    use std::fmt::Write;
+    let o = &r.opts;
+    let mut s = String::new();
+    // (an area and its share of `of`)
+    let part = |a: f64, of: f64| {
+        format!(
+            "{a:.1} mm2 ({:.1}%)",
+            if of > 0.0 { 100.0 * a / of } else { 0.0 }
+        )
+    };
+    // (a left at the rays' start reads "that or more")
+    let left = |v: f64| {
+        if v >= r.left_cap - 1e-9 {
+            format!(">={:.3}", r.left_cap)
+        } else {
+            // (never "-0.000")
+            format!("{:.3}", if v.abs() < 0.0005 { 0.0 } else { v })
+        }
+    };
+    // (a mean over sites of which some are at the rays' start: that or more)
+    let left_of = |d: &Dist| {
+        let mean = left(d.mean);
+        format!(
+            "max {}, p95 {}, p50 {}, mean {}{mean} mm",
+            left(d.max),
+            left(d.p95),
+            left(d.p50),
+            if d.max >= r.left_cap - 1e-9 && !mean.starts_with(">=") {
+                ">="
+            } else {
+                ""
+            }
+        )
+    };
+    let scallop_of = |d: &Dist| {
+        format!(
+            "p50 {:.4}, p95 {:.4}, max {:.4}, mean {:.4} mm",
+            d.p50, d.p95, d.max, d.mean
+        )
+    };
+    let block = |s: &mut String, c: &Cover, pad: &str| {
+        let _ = writeln!(s, "{pad}material left   {}", left_of(&c.left));
+        let _ = writeln!(
+            s,
+            "{pad}over tolerance  {}, of it {:.1} mm2 where the ball cannot fit",
+            part(c.over_tolerance, c.area),
+            c.over_tolerance_cannot_fit
+        );
+        let _ = writeln!(s, "{pad}uncut           {}", part(c.uncut, c.area));
+        let _ = writeln!(
+            s,
+            "{pad}gouged          {}, deepest {:.3} mm",
+            part(c.gouge, c.area),
+            c.max_gouge.max(0.0)
+        );
+        let _ = writeln!(
+            s,
+            "{pad}scallop         {} over {} sites; {} over tolerance",
+            scallop_of(&c.scallop),
+            c.scallop.count,
+            part(c.scallop_over_tolerance, c.area)
+        );
+    };
+    let _ = writeln!(
+        s,
+        "coverage of setup {setup}: {} sites {} mm apart on {:.1} mm2 of part ({:.3} mm2 each), {secs:.1} s",
+        r.whole.sites, o.spacing, r.area, r.site_area
+    );
+    let _ = writeln!(
+        s,
+        "tolerance {} mm left, gouge {} mm below, uncut over {} mm; left is told apart up to {} mm (a mean with sites at {} mm or more reads >=: at least that); ball {}",
+        o.tolerance,
+        o.gouge,
+        r.uncut_over,
+        r.left_cap,
+        r.left_cap,
+        r.ball_radius
+            .map_or("none in the job".to_string(), |b| format!("radius {b} mm"))
+    );
+    let _ = writeln!(s, "\nwhole part, after every operation");
+    block(&mut s, &r.whole, "  ");
+    let _ = writeln!(
+        s,
+        "  ball cannot fit {}; the stock as it came never covered {}",
+        part(r.whole.cannot_fit, r.whole.area),
+        part(r.whole.no_stock, r.whole.area)
+    );
+    let table = |s: &mut String, rows: &[marcam::coverage::ClassCover], pad: &str| {
+        let _ = writeln!(
+            s,
+            "{pad}{:<11} {:>9} {:>8} {:>8} {:>8} {:>10} {:>9} {:>9} {:>11}",
+            "faces",
+            "area mm2",
+            "left p50",
+            "p95",
+            "max",
+            "over tol",
+            "uncut",
+            "gouged",
+            "scallop p95"
+        );
+        for c in rows.iter().filter(|c| c.cover.sites > 0) {
+            let v = &c.cover;
+            let pc = |a: f64| format!("{:.1}%", 100.0 * a / v.area.max(1e-12));
+            let _ = writeln!(
+                s,
+                "{pad}{:<11} {:>9.1} {:>8} {:>8} {:>8} {:>10} {:>9} {:>9} {:>11.4}",
+                c.class,
+                v.area,
+                left(v.left.p50),
+                left(v.left.p95),
+                left(v.left.max),
+                pc(v.over_tolerance),
+                pc(v.uncut),
+                pc(v.gouge),
+                v.scallop.p95
+            );
+        }
+    };
+    let _ = writeln!(s, "\nby the way the faces look");
+    table(&mut s, &r.classes, "  ");
+    for op in &r.operations {
+        let _ = writeln!(
+            s,
+            "\nop {}{} {} (T{}{}), program {}",
+            op.op + 1,
+            match (&op.id, &op.name) {
+                (Some(id), Some(name)) => format!(" [{id}, {name:?}]"),
+                (Some(id), None) => format!(" [{id}]"),
+                _ => String::new(),
+            },
+            op.kind,
+            op.tool,
+            op.ball_radius
+                .map_or(String::new(), |b| format!(", ball radius {b} mm")),
+            op.program
+        );
+        if !op.cut {
+            let _ = writeln!(s, "  cut nothing");
+            continue;
+        }
+        let a = &op.after;
+        let _ = writeln!(
+            s,
+            "  after it, on {} ({:.1} mm2): left {}; over tolerance {}, of it {:.1} mm2 where its ball cannot fit; gouged {}, deepest {:.3} mm",
+            if a.on == "picks" { "its picks" } else { "the part" },
+            a.area,
+            left_of(&a.left),
+            part(a.over_tolerance, a.area),
+            a.over_tolerance_cannot_fit,
+            part(a.gouge, a.area),
+            a.max_gouge.max(0.0)
+        );
+        if let Some(p) = &op.pass_spacing {
+            let d = &p.spread;
+            let _ = writeln!(
+                s,
+                "  pass spacing (ball centres): p5 {:.3}, p50 {:.3}, p95 {:.3}, p99 {:.3}, max {:.3} mm over {:.0} mm of passes on the part; {:.0} mm cut again by another pass, {:.0} mm with no pass within {} mm",
+                d.p5, d.p50, d.p95, d.p99, d.max, p.length, p.retraced, p.alone, p.reach
+            );
+        }
+        let _ = writeln!(
+            s,
+            "  the surface it cut last: {}",
+            part(op.last_cut.area, r.whole.area)
+        );
+        if op.last_cut.sites > 0 {
+            block(&mut s, &op.last_cut, "    ");
+            table(&mut s, &op.last_cut_classes, "    ");
+        }
+    }
+    // (`capped`: values that stop at the rays' start; a gouge's depth does not)
+    let list = |s: &mut String, what: &str, w: &[[f64; 4]], capped: bool| {
+        if w.is_empty() {
+            return;
+        }
+        let _ = writeln!(s, "\n{what}");
+        for v in w.iter().take(5) {
+            let _ = writeln!(
+                s,
+                "  {} mm at X {:.2}, Y {:.2}, Z {:.2}{}",
+                if capped {
+                    left(v[0])
+                } else {
+                    format!("{:.3}", v[0])
+                },
+                v[1],
+                v[2],
+                v[3],
+                if r.rotary {
+                    format!(" (radius {:.2})", v[2].hypot(v[3]))
+                } else {
+                    String::new()
+                }
+            );
+        }
+    };
+    list(
+        &mut s,
+        "most left on a cut surface where the ball fits",
+        &r.worst_left,
+        true,
+    );
+    list(&mut s, "deepest gouges", &r.worst_gouge, false);
+    s
 }
 
 fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {

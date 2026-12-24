@@ -14,6 +14,7 @@ pub mod check_cache;
 pub mod ywindow;
 pub use check_cache::CheckCache;
 pub mod collision;
+pub mod coverage;
 pub mod det;
 pub mod dexel;
 pub mod dropcutter;
