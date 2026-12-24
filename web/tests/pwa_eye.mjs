@@ -8,6 +8,8 @@
 //     next load at once (never the kept copy), the new worker replaces the old cache, and the
 //     new copy is what an offline start shows.
 //   node web/tests/pwa_eye.mjs
+//   node web/tests/pwa_eye.mjs --url http://127.0.0.1:8000/web/   (after a deploy: part 1 only; the
+//     server is never stopped)
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,8 +36,9 @@ const tmp = mkdtempSync(join(tmpdir(), "marcam-pwa-"));
 let app;
 try {
   // ---------------------------------------------------------------- 1. the app
-  let s = await serve(root);
-  const url = `http://127.0.0.1:${s.port}/web/`;
+  const given = process.argv.includes("--url") ? process.argv[process.argv.indexOf("--url") + 1] : null;
+  let s = given ? null : await serve(root);
+  const url = given || `http://127.0.0.1:${s.port}/web/`;
   app = await startApp({ url, serviceWorker: true });
   const { S } = app;
   // (not the harness's js(): its replMode hands back a promise, not what it resolves to)
@@ -70,6 +73,7 @@ try {
   const cdn = await js(`caches.open(${JSON.stringify(keys[0])}).then((c) => c.keys()).then((k) => k.filter((r) => r.url.includes('cdn.jsdelivr.net')).length)`);
   check("three.js from the CDN kept once the page ran under the worker", cdn >= 1, `${cdn}`);
 
+  if (given) throw null; // (a deployed server: parts 2 and 3 need one of our own)
   // ---------------------------------------------------------------- 2. offline start
   await s.stop();
   const e0 = app.events.length;
@@ -116,7 +120,7 @@ try {
   await waitFor(() => js("document.readyState === 'complete' && document.title !== ''"), "the offline page", 15000).catch(() => {});
   check("offline after the deploy: the new copy, not the old", (await js("document.title")) === "two", await js("document.title"));
 } catch (e) {
-  check("the run", false, e.stack || e.message);
+  if (e) check("the run", false, e.stack || e.message);
 } finally {
   try { await app?.close(); } catch {}
   servers.forEach((c) => { try { c.kill(); } catch {} });
