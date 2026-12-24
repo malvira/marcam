@@ -1209,20 +1209,34 @@ fn a_3mf_assembly_within_bounds() {
 // that is not fixed here: kept as they were found, not run (`--ignored` runs them), to be turned
 // on by the fix of each.
 
-/// FAILS (2026-12-24): a 3MF whose assemblies each hold two of the one below is read to 2^levels
-/// triangles: nothing bounds what the components multiply to (`mesh.rs`, `parse_3mf_model`'s
-/// `emit`: only the depth, 32, is capped). 451 bytes of zip (22 levels) hold 288 MiB as 4,194,304
-/// triangles in 0.2 s; 32 levels would be 4 billion triangles, 309 GiB. Wanted: an error once
-/// the triangles pass a bound.
+/// A 3MF whose assemblies each hold two of the one below is 2^levels triangles: 451 bytes of zip
+/// (22 levels) were read to 4,194,304 triangles, 288 MiB, in 0.2 s (32 levels would be 4 billion,
+/// 309 GiB: only the depth was capped) until 2026-12-24. What the components come to is now
+/// counted before any of it is made (`mesh.rs`, `MAX_3MF_TRIANGLES`, `MAX_3MF_PLACED`): an error that names the
+/// bound. The same of assemblies with no triangle at all (nothing to hold, 4 million objects to
+/// walk) is an error too.
 #[test]
-#[ignore = "a known fault: a 3MF's nested components multiply without bound"]
 fn a_3mf_of_nested_assemblies_is_bounded() {
-    directed(
-        "mesh",
-        "2^22 triangles in 451 bytes",
-        &fan_out(22, 2),
-        &check_mesh,
-    );
+    let d = fan_out(22, 2);
+    directed("mesh", "2^22 triangles in 451 bytes", &d, &check_mesh);
+    let e = Mesh::from_bytes(&d).unwrap_err().to_string();
+    assert!(e.contains("4194304") && e.contains("1000000"), "{e}");
+    // (2^19 triangles are under the bound: read)
+    let under = fan_out(19, 2);
+    directed("mesh", "2^19 triangles", &under, &check_mesh);
+    assert_eq!(Mesh::from_bytes(&under).unwrap().triangles.len(), 1 << 19);
+    let mut xml = String::from("<model><resources><object id=\"0\"></object>");
+    for k in 1..=22 {
+        xml += &format!(
+            "<object id=\"{k}\"><components><component objectid=\"{0}\"/><component objectid=\"{0}\"/></components></object>",
+            k - 1
+        );
+    }
+    xml += "</resources><build><item objectid=\"22\"/></build></model>";
+    let empty = make_zip(&[("3D/3dmodel.model", xml.as_bytes(), Pack::Deflate)]);
+    directed("mesh", "2^22 empty objects", &empty, &check_mesh);
+    let e = Mesh::from_bytes(&empty).unwrap_err().to_string();
+    assert!(e.contains("objects") && e.contains("4000000"), "{e}");
 }
 
 /// FAILS (2026-12-24), and ends the test process (a stack overflow is not a panic): part files

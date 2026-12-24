@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a 3MF whose components multiply is an error, not all the memory there is (2026-12-24)
+
+- A 3MF's objects can hold other objects (components), and those others again. Only the depth was limited (32), not what they multiply to: a file of 451 bytes, each of 22 assemblies holding two of the one below, was read to 4,194,304 triangles (288 MiB); 32 levels would have asked for 4 billion triangles (309 GiB), which ends the program or the browser tab
+- What the build comes to is now counted through the components before any triangle is made. A 3MF that repeats its objects is read up to 1,000,000 triangles, or 256 times the triangles written in the file when that is more (a part of 50,000 triangles placed 200 times, 10 million triangles from a file of 400 KiB, is read); its build may place 4,000,000 objects (assemblies with no triangles multiply too). Over that it is an error that says the numbers: `3MF: its components repeat the 1 triangles in the file to 4194304: more than the 1000000 (or 256 times those in the file) read from one 3MF`
+- A 3MF that places each object once is never over the bound, whatever its size, and an assembly within it reads to the same triangles as before. For the API: `mesh::MAX_3MF_TRIANGLES`, `MAX_3MF_REPEAT`, `MAX_3MF_PLACED`. Tests: `reader_fuzz.rs`'s `a_3mf_of_nested_assemblies_is_bounded` (found by the fuzzing of 2026-12-24, not run until now), `mesh.rs`'s `a_3mf_of_one_part_many_times_is_read` (5,000 triangles placed 256 times are read, 257 times are an error)
+
 ### Fix: a probe feature's handles are one of the view's groups (2026-12-24)
 
 - The handles of a probe feature in the 3D view (2026-12-19) were added to the scene beside the view's groups, as the range and parting handles once were (2026-12-11). Nothing on the screen was wrong, but the full suite's viewer monkey counts anything drawn outside the groups: seed 3, whose first action adds a probe feature, failed with "objects drawn outside the view groups" from that action on. The handles are a view group now (`probeHandles`), as the stock's are (`stockHandles`). No change to what is drawn. `viewmonkey --seeds 1,2,3,4 --actions 50` is the check

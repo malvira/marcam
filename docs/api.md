@@ -122,7 +122,10 @@ marcam writes projects as TOML and reads TOML or JSON (JSON forever: `.marcam.js
   `toolpaths.json` too: `{"engine": <SHA-256 of marcam.wasm>, "ops": [[key, op], ...]}`, the
   plan cache's entries as `seedPlanCache` takes them). Any zip tool opens it. Limits when it
   is read (and a 3MF, a `.tools` or a `.f3d`): 1 GiB an entry and 2 GiB an archive, unpacked, by
-  what the entries declare; an entry that unpacks to more than it declares is an error.
+  what the entries declare; an entry that unpacks to more than it declares is an error. A 3MF
+  whose components repeat its objects is read up to 1,000,000 triangles, or 256 times the
+  triangles written in the file when that is more (one that places each object once is
+  never over), and 4,000,000 objects placed; more is an error.
 
 Machining features (survey item 44, STEP-NC-style; optional): a top-level `[[features]]`
 table, each `id`, `name`, `kind` (the pickables' kind, or "mixed"), `setup`, `index_a` (when
