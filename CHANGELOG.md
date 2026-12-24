@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: part files nested thousands deep are an error, not a crash (2026-12-24)
+
+- Several part files given to the engine together (a project whose setups have their own parts: the `MARCAM-MESHES` bundle the page writes) may have such a bundle as their first file. Reading the mesh went one call deeper for each level, so a made-up file of about 150 KiB, nested 10,000 deep, overflowed the stack: the program ended at once (in the browser, the engine), with no error to show
+- The mesh is now found without a call a level, and at most 4 levels down (`mesh::MAX_BUNDLE_DEPTH`; the app writes one level, plain files). Deeper is an error: `part files given together, nested more than 4 deep`
+- Bundles as the app writes them read exactly as before. Test: `reader_fuzz.rs`'s `part_files_nested_deep_are_an_error` (found by the fuzzing of 2026-12-24, not run until now: it ended the test process)
+
 ### Fix: a 3MF whose components multiply is an error, not all the memory there is (2026-12-24)
 
 - A 3MF's objects can hold other objects (components), and those others again. Only the depth was limited (32), not what they multiply to: a file of 451 bytes, each of 22 assemblies holding two of the one below, was read to 4,194,304 triangles (288 MiB); 32 levels would have asked for 4 billion triangles (309 GiB), which ends the program or the browser tab

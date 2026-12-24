@@ -25,6 +25,10 @@ pub const FACES_HEADER: &[u8] = b"marcam STEP faces";
 /// bytes (lengths as 4-byte little-endian numbers).
 pub const BUNDLE_MAGIC: &[u8] = b"MARCAM-MESHES\n";
 
+/// How deep part files given together may nest (the first file again such a bundle) when one
+/// mesh is read from them ([`Mesh::from_bytes`]). The app writes one level: plain files.
+pub const MAX_BUNDLE_DEPTH: usize = 4;
+
 fn take<'a>(n: usize, rest: &mut &'a [u8]) -> Result<&'a [u8], MeshError> {
     if rest.len() < n {
         return Err(MeshError::Format("a bundle of part files cut short".into()));
@@ -201,9 +205,18 @@ impl Mesh {
     /// Load from bytes; the format is detected from the content (3MF zip, binary or ASCII STL,
     /// and STEP where a STEP reader is installed).
     pub fn from_bytes(data: &[u8]) -> Result<Mesh, MeshError> {
-        // several files (each setup's part): the first, when nothing says which
-        if let Some(first) = bundle(data)?.and_then(|b| b.into_iter().next()) {
-            return Mesh::from_bytes(first.1);
+        // several files (each setup's part): the first, when nothing says which. (One that
+        // is again several files: its first, a few deep at most, without a call a level.)
+        let mut data = data;
+        let mut depth = 0;
+        while let Some(first) = bundle(data)?.and_then(|b| b.into_iter().next()) {
+            depth += 1;
+            if depth > MAX_BUNDLE_DEPTH {
+                return Err(bad(format!(
+                    "part files given together, nested more than {MAX_BUNDLE_DEPTH} deep"
+                )));
+            }
+            data = first.1;
         }
         if data.starts_with(b"PK\x03\x04") {
             read_3mf(data)
