@@ -30,6 +30,8 @@ rust-version = "1.99"
 # Geometry-heavy tests (drop-cutter, simulation) are far too slow unoptimised.
 [profile.test]
 opt-level = 3
+# file and line in a panic's backtrace, no more: the test binaries about half the size (B2, 2026-12-24)
+debug = "line-tables-only"
 
 # the browser's STEP module (scripts/build-step-wasm.sh): SolidCraft's kernel is large, so it is
 # built for size and without whole-program LTO (minutes, not tens of minutes)

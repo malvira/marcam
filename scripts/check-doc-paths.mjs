@@ -38,7 +38,7 @@ const dirs = new Set();
 for (const f of tracked) for (let d = posix.dirname(f); d !== "."; d = posix.dirname(d)) dirs.add(d);
 // A path under crates/, web/, scripts/, docs/, examples/, adapters/, skills/ or .github/ is found at
 // the repo root only. Any other is found as the tail of a tracked path: the docs write crate-relative
-// names (`tests/golden.rs`, `strategy/parting.rs`, `gpu/exact.js`) for files under crates/*/ or web/.
+// names (`tests/fast/golden.rs`, `strategy/parting.rs`, `gpu/exact.js`) for files under crates/*/ or web/.
 const all = [...tracked, ...dirs];
 const tails = new Set();
 for (const f of all) { const parts = f.split("/"); for (let i = 0; i < parts.length; i++) tails.add(parts.slice(i).join("/")); }

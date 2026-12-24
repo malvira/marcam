@@ -185,7 +185,7 @@ console.log("project.js OK");
 
 // a Rotary finish is read as a Rotary parallel, every field kept: "along" a "line", "around" a
 // "spiral" (the engine's job::migrate_operation, project_file::migrate_operations,
-// tests/finish_migration.rs: the same inputs); in setups and in a 0.1 job's programs
+// tests/rotary/finish_migration.rs: the same inputs); in setups and in a 0.1 job's programs
 {
   const ops = () => [
     { type: "rotary_finish", pattern: "along", tool: 3 },

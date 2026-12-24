@@ -117,9 +117,10 @@ if [ "$1" = "--fast" ]; then
   t0=$(date +%s)
   step "format" cargo fmt --all -- --check
   step "lints" cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
-  # (golden.rs and the CLI's knob run: every golden G-code, byte for byte)
+  # (the engine's fast tests are one test binary, crates/marcam-core/tests/fast/: a file there is in the
+  # gate; golden.rs in it and the CLI's knob run: every golden G-code, byte for byte)
   step "engine: unit tests, golden G-code, export, gouges, collisions, simulation" \
-    node scripts/cargo-test-timed.mjs engine-fast --release -p marcam-core --lib --test golden --test export --test a_zero_pose --test probe_feature --test gouge25d --test collision --test sim --test rough_rapids --test nc_sanity --test post_full_position --test post_roundtrip --test rest --test studded_bar --test pocket_corner_clear --test rotary_pocket_floor --test rotary_wall_picked --test wall_budget --test wall_body --test rotary_deburr_picked --test rotary_pocket_picked --test flowline_picked_strict --test rotary_parallel_strict --test rotary_parallel_links --test rotary_wall_strict --test replace_keep --test custom --test gouge_touch --test left_walls --test in_process --test rough_flats --test circular_stepover --test rest_warning --test reader_fuzz
+    node scripts/cargo-test-timed.mjs engine-fast --release -p marcam-core --lib --test fast
   step "command line" node scripts/cargo-test-timed.mjs cli-fast --release -p marcam-cli --lib --test cli
   step "WebAssembly build" sh scripts/build-wasm.sh
   step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
@@ -140,6 +141,7 @@ if [ "$1" = "--fast" ]; then
   step "SolidCraft parts: parameters, values, files" node web/tests/solidcraft.test.mjs
   step "installable app: manifest, icons, worker shell, serve.py headers" node web/tests/pwa.test.mjs
   step "docs name only paths that exist" node scripts/check-doc-paths.mjs
+  step "every test file is in its test binary" node scripts/check-test-mods.mjs
   step "the server: no dot paths, no listings, only the app's folders" node web/tests/serve.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
   # (Mar) the core path as a person drives it: real clicks and typing
@@ -214,6 +216,7 @@ step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
 step "SolidCraft parts: parameters, values, files" $RETRY web/tests/solidcraft.test.mjs
 step "installable app: manifest, icons, worker shell, serve.py headers" $RETRY web/tests/pwa.test.mjs
 step "docs name only paths that exist" node scripts/check-doc-paths.mjs
+step "every test file is in its test binary" node scripts/check-test-mods.mjs
 step "the server: no dot paths, no listings, only the app's folders" $RETRY web/tests/serve.test.mjs
 PART=e2e
 step "web app (e2e)" $RETRY web/tests/e2e.mjs
