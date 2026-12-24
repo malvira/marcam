@@ -118,6 +118,10 @@ X and A move together for the first group, the tool turned to face the walls whe
 
 ![An impeller's stock coloured by the material left](docs/media/impeller-3d-stock.png)
 
+![Material left on the knob with a toolpath driven 0.5 mm into the part on purpose: the overcut in solid fuchsia, the colour bar beside it](docs/media/matleft-overcut.png)
+
+![Surface finish on the plate example: the dome coloured by the scallop its finishing toolpaths leave, with the legend](docs/media/surface-finish.png)
+
 An impeller cut from a bar (the op test impeller: rotary roughing, pocket roughing, flowline, wall
 finishing, deburring, parting), played back:
 

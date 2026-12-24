@@ -296,7 +296,7 @@ const CAPTURES = [
       await exactWhole(1);
       process.env.MEDIA_DEBUG && console.log("    step 11");
       if (!plan || plan.xm == null) throw new Error("no profile points: " + await js("(() => { const M = window.__marcam; const d = M.state.tree.doc; return JSON.stringify({ r: Object.keys(M.state.result || {}), m: (d.models || []).map((x) => x.kind), p: Object.keys(d.part || {}), ps: JSON.stringify((M.state.result?.profile?.points || []).slice(0, 3)), n: M.state.result?.profile?.points?.length }); })()"));
-      await look([plan.xm, plan.z, 0], [plan.xm, 28, 12]);
+      await look([plan.xm, plan.z, 0], [plan.xm + 8, 18, 26]);
       process.env.MEDIA_DEBUG && console.log("    step 12");
       await exactWhole(1);
       await sleep(800);
@@ -315,6 +315,7 @@ const CAPTURES = [
       await hideTriad();
       await toggle("Surface finish");
       await exactFinishWhole();
+      await hideTriad();
       await sleep(1000);
       await viewPng("surface-finish");
     },
@@ -353,7 +354,18 @@ const CAPTURES = [
       await openFile(OPT("op_block.marcam"));
       await toggle("Simulated stock", false);
       await toggle("Only the selected", true);
-      await pickOp("[Tt]hread");
+      // (every toolpath of the block at once hides the two helices: only the thread operations are left on, none
+      // selected, so both are drawn in their colour, and the camera is brought in on them)
+      await js(`(async () => { const M = window.__marcam; await M.tree.edit((d) => { for (const s of d.setups) for (const o of s.operations) if (o.type !== 'thread_mill') o.enabled = false; return 'only the threads'; }); window.__threads = true; return true; })()`);
+      await waitFor(() => js("!!window.__threads"), "the other operations switched off", 60000);
+      await sleep(1500);
+      await planned();
+      await sleep(1500);
+      await hideTriad();
+      const box = await js(`(() => { const M = window.__marcam, m = M.machining.state, v = M.state.three, T = v.THREE; const line = m.paths?.cut?.[0]; if (!line) return null; line.geometry.computeBoundingBox(); line.updateMatrixWorld(true); const b = line.geometry.boundingBox.clone().applyMatrix4(line.matrixWorld); const c = b.getCenter(new T.Vector3()), size = b.getSize(new T.Vector3()).length(); const d = v.camera.position.clone().sub(v.controls.target).normalize().multiplyScalar(size * 1.15); v.controls.target.copy(c); v.camera.position.copy(c.clone().add(d)); v.camera.updateMatrixWorld(); v.controls.update?.(); return JSON.stringify({ c: c.toArray(), size, segs: m.session?.segments }); })()`);
+      if (!box) throw new Error("no thread toolpaths to look at");
+      console.log(`  the threads: ${box}`);
+      await sleep(1500);
       await viewPng("thread-milling");
     },
   },
@@ -425,6 +437,8 @@ for (const gl of ["soft", "gpu"]) {
   else delete process.env.MARCAM_E2E_SOFTWARE_GL;
   app = await startApp(URL_ ? { url: URL_ } : {});
   await app.S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: SCALE, mobile: false });
+  // (the light theme whatever the host's own is: a headless Chrome on the GPU takes Windows' dark one)
+  await app.S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   for (const c of list) {
     console.log(`${c.name} (${gl === "soft" ? "software GL" : "GPU"}): ${c.about}`);
     for (let attempt = 1; attempt <= 2; attempt++) {

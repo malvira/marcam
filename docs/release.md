@@ -219,5 +219,6 @@ engine, app or test code.
 
 Captures run in software GL (Material left as coloured tiles), so they do not depend on the GPU, which the
 llm-server shares. The two that need the sharp GPU views, the Material left overcut and Surface finish,
-run only with `--exact`, when the GPU has about 1 GB free ([gpu.md](gpu.md)). Only public parts from this
+run only with `--exact`, when the GPU has about 1 GB free ([gpu.md](gpu.md)). Every capture is taken in the light
+theme, whatever the host's own is. Only public parts from this
 repository are shown (`examples/`, `tests/fixtures/`), never anything from `fixtures-local`.
