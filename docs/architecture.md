@@ -240,6 +240,15 @@ An operation's `picks` tell three things apart: picked (their signatures), never
 coordinates, older projects: planned by them), and every pick removed (`[]`, kept in the file): a type that needs a
 pick is then not planned (`ProjectOp::cleared`, `cleared` in `web/tree.js`) until it is picked again or coordinates are typed.
 
+**Where the machine is (`post.rs`, `State::known`).** The post tracks which of X, Y, Z, A the
+program has written since it began, since the last tool change (its length probe leaves the machine
+anywhere) and since the last stop (the operator may jog). Until an axis is written its place is
+unknown: a rapid across (rotary `Rapid` with X, 3-axis `Rapid3` with X or Y) first goes to its
+height (the program's last Z, else the safe height); a feed move (`Plunge`, `Cut`, `Line3`, a
+drilling cycle) is preceded by `settle`: up to the safe height, across to where the move starts,
+back down. A `Line3` with no start at all (the program's first motion) comes down on its end from
+the safe height.
+
 **Feed cap (`post.rs`, `Machine::cap_feed`).** `MachineProfile::max_feed` (the controller's cap, 4000
 mm/min on the Z1) is copied to the post's `Machine::max_feed` when a profile is loaded, and the post
 holds every F it writes to it (all feed moves, arcs and canned cycles; not inverse time). A move whose

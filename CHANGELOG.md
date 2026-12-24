@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: 3-axis moves after a tool change or a stop never start from wherever the machine was (2026-12-24)
+
+- A 3-axis rapid across (X or Y, no Z) right after a tool change was written as it stood: a sideways rapid at whatever height the length probe left the tool. It is now written after a Z (the height the program was at, or the safe height when it has none yet), as the rotary rapid already was
+- A 3-axis feed move right after a stop (`M600`/`M0`, where the operator may jog) or a tool change fed from that unknown place; it is now written after a move up to the safe height, across to where the move starts, and back down. A feed move that was the program's very first motion was dropped; it now comes down on its end from the safe height
+- marcam's own operations write a height and a place after each tool change, so their programs do not change (the goldens, and all 28 programs of the examples and fixture projects, are byte for byte the same); this guards custom and plugin toolpaths. Test `crates/marcam-core/tests/post_unknown_z3.rs`
+
 ### Fix: a machine with its own axis words gets no X-Z arcs, and the unwind in its own letters (2026-12-24)
 
 - On a machine profile whose axes are not plain X Y Z A (an axis reversed or named otherwise), a rotary finish or parallel with `arc_fit` still wrote its runs as G18 arcs, with I and K unsigned and G2/G3 not mirrored: with X reversed, `G18 G3 X-8.000 W10.000 I4.000 K0.000`, a different circle from the one planned. Those runs are now written as straight moves there, as the X-Y arcs and the drilling cycles already were
