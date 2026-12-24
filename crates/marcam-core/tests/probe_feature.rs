@@ -177,7 +177,14 @@ fn on_the_bar_the_program_is_written_from_a_zero_at_the_hole() {
     // A 90 in the setup is A -30 from the zero at A 120; X from X0 at the hole; A is not
     // zeroed where the program starts (the operator sets A0 on the hole)
     assert!(g.contains("A-30.000"), "{g}");
-    assert!(!g.contains("G92 A0"), "{g}");
+    assert!(!g.contains("G92 A0 (re-zero"), "{g}");
+    // every A word is from that zero: the hole's own moves (poses at A 90 in the setup) too
+    assert!(!g.contains("A90.000"), "{g}");
+    // (the program's end: A back to the whole turn it is nearest, the probed zero again; the
+    // G92 A0 there, as in every program that ends off A 0, moves nothing)
+    let end = g.rfind("G92 A0 (A at a whole turn").expect("the end's G92");
+    assert!(g[..end].trim_end().ends_with("G0 A-0.000"), "{g}");
+    assert_eq!(g.matches("G92").count(), 1, "{g}");
     assert!(g.contains("set A0 at its angle"), "{g}");
     assert!(!g.contains("G38") && !g.contains("G10 L20"));
 }

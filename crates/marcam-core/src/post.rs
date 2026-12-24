@@ -550,16 +550,6 @@ pub fn post_lines(
         }
         _ => tp,
     };
-    // (a zero on a probe feature of the bar: A0 where the operator probes it, so the A words
-    // are written from there and the program does not zero A where it starts)
-    let a_zeroed;
-    let tp = match tp.post.as_ref().and_then(|p| p.a_origin) {
-        Some(a) => {
-            a_zeroed = shift_a_zero(tp, a);
-            &a_zeroed
-        }
-        None => tp,
-    };
     // (rotary parallel's tool offset in Y) its moves as the machine makes them
     let offset;
     let tp = if tp.moves.iter().any(|m| matches!(m, Move::YOffset { .. })) {
@@ -570,6 +560,18 @@ pub fn post_lines(
         &offset
     } else {
         tp
+    };
+    // (a zero on a probe feature of the bar: A0 where the operator probes it, so the A words
+    // are written from there and the program does not zero A where it starts; after the offset
+    // poses, which are worked out in the setup's own A, where a toolpath starts at A 0)
+    let a_origin = tp.post.as_ref().and_then(|p| p.a_origin);
+    let a_zeroed;
+    let tp = match a_origin {
+        Some(a) => {
+            a_zeroed = shift_a_zero(tp, a);
+            &a_zeroed
+        }
+        None => tp,
     };
     let mut marks = Vec::new();
     let mut before = Vec::with_capacity(tp.moves.len() + 1);
@@ -613,7 +615,8 @@ pub fn post_lines(
     let mut s = State {
         x: None,
         z: None,
-        a: 0.0,
+        // (a toolpath starts at the setup's A 0: from a probed A zero that is the origin less)
+        a: 0.0 - a_origin.unwrap_or(0.0),
         y: None,
         known: [false; 4],
     };
@@ -626,6 +629,7 @@ pub fn post_lines(
     // a program that turns A (rotary moves, or a pose tilted off the vertical): its first
     // moves write A too
     let rotary = tp.reset_a
+        || a_origin.is_some()
         || tp.moves.iter().any(|m| match m {
             Move::Rapid { .. } | Move::Cut { .. } | Move::Plunge { .. } => true,
             Move::Pose { axis, .. } => (axis[2] - 1.0).abs() > 1e-9,
