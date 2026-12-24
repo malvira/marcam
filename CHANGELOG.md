@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: a full circle written with its centre only is read, not skipped (2026-12-24)
+
+- A custom toolpath's (or an imported `.nc`'s) arc with its centre and no end, `G2 I-20` or `G3 J5 F300` with no X, Y or Z word, is a full circle back to where it starts on a controller (RS274/NGC, LinuxCNC, Fanuc). The reader took a line with no axis word for no motion and left it out with no warning: `G0 X0 Y0 Z1`, `G1 Z-1 F100`, `G2 I10` was read to 2 steps, the circle not planned, simulated, checked or posted (posted verbatim it was written, unchecked)
+- It is now read as the circle written with its end, step for step (that program: 160 steps, 158 of them the circle of 10 mm radius about X10 Y0): in G17 by I J, in G18 by I K and in G19 by J K, G2 and G3, on the lines after a G2 or G3 that give a centre only, in G91 and in inches, and on the 4th axis in X and Z. The circles count against the arcs' steps as the others do
+- An arc with `R` and no X, Y or Z word was left out the same way. No full circle can be written by its radius and controllers refuse the line, so it is still not read, and now said: `line N: G2 with R and no X, Y or Z: a full circle is written with its centre (I J K), not its radius: not read`. The tool stays where it is and the rest of the program is read
+- What was refused with the end written is refused without it, with its line: a circle before the position is known, and a centre word that is not in the arc's plane and no other (`G2 K5` in G17: `an arc of radius 0`). These are errors, where the line was left out before
+- Nothing else changes: an arc with an axis word is read to exactly the same steps, and a line with no axis word and no I, J, K or R (a `G2` alone, an `F` or `S` line), or with them under G0 or G1 or a dwell, is no motion as before. Tests: `gcode_in`'s `an_arc_with_only_its_centre_is_a_full_circle`, `an_r_arc_with_no_end_is_said`, `a_line_with_no_axis_and_no_centre_is_no_motion`
+
 ### Fix: a project file holds what it unpacked to, not what its entries claim (2026-12-24)
 
 - Reading a zip entry (a `.marcam`, a 3MF, a `.tools`, a `.f3d`) reserves memory on the word of the entry's header, 16 MiB at most, and that stayed reserved after an entry that unpacked to less. A made-up `.marcam` of 11,863 bytes, 120 entries of 64 bytes each saying 16 MiB, opened without an error and held 1,920 MiB
