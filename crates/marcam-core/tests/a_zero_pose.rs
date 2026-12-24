@@ -32,7 +32,10 @@ fn tp(a_origin: Option<f64>) -> Toolpath {
 fn a_words(nc: &str) -> Vec<f64> {
     nc.lines()
         .filter(|l| l.starts_with("G1"))
-        .filter_map(|l| l.split_whitespace().find_map(|w| w.strip_prefix('A')?.parse().ok()))
+        .filter_map(|l| {
+            l.split_whitespace()
+                .find_map(|w| w.strip_prefix('A')?.parse().ok())
+        })
         .collect()
 }
 
@@ -41,8 +44,18 @@ fn poses_are_written_from_the_probed_a_zero() {
     let m = Machine::makera_z1();
     let plain = a_words(&post(&tp(None), &m));
     let zeroed = a_words(&post(&tp(Some(120.0)), &m));
-    assert_eq!(plain, vec![150.0, 160.0, 170.0, 180.0], "unchanged without an origin");
-    assert_eq!(zeroed, vec![30.0, 40.0, 50.0, 60.0], "every A (the poses' too) is 120 less");
+    assert_eq!(
+        plain,
+        vec![150.0, 160.0, 170.0, 180.0],
+        "unchanged without an origin"
+    );
+    assert_eq!(
+        zeroed,
+        vec![30.0, 40.0, 50.0, 60.0],
+        "every A (the poses' too) is 120 less"
+    );
     // no turn bigger than the moves themselves asked for, between feed moves
-    assert!(zeroed.windows(2).all(|w| (w[1] - w[0]).abs() <= 10.0 + 1e-6));
+    assert!(zeroed
+        .windows(2)
+        .all(|w| (w[1] - w[0]).abs() <= 10.0 + 1e-6));
 }
