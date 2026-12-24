@@ -363,7 +363,7 @@ const SECTION_S = {
   "a flat pocket on a bar, indexed": [41, 44], "a tool's reach on the stock as cut": [41, 0],
   "sharp with an operation selected": [40, 83], "under an overhang": [40, 44],
   "rotary deburr (4-axis simultaneous)": [39, 49], "rotary wall finishing (4-axis simultaneous)": [38, 51],
-  "a custom toolpath": [38, 46], "import nc": [38, 46], "tree rows: the whole row": [38, 45],
+  "a custom toolpath": [38, 46], "import nc": [38, 46], "a custom program's unsupported G code": [15, 20], "tree rows: the whole row": [38, 45],
   "Makera's tools in the library": [37, 42], "the playback in 3D": [33, 65],
   "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
@@ -2672,6 +2672,40 @@ try {
     check("import nc: its path on the screen, in the project's stock (T1's slot and T4's line)", slot > 3 && line > 3, JSON.stringify({ slot, line }));
     if (!simOn0) await click(".view-toggles button[title^='Simulated stock']");
     await clean("import nc");
+  }
+  // ---------------------------------------------------------------- a custom program's unsupported G code
+  // (Mar: a user-eye check of the reader's warning before merge) the plate: a custom toolpath
+  // added, a small program with a drilling cycle (G81) pasted into its form as a person pastes
+  // it; its line list says the cycle's line, that the program is not read from it on, and
+  // counts only the feed moves before it (the cycle's next hole is not taken for a move)
+  if (want("a custom program's unsupported G code")) {
+    const program = ["(a slot, then a drilling cycle)", "G21 G90 G17", "T1 M6", "S12000 M3", "G0 X8 Y8 Z5", "G1 Z-1 F60", "G1 X30 F400", "G0 Z5", "G81 X40 Y20 Z-2 R2 F60", "X44 Y24", "G80", "G0 Z5", "M5", "M30"].join("\n");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'custom'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "3\\.175"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "3\\.175");
+    await waitFor(() => where("#opForm [name=gcode]"), "the custom toolpath's form", 60000);
+    await settled();
+    // pasted: a click in its box, the text put in at the caret, Tab out of it
+    await click("#opForm [name=gcode]");
+    await S("Input.insertText", { text: program });
+    await key("Tab");
+    await waitFor(() => read("/feed moves? read/.test(document.getElementById('gcodeLines')?.textContent || '')"), "the program read", 60000).catch(() => {});
+    await settled();
+    const got = await read(`(() => { const vis = ${VISIBLE}; const el = document.getElementById('gcodeLines'); const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'custom'); return { seen: !!el && vis(el), head: el?.firstElementChild?.textContent || '', warns: [...(el?.querySelectorAll('.gcode-msg.warn') || [])].filter((e) => vis(e)).map((e) => e.textContent), errors: el?.querySelectorAll('.gcode-msg.error').length ?? -1, lines: (op?.gcode || '').split('\\n').length }; })()`);
+    await shot("custom_unsupported_code");
+    check("a custom program with a G81 pasted into its form: its line list says line 9's G81 is not supported and the program is not read from that line on (not simulated or checked), once; the 2 feed moves before it counted, no error",
+      got.seen && got.lines === 14 && /^2 feed moves read.*; 0 errors, /.test(got.head) && got.errors === 0 &&
+        got.warns.filter((w) => /not read from this line on/.test(w)).length === 1 &&
+        got.warns.some((w) => /^9: G81 X40 Y20 Z-2 R2 F60 G81 not supported: the program is not read from this line on \(not simulated or checked\)$/.test(w)),
+      JSON.stringify(got));
+    await clean("a custom program's unsupported G code");
   }
   // ---------------------------------------------------------------- facing to the stock's edge
   // (Mar's knob3: the bar's corners left at the top when facing round the part) the plate on
