@@ -200,3 +200,24 @@ What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitH
 
 A run that is red in a gating job (not pre-existing), or a GPU part that failed or was not run, promotes nothing; a monitor
 job's red is queued and does not hold it back. After a reboot both start by themselves (systemd, above).
+
+## Refreshing the media
+
+The README's pictures and GIFs (`docs/media/`) are regenerated from the real app by
+`scripts/media.mjs`, as a step of **each stable release** (after the promotion above, before the tag's
+notes are written), and whenever a change alters what a picture shows. Docs only: the script changes no
+engine, app or test code.
+
+1. Build the engine in a clean checkout of the commit: `sh scripts/build-wasm.sh`. ffmpeg must be installed.
+2. Run it inside chug's test lock (it starts its own server on a free port, never 8000 or 8001, and a
+   headless Chrome): `bash ~/ClaudeCode/pc-test-lock/pc-test-lock.sh media -- node scripts/media.mjs`.
+   `--list` names the captures and the files each writes; `--only knob,flowline` runs some; `--out <dir>`
+   writes elsewhere to look first.
+3. Look at every file (a blank 3D view or a stale label is a failed capture, not a picture). GIFs stay under
+   3 MB each and PNGs a few hundred KB.
+4. Commit `docs/media/` with the README change.
+
+Captures run in software GL (Material left as coloured tiles), so they do not depend on the GPU, which the
+llm-server shares. The two that need the sharp GPU views, the Material left overcut and Surface finish,
+run only with `--exact`, when the GPU has about 1 GB free ([gpu.md](gpu.md)). Only public parts from this
+repository are shown (`examples/`, `tests/fixtures/`), never anything from `fixtures-local`.
