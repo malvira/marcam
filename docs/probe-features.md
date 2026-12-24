@@ -171,7 +171,7 @@ In the 3D view the feature's centre handle rides on the bar: dragged, its X move
 the middle) and its angle round it (whole degrees, Shift 0.1°, snapping to a quarter turn within 2°);
 the outline and the size handles stand where the tool comes down. Engine: `Project::probe_axis`,
 `work_zero::zero_a`, `post::shift_a_zero`, `PostOptions.a_origin`. Tests:
-`crates/marcam-core/tests/probe_feature.rs` (the bar fixture
+`crates/marcam-core/tests/fast/probe_feature.rs` (the bar fixture
 `tests/fixtures/probe_feature/probe_bar.marcam.toml`) and usereye "probe features on the bar".
 
 ## Where it touches the code
