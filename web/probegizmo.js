@@ -103,6 +103,8 @@ export function probeHandles({ state, $ }) {
       o.renderOrder = 890;
       o.userData.guide = true;
     });
+    // (one of the view's groups, as every other thing drawn in it)
+    v.groups.probeHandles = root;
     v.scene.add(root);
     g.root = root;
     g.readout = document.createElement("div");

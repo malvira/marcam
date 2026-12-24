@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a probe feature's handles are one of the view's groups (2026-12-24)
+
+- The handles of a probe feature in the 3D view (2026-12-19) were added to the scene beside the view's groups, as the range and parting handles once were (2026-12-11). Nothing on the screen was wrong, but the full suite's viewer monkey counts anything drawn outside the groups: seed 3, whose first action adds a probe feature, failed with "objects drawn outside the view groups" from that action on. The handles are a view group now (`probeHandles`), as the stock's are (`stockHandles`). No change to what is drawn. `viewmonkey --seeds 1,2,3,4 --actions 50` is the check
+
 ### Test fix: "every operation type takes picks" leaves Import NC out, as a custom toolpath (2026-12-24)
 
 - Import NC (a whole .nc program, nothing picked: docs/custom-toolpaths.md) was added to the types but not to the exclusions of `web/tests/e2e.mjs`'s "every operation type takes picks" check and of `pickables.rs`'s same check, so both listed `import_nc` as a type without picking. Both now leave out a custom toolpath, Import NC, Outline and a probe feature. Test only; no engine change.
