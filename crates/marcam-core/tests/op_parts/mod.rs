@@ -2,7 +2,7 @@
 //! project as JSON, an operation of it changed or one added, one setup planned with only the
 //! operations asked for, posted, verified and gouge-checked.
 //!
-//! (The same file on every survey branch: `mod op_parts;` in each item's test.)
+//! (Taken in by the test binaries' `main.rs`; `use crate::op_parts;` in each item's test.)
 #![allow(dead_code)]
 
 use marcam::Toolpath;

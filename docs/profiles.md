@@ -280,7 +280,7 @@ repository:
   profile.
 - The importers accept the original files at runtime.
 - The tests use synthetic files in the same format (`tests/fixtures/`).
-- `crates/marcam-core/tests/makera_downloads.rs` runs against the real files when they are
+- `crates/marcam-core/tests/project/makera_downloads.rs` runs against the real files when they are
   cached in `profiles/_downloads/` (ignored by git).
 
 **The tool library** (`makera-starter`, "Makera tools", 2026-11-29): all 129 cutters Makera sells
@@ -342,7 +342,7 @@ halved), the stepover a seventh of the tip.
   it anywhere): the first move across writes X, Y and A (Y 0, the rotation axis, on a rotary
   program) at the clearance height before any cut; an axis a move would leave unwritten is written
   that way first. (2026-12-04: Mar's rotary flowline never sent Y and cut beside the part.)
-  `crates/marcam-core/tests/post_full_position.rs` checks it on every example program.
+  `crates/marcam-core/tests/fast/post_full_position.rs` checks it on every example program.
 - **Comments are never nested** (all posts). Every comment marcam writes (the title, the tool, the
   zero, notes, warnings, operation labels) is one `( ... )` on its line; parentheses inside the text
   become brackets: `(T2 90 deg V-bit, tip on the axis centreline [Y0])`. LinuxCNC stops on a comment

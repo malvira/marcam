@@ -108,7 +108,8 @@ if (failed.length && !process.env.MARCAM_NO_RETRY) {
   }
   const still = [];
   for (const f of failed) {
-    const t = /^tests\/(.+)\.rs$/.exec(f.binary)?.[1];
+    // (a test target is tests/<name>.rs or, a binary of several files, tests/<name>/main.rs)
+    const t = /^tests\/([^/]+)(?:\/main)?\.rs$/.exec(f.binary)?.[1];
     const b = /^src\/bin\/(.+)\.rs$/.exec(f.binary)?.[1];
     const target = t ? ["--test", t] : b ? ["--bin", b] : /^src\/main\.rs$/.test(f.binary) ? ["--bins"] : ["--lib"];
     process.stdout.write(`\n--- retry of ${f.name} (${f.binary}), by itself\n`);

@@ -162,13 +162,13 @@ without adding it to the project.
 
 - `cargo test -p marcam-core --lib gcode_in`: the reader (modes, units, arcs by IJK and R,
   helices, the 4th axis, warnings with lines, the bounds on the arcs' steps, JSON moves);
-- `cargo test -p marcam-core --test custom`: a vise program planned, posted clean and cutting
+- `cargo test -p marcam-core --test fast custom::`: a vise program planned, posted clean and cutting
   where it says (simulated), read back from the post as the same path, verbatim (each move on
   the line it was planned from, on a vise and on the 4th axis), the 4th
   axis's helix, errors and warnings, a fast plunge reported, JSON moves;
 - `cargo test -p marcam-cli --test mcp`: `add_custom_toolpath` on the plate and the knob,
   refused off the axis, and through `plan`;
 - `scripts/test-python.sh`: `add_custom_toolpath` from Python;
-- `cargo test -p marcam-core --test import_nc`: Import NC (see [testing.md](testing.md));
+- `cargo test -p marcam-core --test project import_nc::`: Import NC (see [testing.md](testing.md));
 - `web/tests/usereye.mjs`: Custom toolpath picked in the app, a `.nc` made by a Python script
   chosen, its path and the simulated cut on the screen.

@@ -327,7 +327,7 @@ host, `plan_with_mesh`, `gouge_check`) each drop-cutter index (`DropCutter3`, th
 mesh's triangles, the cutter, the angle the mesh is turned to and the reach off the axis. An
 indexed roughing's angles are made once for both its passes and the gouge check after it, and
 the operations of a vise setup share one. The index is the same however it is reached, so
-toolpaths and checks are bit-identical with it on or off (`tests/index_cache.rs`). It is bounded
+toolpaths and checks are bit-identical with it on or off (`tests/project/index_cache.rs`). It is bounded
 (1 GB natively, 512 MB in the browser, whose memory never shrinks): the first indexes are kept,
 one that no longer fits is made and let go as before; everything goes when the outermost scope
 ends (in `plan_and_post`, right after the gouge check).
@@ -342,7 +342,7 @@ lead to and checks only from there: a last-operation edit checks only that opera
 changes no move checks nothing, an edit to the first operation, a tool, the stock or the part
 checks everything. Only the last run's marks are kept (at most 64 a pass, 8 of the 3D
 confirmation's, whose bar is megabytes). The reports are the same as a check from the start
-(`tests/check_cache.rs`: the examples and an indexed knob through first, last and no-op edits,
+(`tests/project/check_cache.rs`: the examples and an indexed knob through first, last and no-op edits,
 holders, tools and the part changed). The web app keeps one beside its `PlanCache`; `cache:
 false` checks from scratch.
 
