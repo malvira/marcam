@@ -22,6 +22,13 @@ const COMMON = {
 };
 const BAR_SHAPES = ["round", "square", "rect", "hex"];
 
+/** `sel`'s options (a select's, a datalist's) from `list` of [value, label]. Values and labels
+ *  are set as text, never read as markup: a setup's, a part file's or a machine's name is
+ *  whatever the project or the profile says. */
+function fillOptions(sel, list) {
+  sel.replaceChildren(...list.map(([value, label]) => new Option(String(label ?? ""), String(value))));
+}
+
 export function setupDialog({ $, state, parseStl, readPart, partSummary, placePart, KINDS, stockSpecOf, lyingBar, flatFaces, layFlat, UP_AXIS, rotation, barAxisOf }) {
   const dlg = $("setupDialog");
   let cur = null; // { mode, preset, parsed, resolve }
@@ -485,7 +492,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
       $("sdOk").textContent = { new: "Create", import: "Import", edit: "Apply", add: "Add setup" }[mode];
       $("sdNameRow").firstChild.textContent = mode === "new" ? "Project name " : "Setup name ";
       $("sdName").value = mode === "new" ? preset.name ?? "untitled" : preset.setupName ?? "";
-      $("sdMachine").innerHTML = (state.registry?.machines ?? []).map((m) => `<option value="${m.id}">${m.name}</option>`).join("");
+      fillOptions($("sdMachine"), (state.registry?.machines ?? []).map((m) => [m.id, m.name]));
       if (preset.machine) $("sdMachine").value = preset.machine;
       const k = preset.kind ?? "rotary";
       for (const r of dlg.querySelectorAll('input[name="sdKind"]')) r.checked = r.value === k;
@@ -496,7 +503,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
       // (Mar) this setup's part: its own, another setup's, or another file
       const choices = preset.modelChoices || [];
       $("sdModelRow").classList.toggle("hidden", !choices.length);
-      $("sdModel").innerHTML = choices.map((c) => `<option value="${c.value}">${c.label}</option>`).join("");
+      fillOptions($("sdModel"), choices.map((c) => [c.value, c.label]));
       // (its own by default; no model when there is none)
       const first = preset.modelDefault ?? (choices.some((c) => c.value === "own") ? "own" : choices[0]?.value);
       $("sdModel").value = first ?? "";
@@ -513,7 +520,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
       $("sdTail").checked = !!preset.tailstock;
       ["sdRotX", "sdRotY", "sdRotZ"].forEach((id, i) => ($(id).value = String(preset.rotate?.[i] ?? 0)));
       cur.presetRotate = JSON.stringify(preset.rotate ?? [0, 0, 0]);
-      $("sdMaterials").innerHTML = (state.registry?.materials ?? []).map((m) => `<option value="${m}">`).join("");
+      fillOptions($("sdMaterials"), (state.registry?.materials ?? []).map((m) => [m, ""]));
       const st = preset.stock;
       const ex = preset.explicit;
       $("sdStockUnits").value = "mm";
@@ -533,7 +540,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
       $("sdCarryOpt").classList.toggle("hidden", !preset.canCarry);
       // (any setup before this one: the one just before by default)
       const sources = preset.carrySources ?? [];
-      $("sdCarryFrom").innerHTML = sources.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+      fillOptions($("sdCarryFrom"), sources.map((x) => [x.id, x.name]));
       const from = st?.shape === "from_previous" && st.from ? st.from : sources[sources.length - 1]?.id;
       if (from) $("sdCarryFrom").value = from;
       $("sdTurn").value = st?.shape === "from_previous" ? st.turn ?? "none" : "none";

@@ -368,7 +368,7 @@ const SECTION_S = {
   "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
-  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30],
+  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30], "names with markup": [30, 45],
   "rotary adaptive finish across its slider at 0": [0, 0], "rotary adaptive finish across its slider at 0.4": [0, 0],
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
   "the impeller's material left turned on": [0, 0],
@@ -17693,6 +17693,70 @@ try {
     check("the engine after a panic: the simulating worker too: its call names the panic, the next is answered", /^engine panic: forced in the simulation at /.test(r[0]) && r[1] === "answered" && r[2] === 3 && /^sim: simClose/.test(r[3]), JSON.stringify(r));
     await settled();
     await clean("the engine after a panic");
+  }
+  // ---------------------------------------------------------------- names with markup
+  // (the review of 2026-12-24, A6) a project is a file, and its names are whatever the file says:
+  // an output's name went into the result tabs, the playback's legend and the folded boxes' keys as
+  // markup, a setup's into the setup form's lists. They are text there now. The fixture's names
+  // hold an <img> whose onerror would set window.__markup, a <b>, and a quote that would end an
+  // attribute; its second setup has plain names, whose markup on the page is as it always was.
+  if (want("names with markup")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "markup_names.marcam.toml")], nodeId });
+    }
+    const OUT = 'nm<img src=x onerror="window.__markup=1"><b>out</b>&amp;" data-markup="1';
+    const SETUP = 'Vise <img src=x onerror="window.__markup=1"><b>setup</b> & "one"';
+    await waitFor(() => read(`window.__marcam.project?.state?.fileName === 'markup_names.marcam.toml' && (window.__marcam.state.result?.programs || []).some((p) => p.name === ${JSON.stringify(OUT)}) && document.body.dataset.state !== 'busy'`), "the fixture planned", 180000 * SLACK).catch(() => {});
+    await settled();
+    // nothing on the whole page was made of a name: no element, no attribute, nothing run
+    const made = () => read("JSON.stringify({ ran: window.__markup ?? null, imgs: document.querySelectorAll('img[src=\"x\"]').length, attrs: document.querySelectorAll('[data-markup]').length, bolds: [...document.querySelectorAll('b')].filter((b) => /^(names|tool|setup|op|out|title)$/.test(b.textContent)).length })").then(JSON.parse);
+    const none = (m) => m.ran === null && !m.imgs && !m.attrs && !m.bolds;
+    const tab = await read("(() => { const b = document.querySelector('#tabs button'); return b ? { text: b.firstChild?.nodeValue ?? null, kids: b.children.length, badge: b.lastElementChild?.outerHTML ?? '' } : null; })()");
+    check("names with markup: the output's tab shows its name as the text it is, then its badge", !!tab && tab.text === OUT && tab.kids === 1 && /^<span class="badge (ok|bad)">(OK|\d+ issues?)<\/span>$/.test(tab.badge), JSON.stringify(tab));
+    const m1 = await made();
+    check("names with markup: the project opened and planned: no element or attribute made of a name, nothing in one ran", none(m1), JSON.stringify(m1));
+    // the folded boxes of the warnings bar: their keys hold the output's name
+    await openIssues();
+    const folds = await read(`JSON.stringify([...document.querySelectorAll('#issuesList details[data-fold]')].map((d) => ({ key: d.dataset.fold, attrs: d.getAttributeNames().sort().join(' ') })))`).then(JSON.parse);
+    check("names with markup: a folded box of the bar is keyed by the name, whole, and has no attribute of the name's making", folds.length > 0 && folds.every((f) => f.key.startsWith(`${OUT}|`) && /^(class data-fold id( open)?)$/.test(f.attrs)), JSON.stringify(folds));
+    // the playback's legend
+    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 120000 * SLACK).catch(() => {});
+    if (!(await where("#simPlay"))) await click("#vtPlay").catch(() => {});
+    await waitFor(() => read("document.querySelectorAll('#opLegend .oprow input[type=color]').length > 0"), "the playback's legend", 120000 * SLACK).catch(() => {});
+    await sleep(500);
+    if (/Pause/.test(await read("document.getElementById('simPlay')?.textContent ?? ''"))) await click("#simPlay").catch(() => {});
+    await settled();
+    const legend = await read("JSON.stringify([...document.querySelectorAll('#opLegend label.oprow')].map((r) => ({ text: r.querySelector('span')?.textContent ?? null, label: r.querySelector('input')?.getAttribute('aria-label') ?? null, kids: r.children.length, inner: r.querySelectorAll('*').length })))").then(JSON.parse);
+    await shot("markup_names");
+    check("names with markup: the playback's legend names the output as text, in its line and in its colour's label", legend.length === 1 && legend[0].text === `${OUT}: pocket (op1)` && legend[0].label === `Colour for ${OUT} pocket` && legend[0].kids === 2 && legend[0].inner === 2, JSON.stringify(legend));
+    const m2 = await made();
+    check("names with markup: with the bar unfolded and the playback open: still nothing made of a name", none(m2), JSON.stringify(m2));
+    // the plain setup: the same markup as ever, to the character
+    await click(".tree-setup[data-setup='vise2'] .tree-label");
+    await waitFor(() => read("(window.__marcam.state.result?.programs || []).some((p) => p.name === 'plain') && document.body.dataset.state !== 'busy'"), "the plain setup planned", 180000 * SLACK).catch(() => {});
+    await settled();
+    const plainTab = await read("document.querySelector('#tabs button')?.innerHTML ?? ''");
+    check("names with markup: a plain name's tab is marked up as it was: the name, then its badge's span", /^plain<span class="badge (ok|bad)">(OK|\d+ issues?)<\/span>$/.test(plainTab), plainTab);
+    await waitFor(() => read("[...document.querySelectorAll('#opLegend label.oprow span')].some((e) => /^plain: /.test(e.textContent))"), "the plain setup's legend", 120000 * SLACK).catch(() => {});
+    const plainRow = await read("document.querySelector('#opLegend label.oprow')?.innerHTML ?? ''");
+    check("names with markup: a plain name's legend line is marked up as it was: the colour, a space, the line", /^<input type="color" value="#[0-9a-f]{6}" data-tag="\d+" aria-label="Colour for plain pocket"> <span>plain: pocket \(op2\)<\/span>$/.test(plainRow), plainRow);
+    // the setup's form: the setups it can carry from, by name
+    await read("(() => { window.__marcam.project.editSetup('vise2'); return true; })()");
+    await waitFor(() => read("document.getElementById('setupDialog').open && document.getElementById('sdCarryFrom').options.length > 0"), "the setup's form", 60000 * SLACK).catch(() => {});
+    const form = await read("JSON.stringify({ carry: [...document.getElementById('sdCarryFrom').options].map((o) => [o.value, o.textContent, o.children.length]), carryHtml: document.getElementById('sdCarryFrom').innerHTML.length, machines: document.getElementById('sdMachine').options.length, machine: document.getElementById('sdMachine').value, machineHtml: document.getElementById('sdMachine').options[0]?.outerHTML ?? '', materials: document.querySelectorAll('#sdMaterials option').length, material0: document.querySelector('#sdMaterials option')?.outerHTML ?? '', known: (window.__marcam.state.registry?.materials || []).length })").then(JSON.parse);
+    check("names with markup: the setup form lists the setup to carry from by its name, as text", form.carry.length === 1 && form.carry[0][0] === "vise1" && form.carry[0][1] === SETUP && form.carry[0][2] === 0, JSON.stringify(form.carry));
+    check("names with markup: its machines and materials are listed as they were (an option each, value and name)", form.machines > 1 && form.machine === "makera-carvera-4axis" && /^<option value="[^"<>]+">[^<>]+<\/option>$/.test(form.machineHtml) && form.materials === form.known && form.known > 0 && /^<option value="[^"<>]+"><\/option>$/.test(form.material0), JSON.stringify({ ...form, carry: undefined }));
+    const m3 = await made();
+    check("names with markup: with the setup's form open: still nothing made of a name", none(m3), JSON.stringify(m3));
+    await click("#sdCancel").catch(() => {});
+    await waitFor(() => read("!document.getElementById('setupDialog').open"), "the form closed", 20000).catch(() => {});
+    await settled();
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
