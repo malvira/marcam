@@ -1,5 +1,6 @@
 //! After a tool change (and its length probe) or a stop the machine may be anywhere. A 3-axis
-//! rapid across then goes to a height first, and a 3-axis feed move starts from a place the
+//! rapid across then rises to the safe height first (never back down to the depth the program was
+//! at), and a 3-axis feed move starts from a place the
 //! program has written: up, across, back down, never a feed from wherever the machine was.
 
 use marcam::machine::Machine;
@@ -48,7 +49,7 @@ fn a_rapid_across_after_a_tool_change_goes_to_a_height_first() {
 }
 
 #[test]
-fn a_second_tool_change_too_at_the_height_the_program_was_at() {
+fn a_second_tool_change_too_rises_to_the_safe_height() {
     let nc = nc(vec![
         json!({"move": "tool_change", "tool": 1, "rpm": 10000}),
         json!({"move": "rapid3", "z": 15.0}),
@@ -59,8 +60,38 @@ fn a_second_tool_change_too_at_the_height_the_program_was_at() {
         json!({"move": "rapid3", "x": 20.0}),
     ]);
     let m = after(&nc, "S8000");
-    assert_eq!(m[0], "G0 Z12.000", "{nc:#?}");
+    assert_eq!(m[0], "G0 Z15.000", "{nc:#?}");
     assert_eq!(m[1], "G0 X20.000 Y5.000", "{nc:#?}");
+}
+
+#[test]
+fn a_rapid_across_after_a_stop_rises_never_goes_down_to_the_cut() {
+    let nc = nc(vec![
+        json!({"move": "tool_change", "tool": 1, "rpm": 10000}),
+        json!({"move": "rapid3", "z": 15.0}),
+        json!({"move": "rapid3", "x": 10.0, "y": 5.0}),
+        line(10.0, 5.0, -1.0),
+        json!({"move": "stop", "text": "clear the chips"}),
+        json!({"move": "rapid3", "x": 30.0, "y": 5.0}),
+    ]);
+    let m = after(&nc, "M600");
+    assert_eq!(m[0], "G0 Z15.000", "{nc:#?}");
+    assert_eq!(m[1], "G0 X30.000 Y5.000", "{nc:#?}");
+}
+
+#[test]
+fn a_rapid_across_after_a_tool_change_from_a_cut_rises_never_goes_down() {
+    let nc = nc(vec![
+        json!({"move": "tool_change", "tool": 1, "rpm": 10000}),
+        json!({"move": "rapid3", "z": 15.0}),
+        json!({"move": "rapid3", "x": 10.0, "y": 5.0}),
+        line(10.0, 5.0, -1.0),
+        json!({"move": "tool_change", "tool": 2, "rpm": 8000}),
+        json!({"move": "rapid3", "x": 30.0, "y": 5.0}),
+    ]);
+    let m = after(&nc, "S8000");
+    assert_eq!(m[0], "G0 Z15.000", "{nc:#?}");
+    assert_eq!(m[1], "G0 X30.000 Y5.000", "{nc:#?}");
 }
 
 #[test]
