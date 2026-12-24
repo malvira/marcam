@@ -82,6 +82,40 @@ this run finds them. Its reds go into the normal fix queue.
 - The version in `Cargo.toml` is the crates' own, for packages ([packaging.md](packaging.md)); deploys
   do not change it.
 
+## Installing the app (PWA)
+
+The web app is an installable app (Mar, 2026-12-24): `web/manifest.webmanifest`, the icons in
+`web/icons/` (SVG sources; `node scripts/make-pwa-icons.mjs` draws the PNGs), the service worker
+`web/sw.js` and its registration `web/pwa.js`. There is no install button of our own; the
+browser's is the way in.
+
+- **From `localhost:8000`** (Chrome, Edge): open <http://localhost:8000/web/>, then the install icon at the
+  right of the address bar (or the menu: *Cast, save and share*, *Install marcam*). `localhost` counts
+  as a secure context, so plain http works. The installed app is that origin: it uses `:8000`'s server
+  and shows its release in the corner. Install from `:8001` for a stable one; the two are separate apps
+  (a different origin each).
+- **From another machine** (LAN): `http://<address>:8000/` is *not* a secure context: no service worker
+  and no install. It needs HTTPS: either a certificate the other machine trusts for the PC's name (for
+  example `mkcert`, with its root certificate installed on that machine, and `scripts/serve.py` given the
+  certificate: not built in yet), or a tunnel that gives the page an https address. Chrome's
+  `chrome://flags/#unsafe-treat-insecure-origin-as-secure` with the address listed also works for one
+  person's own browser, without a certificate.
+- **How it stays current.** `web/sw.js` is network-first for every same-origin file with
+  `cache: "no-cache"` (the server's `Cache-Control` does not matter): online, a load always shows what
+  the server has, and the copy kept is replaced; the kept copy answers only when the network fails. Its
+  cache is named `marcam-<git describe>`: `scripts/serve.py` swaps `__BUILD__` in `/web/sw.js` for the
+  checkout's `git describe --tags --always`, so every deploy is a new worker (installed at the next load,
+  taking over at once), which fetches the shell again and deletes the other `marcam-*` caches. A server
+  that does not stamp it (a plain static server) uses one cache, `marcam-dev`, kept fresh the same way.
+  The shell list in `sw.js` (`SHELL`) must name every `web/*.js`, the CSS, the fonts and `web/gpu/`:
+  `web/tests/pwa.test.mjs` fails when a new file is missing from it.
+- **A deploy changes nothing here**: `web/pkg` is still copied as above; the worker keeps `pkg/marcam.js`
+  and `pkg/marcam.wasm` (not the optional `openscad`, `marcam_step` and `marcam_sc` modules, which are
+  kept the first time they are used). Rolling back is the same as before.
+- To uninstall or clear a stale worker while developing: DevTools, Application, Service workers,
+  Unregister, and Storage, Clear site data. The tests' pages open with `?testNoSW` so the worker never
+  sits between a test and the app; `pwa_eye.mjs` is the one that runs with it.
+
 ## Deploying to port 8000
 
 There is no deploy script. `:8000` serves `C:\Users\malvira\ClaudeCode\marcam-serve`, a git worktree

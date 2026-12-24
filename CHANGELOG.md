@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Feature: marcam installs as an app, and starts offline (Mar, 2026-12-24)
+
+- Mar: "make marcam a PWA installable app". In Chrome or Edge, open <http://localhost:8000/web/> and use the browser's own install button (the icon at the right of the address bar, or the menu's *Install marcam*); it then opens in its own window with no browser bar. Nothing on the page changed: there is no install button of our own. A web manifest (`web/manifest.webmanifest`: standalone, the app bar's colour, icons in `web/icons/`, drawn by `scripts/make-pwa-icons.mjs`) and a service worker (`web/sw.js`, registered by `web/pwa.js` a second after the page loads) keep the app shell, the engine (`pkg/marcam.wasm`) and three.js, so it starts with the server stopped or the network down, once it has been opened online.
+- Never stale: while online every file is fetched from the network, revalidated, and the kept copy replaced; the kept copy is used only when the network fails. The cache is named for the release (`scripts/serve.py` puts `git describe` into the worker, so each deploy is a new worker, which deletes the old cache). Offline, planning and simulation work (the engine is in the browser); opening `.scad` parts needs `web/pkg/openscad` to have been used once online.
+- Browsers install a page only from `localhost` or HTTPS: <http://localhost:8000/web/> installs; `http://<the PC's address>:8000/` on another machine does not (see docs/release.md, "Installing the app"). Tests run with the worker off (`?testNoSW`), except `web/tests/pwa_eye.mjs`.
+
 ### Fix: the playback's snapshots no longer wait behind the exact picture's mesh (Mar, 2026-12-23)
 
 - The 3D playback's background snapshots waited while any engine call but the 3D extras was in flight, and the exact picture's mesh (`exactPatch`, `exactMesh`, `exactCast`, in the `mesh<n>` workers) asks again all the while the playback sits: on the knob in a real window they took 62.5 s with the exact picture on and 4.0 s off. Calls in the mesh workers no longer count (`warmBlockers`); on chug headless `perf.mjs` they build in about 5 s. No change to the exact picture's batch size or any budget. usereye's "the playback in 3D" checks what they wait behind.

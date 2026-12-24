@@ -107,7 +107,7 @@ export function stalePkg(dir = root) {
  *  operation added starts paused (Mar), planned once its pause mark is clicked; the tests of
  *  other things add operations and look at their toolpaths. usereye's "operations paused"
  *  section checks the app as it is. */
-export const newOpsRun = (url) => (/[?&]testNewOpsRun\b/.test(url) ? url : url + (url.includes("?") ? "&" : "?") + "testNewOpsRun=1");
+export const newOpsRun = (url) => (/[?&]testNewOpsRun\b/.test(url) ? url : url + (url.includes("?") ? "&" : "?") + "testNewOpsRun=1&testNoSW=1");
 
 export async function startApp(opts = {}) {
   const serveRoot = opts.root || root;
@@ -125,7 +125,8 @@ export async function startApp(opts = {}) {
     url = `http://127.0.0.1:${port}/web/`;
   }
   await waitFor(() => httpOk(url), "the web server", 15000);
-  url = newOpsRun(url);
+  // (`opts.serviceWorker`: the page as a person has it, the worker registered: pwa_eye.mjs)
+  if (!opts.serviceWorker) url = newOpsRun(url);
   // (`opts.profile`: a browser profile kept, as a person's is: its GPU program cache too)
   const profile = opts.profile || mkdtempSync(join(tmpdir(), "marcam-web-"));
   const dport = await freePort();

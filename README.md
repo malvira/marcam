@@ -510,6 +510,9 @@ browser. Served by `scripts/serve.py`, the page says in its lower right corner w
 (`git describe` of the checkout: a tag such as `v1.2.0`, `v1.2.0-2-gabc1234` two commits past it, or
 the commit alone).
 
+The app installs from `localhost` with the browser's own install button (Chrome, Edge) and then starts
+without the server, from a copy it keeps current while online ([docs/release.md](docs/release.md#installing-the-app-pwa)).
+
 - **File:** New, Open (a `.marcam` project, a `.marcam.toml`, or an older `.marcam.json` /
   `.project.json` / `.job.json`; or drop the file on the page), Save / Save as (one
   `.marcam` file: a zip of the project as TOML and its part, so it opens whole anywhere),

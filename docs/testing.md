@@ -1005,7 +1005,17 @@ node web/tests/usereye.mjs --only "work zero (WCS)"   # a setup's work zero
 node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"   # after a deploy
 ```
 
-Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
+Screenshots go to `web/tests/screenshots/usereye/`. The installable app has its own, with a manifest and
+service worker (`web/sw.js`): `node web/tests/pwa.test.mjs` (no browser, in the fast suite: the manifest, its
+icons at their sizes, the page's links, `sw.js`'s `SHELL` naming every script, style, font and shader, and
+`scripts/serve.py`'s MIME types and release stamp) and `node web/tests/pwa_eye.mjs` (full suite: the app
+served by `serve.py --isolated`, the worker registered at `/web/` and active, the shell and engine kept in
+`marcam-<release>`, the browser's own installability check empty (`Page.getInstallabilityErrors`), no install
+button on the page, three.js kept once the page has run under the worker, the server then stopped and the
+app started from the kept copy with its engine running and no page error; and a small git site where a
+deploy is seen at the next load at once, the new worker deletes the old cache, and an offline start shows
+the new copy). Every other browser test opens its page with `?testNoSW` (`newOpsRun`), so the worker never sits
+between a test and the app. OpenSCAD parts have their own:
 `node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it). It also imports a
 .scad with Windows line ends (`tests/fixtures/scad_crlf`, kept CRLF by `.gitattributes`) and an LF copy:
 the Variables pane lists every variable before `[Hidden]` in its group, with the comment above it

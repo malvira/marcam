@@ -11,6 +11,8 @@ one worker, as before.
 
 import functools
 import http.server
+import os
+import re
 import subprocess
 import sys
 import time
@@ -52,6 +54,20 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        # the service worker, stamped with the release: a new deploy is a new worker (web/sw.js)
+        if self.path.split("?")[0] == "/web/sw.js":
+            try:
+                with open(os.path.join(self.directory, "web", "sw.js"), "rb") as f:
+                    body = f.read().replace(b"__BUILD__", re.sub(r"[^\w.+-]", "", describe(self.directory)).encode() or b"__BUILD__", 1)
+            except OSError:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         super().do_GET()
 
 
@@ -73,7 +89,7 @@ def describe(root):
     return out
 
 
-NoCache.extensions_map = {**NoCache.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm"}
+NoCache.extensions_map = {**NoCache.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json"}
 
 
 def main():

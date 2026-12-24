@@ -207,6 +207,10 @@ Steps 3, 5 and 6 wait for Mar.
   number fields as in Blender (`web/scrub.js`) with every number centred, separate planning and
   simulation view modes, the stock drawn live while its size is scrubbed, and handles for the
   stock's size in the 3D view, a vise's bar too (`web/stockgizmo.js`).
+- **Installable app** (Mar asked 2026-12-24): the web app is a PWA (`web/manifest.webmanifest`,
+  `web/sw.js`, `web/pwa.js`, [release.md](release.md#installing-the-app-pwa)): installs from `localhost`
+  with the browser's own button, starts offline, never serves a stale shell after a deploy. HTTPS for LAN
+  installs is not built.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 - **Surface finish view** (Mar, 2026-12-17): the expected finish from the actual toolpaths, a view
