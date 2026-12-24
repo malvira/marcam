@@ -134,7 +134,8 @@ export async function startApp(opts = {}) {
   children.push(onGpu(spawn(findBrowser(), [
     "--headless=new", `--remote-debugging-port=${dport}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
     "--disable-extensions", "--window-size=1400,900",
-    ...glFlags(), "about:blank",
+    // (MARCAM_BROWSER_ARGS: more browser flags, space separated, e.g. to trust a local CA for an https test)
+    ...glFlags(), ...(process.env.MARCAM_BROWSER_ARGS ? process.env.MARCAM_BROWSER_ARGS.split(" ") : []), "about:blank",
   ], { stdio: "ignore" })));
   const version = await waitFor(() => httpGet(`http://127.0.0.1:${dport}/json/version`).then((r) => r.json()), "the browser", 20000);
   const ws = new WebSocket(version.webSocketDebuggerUrl);

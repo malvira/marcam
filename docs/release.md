@@ -100,12 +100,34 @@ browser's is the way in.
   server and shows its release in the corner. Install from `:8001` for a stable one; the two are separate
   apps (a different origin each).
 - **From another machine** (LAN): `http://chug.home:8000/web/` or `http://192.168.50.133:8000/web/` is *not*
-  a secure context: no service worker and no install. **Installing over the LAN needs HTTPS**: a
-  certificate the other machine trusts for `chug.home` / `192.168.50.133` (for example a local CA from
-  `mkcert` or `openssl`, its root certificate installed on that machine), served by TLS in front of or
-  inside `scripts/serve.py`: not built in yet. The https address is a different origin, so its install
-  is a separate app. Chrome's `chrome://flags/#unsafe-treat-insecure-origin-as-secure` with the address
-  listed also works for one person's own browser, without a certificate.
+  a secure context: no service worker and no install. **Installing over the LAN needs HTTPS**, so chug
+  also serves the same two checkouts over TLS: **<https://chug.home:8443/web/>** (the checkout of `:8000`,
+  the bleeding edge) and **<https://chug.home:8444/web/>** (the checkout of `:8001`, stable: it has the app
+  only after the next stable promotion). `https://192.168.50.133:8443/web/` works too. Each https address is
+  a different origin, so its install is a separate app from the http one.
+- **HTTPS on chug.** `scripts/serve.py ... --cert FILE --key FILE` serves over TLS (both or neither; the
+  handshake runs in the connection's own thread). The certificates are made with `openssl` in
+  `~/ClaudeCode/marcam-ca/` (outside every repo, mode 0700, **never committed**): `ca.key` and `ca.crt` are
+  a local certificate authority ("marcam chug local CA", ten years); `server.crt`/`server.key` are the
+  server certificate for `chug.home`, `chug`, `localhost`, `192.168.50.133` and `127.0.0.1` (valid
+  825 days, to 2029-03-28; to renew, sign `server.csr` again with the CA: `openssl x509 -req -in server.csr
+  -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -sha256 -extfile ext.cnf -out server.crt`, then restart
+  the two units). Three more systemd user services, beside the plain `:8000`/`:8001` ones, which are not
+  changed: `marcam-server-8443` and `marcam-server-8444` (the same command with `--cert`/`--key`, from the
+  `marcam-serve` and `marcam-serve-8001` worktrees: they need a checkout whose `scripts/serve.py` has the
+  options, so they are started after the deploy that brings them) and `marcam-ca-8442`, a plain-http server
+  of one folder, `~/ClaudeCode/marcam-ca/public/`, holding only the public root certificate.
+- **Trusting the certificate, once per device.** Download <http://chug.home:8442/marcam-ca.crt> (or
+  `http://192.168.50.133:8442/marcam-ca.crt`) and install it as a trusted root *only on a device you own*:
+  - *Windows (Chrome, Edge)*: double-click the file, *Install Certificate*, *Current User*, *Place all
+    certificates in the following store*, *Trusted Root Certification Authorities*, Finish, accept the
+    warning. Restart the browser.
+  - *Android (Chrome)*: Settings, Security (and privacy), More security settings, Encryption and
+    credentials, *Install a certificate*, *CA certificate*, *Install anyway*, pick the file. Then open the
+    https address and use *Install app* in Chrome's menu.
+  - *Linux Chrome*: Settings, Privacy and security, Security, Manage certificates, Authorities, Import.
+  Whoever holds the CA's key could make a certificate for any site this device trusts: keep `ca.key`
+  where it is, and remove the root from a device by deleting it in the same place.
 - **How it stays current.** `web/sw.js` is network-first for every same-origin file with
   `cache: "no-cache"` (the server's `Cache-Control` does not matter): online, a load always shows what
   the server has, and the copy kept is replaced; the kept copy answers only when the network fails. Its

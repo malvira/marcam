@@ -1008,7 +1008,7 @@ node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"
 Screenshots go to `web/tests/screenshots/usereye/`. The installable app has its own, with a manifest and
 service worker (`web/sw.js`): `node web/tests/pwa.test.mjs` (no browser, in the fast suite: the manifest, its
 icons at their sizes, the page's links, `sw.js`'s `SHELL` naming every script, style, font and shader, and
-`scripts/serve.py`'s MIME types and release stamp) and `node web/tests/pwa_eye.mjs` (full suite: the app
+`scripts/serve.py`'s MIME types and release stamp, and its `--cert`/`--key` over TLS with a throwaway certificate) and `node web/tests/pwa_eye.mjs` (full suite: the app
 served by `serve.py --isolated`, the worker registered at `/web/` and active, the shell and engine kept in
 `marcam-<release>`, the browser's own installability check empty (`Page.getInstallabilityErrors`), no install
 button on the page, three.js kept once the page has run under the worker, the server then stopped and the

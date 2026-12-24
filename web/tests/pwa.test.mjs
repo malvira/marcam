@@ -2,9 +2,12 @@
 // service worker's shell list against the files, and scripts/serve.py's headers for them.
 // (pwa_eye.mjs: the same in a browser, installability, offline start, never-stale.)
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { get } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort, root, waitFor } from "./harness.mjs";
 
@@ -90,6 +93,41 @@ try {
     const v = (await http("/web/version.txt")).body.trim();
     assert.ok(s.body.includes(`"${v}"`), `BUILD is ${v}`);
   });
+  // --cert/--key: the same server over TLS (a throwaway certificate made here, trusted as `ca`)
+  const dir = mkdtempSync(join(tmpdir(), "marcam-tls-"));
+  const ssl = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", join(dir, "k.pem"), "-out", join(dir, "c.pem")], { stdio: "ignore" });
+  if (ssl.status !== 0) console.log("skip TLS test: no openssl");
+  else {
+    const sport = await freePort();
+    const tls = spawn(process.platform === "win32" ? "python" : "python3", [join(root, "scripts", "serve.py"), String(sport), root, "--isolated", "--cert", join(dir, "c.pem"), "--key", join(dir, "k.pem")], { stdio: "ignore" });
+    process.on("exit", () => tls.kill());
+    try {
+      const https = (path) => new Promise((resolve, reject) => {
+        httpsRequest({ host: "127.0.0.1", servername: "localhost", port: sport, path, ca: readFileSync(join(dir, "c.pem")) }, (r) => {
+          let body = "";
+          r.setEncoding("utf8");
+          r.on("data", (c) => (body += c));
+          r.on("end", () => resolve({ status: r.statusCode, headers: r.headers, body }));
+        }).on("error", reject).end();
+      });
+      await waitFor(() => https("/web/").then((r) => r.status === 200, () => false), "serve.py over TLS", 15000);
+      await t("serve.py --cert --key: the app, the stamped worker and the manifest over https, isolated", async () => {
+        const s = await https("/web/sw.js");
+        assert.equal(s.status, 200);
+        assert.match(s.body, /^const BUILD = "(?!__BUILD__)[\w.+-]+";/m);
+        assert.equal(s.headers["cross-origin-embedder-policy"], "require-corp");
+        assert.match((await https("/web/manifest.webmanifest")).headers["content-type"], /^application\/manifest\+json/);
+      });
+      await t("serve.py: --cert without --key is refused", () => {
+        const r = spawnSync(process.platform === "win32" ? "python" : "python3", [join(root, "scripts", "serve.py"), "0", root, "--cert", join(dir, "c.pem")], { encoding: "utf8" });
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /--cert and --key go together/);
+      });
+    } finally {
+      tls.kill();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 } finally {
   srv.kill();
 }
