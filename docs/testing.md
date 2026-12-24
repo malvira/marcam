@@ -945,6 +945,12 @@ Rules:
   modes" starts from a fresh browser on the plate and reads the toggles' pressed state as a person
   sees them. It opens and closes the playback, changes a toggle in each mode, and checks that each
   mode comes back as it was left, with nothing planned and the camera still.
+- Only the selected operation's toolpath (the corner toggle, O) with the playback closed: the
+  user-eye section "only the selected, the playback closed" clicks the plate's operations in the
+  tree and the toggle, and counts the cuts drawn per operation in whichever lines are shown (the
+  playback's own at rest, or the view's while it steps aside for the operation's picks): Only on,
+  the selected one's alone; off, the others' drawn again; nothing planned, the camera still. e2e's "the
+  viewer's toggles" checks the fold in both sets of lines.
 - The stock live in the view: the user-eye section "stock live" works on the plate's Stock. It
   drags the X size as a scrub field and checks that the stock is drawn wider before release, with
   nothing applied or planned, then one edit after. It then drags the X handle in the view

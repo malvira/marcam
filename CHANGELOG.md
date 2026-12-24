@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Only the selected operation's toolpath works with the playback closed (Mar, 2026-12-24)
+
+- With an operation selected in the tree and its faces there to pick, the view draws the toolpaths itself (the playback's scene steps aside), and those lines ignored the *Only the selected operation's toolpath* toggle (O): every toolpath stayed drawn until the playback was opened. The toggle now hides the other operations' cuts there too, as it does in the playback. View only: nothing is planned again, and nothing else on the screen changes. Checked by usereye's "only the selected, the playback closed" and e2e's "the viewer's toggles".
+
 ### Fix: a rotary rapid after a stop or a tool change rises to the safe radius, never back down (2026-12-24)
 
 - A rotary rapid across (X, no radius) right after a stop (`M600`/`M0`) or a tool change went first to the radius the program was last at, which may be a cut radius: `M600`, `G0 Z3.000`, `G0 X-20.000 Y0.000 A10.000` rapided back down to the cut and across there (with the new tool after a change). It now rises to the safe radius first (or stays at the radius it was at when that is larger). Tests: `crates/marcam-core/tests/post_unknown_r.rs`; the goldens and all 168 programs of the examples and fixture projects are byte for byte the same
