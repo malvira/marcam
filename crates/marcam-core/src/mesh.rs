@@ -809,6 +809,52 @@ fn idx(t: &Tag, key: &str, n: usize) -> Result<usize, MeshError> {
     Ok(i)
 }
 
+/// The most triangles the components of a 3MF may come to when they repeat its objects: a
+/// file that repeats them to more is read only while that is at most [`MAX_3MF_REPEAT`] times
+/// the triangles written in it. (A 3MF that uses each object once is as large as its file,
+/// whatever its size.)
+pub const MAX_3MF_TRIANGLES: usize = 1_000_000;
+
+/// The most objects a 3MF's build and components may place, counting each time one is placed
+/// (assemblies with no triangles multiply too: nothing to hold, but every one is walked).
+pub const MAX_3MF_PLACED: usize = 4_000_000;
+
+/// See [`MAX_3MF_TRIANGLES`].
+pub const MAX_3MF_REPEAT: usize = 16;
+
+/// How deep a 3MF's components may nest.
+const MAX_3MF_DEPTH: usize = 32;
+
+/// What object `id` of a 3MF comes to with its components, and theirs: (triangles, objects
+/// placed). Each object is counted once (`sizes`: `None` while it is being counted, so one that
+/// holds itself is an error), whatever the number of times it is placed.
+fn size_3mf<'a>(
+    objects: &'a std::collections::HashMap<String, Object>,
+    id: &'a str,
+    depth: usize,
+    sizes: &mut std::collections::HashMap<&'a str, Option<(u64, u64)>>,
+) -> Result<(u64, u64), MeshError> {
+    let deep = || bad("3MF component nesting too deep");
+    if depth > MAX_3MF_DEPTH {
+        return Err(deep());
+    }
+    if let Some(known) = sizes.get(id) {
+        return known.ok_or_else(deep);
+    }
+    let o = objects
+        .get(id)
+        .ok_or_else(|| bad(format!("unknown object id {id}")))?;
+    sizes.insert(id, None);
+    let (mut tris, mut placed) = (o.tris.len() as u64, 1u64);
+    for (cid, _) in &o.components {
+        let (t, n) = size_3mf(objects, cid, depth + 1, sizes)?;
+        tris = tris.saturating_add(t);
+        placed = placed.saturating_add(n);
+    }
+    sizes.insert(id, Some((tris, placed)));
+    Ok((tris, placed))
+}
+
 pub(crate) fn parse_3mf_model(xml: &str) -> Result<Mesh, MeshError> {
     use std::collections::HashMap;
     let mut scale = 1.0;
@@ -873,7 +919,29 @@ pub(crate) fn parse_3mf_model(xml: &str) -> Result<Mesh, MeshError> {
         ids.sort();
         items = ids.into_iter().map(|id| (id.clone(), IDENTITY)).collect();
     }
+    // what the build comes to, counted through the components before any of it is made: an
+    // assembly of assemblies multiplies (two of the one below, 32 deep, is 4 billion)
+    let own: u64 = objects.values().map(|o| o.tris.len() as u64).sum();
+    let most = (MAX_3MF_TRIANGLES as u64).max(own.saturating_mul(MAX_3MF_REPEAT as u64));
+    let mut sizes: HashMap<&str, Option<(u64, u64)>> = HashMap::new();
+    let (mut total, mut placed) = (0u64, 0u64);
+    for (id, _) in &items {
+        let (t, n) = size_3mf(&objects, id, 0, &mut sizes)?;
+        total = total.saturating_add(t);
+        placed = placed.saturating_add(n);
+    }
+    if total > most {
+        return Err(bad(format!(
+            "3MF: its components repeat the {own} triangles in the file to {total}: more than the {MAX_3MF_TRIANGLES} (or {MAX_3MF_REPEAT} times those in the file) read from one 3MF"
+        )));
+    }
+    if placed > MAX_3MF_PLACED as u64 {
+        return Err(bad(format!(
+            "3MF: its components place {placed} objects: more than the {MAX_3MF_PLACED} read from one 3MF"
+        )));
+    }
     let mut mesh = Mesh::default();
+    mesh.triangles.reserve_exact(total as usize);
     fn emit(
         objects: &std::collections::HashMap<String, Object>,
         id: &str,
@@ -881,7 +949,7 @@ pub(crate) fn parse_3mf_model(xml: &str) -> Result<Mesh, MeshError> {
         depth: usize,
         out: &mut Mesh,
     ) -> Result<(), MeshError> {
-        if depth > 32 {
+        if depth > MAX_3MF_DEPTH {
             return Err(bad("3MF component nesting too deep"));
         }
         let o = objects
