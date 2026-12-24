@@ -151,7 +151,7 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// The point of triangle `t` nearest `p` (Ericson, Real-Time Collision Detection 5.1.5).
-fn closest(p: [f64; 3], t: &[[f64; 3]; 3]) -> [f64; 3] {
+pub(crate) fn closest(p: [f64; 3], t: &[[f64; 3]; 3]) -> [f64; 3] {
     let (a, b, c) = (t[0], t[1], t[2]);
     let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
     let (d1, d2) = (dot(ab, ap), dot(ac, ap));
