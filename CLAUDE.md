@@ -66,7 +66,7 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
 
 ## Working
 
-- All dev work runs on **chug** (Linux, `/home/malvira/ClaudeCode/marcam`) since 2026-12-21, not in
+- All dev work runs on **chug** (Linux, the main clone at `~/ClaudeCode/marcam`) since 2026-12-21, not in
   the cloud. Mar's Windows PC (FRACTAL-WIN) only with Mar's approval.
 - Several threads work at once: use your own clone or worktree, never someone else's checkout.
 - Anything heavy (browser suites, GPU runs, the user-eye check, the fast gate) goes through chug's
