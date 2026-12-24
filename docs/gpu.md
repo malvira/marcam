@@ -613,3 +613,95 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
 
 The tri-dexel stays for everything else: the reports (material left, gouges, rapids through the
 stock), collisions, rest material and snapshots.
+
+## Evaluation: Material left and the scallop baked on the part's surface (branch `eval/matleft-surface-bake`, not merged)
+
+Asked for by Mar's review (2026-12-24, group D): what Material left and Surface finish show is a
+property of the part's surface, so measure it there once per toolpath change and draw it as colour
+on the part while the view moves, instead of casting a ray a pixel again for every view. **The
+picture at rest is unchanged: a ray a pixel, every ray to its end, no pixel filled from a neighbour,
+no mesh in its place.** The bake is drawn only while the view moves, and after it stops until the
+exact picture of that view is whole. `__marcam.surfaceBake = false` turns it off (main's behaviour);
+`__marcam.surfaceBakeHold = true` keeps it on screen at rest (tests only).
+
+**How it is made** (`web/gpu/bake.js`):
+
+- **Samples.** The part's triangles are cut up (`subdivide`: rows along the longest edge, stitched)
+  until no edge is over the level's spacing; samples in one cell of half the spacing whose faces'
+  normals are within about 25 degrees share one site (`cluster`), so a part of far smaller triangles
+  than the spacing costs by its area, not its triangle count. Levels 0.4, 0.2, 0.1 mm, each shown
+  in place of the one before; then 0.05 mm on the 0.1 mm level's triangles whose corners disagree
+  (over 0.03 mm apart, or of different kinds: stock, none, overcut), the tolerance doubled until at
+  most 1.5 million samples are asked for, and left out when even that is too many (the knob's knurl).
+- **Rays.** One a site, from 0.5 mm above the part along its normal, 1.5 mm long, into the swept
+  tool volumes, as `surface_finish.rs` casts them. `RayBaker` draws sheets of 1024 x 512 rays in
+  128 x 128 tiles with the cast's own program built as `EX_BAKE` (the ray's origin and direction
+  read from two float textures in place of the camera's; `EX_HOLES` as the view's first pass), a
+  ray stopped by its work budget resumed until none is left (counted by a one-pixel-a-tile shader
+  read back), the result read back with `readPixels`. Its batches take turns with the view's own
+  through the same fence (`ex.gpuDone` / `ex.fenced(..., "bake")`), about 30 ms of GPU each, and
+  never two in a row while the view's picture is still being made.
+- **The scallop** (Surface finish on): sites 0.8, 0.4, 0.2 mm apart, at each `surface_finish.rs`'s
+  four lines of 101 rays 0.02 mm apart (404 rays a site) and its `prominence` ported to JavaScript
+  line for line (the hill walk, the other-face rule, uncut over 0.1 mm), so the bake's numbers are
+  the CLI's.
+- **Stock that stands away from the part** is not on the part's surface, so the bake cannot show
+  it: it is drawn from the stock's mesh (`exactmesh.js`), each of whose vertices has its distance to
+  the part measured by the same baker (`EX_BAKE_POINT`), and only fragments 0.45 mm or more from
+  the part are kept, in the legend's colours. Nearer than that the bake's own colour on the part is
+  what shows.
+- **Drawn** as two `MeshStandardMaterial` meshes (left, finish) with the measurements as vertex
+  attributes (24 to 32 bytes a vertex) and the legend's ramp and bins in the fragment shader (the
+  ramp's ends live, `exLeftLo`/`exLeftHi`); lit by the part's own faces. Each level's buffers are
+  put on the GPU by a draw into a 1 x 1 target before it is first shown (`bakeWarm`): the frame it
+  first appeared in took a third of a second otherwise.
+- **Cached by toolpath**: one bake a cut (`ExactStock`'s scene), dropped with it (`dropExact`) and
+  made again after a replan. View changes never start it again.
+- **At rest after the bake was shown** the exact picture is cast whole (`ex.noReuse`), not
+  reprojected from the last one: the bake covers the wait, and nothing is carried over from a view
+  the picture was not made for.
+
+**Measured** (chug, RTX 5080 through ANGLE/Vulkan, headless Chrome, view 966 x 640,
+`web/tests/surface_bake.mjs`, 2026-12-24; one run each, the GPU shared with the llm-server):
+
+| | knob (example) | Mar's impeller (355,710 triangles) |
+| --- | --- | --- |
+| Material left on: first picture | 36 ms (the exact picture, already there) | 34 ms (the same) |
+| Bake: first level (0.4 mm) shown | 0.41 s | 2.9 s |
+| Bake: 0.2 mm / 0.1 mm shown | 0.9 s / 2.1 s | 6.0 s / 12.4 s |
+| Bake of Material left whole | 2.3 s (0.05 mm level left out: too many disagree) | 16.9 s (with 0.05 mm: 107,127 more sites) |
+| Sites at 0.1 mm | 209,313 | 269,766 |
+| Orbit, 120 frames, the bake drawn: p50 / p95 / worst | 16.7 / 17.1 / 30.6 ms (120 of 120 frames) | 16.7 / 16.9 / 24.0 ms (120 of 120) |
+| Second orbit | 16.7 / 17.1 / 20.1 ms | 16.7 / 16.8 / 20.2 ms |
+| Back to the exact picture after the orbit | 1.0 s, 0.5 s | 5.3 s, 2.9 s |
+| Bake against the exact picture, same view, pixel by pixel (mm): p50 / p95 / p99 / worst | 0 / 0.0068 / 0.060 / 0.30 over 9,412 pixels | 0.0004 / 0.0155 / 0.063 / 0.219 over 15,926 pixels |
+| ... pixels over 0.02 mm apart | 197 (2.1%) | 648 (4.1%) |
+| Scallop bake: first level / whole | 3.9 s / 39 s (16.1 M rays) | 37 s / 215 s (18.5 M rays) |
+| Orbit with Surface finish, the bake drawn: p50 / p95 / worst | 16.7 / 17.8 / 61.7 ms | 16.6 / 17.9 / 34.5 ms |
+| Scallop bake against the finish picture, same view: same bin | 961 of 966 pixels | 354 of 613 pixels (553 within one bin) |
+
+Against `marcam surface-finish` on the impeller (its 1,005 sites 1 mm apart, `--sites`, measured
+again by the page's baker at the same points and normals): 738 sites measured by both, the same
+legend bin at 728 (98.6%), within one bin at 735; the scallop's difference p50 0, p90 0.0003, p95
+0.0009, p99 0.0048 mm, worst 0.185 mm (two sites the CLI reads as flat and the bake as 0.12 and
+0.19 mm); the CLI's bins 514/102/42/36/28/16, the bake's 514/104/41/37/28/21. The CLI took 22.3 s
+of measuring on the CPU for those sites, the page 7.7 s. In that run 218 sites the CLI calls uncut
+were not measured by the bake at all (stock too far off the part for the cast to measure counted as
+nothing seen); such rays now count as a plateau, as the CLI's do.
+
+**What it shows.**
+
+- While the view moves the frames are the display's (16.7 ms) on both parts with the colours on the
+  part current, where main reprojects the last picture's rays and resumes the stopped ones.
+- The bake is not the exact picture and must not stand in for it: one pixel in 25 on the impeller
+  is over 0.02 mm off at this zoom (edges of cusps between 0.1 mm samples, the rim where stock meets
+  the part), and the finish picture at rest and the scallop bake agree on the legend's bin in only
+  six pixels of ten on the impeller, the two measuring along different lines (the picture's
+  neighbours on screen, the bake's four lines on the part). The CLI is the reference there, and the
+  bake agrees with it.
+- The scallop bake is slow on the impeller (over three minutes for 0.2 mm), 404 rays a site.
+- Coming back to the exact picture after an orbit takes longer with the bake than main's
+  reprojection does, since it is cast whole.
+- On the RTX 3080 Ti with 632 MiB free the WebGL context was lost in 3 of 6 runs, twice with the
+  bake off (during the exact stock's first picture): GPU memory there blocks the sharp view itself,
+  bake or no bake. All figures above are from the RTX 5080 (about 1.1 GiB free).

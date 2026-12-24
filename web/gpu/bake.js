@@ -929,9 +929,10 @@ vec3 bkRamp(float t) {
             if (k === 0) centre = line.length;
             const r = s0 * t.per + li * L + (k + m);
             const [kd, dd] = decodeW(res[1][4 * r + 3]);
-            if (kd === 0 || kd === 4 || kd === 5) continue;
-            if (kd === 2) {
-              // (a ray that starts in stock: a high plateau, never a valley)
+            if (kd === 0 || kd === 5) continue;
+            if (kd === 2 || kd === 4) {
+              // (a ray that starts in stock, or meets stock too far off the part for the cast to measure it:
+              // a high plateau, never a valley; surface_finish.rs calls such a site uncut, as this does)
               hasCentre ||= k === 0;
               line.push(START);
               lseen++;

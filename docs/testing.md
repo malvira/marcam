@@ -1261,6 +1261,25 @@ The standard check for any operation that cuts to the part: judge it on the part
   the scallop the toolpaths leave on the exact simulated stock (`surface_finish.rs`): the spread over
   the legend's bins, percentiles, an Ra estimate, uncut and overcut sites. Informational: it never
   fails a job.
+  `--sites <file>` also writes each site (its point, the part's normal, the scallop, the least and
+  most material left along its lines, uncut, overcut) as JSON: what `web/tests/surface_bake.mjs`
+  compares the page's bake with.
+- `web/tests/surface_bake.mjs` (branch `eval/matleft-surface-bake`; real GPU, `MARCAM_E2E_GPU=1`,
+  pc-test-lock) measures the surface bake (docs/gpu.md, "Evaluation: Material left and the scallop
+  baked on the part's surface"): `--project <file or example>`, Material left on (the time to the
+  first picture, to each level of the bake and to the whole bake), two orbits of 120 frames (each
+  frame's interval, how many frames drew the bake, the time back to the exact picture), the bake's
+  picture against the exact picture of the same view pixel by pixel (mm), then the same for Surface
+  finish (`--no-finish` leaves it out); `--off` the same with the bake off (`__marcam.surfaceBake =
+  false`: main's behaviour, the baseline); `--sites <json>` (of `marcam surface-finish --sites`) has
+  the page measure those very sites and compares them one by one; `--out <dir>` for its pictures and
+  `surface_bake.json`; `--assert` fails on a frame over 100 ms in the orbit or a bake more than
+  0.02 mm off the exact picture in over 5% of the pixels. It exits 88, "NOT MEASURED", when the
+  WebGL context is lost (GPU memory short), for whoever runs it to run it again.
+- usereye's "the surface bake" (GPU only; said and skipped in software GL): the knob's bake made
+  coarse to fine, drawn through an orbit with no frame over 100 ms, the exact picture back at rest
+  and the bake hidden, the two pictures of one view alike, and the same for Surface finish with the
+  legend not waiting meanwhile.
 - In tests: `cargo test -p marcam-core --test surface_finish`: a ball-nose raster over a flat and a
   rotary raster round a cylinder each within 5% of the analytic scallop (`ball_scallop_flat`,
   `ball_scallop_cylinder`), a finished flat beside stock left at 0.3 mm (the step is not a scallop:
