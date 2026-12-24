@@ -89,17 +89,23 @@ The web app is an installable app (Mar, 2026-12-24): `web/manifest.webmanifest`,
 `web/sw.js` and its registration `web/pwa.js`. There is no install button of our own; the
 browser's is the way in.
 
-- **From `localhost:8000`** (Chrome, Edge): open <http://localhost:8000/web/>, then the install icon at the
-  right of the address bar (or the menu: *Cast, save and share*, *Install marcam*). `localhost` counts
-  as a secure context, so plain http works. The installed app is that origin: it uses `:8000`'s server
-  and shows its release in the corner. Install from `:8001` for a stable one; the two are separate apps
-  (a different origin each).
-- **From another machine** (LAN): `http://<address>:8000/` is *not* a secure context: no service worker
-  and no install. It needs HTTPS: either a certificate the other machine trusts for the PC's name (for
-  example `mkcert`, with its root certificate installed on that machine, and `scripts/serve.py` given the
-  certificate: not built in yet), or a tunnel that gives the page an https address. Chrome's
-  `chrome://flags/#unsafe-treat-insecure-origin-as-secure` with the address listed also works for one
-  person's own browser, without a certificate.
+- **Where the servers are.** On chug (an Incus container bridged onto the LAN) `:8000` and `:8001` are
+  systemd user services, `marcam-server-8000` and `marcam-server-8001`, each running
+  `python3 scripts/serve.py <port> . --bind 0.0.0.0 --isolated` from the `marcam-serve` and
+  `marcam-serve-8001` worktrees. The same `serve.py` stamps the worker's release and serves the manifest's
+  MIME type there. Addresses: `localhost` (on chug), `chug.home` and `192.168.50.133` (the LAN).
+- **From `localhost:8000`** (Chrome, Edge, on chug itself): open <http://localhost:8000/web/>, then the install
+  icon at the right of the address bar (or the menu: *Cast, save and share*, *Install marcam*). `localhost`
+  counts as a secure context, so plain http works. The installed app is that origin: it uses `:8000`'s
+  server and shows its release in the corner. Install from `:8001` for a stable one; the two are separate
+  apps (a different origin each).
+- **From another machine** (LAN): `http://chug.home:8000/web/` or `http://192.168.50.133:8000/web/` is *not*
+  a secure context: no service worker and no install. **Installing over the LAN needs HTTPS**: a
+  certificate the other machine trusts for `chug.home` / `192.168.50.133` (for example a local CA from
+  `mkcert` or `openssl`, its root certificate installed on that machine), served by TLS in front of or
+  inside `scripts/serve.py`: not built in yet. The https address is a different origin, so its install
+  is a separate app. Chrome's `chrome://flags/#unsafe-treat-insecure-origin-as-secure` with the address
+  listed also works for one person's own browser, without a certificate.
 - **How it stays current.** `web/sw.js` is network-first for every same-origin file with
   `cache: "no-cache"` (the server's `Cache-Control` does not matter): online, a load always shows what
   the server has, and the copy kept is replaced; the kept copy answers only when the network fails. Its
