@@ -6230,6 +6230,90 @@ try {
     }
     await clean("an overcut in fuchsia");
   }
+  // ---------------------------------------------------------------- material left's resolution slider
+  // (Mar, 2026-12-18: "would a resolution slider for the material left view help speed it up?") the knob,
+  // Material left turned on from its button: a Resolution slider in the colour bar, at 100%; dragged with the
+  // mouse to the left: its percent follows, on letting go the picture is cast at that share of the view's
+  // pixels (with a GPU) and the slider does not keep the focus; remembered over a reload; dragged back: every
+  // pixel again; Material left off: no slider. In light and in dark.
+  if (want("material left's resolution slider")) {
+    const scheme0 = ["dark", "light"].find((x) => process.argv.includes(`--${x}`)) || "";
+    const press = async (title, want = "true") => {
+      const b = await read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${title}/.test(b.title)); if (!b) return null; const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === '${want}' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      if (b) await drag(b, b, 1);
+    };
+    // what a person sees of the slider, and what the picture is cast at
+    const look = () => read(`(() => { const vis = ${VISIBLE}; const bar = document.getElementById('leftBar'); const row = bar?.querySelector('.lb-res'); const inp = row?.querySelector('input[type=range]'); const out = row?.querySelector('output'); const m = window.__marcam.machining.state, e = m.exact; const v = window.__marcam.state.three; const buf = v.renderer.getDrawingBufferSize(new v.THREE.Vector2()); const rr = row?.getBoundingClientRect(), br = bar?.getBoundingClientRect(), vr = document.getElementById('view3d').getBoundingClientRect(); const ir = inp?.getBoundingClientRect(); const others = bar ? [...bar.children].filter((c) => c !== row && vis(c)).map((c) => c.getBoundingClientRect()) : []; return { shown: !!row && vis(row) && vis(inp) && vis(out), label: row?.querySelector('span')?.textContent.trim() ?? null, value: inp ? +inp.value : null, min: inp ? +inp.min : null, max: inp ? +inp.max : null, out: out?.textContent.trim() ?? null, inView: !!rr && rr.left >= vr.left && rr.right <= vr.right && rr.top >= vr.top && rr.bottom <= vr.bottom, inBar: !!rr && !!br && rr.left >= br.left - 1 && rr.right <= br.right + 1 && rr.bottom <= br.bottom + 1, clear: !!rr && others.every((o) => o.bottom <= rr.top + 1 || o.top >= rr.bottom - 1), track: ir ? [ir.left, ir.right, ir.top + ir.height / 2].map(Math.round) : null, colour: row ? getComputedStyle(row).color : null, bg: bar ? getComputedStyle(bar).backgroundColor : null, focus: document.activeElement === inp, kept: m.view.leftFin, res: e ? e.resFin ?? 1 : null, rt: e && e.shownRt ? [e.shownRt.width, e.shownRt.height] : null, buf: [buf.x, buf.y], whole: !!e && !!e.complete && e.quad.visible, dark: matchMedia('(prefers-color-scheme: dark)').matches }; })()`);
+    // (the picture whole at `pct` percent of the view's pixels along a side)
+    const castAt = (pct) => waitFor(async () => { const l = await look(); return l.whole && !!l.rt && Math.abs(l.rt[0] - Math.max(1, Math.round((l.buf[0] * pct) / 100))) <= 1 && Math.abs(l.rt[1] - Math.max(1, Math.round((l.buf[1] * pct) / 100))) <= 1; }, `the picture cast at ${pct}%`, 120000 * SLACK).then(() => true, () => false);
+    // (the slider's thumb taken where it is and dragged to `frac` of its track with the mouse)
+    const slide = async (frac) => {
+      const l = await look();
+      const [x0, x1, y] = l.track;
+      const from = [x0 + 6 + ((x1 - x0 - 12) * (l.value - l.min)) / (l.max - l.min), y];
+      await drag(from, [x0 + 6 + (x1 - x0 - 12) * frac, y], 10);
+      await sleep(300);
+    };
+    const seen = {};
+    for (const scheme of ["light", "dark"]) {
+      await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      const soft = await softDrawn();
+      if (soft) console.log(`      (the slider checked without the exact stock, its picture's size not read: ${soft})`);
+      await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      await press("Simulated stock");
+      await press("Material left");
+      await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      await sleep(500);
+      const a = await look();
+      await shot(`matleft_res_${scheme}_100`);
+      check(`resolution slider (${scheme}): Material left on from its button: a Resolution slider in its colour bar, 20 to 100, at 100%, in the view, in the bar, over nothing else of it`,
+        a.shown && a.label === "Resolution" && a.min === 20 && a.max === 100 && a.value === 100 && a.out === "100%" && a.inView && a.inBar && a.clear && a.kept === 100 && a.dark === (scheme === "dark"), JSON.stringify(a));
+      if (!soft) check(`resolution slider (${scheme}): at 100% the picture is cast at the view's own pixels`, await castAt(100), JSON.stringify(await look()));
+      seen[scheme] = [a.colour, a.bg];
+      // dragged to the left, about the middle of its track
+      await slide(0.4);
+      const b = await look();
+      const pct = b.value;
+      check(`resolution slider (${scheme}): dragged left with the mouse: a lower percent, a step of 5, said beside it and kept; the slider does not keep the focus (the view's keys still work)`,
+        pct >= 20 && pct < 100 && pct % 5 === 0 && b.out === `${pct}%` && b.kept === pct && !b.focus, JSON.stringify(b));
+      if (!soft) {
+        const ok = await castAt(pct);
+        await sleep(300);
+        await shot(`matleft_res_${scheme}_${pct}`);
+        check(`resolution slider (${scheme}): let go at ${pct}%: the picture whole again, cast at ${pct}% of the view's pixels along each side, shown filling the view`, ok, JSON.stringify(await look()));
+      }
+      // remembered over a reload
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      await press("Simulated stock");
+      await press("Material left");
+      await sleep(500);
+      const c = await look();
+      check(`resolution slider (${scheme}): the page loaded again: the slider where it was left`, c.shown && c.value === pct && c.out === `${pct}%`, JSON.stringify(c));
+      // back to the right end: every pixel
+      await slide(1);
+      const d = await look();
+      check(`resolution slider (${scheme}): dragged to the right end: 100%`, d.value === 100 && d.out === "100%" && d.kept === 100 && !d.focus, JSON.stringify(d));
+      if (!soft) check(`resolution slider (${scheme}): back at 100% the picture is cast at the view's own pixels again`, await castAt(100), JSON.stringify(await look()));
+      // Material left off: its bar, and the slider, gone
+      await press("Material left", "false");
+      await sleep(400);
+      const e = await look();
+      check(`resolution slider (${scheme}): Material left off: no slider shown`, !e.shown, JSON.stringify(e));
+      await clean(`material left's resolution slider (${scheme})`);
+    }
+    check("resolution slider: drawn in the dark scheme's colours there, not the light's", !!seen.light && !!seen.dark && JSON.stringify(seen.light) !== JSON.stringify(seen.dark), JSON.stringify(seen));
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme0 }] });
+  }
   // ---------------------------------------------------------------- the surface finish view
   // (Mar, 2026-12-17: "a surface roughness estimate similar to material left. so you can visualize the
   // expected surface finish based on the actual tool paths") its button in the view's toolbar: the

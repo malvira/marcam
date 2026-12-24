@@ -428,6 +428,20 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   20,000): the longest tile 0.17 to 0.2 s, about a fifth of the rays stop, all resumed in 3 to 7
   rounds (the longest 0.35 s), exact 2.0 to 2.8 s after a turn.
   The CPU's cast (`exact.rs`) has no budget: it is the reference.
+- **Resolution slider** (Mar, 2026-12-18). Material left's
+  colour bar has Resolution, 20 to 100% (`view.leftFin`; `ExactStock.setRes`). `castSize` gives the
+  size the picture is cast at: the drawing buffer's scaled by it. The rays come from the bound target's
+  viewport, so a smaller target is the same view in fewer pixels; the quad shows it with `uScale` of the
+  target against the drawing buffer (`real`), a pixel stretched. A change of the slider is a change of the
+  cast size, handled as the view's own size changing. At 100% `castSize` returns the buffer's size
+  object and nothing else changes; no draw is bigger than a tile, whatever the slider. It acts with
+  Material left on in planning only. Measured (RTX 5080, 966x640, Mar's impeller,
+  `web/tests/matleft_res.mjs`): a turn settles in 3.5 s at 100%, 2.9 s at 75%, 2.4 s at 50%, 1.3 s
+  at 35% (time falls slower than the pixels: a fixed cost); the edges go blocky and a thin blade tip is
+  partly lost at 35%. A second slider for the picture while the view moves (Preview) was tried and
+  dropped: orbit frames are at the 16.7 ms vsync tick at every setting (the mesh is never shown with
+  Material left on). Turning Material left off, or opening the playback, below 100% recasts the plain
+  stock at full size (seconds on the impeller); the old blocky colours stay until it is cast.
 - **The mesh, while the view moves.** Once the exact picture of the whole job, or of a paused
   playback, stands, the engine meshes the same pieces (`crates/marcam-core/src/exact_mesh.rs`) in
   up to 8 workers of its own (`web/gpu/exactmesh.js`): dual contouring on a grid of 0.4, then 0.2,

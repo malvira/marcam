@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Feature: Material left has a Resolution slider (Mar, 2026-12-18; shipped 2026-12-24)
+
+- Mar: "would a resolution slider for the material left view help speed it up?" A Resolution slider in Material left's colour bar, 20 to 100% (the share of the view's pixels along a side that are cast; the picture is shown stretched to the view). The default is 100%: every pixel, exact, as before. Lower settles a turn quicker (Mar's impeller on the RTX 5080: 3.5 s at 100%, 2.9 s at 75%, 2.4 s at 50%, 1.3 s at 35%), but the picture is blocky and a leftover or gouge narrower than a pixel can be missed. Only with Material left on, in planning; the playback and the plain stock keep every pixel. Remembered with the view's toggles. Below 100%, turning Material left off recasts the plain stock at full size first (seconds on a heavy part). docs/gpu.md; `web/tests/matleft_res.mjs` measures it, usereye checks the slider.
+
 ### Fix: the CPU hand-off no longer delays the picture after a live orbit (flag only, 2026-12-24)
 
 - With the flag on (`__marcam.exactCpuTail`, still off by default), a hand-off made while the workers were busy with the mesh waited seconds for the CPU (impeller: settle after an orbit 11 to 13 s against 7.5 to 8 s with the flag off; now 8 to 8.7 s). No hand-off is made while a mesh job has held a worker for over 250 ms (it is tried again in the next round); one that was made gives up when no worker has answered its first chunk in 400 ms (the GPU rounds go on), and a chunk held by a busy worker is cast again by a free one after 150 ms. Nothing changes with the flag off.

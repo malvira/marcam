@@ -448,6 +448,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | simulation fuzz | `node web/tests/simfuzz.mjs` |
 | frame budget | `node web/tests/perf.mjs --gate` |
 | exact stock (skipped without a GPU: the app draws the tiles then) | `node web/tests/exact_same.mjs --project knob_indexed` |
+| Material left's Resolution slider: settle after a turn, orbit frames and the picture at rest, per resolution (GPU; `--analyze <dir>` compares pictures taken) | `MARCAM_E2E_GPU=1 node web/tests/matleft_res.mjs --project knob --out <dir> [--rays]` |
 | exact stock's mesh (with the GPU: `MARCAM_E2E_GPU=1`) | `node web/tests/exact_mesh.mjs --project knob` |
 | the playback's kept mesh against the exact picture (with the GPU) | `node web/tests/exact_mesh.mjs --play` |
 | how closely a playback's stock follows the playhead (with the GPU) | `node web/tests/exact_play.mjs --project knob` (`--rays`: without the mesh) |
@@ -1023,6 +1024,8 @@ with the colour bar set to 0.3 to 1 mm, and the bar's Overcut swatch (usereye's 
 fuchsia"). Every Material left check and
 screenshot is run with the GPU (`MARCAM_E2E_GPU=1`): in software GL (usereye's default) the sharp
 picture is never built and the stock shown is the simulation's own surface.
+
+Material left's Resolution slider (Mar, 2026-12-18; usereye's "material left's resolution slider", in light and in dark): the knob, Material left on from its button: the slider in the colour bar at 100%, dragged left with the mouse (its percent follows, kept, the focus not kept), remembered over a reload, dragged back to 100%, gone with Material left off. With the GPU (`MARCAM_E2E_GPU=1`) also the size the picture is cast at, at each stop; software GL checks the slider alone. `web/tests/matleft_res.mjs` measures the settle per resolution.
 
 Material left on 3-axis vise setups (Mar, 2026-12-16; usereye's "material left in the vise", with the GPU only: `MARCAM_E2E_GPU=1`, software GL never builds the sharp picture): the plate example's block with all its operations, and the flip test part's flipped setup (`tests/fixtures/flip/flip_register_before_after.marcam`, stock carried from the setup before), Material left turned on: the sharp picture whole and still whole 2 s on; the stock's pixels read back (each one's distance to the part, which picks its colour) in the ramp's colours on the machined faces, some at the part, the uncut stock's colour on the rest, none an overcut; on the screen the colours changed from the simulation's and no fuchsia; the flipped setup's carried cuts in its picture and, seen from underneath, the setup before's pocket at the part, its floor with no strips left 0.45 mm or more above it.
 

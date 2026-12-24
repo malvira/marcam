@@ -117,7 +117,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   // for them, except the stock, which shows the background simulation's result (and runs
   // it if there is none yet).
   // (leftLo, leftHi: the material-left colour bar's extents, mm)
-  const VIEW_DEFAULT = { part: true, stock: false, left: false, finish: false, leftLo: 0, leftHi: 0.5, paths: "all", rapids: false, tool: true, only: false, chuck: false, tailstock: false, outline: true };
+  const VIEW_DEFAULT = { part: true, stock: false, left: false, finish: false, leftLo: 0, leftHi: 0.5, leftFin: 100, paths: "all", rapids: false, tool: true, only: false, chuck: false, tailstock: false, outline: true };
   /** The stock shown: its toggle; (Mar's carry-through) or, in a setup with no model (a cut
    *  piece carried in), the part's toggle: the piece is the part there. */
   const stockOn = () => {
@@ -147,6 +147,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     } catch {}
     if (!["all", "playhead", "off"].includes(v.paths)) v.paths = MODE_DEFAULT[mode].paths;
     if (!(v.leftHi > v.leftLo && v.leftLo >= 0 && v.leftHi <= 10)) [v.leftLo, v.leftHi] = [VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi];
+    // (the Resolution slider: percent of the view's pixels along a side, 20 to 100, in steps of 5)
+    v.leftFin = v.leftFin >= 20 && v.leftFin <= 100 ? Math.round(v.leftFin / 5) * 5 : 100;
     // (Only hides every other operation's path: a view of the moment, never brought back from
     // an earlier visit)
     v.only = false;
@@ -161,8 +163,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     viewSets[viewMode] = { ...view };
     remember(VIEW_KEYS[viewMode], JSON.stringify(view));
     const other = viewMode === "plan" ? "sim" : "plan";
-    if (viewSets[other].leftLo !== view.leftLo || viewSets[other].leftHi !== view.leftHi) {
-      Object.assign(viewSets[other], { leftLo: view.leftLo, leftHi: view.leftHi });
+    const shared = ["leftLo", "leftHi", "leftFin"];
+    if (shared.some((k) => viewSets[other][k] !== view[k])) {
+      Object.assign(viewSets[other], Object.fromEntries(shared.map((k) => [k, view[k]])));
       remember(VIEW_KEYS[other], JSON.stringify(viewSets[other]));
     }
   };
@@ -227,9 +230,26 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       bar.setAttribute("role", "group");
       bar.setAttribute("aria-label", "Material left: what the colours mean");
       host.appendChild(bar);
+      // (the resolution slider: the value shown as it is dragged; applied as it is let go)
+      bar.addEventListener("input", (ev) => {
+        const el = ev.target.closest("input[data-lb=res]");
+        if (!el) return;
+        el.nextElementSibling.textContent = `${el.value}%`;
+      });
+      bar.addEventListener("change", (ev) => {
+        const el = ev.target.closest("input[data-lb=res]");
+        if (!el) return;
+        setRes(+el.value);
+        // (the shortcuts (M, S, P, Space) are not taken by a slider that keeps the focus after a drag; moved with the
+        // arrow keys it keeps it, each step a change)
+        if (bar.dataset.ptr) el.blur();
+      });
+      bar.addEventListener("pointerdown", () => (bar.dataset.ptr = "1"), true);
+      bar.addEventListener("keydown", () => delete bar.dataset.ptr, true);
       bar.addEventListener("click", (ev) => {
         const el = ev.target.closest("[data-lb]");
         if (!el) return;
+        if (el.dataset.lb === "res") return;
         if (el.dataset.lb === "reset") return setLeftRange(VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi);
         if (el.tagName === "INPUT") return;
         // its value typed in place: Enter sets it, Escape (or leaving it) puts it back
@@ -274,8 +294,32 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       <div class="lb-body"><div class="lb-ramp"></div><div class="lb-ticks">${mid.map((x) => `<span>${x}</span>`).join("")}</div></div>
       <span class="lb-val lb-end" data-lb="lo" title="The value shown blue (mm): click to type another">${f(lo)}</span>
       <span class="lb-over" title="Overcut: the stock is inside the part (more than ${overcut.mm} mm), whatever the extents"><i></i>Overcut</span>
-      <button type="button" class="lb-reset" data-lb="reset" title="Back to 0 to 0.5 mm" aria-label="Material left: extents back to 0 to 0.5 mm">↺</button>`;
+      <button type="button" class="lb-reset" data-lb="reset" title="Back to 0 to 0.5 mm" aria-label="Material left: extents back to 0 to 0.5 mm">↺</button>
+      ${resRow()}`;
   }
+  /** The resolution slider's row (Material left's picture at rest: the share of the view's pixels
+   *  along a side that is cast). */
+  function resRow() {
+    const v = view.leftFin;
+    return `<label class="lb-res" title="The picture's resolution (the share of the view's pixels along a side that is cast; 100%: every pixel, exact). Lower settles quicker, but the picture is blocky and a thin leftover or gouge narrower than a pixel can be missed."><span>Resolution</span><input type="range" data-lb="res" min="20" max="100" step="5" value="${v}" aria-label="Material left: picture resolution, percent"><output>${v}%</output></label>`;
+  }
+  function setRes(pct) {
+    view.leftFin = Math.max(20, Math.min(100, Math.round(pct)));
+    saveView();
+    applyRes();
+    window.__marcam.kickView?.();
+  }
+  /** The exact stock told the resolution (a fraction): only with Material left on, in planning. */
+  function applyRes() {
+    m.exact?.setRes(view.left && !m.expanded ? view.leftFin / 100 : 1);
+  }
+  window.__marcam.setMatleftRes = (fin) => {
+    view.leftFin = Math.max(20, Math.min(100, Math.round(fin)));
+    saveView();
+    applyRes();
+    renderLeftBar();
+    window.__marcam.kickView?.();
+  };
   /** The colour bar's extents set (remembered with the view's toggles): the stock coloured
    *  again at once, nothing planned or simulated. */
   function setLeftRange(lo, hi) {
@@ -862,6 +906,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     ex.setLeft(!m.expanded && (view.left || view.finish));
     ex.setLeftRange(view.leftLo, view.leftHi);
     ex.setFinish(!m.expanded && view.finish);
+    // (only with Material left on, in planning: the plain sharp stock and the playback keep every pixel)
+    ex.setRes(view.left && !m.expanded ? view.leftFin / 100 : 1);
     // (Mar: "Always display the clear view") exact frame by frame however it moves: orbit, zoom
     // or the playback playing
     const meshed = meshInstead(v, ex);

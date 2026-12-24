@@ -1640,6 +1640,10 @@ const DRAW_LO = 40;
 const WORK_START = 0.5;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;
+/** The resolution of the picture (Material left's Resolution slider): the share of the view's
+ *  pixels along a side that is cast (1: every pixel, the default: nothing changes); the picture is
+ *  shown stretched to the view, as a target of another size is. 0.2 to 1. */
+const clampRes = (x) => (x > 0 ? Math.min(1, Math.max(0.2, +x)) : 1);
 /** A target's colour texture (a cast target's first). */
 const colorOf = (rt) => (Array.isArray(rt.texture) ? rt.texture[0] : rt.texture);
 
@@ -2099,12 +2103,14 @@ void main() {
   stepView(renderer, camera, main, work) {
     const THREE = this.THREE;
     this.lights(main);
-    const size = renderer.getDrawingBufferSize(this._size || (this._size = new THREE.Vector2()));
-    if (size.x < 1 || size.y < 1) return false;
+    const real = renderer.getDrawingBufferSize(this._real || (this._real = new THREE.Vector2()));
+    if (real.x < 1 || real.y < 1) return false;
+    // (the size cast: the view's, or a share of it by the Resolution slider: see castSize)
+    const size = this.castSize(real);
     // (targets of the view's size before, kept while still shown or still read: let go now if not)
     this.sweepRetired();
     // (what is shown of another size, until a picture of this one replaces it: stretched to it)
-    if (this.showing && this.shownRt) this.quadMat.uniforms.uScale.value.set(this.shownRt.width / size.x, this.shownRt.height / size.y);
+    if (this.showing && this.shownRt) this.quadMat.uniforms.uScale.value.set(this.shownRt.width / real.x, this.shownRt.height / real.y);
     work.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
     // (the view as it was when this drawing started, within 1e-7 of each value's size: the
@@ -2237,7 +2243,7 @@ void main() {
       // (nothing to move on (the view's size another, as the playback's panel opens: what is shown
       // stays, stretched to it, until the view is cast; nothing shown yet: nothing until then)
       this.prev = null;
-      if (this.showing && this.shownRt) this.quadMat.uniforms.uScale.value.set(this.shownRt.width / size.x, this.shownRt.height / size.y);
+      if (this.showing && this.shownRt) this.quadMat.uniforms.uScale.value.set(this.shownRt.width / real.x, this.shownRt.height / real.y);
       else this.showing = false;
       this.rtCut = null;
       if (this.job) return true;
@@ -2280,6 +2286,22 @@ void main() {
     this.key = (this.key || 0) + 1;
     this.runJob(renderer, camera, size, now, work);
     return true;
+  }
+
+  /** The resolution asked for (share of the view's pixels along a side, 0.2 to 1). A test may set
+   *  globalThis.__marcam.exactFinalRes. */
+  setRes(fin) {
+    this.resFin = clampRes(fin);
+  }
+
+  /** The size the view is cast at: the drawing buffer's scaled by the resolution. At 1 (the
+   *  default) the buffer's own size, nothing else touched. A change of it is handled as the view's
+   *  own size changing (the picture shown stays, stretched, until the one of the new size is cast). */
+  castSize(real) {
+    const fin = clampRes(globalThis.__marcam?.exactFinalRes ?? this.resFin ?? 1);
+    if (fin === 1) return real;
+    const size = this._size || (this._size = new this.THREE.Vector2());
+    return size.set(Math.max(1, Math.round(real.x * fin)), Math.max(1, Math.round(real.y * fin)));
   }
 
   /** A target of the view's size before, let go: kept while it is the one shown or the one whose
@@ -3305,7 +3327,8 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     u.tColor.value = colorOf(rt);
     u.tPos.value = rt.texture[1];
     u.uMVP.value.copy(this.prev.mvp);
-    u.uScale.value.set(rt.width / size.x, rt.height / size.y);
+    const real = this._real || size;
+    u.uScale.value.set(rt.width / real.x, rt.height / real.y);
     u.uSize.value.set(size.x, size.y);
     this.shownScale = scale;
     // (a picture of its own: the finish picture, if any, is of another until one is made for it)
