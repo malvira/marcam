@@ -187,9 +187,15 @@ puts them back (`sh scripts/get-openscad.sh` fetches OpenSCAD again). **If STEP 
 module changed, build it yourself** (`sh scripts/build-step-wasm.sh`) and copy the result into
 `marcam-serve/web/pkg`: the script does not. The server keeps running; restart it only if
 `scripts/serve.py` itself changed (`systemctl --user restart marcam-server-8000`, and say so: the gap is
-seconds; `marcam-server-8443` runs the same file from the same checkout, so restart it too).
+seconds; `marcam-server-8443` runs the same file from the same checkout, so restart it too, and
+`marcam-ca-8442`, which runs it on the certificate's folder).
 `https://chug.home:8443/web/` serves the same files as `:8000`, so the deploy reaches it with no step of
 its own.
+
+What `serve.py` serves: from a checkout (a directory with `web/index.html`) only `web/`, `examples/` and
+`tests/fixtures/`, with `/` sent on to `/web/`; never a path with a part that starts with a dot (`.git`),
+never a folder's listing. A directory that is not a checkout (the certificate's folder, port 8442) is
+served whole, less dot paths and listings: `/marcam-ca.crt` as before.
 
 Then run the user-eye check against `:8000`, through the test lock; if OpenSCAD parts could be affected, also
 `node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/`.

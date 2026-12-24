@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: the app's server no longer serves `.git` or the rest of the checkout (2026-12-24)
+
+- From the code review of 2026-12-24 (A8). `scripts/serve.py` (ports 8000 and 8001, the LAN's https ports, every test server) served its whole directory: `http://<server>:8000/.git/config`, the sources, `target/`, `tests/local/` (Mar's own parts) and a listing of every folder, to anyone on the network. Now a path with a part that starts with a dot is 404 however it is spelt (`.git`, `.github`, `.env`, `%2egit`, `..`), no folder is listed, and from a marcam checkout only `web/`, `examples/` and `tests/fixtures/` are served (what the app and its browser tests ask for); `/` goes to `/web/`. A directory that is not a checkout (the folder with the LAN's root certificate, port 8442) is still served whole, less dot paths and listings. The app is unchanged. **The running servers keep the old behaviour until they are restarted with the new script** (docs/release.md).
+
 ### Fix: a name that is HTML markup is shown as text (2026-12-24)
 
 - From the code review of 2026-12-24 (A6). A project is a file, and its names are whatever the file says. An output's name went into the result tabs, the playback's colour legend (with the operation's id and colour) and the keys of the folded warning boxes as markup, a setup's or a part file's name into the setup form's lists, and a machine's name into the summary line: a name such as `<img src=x onerror=...>` in a project opened from someone else became an element of the page and could run script. They are set as text now (`renderTabs` and `foldHtml` in `web/app.js`, `renderLegend` in `web/machining.js`, the `options` helper in `web/setupdialog.js`). Nothing looks different: for ordinary names the page's markup is the same to the character.
