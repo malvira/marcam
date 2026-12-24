@@ -120,7 +120,9 @@ marcam writes projects as TOML and reads TOML or JSON (JSON forever: `.marcam.js
   part files it names (and `view.json`, the web view: which toolpaths are hidden, and, saved
   with File > Include toolpaths, `toolpaths: true` and the operations paused; then
   `toolpaths.json` too: `{"engine": <SHA-256 of marcam.wasm>, "ops": [[key, op], ...]}`, the
-  plan cache's entries as `seedPlanCache` takes them). Any zip tool opens it.
+  plan cache's entries as `seedPlanCache` takes them). Any zip tool opens it. Limits when it
+  is read (and a 3MF, a `.tools` or a `.f3d`): 1 GiB an entry and 2 GiB an archive, unpacked, by
+  what the entries declare; an entry that unpacks to more than it declares is an error.
 
 Machining features (survey item 44, STEP-NC-style; optional): a top-level `[[features]]`
 table, each `id`, `name`, `kind` (the pickables' kind, or "mixed"), `setup`, `index_a` (when

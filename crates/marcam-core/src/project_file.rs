@@ -236,7 +236,6 @@ pub fn is_bundle(bytes: &[u8]) -> bool {
 /// A bundle's project (TOML or JSON text) and its other files, by their paths.
 #[allow(clippy::type_complexity)]
 pub fn read_bundle(bytes: &[u8]) -> Result<(String, Vec<(String, Vec<u8>)>), String> {
-    use std::io::Read;
     let u16_at = |i: usize| -> Result<u16, String> {
         bytes
             .get(i..i + 2)
@@ -259,6 +258,8 @@ pub fn read_bundle(bytes: &[u8]) -> Result<(String, Vec<(String, Vec<u8>)>), Str
     let mut at = u32_at(eocd + 16)? as usize;
     let mut project = None;
     let mut files = Vec::new();
+    // (what the entries say they unpack to: capped, each and together, see archive.rs)
+    let mut total = 0u64;
     for _ in 0..count {
         if u32_at(at)? != 0x0201_4b50 {
             return Err("a damaged bundle (its directory)".into());
@@ -277,19 +278,19 @@ pub fn read_bundle(bytes: &[u8]) -> Result<(String, Vec<(String, Vec<u8>)>), Str
         )
         .into_owned();
         at += 46 + nlen + xlen + clen;
-        let lstart = local + 30 + u16_at(local + 26)? as usize + u16_at(local + 28)? as usize;
-        let body = bytes
-            .get(lstart..lstart + csize)
+        crate::archive::declared(&name, size as u64, &mut total)?;
+        let lstart = local
+            .checked_add(30)
+            .ok_or("a damaged bundle (its directory)")?
+            + u16_at(local + 26)? as usize
+            + u16_at(local + 28)? as usize;
+        let body = lstart
+            .checked_add(csize)
+            .and_then(|end| bytes.get(lstart..end))
             .ok_or("a truncated bundle")?;
         let data = match method {
             0 => body.to_vec(),
-            8 => {
-                let mut out = Vec::with_capacity(size);
-                flate2::read::DeflateDecoder::new(body)
-                    .read_to_end(&mut out)
-                    .map_err(|e| format!("{name}: {e}"))?;
-                out
-            }
+            8 => crate::archive::inflate(body, size, &name)?,
             m => {
                 return Err(format!(
                 "{name}: compressed with method {m}, which marcam does not read (store or deflate)"
@@ -341,5 +342,52 @@ mod tests {
         let (p, f) = read_bundle(&z).unwrap();
         assert_eq!(p, "name = \"x\"\n");
         assert_eq!(f, files);
+    }
+
+    #[test]
+    fn a_bundle_that_lies_about_its_sizes_is_an_error() {
+        use crate::archive::tests::make_zip;
+        // (the size entry `k` says it unpacks to, in its central record)
+        let declare = |mut z: Vec<u8>, k: usize, size: u32| {
+            let eocd = z.len() - 22;
+            let mut cen = u32::from_le_bytes(z[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+            for _ in 0..k {
+                cen += 46 + u16::from_le_bytes([z[cen + 28], z[cen + 29]]) as usize;
+            }
+            z[cen + 24..cen + 28].copy_from_slice(&size.to_le_bytes());
+            z
+        };
+        let toml = b"name = \"x\"\n".as_slice();
+        for deflate in [false, true] {
+            let good = make_zip(&[
+                (BUNDLE_PROJECT, toml, deflate),
+                ("a.stl", &[7; 64], deflate),
+            ]);
+            assert_eq!(read_bundle(&good).unwrap().1[0].1, vec![7; 64]);
+            // a part file of 64 bytes that says it is 4 GiB: refused, nothing reserved for it
+            let e = read_bundle(&declare(good.clone(), 1, u32::MAX)).unwrap_err();
+            assert!(e.contains("a.stl") && e.contains("4096 MiB"), "{e}");
+            // 1 GiB each is within an entry's cap; three of them are over the bundle's
+            let gib = crate::archive::MAX_ENTRY_BYTES as u32;
+            let three = make_zip(&[
+                (BUNDLE_PROJECT, toml, deflate),
+                ("a", &[1], deflate),
+                ("b", &[2], deflate),
+                ("c", &[3], deflate),
+            ]);
+            let e =
+                read_bundle(&declare(declare(declare(three, 1, gib), 2, gib), 3, gib)).unwrap_err();
+            assert!(e.contains("2048 MiB"), "{e}");
+        }
+        // 64 MiB of zeros in about 64 KiB, its header saying 5 bytes: an error, not 64 MiB
+        let zeros = vec![0u8; 64 << 20];
+        let bomb = make_zip(&[(BUNDLE_PROJECT, toml, true), ("bomb.stl", &zeros, true)]);
+        assert!(bomb.len() < 1 << 20);
+        assert_eq!(read_bundle(&bomb).unwrap().1[0].1.len(), 64 << 20);
+        let e = read_bundle(&declare(bomb, 1, 5)).unwrap_err();
+        assert!(
+            e.contains("bomb.stl") && e.contains("more than the 5 bytes"),
+            "{e}"
+        );
     }
 }
