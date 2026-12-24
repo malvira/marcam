@@ -787,6 +787,24 @@ Every program the examples, the dome test bar and a finned hub (rotary flowline,
 the bar) post, for the Z1, the Carvera and LinuxCNC, writes X, Y, Z (and A, if it turns A) before its first
 cut after the start and after each tool change, from at least the cut's height:
 `crates/marcam-core/tests/post_full_position.rs`.
+The post round trip (B1): `crates/marcam-core/tests/post_roundtrip.rs` (fast gate, about 8 s in release)
+plans the example projects and the small fixtures (probe feature, flip, rest export, rough flats),
+posts every program for every bundled machine profile (`profiles/**/*.machine.json`), reads the NC
+text back with `gcode_in::read` and compares it with the planned moves (in the machine's frame, after
+the work zero and A origin shifts, worked out in the test): every point read (rapids, feeds, an arc's
+chords) lies within 0.001 mm and 0.001 degrees of the planned path of the same operation, and every
+planned feed end point is reached by a point read, in order (inside a G2/G3 the post folded a run of
+moves into: within the operation's fit tolerance twice and the chord's 0.002). Each rotary program is
+also posted with a probe zero at A 120 (A compared modulo 360). Over a million points and feed ends in
+about 140 programs. A second test proves the matcher finds a dropped line and a point 2 microns off.
+What the reader cannot follow is said, not passed over: the `linuxcnc-4axis` profile writes `G93`
+(inverse time) in its preamble, where `gcode_in` stops by design (`Program::unread_from`; the test
+asserts that it does, naming G93), so that text is read once more with G93 written as G94 (positions do
+not depend on F); the `G92 A0` re-zero lines are blanked in the copy read; operations with Y off the axis
+(a pose indexed off the bar, a rotary parallel's Y offset) are left out, since the reader's rotary frame
+refuses Y and its vise frame A (`knob_indexed`'s indexed hole and `probe_bar`: 2 operations). A machine
+with a renamed or flipped axis is left out too (the test lists it; no bundled profile has one). The
+dome bar (35 s of planning) is not in it; `nc_sanity_full.rs` posts it.
 `crates/marcam-core/tests/post_unknown_z3.rs` posts hand-made 3-axis toolpaths: a `Rapid3` across right
 after a tool change is written after a Z up to the safe height (never back down to the depth the program was at), a `Line3`
 after a stop or a tool change is written after up, across, back down, and a program that writes its

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test: the post round trip, every bundled machine profile (2026-12-24)
+
+- New `crates/marcam-core/tests/post_roundtrip.rs` (fast gate, about 8 s): each program of the examples and small fixtures is posted for every bundled machine profile and read back with `gcode_in::read`; every point read lies within 0.001 mm of the planned path of its operation, and every planned feed end point is reached, in order (arcs the post made of runs of moves within their fit tolerance). Also with a probe zero at A 120. The `linuxcnc-4axis` profile's G93 is asserted to stop the reader (`unread_from`, G93 named) and is read again with G93 as G94; operations with Y off the axis are left out, said in the test's output. No change to the engine or to any NC output.
+
 ### Fix: Only the selected operation's toolpath works with the playback closed (Mar, 2026-12-24)
 
 - With an operation selected in the tree and its faces there to pick, the view draws the toolpaths itself (the playback's scene steps aside), and those lines ignored the *Only the selected operation's toolpath* toggle (O): every toolpath stayed drawn until the playback was opened. The toggle now hides the other operations' cuts there too, as it does in the playback. View only: nothing is planned again, and nothing else on the screen changes. Checked by usereye's "only the selected, the playback closed" and e2e's "the viewer's toggles".
