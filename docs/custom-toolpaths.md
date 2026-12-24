@@ -21,7 +21,17 @@ Units are mm (G21) unless the program says G20 (inches, read and turned into mm)
 
 - Motion: `G0 G1 G2 G3`; arcs in `G17` (XY), `G18` (ZX) and `G19` (YZ), by `I J K`
   (incremental from the start) or `R` (negative: the larger arc); helical arcs (the third
-  axis moves linearly). Arcs become lines within 0.002 mm of the circle.
+  axis moves linearly). Arcs become lines within 0.002 mm of the circle. An arc with its
+  centre and no `X Y Z` word (`G2 I-20`, `G3 J5 F300`; in G18 by `I K`, in G19 by `J K`) is a
+  full circle back to where it starts, as on a controller, also on the lines after a `G2` or
+  `G3` that give a centre only. With `R` and no `X Y Z` word there is no arc to read (a full
+  circle cannot be written by its radius): `line N: G2 with R and no X, Y or Z: a full circle
+  is written with its centre (I J K), not its radius: not read`, a warning, and the tool stays
+  where it is. Two full circles stop the program with an error (it is not planned until
+  the line is put right), as an arc written with its end does: one before the position is
+  known (`line 1: G2 with its centre and no X, Y or Z (a full circle) before X is known`), and
+  one with no centre word in the active plane, `G2 K5` in G17 (`line 2: G2 with K and no I or
+  J in G17: a full circle's centre is written in the arc's plane`).
 - Modes: `G90 G91`, `G20 G21`; `F` (mm/min), `S`, `A`.
 - Tools and spindle: `T`, `M6`, `M3 M4 M5` (M4 is read as M3, with a warning); coolant
   `M7 M8 M9`; `M0 M1` (no stop when planning).
@@ -161,7 +171,8 @@ without adding it to the project.
 ## Proof
 
 - `cargo test -p marcam-core --lib gcode_in`: the reader (modes, units, arcs by IJK and R,
-  helices, the 4th axis (and its arcs off Y 0 refused), warnings with lines, the bounds on the arcs' steps, JSON moves);
+  helices, full circles by their centre alone, the 4th axis (and its arcs off Y 0 refused),
+  warnings with lines, the bounds on the arcs' steps, JSON moves);
 - `cargo test -p marcam-core --test custom`: a vise program planned, posted clean and cutting
   where it says (simulated), read back from the post as the same path, verbatim (each move on
   the line it was planned from, on a vise and on the 4th axis), the 4th

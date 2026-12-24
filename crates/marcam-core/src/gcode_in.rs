@@ -2,15 +2,16 @@
 //! Python script, another CAM) into steps marcam plans, simulates, checks and posts like its
 //! own moves.
 //!
-//! What it reads: G0 G1 G2 G3 (arcs in G17/G18/G19, by I J K or R, helical too), G90 G91,
-//! G20 G21, F, S, A, M3 M4 M5, T and M6, the work offsets G54..G59 (taken as the setup's
-//! WCS), G4 (a dwell: no motion), the harmless modal codes (G40 G49 G64 G80 G94 G17..G19 and
-//! the like), comments `( )` and `;`, block numbers `N`, `O` names and `%`. Everything else
-//! is a warning with its line number: nothing is dropped silently. A word or M code that is
-//! not read is left out. A G code that is not read (inverse time G93, a canned cycle, G53,
-//! G28, absolute arc centres G90.1, ...) changes what the lines after it mean or where the
-//! machine is, so the program is not read from that line on ([`Program::unread_from`]): it is
-//! not simulated or checked past it, and the warning says so.
+//! What it reads: G0 G1 G2 G3 (arcs in G17/G18/G19, by I J K or R, helical too; by I J K with
+//! no X Y Z word a full circle), G90 G91, G20 G21, F, S, A, M3 M4 M5, T and M6, the work
+//! offsets G54..G59 (taken as the setup's WCS), G4 (a dwell: no motion), the harmless modal
+//! codes (G40 G49 G64 G80 G94 G17..G19 and the like), comments `( )` and `;`, block numbers
+//! `N`, `O` names and `%`. Everything else is a warning with its line number: nothing is
+//! dropped silently. A word or M code that is not read is left out. A G code that is not read
+//! (inverse time G93, a canned cycle, G53, G28, absolute arc centres G90.1, ...) changes what
+//! the lines after it mean or where the machine is, so the program is not read from that line
+//! on ([`Program::unread_from`]): it is not simulated or checked past it, and the warning says
+//! so.
 //!
 //! Frames: on a vise (3-axis) X Y Z are the setup's work coordinates (the tool tip). On the
 //! 4th axis, as the posts write it: X along the bar, Z the radius from the axis, A degrees
@@ -263,7 +264,21 @@ pub fn read(text: &str, frame: Frame) -> Program {
             motion = Some(m);
         }
         let moves_axes = axis.iter().any(Option::is_some);
-        if dwell || !moves_axes {
+        // (an arc's words with no axis word, under G2 or G3: a full circle when they are its
+        // centre. Under G0 or G1, or with a dwell, they are no motion)
+        let arc_words = matches!(motion, Some(2 | 3))
+            && !dwell
+            && (rword.is_some() || ijk.iter().any(Option::is_some));
+        if dwell || !(moves_axes || arc_words) {
+            continue;
+        }
+        if !moves_axes && rword.is_some() {
+            // (which of the circles of that radius through the point is not said: controllers
+            // refuse it)
+            p.warnings.push(format!(
+                "line {ln}: G{} with R and no X, Y or Z: a full circle is written with its centre (I J K), not its radius: not read",
+                motion.unwrap_or(2)
+            ));
             continue;
         }
         let Some(m) = motion else {
@@ -272,7 +287,7 @@ pub fn read(text: &str, frame: Frame) -> Program {
             ));
             continue;
         };
-        // the target
+        // the target (with no axis word, an arc by its centre: where it starts, a full circle)
         let mut target = pos;
         for k in 0..4 {
             if let Some(v) = axis[k] {
@@ -331,6 +346,12 @@ pub fn read(text: &str, frame: Frame) -> Program {
                     p.errors
                         .push(format!("line {ln}: A changes along an arc: not supported"));
                     continue;
+                }
+                if !moves_axes {
+                    if let Some(why) = centre_only_circle_refused(m, &pos, plane, ijk) {
+                        p.errors.push(format!("line {ln}: {why}"));
+                        continue;
+                    }
                 }
                 // (the 4th axis: the whole arc on Y 0, not its end only)
                 let on_axis = frame == Frame::Rotary;
@@ -398,6 +419,57 @@ fn step(line: usize, rapid: bool, t: [Option<f64>; 4], feed: Option<f64>) -> Ste
         a: t[3],
         feed,
     }
+}
+
+/// THE POLICY for a full circle written by its centre only (G2 or G3 with I J K and no X Y Z
+/// word; review item A15) that can't be read. Both cases are in this one function:
+///
+/// 1. before the position is known in the arc's plane (there is no start to turn about);
+/// 2. no centre word in the active plane (`G2 K5` in G17: the centre is the start, radius 0).
+///
+/// Each is an **error** (`Some`: what is wrong, to be said with its line), which stops the
+/// program from being planned, as an arc written with its end is stopped for the same
+/// (`an arc before X is known`, `an arc of radius 0`). Before A15 these lines were left out
+/// with no word. The alternative is warn-and-skip (a warning with its line, the tool stays
+/// where it is and the rest is read, as [`read`] does for `G2 R10` with no end): to change
+/// to it, push what this returns to the warnings there, not the errors.
+///
+/// A centre word out of the plane beside one in it (`G2 I5 K5` in G17) is not refused: the
+/// K is not looked at, as in an arc written with its end.
+fn centre_only_circle_refused(
+    m: u8,
+    pos: &[Option<f64>; 4],
+    plane: Plane,
+    ijk: [Option<f64>; 3],
+) -> Option<String> {
+    const AXES: [char; 3] = ['X', 'Y', 'Z'];
+    const WORDS: [char; 3] = ['I', 'J', 'K'];
+    // (the plane's two axes, as indices into XYZ and IJK, and its G code)
+    let (u, v, g) = match plane {
+        Plane::Xy => (0, 1, 17),
+        Plane::Zx => (2, 0, 18),
+        Plane::Yz => (1, 2, 19),
+    };
+    let (first, second) = (u.min(v), u.max(v));
+    if let Some(k) = [first, second].into_iter().find(|&k| pos[k].is_none()) {
+        return Some(format!(
+            "G{m} with its centre and no X, Y or Z (a full circle) before {} is known",
+            AXES[k]
+        ));
+    }
+    if ijk[u].is_none() && ijk[v].is_none() {
+        let given: Vec<String> = (0..3)
+            .filter(|&k| ijk[k].is_some())
+            .map(|k| WORDS[k].to_string())
+            .collect();
+        return Some(format!(
+            "G{m} with {} and no {} or {} in G{g}: a full circle's centre is written in the arc's plane",
+            given.join(" "),
+            WORDS[first],
+            WORDS[second]
+        ));
+    }
+    None
 }
 
 /// The points along an arc from `from` to `to` (both its ends known in the plane's axes),
@@ -945,6 +1017,264 @@ mod tests {
             )) && w.contains("not read from this line on"),
             "{w}"
         );
+    }
+
+    /// (review item A15) An arc written with its centre only, no X Y Z word, is a full circle
+    /// back to where it starts (RS274/NGC, LinuxCNC, Fanuc): read as the same steps as the
+    /// circle written with its end, in each plane, on the 4th axis, modal, in G91 and in inches.
+    #[test]
+    fn an_arc_with_only_its_centre_is_a_full_circle() {
+        let p = read("G0 X0 Y0 Z1\nG1 Z-1 F100\nG2 I10\n", Frame::Three);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        // 158 steps: a circle of 10 mm radius, as every other arc of it
+        assert_eq!(p.steps.len(), 2 + 158);
+        let circle = &p.steps[2..];
+        assert!(circle.iter().all(|s| s.line == 3 && !s.rapid));
+        assert!(circle
+            .iter()
+            .all(|s| ((s.x.unwrap() - 10.0).hypot(s.y.unwrap()) - 10.0).abs() < 1e-9));
+        assert!(circle
+            .iter()
+            .all(|s| s.z == Some(-1.0) && s.feed == Some(100.0)));
+        // it ends where it started, exactly
+        let last = circle.last().unwrap();
+        assert_eq!((last.x, last.y, last.z), (Some(0.0), Some(0.0), Some(-1.0)));
+        // clockwise from (0, 0) about (10, 0): over the top first
+        assert!(circle[..40].iter().all(|s| s.y.unwrap() > 0.0));
+        // the chords within the tolerance
+        for w in p.steps[1..].windows(2) {
+            let (mx, my) = (
+                (w[0].x.unwrap() + w[1].x.unwrap()) / 2.0,
+                (w[0].y.unwrap() + w[1].y.unwrap()) / 2.0,
+            );
+            assert!(10.0 - (mx - 10.0).hypot(my) <= ARC_TOL + 1e-9);
+        }
+        // step for step the circle written with its end
+        let same = |short: &str, long: &str, frame: Frame| {
+            let (a, b) = (read(short, frame), read(long, frame));
+            assert!(a.errors.is_empty(), "{short:?}: {:?}", a.errors);
+            assert!(a.warnings.is_empty(), "{short:?}: {:?}", a.warnings);
+            assert!(a.steps.len() > 20, "{short:?}: {} steps", a.steps.len());
+            assert_eq!(a.steps, b.steps, "{short:?}");
+        };
+        let three = Frame::Three;
+        same(
+            "G0 X0 Y0 Z1\nG1 Z-1 F100\nG2 I10\n",
+            "G0 X0 Y0 Z1\nG1 Z-1 F100\nG2 X0 Y0 I10\n",
+            three,
+        );
+        // (G3 by J, with its F; and by both)
+        same(
+            "G0 X3 Y4 Z0\nG3 J5 F300\n",
+            "G0 X3 Y4 Z0\nG3 X3 Y4 J5 F300\n",
+            three,
+        );
+        same(
+            "G0 X3 Y4 Z0\nG2 I-3 J-4 F300\n",
+            "G0 X3 Y4 Z0\nG2 X3 Y4 I-3 J-4 F300\n",
+            three,
+        );
+        // (G18 by I K, G19 by J K)
+        same(
+            "G0 X1 Y2 Z3\nG18 G2 K-6 F200\nG3 I4 K3\n",
+            "G0 X1 Y2 Z3\nG18 G2 X1 Z3 K-6 F200\nG3 X1 Z3 I4 K3\n",
+            three,
+        );
+        same(
+            "G0 X1 Y2 Z3\nG19 G3 J7 F200\nG2 J-3 K4\n",
+            "G0 X1 Y2 Z3\nG19 G3 Y2 Z3 J7 F200\nG2 Y2 Z3 J-3 K4\n",
+            three,
+        );
+        // (modal: after a G2 the lines with a centre only are circles too, each its own line)
+        let short = "G0 X20 Y0 Z0\nG2 X0 Y0 I-10 F300\nI-5\nJ2.5\nG1 X1\n";
+        same(
+            short,
+            "G0 X20 Y0 Z0\nG2 X0 Y0 I-10 F300\nX0 Y0 I-5\nX0 Y0 J2.5\nG1 X1\n",
+            three,
+        );
+        let p = read(short, three);
+        assert_eq!(p.steps.iter().filter(|s| s.line == 3).count(), 112);
+        assert_eq!(p.steps.iter().filter(|s| s.line == 4).count(), 79);
+        // (G91: no move is the same place; G20: the centre in inches)
+        same(
+            "G0 X5 Y5 Z0\nG91\nG3 I-5 F100\nG1 X1\n",
+            "G0 X5 Y5 Z0\nG91\nG3 X0 Y0 I-5 F100\nG1 X1\n",
+            three,
+        );
+        same(
+            "G20\nG0 X1 Y0 Z0\nG2 I-1 F10\n",
+            "G20\nG0 X1 Y0 Z0\nG2 X1 Y0 I-1 F10\n",
+            three,
+        );
+        // (the 4th axis: a circle in X and Z, the radius; Y and A as they were)
+        let short = "G0 X0 Z15 A90\nG1 Z9 F100\nG18 G2 K4\n";
+        same(
+            short,
+            "G0 X0 Z15 A90\nG1 Z9 F100\nG18 G2 X0 Z9 K4\n",
+            Frame::Rotary,
+        );
+        let p = read(short, Frame::Rotary);
+        assert!(p.steps[2..]
+            .iter()
+            .all(|s| s.y.is_none() && s.a == Some(90.0)));
+        assert!(p.steps[2..]
+            .iter()
+            .all(|s| (s.x.unwrap().hypot(s.z.unwrap() - 13.0) - 4.0).abs() < 1e-9));
+        // (on the 4th axis a circle in G17 or G19 leaves Y 0: refused as the one written with
+        // its end is; before Y is written at all, as an arc before its place is known)
+        let p = read("G0 X0 Y0 Z15 A0\nG17 G2 I5 F100\n", Frame::Rotary);
+        assert_eq!(
+            p.errors,
+            vec!["line 2: the arc goes to Y5, off the 4th axis: a custom toolpath on it moves in X, Z (the radius) and A only"]
+        );
+        assert_eq!(
+            p.errors,
+            read("G0 X0 Y0 Z15 A0\nG17 G2 X0 Y0 I5 F100\n", Frame::Rotary).errors
+        );
+        assert_eq!(p.steps.len(), 1);
+        let p = read("G0 X0 Y0 Z15 A0\nG19 G3 K-4 F100\n", Frame::Rotary);
+        assert_eq!(p.errors.len(), 1, "{:?}", p.errors);
+        assert!(p.errors[0].starts_with("line 2: the arc goes to Y"));
+        let p = read("G0 X0 Z15 A0\nG17 G2 I5 F100\n", Frame::Rotary);
+        assert_eq!(
+            p.errors,
+            vec!["line 2: G2 with its centre and no X, Y or Z (a full circle) before Y is known"]
+        );
+        // the circles count against the arcs' steps as the others do: 6,284 steps each of
+        // 100 m radius, from 10 bytes
+        let text = format!("G0X0Y0Z0\n{}", "G2I100000\n".repeat(400));
+        let most = ARC_STEPS + ARC_STEPS_PER_BYTE * text.len();
+        let full = most / 6284;
+        assert!(full < 400);
+        let p = read(&text, three);
+        assert_eq!(p.unread_from, Some(full + 2));
+        assert_eq!(p.steps.len(), 1 + full * 6284);
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        assert!(p.warnings[0].starts_with(&format!(
+            "line {}: the program's arcs of more than 1000 mm radius are more than {most} steps",
+            full + 2
+        )));
+    }
+
+    /// (review item A15, the policy of `centre_only_circle_refused`) A full circle by its
+    /// centre before the position is known is an error with its line (it was left out with
+    /// no word), and nothing after it is hidden: the rest is read.
+    #[test]
+    fn a_full_circle_before_the_position_is_known_is_an_error_with_its_line() {
+        let p = read("G2 I10 F100\n", Frame::Three);
+        assert_eq!(
+            p.errors,
+            vec!["line 1: G2 with its centre and no X, Y or Z (a full circle) before X is known"]
+        );
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        assert!(p.steps.is_empty());
+        // (the axis that is missing is named; the line is the program's, comments counted)
+        let p = read(
+            "(a part)\nG0 X5\n\nG3 J-2 F100\nG1 X1 Y1 Z1\n",
+            Frame::Three,
+        );
+        assert_eq!(
+            p.errors,
+            vec!["line 4: G3 with its centre and no X, Y or Z (a full circle) before Y is known"]
+        );
+        assert_eq!(p.steps.len(), 2);
+        // (in G18 the plane is Z X: Y is not needed, Z is)
+        let p = read("G0 X5 Y5\nG18 G2 I3 F100\n", Frame::Three);
+        assert_eq!(
+            p.errors,
+            vec!["line 2: G2 with its centre and no X, Y or Z (a full circle) before Z is known"]
+        );
+        // (the 4th axis, its plane X and Z)
+        let p = read("G0 A90\nG18 G2 K4 F100\n", Frame::Rotary);
+        assert_eq!(
+            p.errors,
+            vec!["line 2: G2 with its centre and no X, Y or Z (a full circle) before X is known"]
+        );
+    }
+
+    /// (review item A15, the policy of `centre_only_circle_refused`) A full circle whose
+    /// centre words are all out of the active plane is an error with its line (it was left
+    /// out with no word); with one in the plane the circle is read.
+    #[test]
+    fn a_full_circle_with_no_centre_word_in_its_plane_is_an_error_with_its_line() {
+        let p = read("G0 X0 Y0 Z0\nG2 K5 F100\nG1 X3\n", Frame::Three);
+        assert_eq!(
+            p.errors,
+            vec!["line 2: G2 with K and no I or J in G17: a full circle's centre is written in the arc's plane"]
+        );
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        // (no step of the circle; the move after it from where the tool was)
+        assert_eq!(p.steps.len(), 2);
+        assert!(p.steps.iter().all(|s| s.line != 2));
+        let p = read("G0 X0 Y0 Z0\nG18 G3 J5 F100\n", Frame::Three);
+        assert_eq!(
+            p.errors,
+            vec!["line 2: G3 with J and no I or K in G18: a full circle's centre is written in the arc's plane"]
+        );
+        let p = read("G0 X0 Y0 Z0\nG19\nG2 I5 F100\n", Frame::Three);
+        assert_eq!(
+            p.errors,
+            vec!["line 3: G2 with I and no J or K in G19: a full circle's centre is written in the arc's plane"]
+        );
+        // (modal, on the 4th axis: the J of a line after a G18 arc)
+        let p = read("G0 X0 Z15 A0\nG18 G2 K4 F100\nJ3\n", Frame::Rotary);
+        assert_eq!(
+            p.errors,
+            vec!["line 3: G2 with J and no I or K in G18: a full circle's centre is written in the arc's plane"]
+        );
+        assert!(p.steps.iter().all(|s| s.line != 3));
+        // (one in the plane beside one out of it: read, the other not looked at, as with the
+        // end written)
+        let (a, b) = (
+            read("G0 X0 Y0 Z0\nG2 I5 K5 F100\n", Frame::Three),
+            read("G0 X0 Y0 Z0\nG2 X0 Y0 I5 K5 F100\n", Frame::Three),
+        );
+        assert!(a.errors.is_empty(), "{:?}", a.errors);
+        assert!(a.steps.len() > 20);
+        assert_eq!(a.steps, b.steps);
+    }
+
+    /// (review item A15) No full circle can be written by its radius (which of them is not
+    /// said: controllers refuse it): an arc with R and no X Y Z word is a warning with its
+    /// line, and the tool stays where it is.
+    #[test]
+    fn an_r_arc_with_no_end_is_said() {
+        let p = read(
+            "G0 X0 Y0 Z1\nG1 Z-1 F100\nG2 R10\nG1 X5\nG3 X5 Y0 I-1\nR2\n",
+            Frame::Three,
+        );
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        assert_eq!(
+            p.warnings,
+            vec![
+                "line 3: G2 with R and no X, Y or Z: a full circle is written with its centre (I J K), not its radius: not read",
+                "line 6: G3 with R and no X, Y or Z: a full circle is written with its centre (I J K), not its radius: not read",
+            ]
+        );
+        assert!(p.steps.iter().all(|s| s.line != 3 && s.line != 6));
+        // (the move after it starts where the tool was)
+        let s = p.steps.iter().find(|s| s.line == 4).unwrap();
+        assert_eq!((s.x, s.y, s.z), (Some(5.0), Some(0.0), Some(-1.0)));
+        // (with a centre as well it is no clearer)
+        let p = read("G0 X0 Y0 Z0\nG2 I5 R5 F100\n", Frame::Three);
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        assert!(p.warnings[0].starts_with("line 2: G2 with R and no X, Y or Z"));
+        assert_eq!(p.steps.len(), 1);
+    }
+
+    /// A line with no axis word and no I J K or R is no motion, as it was: a G2 alone, an F
+    /// or S after one; nor is a centre or a radius on a line of G0 or G1, or with a dwell.
+    #[test]
+    fn a_line_with_no_axis_and_no_centre_is_no_motion() {
+        let p = read(
+            "G0 X0 Y0 Z1\nG1 Z-1 F100\nG2\nF200\nS9000 M3\nG3\nG2 X0 Y0 I5\nF300\nG4 P1\nG1\nI5\nR5\nG0\nJ2\nG4 P1 I3\n",
+            Frame::Three,
+        );
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        assert_eq!(p.steps.len(), 2 + 112);
+        assert!(p.steps.iter().all(|s| matches!(s.line, 1 | 2 | 7)));
     }
 
     /// (review item A4) After a G code that is not read the program's modes or place are not
