@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Only the selected operation's toolpath works with the playback closed (Mar, 2026-12-24)
+
+- With an operation selected in the tree and its faces there to pick, the view draws the toolpaths itself (the playback's scene steps aside), and those lines ignored the *Only the selected operation's toolpath* toggle (O): every toolpath stayed drawn until the playback was opened. The toggle now hides the other operations' cuts there too, as it does in the playback. View only: nothing is planned again, and nothing else on the screen changes. Checked by usereye's "only the selected, the playback closed" and e2e's "the viewer's toggles".
+
 ### Feature: marcam installs as an app, and starts offline (Mar, 2026-12-24)
 
 - Mar: "make marcam a PWA installable app". In Chrome or Edge, open <http://localhost:8000/web/> and use the browser's own install button (the icon at the right of the address bar, or the menu's *Install marcam*); it then opens in its own window with no browser bar. Nothing on the page changed: there is no install button of our own. A web manifest (`web/manifest.webmanifest`: standalone, the app bar's colour, icons in `web/icons/`, drawn by `scripts/make-pwa-icons.mjs`) and a service worker (`web/sw.js`, registered by `web/pwa.js` a second after the page loads) keep the app shell, the engine (`pkg/marcam.wasm`) and three.js, so it starts with the server stopped or the network down, once it has been opened online.

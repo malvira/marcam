@@ -2860,7 +2860,12 @@ try {
     await sleep(100);
     const folded = await js("(() => { const m = window.__marcam.state.machining; const p = m.paths.cut[0].geometry.attributes.position.array; let f = 0; for (let k = 0; k < p.length; k += 6) if (p[k] === p[k + 3] && p[k + 1] === p[k + 4] && p[k + 2] === p[k + 5]) f++; return f; })()");
     await shot("29b_only_selected");
+    // (Mar, 2026-12-24: Only did nothing with the playback closed) the view's own lines, drawn while
+    // the playback steps aside for an operation's picks: the others' cuts folded there too
+    const foldedView = await js("(() => { window.__marcam.legacyLayers(); const v = window.__marcam.state.three; if (!v.cutLines || !v.cutBase) return -1; const p = v.cutLines.geometry.attributes.position.array, p0 = v.cutBase.pos; let f = 0, kept = 0; for (let k = 0; k < p.length; k += 6) { if (p[k] === p[k + 3] && p[k + 1] === p[k + 4] && p[k + 2] === p[k + 5] && (p0[k] !== p0[k + 3] || p0[k + 1] !== p0[k + 4] || p0[k + 2] !== p0[k + 5])) f++; else if (p[k] !== p[k + 3] || p[k + 1] !== p[k + 4] || p[k + 2] !== p[k + 5]) kept++; } return f > 0 && kept > 0 ? f : -f - 2; })()");
     await key("o");
+    await sleep(100);
+    const unfoldedView = await js("(() => { window.__marcam.legacyLayers(); const v = window.__marcam.state.three; if (!v.cutLines || !v.cutBase) return false; const p = v.cutLines.geometry.attributes.position.array, p0 = v.cutBase.pos; for (let k = 0; k < p.length; k++) if (p[k] !== p0[k]) return false; return true; })()");
     await js("document.querySelector('#tree .tree-op[data-op=\"op2\"] [data-act=\"select\"]').click(); true");
     // the play button: the controls open, the tool shows and the part turns
     await js("document.getElementById('vtPlay').click(); true");
@@ -2878,12 +2883,12 @@ try {
     await key("s");
     const saved = await js("localStorage.getItem('marcam.view.plan')");
     const plans = (await js("window.__marcam.calls.planAndPost || 0")) - plans0;
-    check("the viewer's toggles: calm by default (part and toolpaths only, no rapids, no tool, still, the playback folded); each toggle shows and hides; Only and the selection; the play button; the stock at rest from the background simulation; remembered; nothing planned",
+    check("the viewer's toggles: calm by default (part and toolpaths only, no rapids, no tool, still, the playback folded); each toggle shows and hides; Only and the selection (in the playback's lines and in the view's without it); the play button; the stock at rest from the background simulation; remembered; nothing planned",
       calm.cut && calm.drawn === 2 * calm.segs && !calm.rapids && calm.part && !calm.tool && calm.turn === 0 && !calm.controls && calm.play &&
       seen.partOff === false && seen.partOn === true && seen.rapidsOn === true && seen.playhead === "playhead" && seen.pathsOff === false && seen.pathsBack === true &&
-      dimmed > 0 && folded > 0 && playing.controls && playing.tool && !playing.play && !folded2.controls && !folded2.tool &&
+      dimmed > 0 && folded > 0 && foldedView > 0 && unfoldedView && playing.controls && playing.tool && !playing.play && !folded2.controls && !folded2.tool &&
       stockAtRest.shown && !stockAtRest.part && /"paths":"all"/.test(saved) && plans === 0,
-      `${JSON.stringify(calm)} ${JSON.stringify(seen)} dimmed ${dimmed} folded ${folded} playing ${JSON.stringify(playing)} after ${JSON.stringify(folded2)} stock ${JSON.stringify(stockAtRest)} saved ${saved} plans ${plans}`);
+      `${JSON.stringify(calm)} ${JSON.stringify(seen)} dimmed ${dimmed} folded ${folded} in the view ${foldedView} back ${unfoldedView} playing ${JSON.stringify(playing)} after ${JSON.stringify(folded2)} stock ${JSON.stringify(stockAtRest)} saved ${saved} plans ${plans}`);
   }
 
   // 8st. (Mar) the stock: every shape (plate/block, round, square, rectangular and hex bars),
