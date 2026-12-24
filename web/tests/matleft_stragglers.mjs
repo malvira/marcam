@@ -103,7 +103,7 @@ try {
   say("first picture whole");
   await sleep(1500);
   await js(`window.__resetCam = () => { const c = ${JSON.stringify(R.camera)}; const v = window.__marcam.state.three; v.camera.position.fromArray(c.pos); v.controls.target.fromArray(c.target); v.controls.update(); window.__marcam.kickView?.(); }; true`);
-  const setMode = (m) => js(`(() => { const M = window.__marcam; if (${m === "tail"}) M.exactCpuTail = ${JSON.stringify(tailOpt)}; else delete M.exactCpuTail; return true; })()`);
+  const setMode = (m) => js(`(() => { const M = window.__marcam; if (${m === "tail"}) M.exactCpuTail = ${JSON.stringify(tailOpt)}; else M.exactCpuTail = false; return true; })()`);
   for (let rd = 0; rd < rounds + 1; rd++) {
     for (const m of ["base", "tail"]) {
       await setMode("base");

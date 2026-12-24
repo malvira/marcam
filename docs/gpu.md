@@ -387,9 +387,9 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   nothing worth counting (the impeller's whole picture cast in 16.7 s in WARP with them and without;
   per pixel 410 nodes and 205 triangles on average, 1,469 and 802 at most). The job is `complete` (and the view settled) only when
   a look finds none left; the picture is then shown again, every pixel exact.
-- **The last rays finished on the CPU (off by default: `globalThis.__marcam.exactCpuTail = true`; `web/gpu/exacttail.js`).**
+- **The last rays finished on the CPU (`web/gpu/exacttail.js`; on by default, Mar 2026-12-24; off with `?cputail=0` in the page's address, or `globalThis.__marcam.exactCpuTail = false`; the flag may also be an object of its settings; by itself only where the pool has 4 workers or more, 8 threads, as measured: `true` forces it).**
   The settle after a turn is bound by the few dozen longest rays, one ray's thousands of work units on one GPU
-  thread a round, and the rounds before them. With the flag, from `after` (1) resume rounds on, at the first round with `max` (1,200)
+  thread a round, and the rounds before them. From `after` (1) resume rounds on, at the first round with `max` (1,200)
   rays or fewer still stopped, their pixels are read back (the tiles with any), each ray is worked out as the shader does (the
   uniforms the job's last resume draw used: `exRayF/X/Y`, `exCam`, `exViewport`, t counted from `tb`) and cast to the end by the
   engine (`exact_cast` in `marcam-wasm`: `Scene::cast_through` over the packed pieces and the empty-cell grid, so the same f32
@@ -399,12 +399,12 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   answers are written into the picture's targets as stopped rays' kept marches (piece, colour piece, t, normal; walk done), a ray
   leaving the bar as nothing, and the next resume round finishes them in one step of no work: the material left's distance, the
   colour and the depth are the GPU's own, never the CPU's. Left to the GPU's rounds: the camera inside the stock, an orthographic
-  view (its near plane is far behind the camera), a worker that fails or takes over 15 s, or none of the workers has answered a first chunk in 400 ms (`early`; they are all busy with the mesh, as after a live orbit): the GPU rounds then go on at once, the late answers dropped. A chunk held by a worker the mesh is using is cast again by a free worker after 150 ms (`hedge`); the first answer counts. No hand-off is made while a mesh job has held a worker for over 250 ms (`ExactMesh.heldMs`): tried again in the next round. Off, nothing of it runs (the flag is read
+  view (its near plane is far behind the camera), a worker that fails, the whole cast taking over 3 s (`timeout`; the workers' first scene has 15 s, `warmTimeout`), or none of the workers has answered a first chunk in 400 ms (`early`; they are all busy with the mesh, as after a live orbit): the GPU rounds then go on at once, the late answers dropped. A chunk held by a worker the mesh is using is cast again by a free worker after 150 ms (`hedge`); the first answer counts. No hand-off is made while a mesh job has held a worker for over 250 ms (`ExactMesh.heldMs`): tried again in the next round. Off, nothing of it runs (the flag is read
   where a round begins) and the picture is the GPU's as before. Measured (Mar's impeller-13, 148k pieces, RTX 3080 Ti, a turn of 0.2
   rad, the llm-server idle): settle 6.1 s pure GPU, 4.0 s handing over about 1,200 stopped rays in 8 workers (4.25 s at 300 rays,
   4.3 s at 3,000; 4 workers 4.4 to 5.1 s); the picture's t within 0.16 um, the colour operation different on 33 of 618,240 pixels,
   normals over 1 degree on 16 (ties on edges). On the op test impeller (74,631 pieces) there is no gain: its GPU tail is short.
-  `web/tests/matleft_stragglers.mjs` measures and checks it; `matleft-cpu-stragglers/results.md` (chug) has the runs.
+  After a live orbit the mesh holds the workers, so the hand-off is skipped and the settle is the pure GPU's (8.1 to 8.7 s on against 7.7 to 8.8 s off, the same). `web/tests/matleft_stragglers.mjs` measures and checks it (its pure-GPU turns set the flag false); `post_orbit_frames.mjs --flags '{"exactCpuTail":false}'` gives the orbit's settle with it off; `matleft-cpu-stragglers/results.md` and `matleft-combined/results.md` (chug) have the runs.
 - **A moving frame's rays bounded too, and resumed before it is shown.** Its rays each do
   `MOVE_WORK` (5,000) of work a draw at most; once its rows are cast, its stopped rays are resumed
   (`moveRound`: the same copy, mark and look as at rest, then a draw a tile), a round a tick,

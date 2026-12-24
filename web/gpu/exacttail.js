@@ -1,4 +1,5 @@
-// Material left's slowest rays finished on the CPU (eval: eval/matleft-cpu-stragglers, off by default).
+// Material left's slowest rays finished on the CPU (on by default, Mar 2026-12-24; off: `?cputail=0` in the page's
+// address, or `globalThis.__marcam.exactCpuTail = false`; by itself only with 4 workers or more).
 //
 // After `after` resume rounds, when the rays still stopped number `max` or fewer, their pixels are read
 // back, each one's ray is cast to the end by the engine (exact.rs, WebAssembly, in `workers` workers of
@@ -8,7 +9,7 @@
 // to the part, the colour, the depth: the GPU's own, never the CPU's). A ray the CPU finds leaving the
 // bar is written as nothing (w 0), as the GPU writes one.
 //
-//   globalThis.__marcam.exactCpuTail = true | { early: 400, after: 1, max: 1200, workers: min(8, cores / 2), chunk: 6, timeout: 15000 }
+//   globalThis.__marcam.exactCpuTail = false | true | { early: 400, hedge: 150, after: 1, max: 1200, workers: min(8, cores / 2), chunk: 6, timeout: 3000 }
 //
 // The workers are the mesh's (`mesh0` ...: one pool, one budget; a worker answers one call at a time, so a cast
 // waits for the mesh chunk it is behind, and falls back to the GPU's rounds after `timeout`). Each holds the scene
@@ -20,8 +21,12 @@
 /** The mesh's workers' number too (machining.js): the same pool, one budget for both. */
 export const poolSize = () => Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
 export const tailOpts = () => {
-  const o = globalThis.__marcam?.exactCpuTail;
-  return o ? { after: 1, max: 1200, workers: poolSize(), chunk: 6, timeout: 15000, early: 400, ...(o === true ? {} : o) } : null;
+  // (on unless the page's address says `cputail=0` (or off, false); the flag, when set, decides)
+  const q = globalThis.location?.search?.match(/[?&]cputail=(\w+)/)?.[1];
+  // (by itself only with 4 workers or more, 8 threads: measured with 4 and 8; fewer could take longer than the GPU's own rounds)
+  const o = globalThis.__marcam?.exactCpuTail ?? (!(q === "0" || q === "off" || q === "false") && poolSize() >= 4);
+  // (3 s at most for the CPU: its cast takes about half a second; the pure GPU's whole settle is about 6 s on a heavy part)
+  return o ? { after: 1, max: 1200, workers: poolSize(), chunk: 6, timeout: 3000, warmTimeout: 15000, early: 400, ...(o === true ? {} : o) } : null;
 };
 
 /** The pixels of `rt`'s second target (the points) in `rects` ([x, y, w, h] each) whose w says stopped. */
@@ -104,7 +109,7 @@ export class CpuTail {
     this.warmTries = (this.warmTries || 0) + 1;
     const t0 = performance.now();
     const all = Promise.all(Array.from({ length: opts.workers }, (_, i) => this.ask(`mesh${i}`, { cut: 0, rays: [] })));
-    const limit = new Promise((_, no) => setTimeout(() => no(new Error("warm-up timed out")), opts.timeout));
+    const limit = new Promise((_, no) => setTimeout(() => no(new Error("warm-up timed out")), opts.warmTimeout ?? opts.timeout));
     this.warming = Promise.race([all, limit]).then(
       () => ((this.warmMs = performance.now() - t0), (this.warmed = true)),
       () => { this.warming = null; this.sent.clear(); },

@@ -845,8 +845,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     ex.building = null;
     if (m.exact !== ex) return;
     ex.ready = true;
-    // (the CPU tail's workers given the scene now, off the first turn's settle: only with the flag on)
-    if (tailOpts() && window.__marcam?.planIdle?.() !== false) (ex.tail ||= new CpuTail(ex, engineOn)).warm(tailOpts());
+    // (the CPU tail's workers given the scene now, off the first turn's settle: only where the stock is shown, so a
+    // page that never shows it starts no workers for it; turned on later, they are given it at the first resume round)
+    if (tailOpts() && (stockOn() || view.left || view.finish) && window.__marcam?.planIdle?.() !== false) (ex.tail ||= new CpuTail(ex, engineOn)).warm(tailOpts());
     ex.readyMs = performance.now() - t0;
     applyLayers();
   }

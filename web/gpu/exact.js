@@ -2542,7 +2542,7 @@ void main() {
       this.rq = null;
       this.rqJob = null;
       if (!r.tiles.length) return true;
-      // (eval, off by default: the last rays' work done on the CPU instead, see exacttail.js)
+      // (the last rays' work done on the CPU instead, unless turned off: see exacttail.js)
       const tail = tailOpts();
       if (tail && this.tailEngine) {
         const ctl = (this.tail ||= new CpuTail(this, this.tailEngine));
@@ -2579,6 +2579,8 @@ void main() {
       }
       if (!r.tailRes && !r.tailErr) return false;
       const ctl = this.tail, log = (globalThis.__marcam.exactTailLog ||= []);
+      // (a line a settled turn, for the tests: the last 200 kept)
+      if (log.length > 200) log.splice(0, log.length - 200);
       if (r.tailRes) {
         const t0 = performance.now();
         const miss = ctl.write(renderer, rt, r.tailRes.px, r.tailRes);

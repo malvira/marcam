@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Feature: Material left's last rays are finished on the CPU by default (Mar, 2026-12-24)
+
+- Mar, after trying the test build: "you can merge and deploy this." The hand-off of the few rays the GPU is still resuming after a turn to the engine's workers (added behind a flag in v10.4.x) is now on by default: Mar's impeller settles in 4.0 to 4.6 s after a turn instead of 6.1 to 6.5 s (RTX 3080 Ti); the picture is the GPU's own to 0.16 um. After a live orbit, while the mesh is using the workers, nothing is handed over and the settle is as before. `?cputail=0` in the page's address turns it off (as does `__marcam.exactCpuTail = false`). On a computer with fewer than 8 threads (under 4 workers) it stays off: not measured there. The picture waits 3 s at most for the CPU (it was 15 s behind the flag); then the GPU's rounds go on. docs/gpu.md.
+
 ### Feature: Material left has a Resolution slider (Mar, 2026-12-18; shipped 2026-12-24)
 
 - Mar: "would a resolution slider for the material left view help speed it up?" A Resolution slider in Material left's colour bar, 20 to 100% (the share of the view's pixels along a side that are cast; the picture is shown stretched to the view). The default is 100%: every pixel, exact, as before. Lower settles a turn quicker (Mar's impeller on the RTX 5080: 3.5 s at 100%, 2.9 s at 75%, 2.4 s at 50%, 1.3 s at 35%), but the picture is blocky and a leftover or gouge narrower than a pixel can be missed. Only with Material left on, in planning; the playback and the plain stock keep every pixel. Remembered with the view's toggles. Below 100%, turning Material left off recasts the plain stock at full size first (seconds on a heavy part). docs/gpu.md; `web/tests/matleft_res.mjs` measures it, usereye checks the slider.
