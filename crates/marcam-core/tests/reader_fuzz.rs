@@ -90,7 +90,7 @@ fn peak_of<T>(f: impl FnOnce() -> T) -> (T, usize) {
 // ------------------------------------------------------------------ limits
 
 /// The most a case may hold at once: its input is some KB (64 KiB at most). A zip entry reserves
-/// 16 MiB at most before it is unpacked (`archive.rs`), and the seeds have a few entries.
+/// 16 MiB at most while it is unpacked (`archive.rs`; given back once it is), one at a time.
 const MAX_HELD: usize = 128 << 20;
 
 /// The longest a case may take (they take microseconds; a debug build on a busy machine is
@@ -1206,8 +1206,7 @@ fn a_3mf_assembly_within_bounds() {
 }
 
 // Found by this test's made-up files on 2026-12-24 (review item B4), each a fault of the engine
-// that is not fixed here: kept as they were found, not run (`--ignored` runs them), to be turned
-// on by the fix of each.
+// fixed since in a commit of its own, which turned its test on.
 
 /// A 3MF whose assemblies each hold two of the one below is 2^levels triangles: 451 bytes of zip
 /// (22 levels) were read to 4,194,304 triangles, 288 MiB, in 0.2 s (32 levels would be 4 billion,
@@ -1292,13 +1291,12 @@ fn gcode_arcs_are_bounded() {
     }));
 }
 
-/// FAILS (2026-12-24): `read_bundle` keeps what `archive::inflate` reserved for each deflated
-/// entry (the smaller of the size it says and 16 MiB), not what it unpacked to: 120 entries of
-/// 64 zeros each, each saying 16 MiB (together under the archive's 2 GiB), are a `.marcam` of
-/// 11,863 bytes that reads without an error and holds 1,920 MiB. Wanted: what is reserved given
-/// back (`shrink_to_fit`) or grown only as the entry unpacks.
+/// `read_bundle` kept what `archive::inflate` reserved for each deflated entry (the smaller of
+/// the size it says and 16 MiB), not what it unpacked to: 120 entries of 64 zeros each, each
+/// saying 16 MiB (together under the archive's 2 GiB), are a `.marcam` of 11,863 bytes that read
+/// without an error and held 1,920 MiB, until 2026-12-24. What is reserved and not filled is now
+/// given back as each entry is read (`archive.rs`, `unpack`).
 #[test]
-#[ignore = "a known fault: a bundle's entries keep the 16 MiB each reserved"]
 fn a_bundle_holds_what_it_unpacked_not_what_it_reserved() {
     let files: Vec<(String, Vec<u8>)> =
         (0..120).map(|k| (format!("f{k}"), vec![0u8; 64])).collect();
@@ -1312,4 +1310,9 @@ fn a_bundle_holds_what_it_unpacked_not_what_it_reserved() {
         &z,
         &check_bundle,
     );
+    let (_, read) = project_file::read_bundle(&z).unwrap();
+    assert_eq!(read.len(), 120);
+    assert!(read
+        .iter()
+        .all(|(_, b)| b.len() == 64 && b.capacity() < 4096));
 }
