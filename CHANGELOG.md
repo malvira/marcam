@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a project file holds what it unpacked to, not what its entries claim (2026-12-24)
+
+- Reading a zip entry (a `.marcam`, a 3MF, a `.tools`, a `.f3d`) reserves memory on the word of the entry's header, 16 MiB at most, and that stayed reserved after an entry that unpacked to less. A made-up `.marcam` of 11,863 bytes, 120 entries of 64 bytes each saying 16 MiB, opened without an error and held 1,920 MiB
+- What was reserved and not filled is now given back as each entry is read, so that file holds 120 times 64 bytes. An honest file reads to the same bytes as before
+- Tests: `reader_fuzz.rs`'s `a_bundle_holds_what_it_unpacked_not_what_it_reserved` (found by the fuzzing of 2026-12-24, not run until now), `archive`'s `an_entry_holds_what_it_unpacked_not_what_its_header_says`
+
 ### Fix: a short program of huge arcs does not take all the memory (2026-12-24)
 
 - A custom toolpath's (or an imported `.nc`'s) arcs are read as short lines, 0.002 mm from the circle at most. A full circle of a very large radius is 6,284 of them, from a line of 14 bytes: a made-up program of 400 such lines (5.6 KiB) became 2,513,601 steps, 384 MiB for one reading; 1 MiB of them would have asked for 26 GiB
