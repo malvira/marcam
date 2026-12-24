@@ -68,6 +68,40 @@ pub struct Program {
 /// How finely arcs become lines: the most a chord strays from the arc (mm).
 pub const ARC_TOL: f64 = 0.002;
 
+/// The most steps a program's arcs of more than [`ARC_ORDINARY_RADIUS`] may become: this many,
+/// and [`ARC_STEPS_PER_BYTE`] more for each byte of the program (a full circle of a very large
+/// radius is over 6,000 steps from a line of 14 bytes, and no machine turns it). The arc that
+/// would pass it ends the reading at its line ([`Program::unread_from`], a warning).
+pub const ARC_STEPS: usize = 200_000;
+
+/// The most steps a program's other arcs may become (those a machine turns: a radius of
+/// [`ARC_ORDINARY_RADIUS`] at most), counted apart from the larger ones: this many, and
+/// [`ARC_STEPS_ORDINARY_PER_BYTE`] more for each byte. Above a real program's: 5,000 helical
+/// turns of 30 mm radius, each a line of 13 bytes, are 1,365,000 steps (21 a byte); a pocket
+/// of 8,000 circles up to 200 mm, 308 KiB, is 3,764,440 (12 a byte). Past it the reading ends
+/// as for [`ARC_STEPS`].
+pub const ARC_STEPS_ORDINARY: usize = 2_000_000;
+
+/// See [`ARC_STEPS`].
+pub const ARC_STEPS_PER_BYTE: usize = 4;
+
+/// See [`ARC_STEPS_ORDINARY`].
+pub const ARC_STEPS_ORDINARY_PER_BYTE: usize = 8;
+
+/// The largest radius (mm) of an arc counted as an ordinary one ([`ARC_STEPS_ORDINARY`]): a
+/// full circle of it is 1,571 steps.
+pub const ARC_ORDINARY_RADIUS: f64 = 1000.0;
+
+/// What an arc was unrolled to.
+enum Unrolled {
+    Points(Vec<[Option<f64>; 4]>),
+    /// More points than there is room for (none is made): of the arcs over
+    /// [`ARC_ORDINARY_RADIUS`] (`large`), or of the others.
+    Over {
+        large: bool,
+    },
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Plane {
     Xy,
@@ -94,6 +128,13 @@ pub fn read(text: &str, frame: Frame) -> Program {
     let mut pending_t: Option<u32> = None;
     let mut bare_t: Vec<(usize, u32)> = Vec::new();
     let mut m6: Vec<(usize, u32)> = Vec::new();
+    // what the arcs may still become: the ordinary ones, and those of a larger radius (see
+    // ARC_STEPS_ORDINARY, ARC_STEPS)
+    let arc_steps = [
+        ARC_STEPS_ORDINARY.saturating_add(text.len().saturating_mul(ARC_STEPS_ORDINARY_PER_BYTE)),
+        ARC_STEPS.saturating_add(text.len().saturating_mul(ARC_STEPS_PER_BYTE)),
+    ];
+    let mut arc_room = arc_steps;
     for (n, raw) in text.lines().enumerate() {
         let ln = n + 1;
         let (words, bad) = words(raw);
@@ -290,11 +331,34 @@ pub fn read(text: &str, frame: Frame) -> Program {
                         .push(format!("line {ln}: A changes along an arc: not supported"));
                     continue;
                 }
-                match arc(&pos, &target, plane, m == 2, ijk, rword) {
-                    Ok(points) => {
+                match arc(&pos, &target, plane, m == 2, ijk, rword, &mut arc_room) {
+                    Ok(Unrolled::Points(points)) => {
                         for q in points {
                             p.steps.push(step(ln, false, q, feed));
                         }
+                    }
+                    Ok(Unrolled::Over { large }) => {
+                        // (as after a G code that is not read: the program up to here)
+                        let (which, most, base, a_byte) = if large {
+                            (
+                                format!(" of more than {ARC_ORDINARY_RADIUS} mm radius"),
+                                arc_steps[1],
+                                ARC_STEPS,
+                                ARC_STEPS_PER_BYTE,
+                            )
+                        } else {
+                            (
+                                String::new(),
+                                arc_steps[0],
+                                ARC_STEPS_ORDINARY,
+                                ARC_STEPS_ORDINARY_PER_BYTE,
+                            )
+                        };
+                        p.warnings.push(format!(
+                            "line {ln}: the program's arcs{which} are more than {most} steps of lines ({base}, and {a_byte} for each byte of the program): the program is not read from this line on (not simulated or checked)"
+                        ));
+                        p.unread_from = Some(ln);
+                        break;
                     }
                     Err(e) => {
                         p.errors.push(format!("line {ln}: {e}"));
@@ -327,7 +391,9 @@ fn step(line: usize, rapid: bool, t: [Option<f64>; 4], feed: Option<f64>) -> Ste
 /// The points along an arc from `from` to `to` (both its ends known in the plane's axes),
 /// clockwise (`cw`) about the centre given by `ijk` (from the start, incremental) or by the
 /// radius `r` (negative: the larger arc); the plane's normal axis (and A) moves linearly
-/// (a helix). The last point is `to`.
+/// (a helix). The last point is `to`. The points are taken from `room`: the ordinary arcs'
+/// (its first) or, for a radius over [`ARC_ORDINARY_RADIUS`], the larger arcs'; an arc of
+/// more points than are left there is [`Unrolled::Over`] (none is made).
 fn arc(
     from: &[Option<f64>; 4],
     to: &[Option<f64>; 4],
@@ -335,7 +401,8 @@ fn arc(
     cw: bool,
     ijk: [Option<f64>; 3],
     r: Option<f64>,
-) -> Result<Vec<[Option<f64>; 4]>, String> {
+    room: &mut [usize; 2],
+) -> Result<Unrolled, String> {
     // the plane's axes (u, v) and the normal (w), as indices into XYZ, and the centre words
     let (u, v, w, iu, iv) = match plane {
         Plane::Xy => (0, 1, 2, 0, 1),
@@ -388,6 +455,12 @@ fn arc(
     }
     let step = 2.0 * (1.0 - ARC_TOL / rs).clamp(-1.0, 1.0).acos();
     let n = ((sweep / step.max(1e-3)).ceil() as usize).clamp(1, 100_000);
+    let large = rs > ARC_ORDINARY_RADIUS;
+    let room = &mut room[large as usize];
+    if n > *room {
+        return Ok(Unrolled::Over { large });
+    }
+    *room -= n;
     let (sw, ew) = (from[w], to[w]);
     let (sa, ea) = (from[3], to[3]);
     let mut out = Vec::with_capacity(n);
@@ -409,7 +482,7 @@ fn arc(
         }
         out.push(q);
     }
-    Ok(out)
+    Ok(Unrolled::Points(out))
 }
 
 /// A G code's integer number (G1, G01, G17), or None for decimal ones (G90.1).
@@ -680,6 +753,69 @@ mod tests {
                 .any(|w| w.contains("line 2: M6 with no T")),
             "{:?}",
             q.warnings
+        );
+    }
+
+    /// A program's arcs become so many steps at most ([`ARC_STEPS`] for those of a radius no
+    /// machine turns, [`ARC_STEPS_ORDINARY`] for the others, counted apart): the arc that
+    /// would pass it ends the reading, whole (none of its steps), with one warning.
+    #[test]
+    fn the_steps_of_a_programs_arcs_are_bounded() {
+        // a full circle of 100 m: 6,284 steps from 14 bytes
+        let line = "G2X0I100000F9\n";
+        let one = read(&format!("G0X0Y0Z0\n{line}"), Frame::Three);
+        assert_eq!((one.steps.len(), one.unread_from), (6285, None));
+        assert!(one.warnings.is_empty(), "{:?}", one.warnings);
+        let text = format!("G0X0Y0Z0\n{}", line.repeat(400));
+        let most = ARC_STEPS + ARC_STEPS_PER_BYTE * text.len();
+        let full = most / 6284;
+        assert!(full < 400);
+        let p = read(&text, Frame::Three);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        assert_eq!(p.unread_from, Some(full + 2));
+        assert_eq!(p.steps.len(), 1 + full * 6284);
+        assert!(p.steps.iter().all(|s| s.line < full + 2));
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        let w = &p.warnings[0];
+        assert!(
+            w.starts_with(&format!(
+                "line {}: the program's arcs of more than 1000 mm radius are more than {most} steps",
+                full + 2
+            )) && w.contains("not read from this line on"),
+            "{w}"
+        );
+        // (the circles a real program is made of are not counted with those: 2,000 of 10 mm,
+        // each 158 steps from a line of 23 bytes)
+        let real = format!("G0 X10 Y0 Z0\n{}", "G2 X10 Y0 I-10 J0 F300\n".repeat(2000));
+        let p = read(&real, Frame::Three);
+        assert_eq!((p.steps.len(), p.unread_from), (1 + 2000 * 158, None));
+        // helical boring written short, 13 bytes a turn of 30 mm radius (273 steps): 5,000
+        // turns are 21 steps a byte, 1,365,000 in all, and are read whole
+        let turns: String = (1..=5000)
+            .map(|k| format!("G3 I-30 Z-{}\n", k as f64 / 2.0))
+            .collect();
+        let p = read(&format!("G0 X30 Y0 Z0\n{turns}"), Frame::Three);
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        assert_eq!((p.steps.len(), p.unread_from), (1 + 5000 * 273, None));
+        // the ordinary arcs' own bound: a full circle of 1 m (the largest of them) is 1,571
+        // steps from 14 bytes, and the large arcs before it take nothing from it
+        let line = "G2X1000I-1000\n";
+        let text = format!("G0X0Y0Z0\nG2X0I100000F9\nG0X1000\n{}", line.repeat(1500));
+        let most = ARC_STEPS_ORDINARY + ARC_STEPS_ORDINARY_PER_BYTE * text.len();
+        let full = most / 1571;
+        assert!(full < 1500);
+        let p = read(&text, Frame::Three);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        assert_eq!(p.unread_from, Some(full + 4));
+        assert_eq!(p.steps.len(), 2 + 6284 + full * 1571);
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        let w = &p.warnings[0];
+        assert!(
+            w.starts_with(&format!(
+                "line {}: the program's arcs are more than {most} steps of lines (2000000, and 8 for each byte of the program)",
+                full + 4
+            )) && w.contains("not read from this line on"),
+            "{w}"
         );
     }
 
