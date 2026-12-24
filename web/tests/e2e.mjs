@@ -339,7 +339,7 @@ try {
   }
   check("line counts 21,789 / 15,148", lines.join(" / ") === "21,789 / 15,148", lines.join(" / "));
 
-  // 2. 3D view (three.js from the CDN) and the scrubber
+  // 2. 3D view (three.js, from web/vendor/) and the scrubber
   await js("document.querySelectorAll('#tabs button')[0].click()");
   await waitFor(() => js("!!(window.__marcam.state.three && (window.__marcam.state.three.failed || window.__marcam.state.three.cutLines))"), "the 3D view", 30000);
   const three = await js("window.__marcam.state.three.failed ? 'failed: ' + document.getElementById('viewNote').textContent : 'ok'");

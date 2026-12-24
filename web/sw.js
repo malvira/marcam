@@ -8,14 +8,13 @@
 // installs a cache of its own and the old ones are deleted. Servers that do not stamp BUILD get
 // one cache, "marcam-dev", kept fresh the same way.
 //
-// Not kept: other methods, range requests, the release's own version.txt, other origins except
-// the three.js build from jsDelivr (a versioned URL: kept as it is, used before the network).
+// Not kept: other methods, range requests, the release's own version.txt, other origins (the app
+// asks none for anything: three.js is in the checkout, web/vendor/, and part of the shell).
 const BUILD = "__BUILD__"; // replaced by scripts/serve.py
 const CACHE = "marcam-" + (BUILD.startsWith("__") ? "dev" : BUILD);
-const CDN = "https://cdn.jsdelivr.net/";
 
 // the shell: what a start needs. Optional files (the engine, built, not in git) may be missing.
-// web/tests/pwa.test.mjs checks that every web/*.js, the CSS, fonts and gpu files are listed.
+// web/tests/pwa.test.mjs checks that every web/*.js, the CSS, fonts, gpu and vendor files are listed.
 const SHELL = [
   "./", "index.html", "style.css", "manifest.webmanifest", "app.js", "pwa.js",
   "aheadpool.js", "colors.js", "dragsnap.js", "exports.js", "feeds.js", "finishtest.js", "fixturepresets.js",
@@ -26,6 +25,8 @@ const SHELL = [
   "stockpane.js", "surfacepick.js", "tooldialog.js", "toolorder.js", "tree.js", "uiscale.js", "viewcube.js",
   "wcs.js", "worker.js",
   "gpu/exact.js", "gpu/exactmesh.js", "gpu/exacttail.js", "gpu/gpusim.js", "gpu/stamp.wgsl",
+  "vendor/three-0.160.0/build/three.module.js", "vendor/three-0.160.0/examples/jsm/controls/OrbitControls.js",
+  "vendor/three-0.160.0/examples/jsm/controls/TransformControls.js",
   "fonts/IBMPlexMono-Regular.ttf", "fonts/IBMPlexSans-Variable.ttf",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png",
   "pkg/marcam.js", "pkg/marcam.wasm",
@@ -79,11 +80,6 @@ self.addEventListener("fetch", (event) => {
         if (hit) return hit;
         throw e;
       }
-    })());
-  } else if (req.url.startsWith(CDN)) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
-      return (await cache.match(req)) || keep(req, await fetch(req));
     })());
   }
 });

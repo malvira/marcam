@@ -80,7 +80,7 @@ sh scripts/check.sh --fast
 | `crates/marcam-fixtures` | writes the parts the examples and tests use |
 | `crates/web-time-shim` | a stand-in for `web-time`, patched in for the STEP module |
 | `adapters/` | SolidCraft plugin, FreeCAD |
-| `web/` | the browser app: plain ES modules, three.js from a CDN, no bundler; `web/gpu/` shaders; `web/tests/` browser suites |
+| `web/` | the browser app: plain ES modules, three.js in `web/vendor/`, no bundler; `web/gpu/` shaders; `web/tests/` browser suites |
 | `web/pkg/` | the built engine (not in git) |
 | `examples/` | example projects, their output, and `embed/` per language |
 | `tests/golden/` | G-code that must not change |

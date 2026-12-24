@@ -16,10 +16,11 @@
 <!-- View > Text size, put on before the first paint (web/uiscale.js keeps it after); in a function,
      so it leaves no global behind (a page's own `s` once clashed with it) -->
 <script>(() => { try { const s = +localStorage.getItem("marcam.uiScale"); if (s >= 0.5 && s <= 2 && s !== 1) { document.documentElement.style.setProperty("--ui-scale", String(s)); document.documentElement.setAttribute("data-ui-scaled", ""); } } catch {} })();</script>
+<!-- three.js 0.160.0, in the checkout (web/vendor/, docs/THIRD-PARTY.md): the page asks no other server for anything -->
 <script type="importmap">
 { "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    "three": "./vendor/three-0.160.0/build/three.module.js",
+    "three/addons/": "./vendor/three-0.160.0/examples/jsm/"
 } }
 </script>
 </head>

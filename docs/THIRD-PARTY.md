@@ -67,7 +67,21 @@ distributes OpenSCAD, under its licence (its source: https://github.com/openscad
 
 ## Web app
 
-three.js (MIT) is loaded from a CDN by the web app; it is not in this repository.
+three.js 0.160.0 (MIT, Copyright 2010-2023 three.js authors, https://threejs.org) is in this
+repository, unchanged, under `web/vendor/three-0.160.0/`, with its `LICENSE`: the page loads it
+from there and asks no other server for anything. Three files of the npm package `three@0.160.0`
+(tarball SHA-512 `DLU8lc0zNIPkM7rH5/e1Ks1Z8tWCGRq6g8mPowdDJpw1CFBJMU7UoJjC6PefXW7z//SSl0b2+GCw14LB+uDhng==`,
+as the npm registry gives it), 1.3 MB together:
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `build/three.module.js` | 1,272,972 | `76dea8151bc9352aef3528b4262e249b2604f62543828328db978d060d61a495` |
+| `examples/jsm/controls/OrbitControls.js` | 29,868 | `5a44a9e86a2a0fb11933eed69bc2cd33c76a496854c1aed6ed776efa87d7b064` |
+| `examples/jsm/controls/TransformControls.js` | 40,573 | `487861c18e017a6c69cc302827c6f506993f05dafce220da0bad095d6fe5808d` |
+
+To move to another version: unpack that version's npm tarball, copy the same three files and its
+`LICENSE` to `web/vendor/three-<version>/`, and change the import map in `web/index.html`, the
+`SHELL` list in `web/sw.js` and this table (`web/tests/pwa.test.mjs` checks the first two).
 
 ### The look: SolidCraft's theme tokens
 

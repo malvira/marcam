@@ -368,7 +368,7 @@ const SECTION_S = {
   "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
-  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30], "names with markup": [30, 45],
+  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30], "names with markup": [30, 45], "the app with every other server blocked": [15, 25],
   "rotary adaptive finish across its slider at 0": [0, 0], "rotary adaptive finish across its slider at 0.4": [0, 0],
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
   "the impeller's material left turned on": [0, 0],
@@ -17757,6 +17757,38 @@ try {
     await click("#sdCancel").catch(() => {});
     await waitFor(() => read("!document.getElementById('setupDialog').open"), "the form closed", 20000).catch(() => {});
     await settled();
+  }
+  // ---------------------------------------------------------------- no other server
+  // (the review of 2026-12-24, A9) three.js came from cdn.jsdelivr.net: with no way out to it the
+  // page had no 3D view. It is in the checkout now (web/vendor/three-0.160.0/). The page loaded
+  // with the CDNs blocked and nothing kept from before: the 3D view is up, and every request the
+  // page made went to its own server.
+  if (want("the app with every other server blocked")) {
+    await S("Network.enable");
+    await S("Network.setCacheDisabled", { cacheDisabled: true });
+    await S("Network.setBlockedURLs", { urls: ["*://cdn.jsdelivr.net/*", "*://*.jsdelivr.net/*", "*://unpkg.com/*", "*://cdnjs.cloudflare.com/*", "*://esm.sh/*", "*://*.skypack.dev/*"] });
+    const from = events.length;
+    try {
+      await S("Page.navigate", { url });
+      await appUp();
+      await settled();
+      const view = await read("(() => { const v = window.__marcam.state.three; return JSON.stringify({ up: !!v && !v.failed && !!v.renderer && !!v.controls, revision: v?.THREE?.REVISION ?? null, note: document.getElementById('viewNote').textContent, canvas: !!document.querySelector('#view3d canvas'), programs: (window.__marcam.state.result?.programs || []).length }); })()").then(JSON.parse);
+      check("no other server: the 3D view is up with three.js r160, and the example planned", view.up && view.revision === "160" && view.canvas && !/unavailable/i.test(view.note) && view.programs > 0, JSON.stringify(view));
+      // (the handles' controls, loaded when a handle is first shown: asked for here as the page asks)
+      const addon = await read("import('three/addons/controls/TransformControls.js').then((m) => typeof m.TransformControls, (e) => String(e))");
+      check("no other server: the handles' controls load too", addon === "function", addon);
+      const asked = events.slice(from).filter((e) => e.method === "Network.requestWillBeSent").map((e) => e.params.request.url);
+      const origin = new URL(url).origin;
+      const other = [...new Set(asked.filter((u) => !u.startsWith(`${origin}/`) && !/^(data|blob|about):/.test(u)))];
+      const three = asked.filter((u) => /\/web\/vendor\/three-0\.160\.0\//.test(u)).map((u) => u.split("/vendor/")[1]);
+      check("no other server: three.js and its controls came from this server's web/vendor/", ["three-0.160.0/build/three.module.js", "three-0.160.0/examples/jsm/controls/OrbitControls.js", "three-0.160.0/examples/jsm/controls/TransformControls.js"].every((f) => three.includes(f)), JSON.stringify(three));
+      check("no other server: every request of the page went to its own server", asked.length > 20 && !other.length, JSON.stringify({ requests: asked.length, other: other.slice(0, 10) }));
+      await clean("no other server");
+    } finally {
+      await S("Network.setBlockedURLs", { urls: [] }).catch(() => {});
+      await S("Network.setCacheDisabled", { cacheDisabled: false }).catch(() => {});
+      await S("Network.disable").catch(() => {});
+    }
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));

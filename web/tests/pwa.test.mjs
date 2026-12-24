@@ -59,11 +59,43 @@ await t("the worker's shell lists every script, style, font and shader of the ap
     ...readdirSync(web).filter((f) => /\.(js|css)$/.test(f) && f !== "sw.js"),
     ...readdirSync(join(web, "gpu")).map((f) => `gpu/${f}`),
     ...readdirSync(join(web, "fonts")).filter((f) => f.endsWith(".ttf")).map((f) => `fonts/${f}`),
+    // (three.js, in the checkout: every script of it, wherever it is under vendor/)
+    ...readdirSync(join(web, "vendor"), { recursive: true }).map((f) => `vendor/${String(f).replace(/\\/g, "/")}`).filter((f) => f.endsWith(".js")),
   ];
   for (const f of files) assert.ok(list.includes(f), `${f} is not in sw.js's SHELL`);
   for (const f of list) if (f !== "./" && !f.startsWith("pkg/")) assert.ok(existsSync(join(web, f)), `${f} in SHELL does not exist`);
   assert.ok(list.includes("index.html") && list.includes("app.js"));
   assert.match(sw, /cache: "no-cache"/, "network first, revalidated");
+});
+
+await t("the page asks no other server for anything: three.js 0.160.0 is in the checkout, with its licence", () => {
+  const h = read("index.html");
+  const map = JSON.parse(h.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+  assert.deepEqual(Object.keys(map).sort(), ["three", "three/addons/"]);
+  for (const [name, to] of Object.entries(map)) {
+    assert.match(to, /^\.\/vendor\/three-0\.160\.0\//, `${name} is ${to}`);
+    assert.ok(existsSync(join(web, to)), `${to} does not exist`);
+  }
+  const three = read("vendor/three-0.160.0/build/three.module.js");
+  assert.match(three, /^const REVISION = '160';$/m);
+  assert.match(three, /SPDX-License-Identifier: MIT/);
+  assert.match(read("vendor/three-0.160.0/LICENSE"), /^The MIT License/);
+  // every module the app imports from three.js is there, and they import nothing but "three"
+  const asked = new Set();
+  for (const f of readdirSync(web).filter((f) => f.endsWith(".js"))) for (const m of read(f).matchAll(/import\(?\s*(?:[^"'()]*?from\s*)?["'](three[^"']*)["']/g)) asked.add(m[1]);
+  assert.ok(asked.has("three") && asked.size >= 3, [...asked].join(" "));
+  for (const a of asked) {
+    const file = a === "three" ? map.three : a.replace("three/addons/", map["three/addons/"]);
+    assert.ok(existsSync(join(web, file)), `${a}: ${file} does not exist`);
+    if (a !== "three") for (const m of read(file).matchAll(/from\s*["']([^"']+)["']/g)) assert.equal(m[1], "three", `${file} imports ${m[1]}`);
+  }
+  // no script, style, font or fetch of the page names another server
+  assert.doesNotMatch(h, /(?:src|href)="(?:https?:)?\/\//, "index.html loads from another server");
+  for (const f of [...readdirSync(web).filter((f) => /\.(js|css)$/.test(f)), ...readdirSync(join(web, "gpu")).map((f) => `gpu/${f}`)]) {
+    const text = read(f);
+    assert.doesNotMatch(text, /(?:import\s*\(?|from|fetch\(|importScripts\(|new Worker\(|url\()\s*["'`]https?:\/\//, `${f} loads from another server`);
+    assert.doesNotMatch(text, /jsdelivr|unpkg|cdnjs/, `${f} names a CDN`);
+  }
 });
 
 const port = await freePort();
