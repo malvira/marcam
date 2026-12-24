@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added: `marcam coverage`, how well the finished surface matches the part (review item C1, 2026-12-24)
+
+- Added: `marcam coverage <project>` reports, at a site every 0.5 mm of the part's surface (`--spacing`), the material left (max, p95, median, mean, and the area with more than `--tolerance`, default 0.02 mm), the scallop between passes, the area cut more than 0.02 mm below the surface (`--gouge`) with the deepest, the area left uncut (over 0.1 mm), the area a ball of the finishing tool cannot fit into (`--ball`) and the area the stock never covered. It gives them for the whole part, by the way the faces look (4th axis: floor, wall sides, faces along X; vise: top, walls, under) and for each operation: the surface it was the last to cut, what was left after it on its picked faces (or the part), and for a ball tool the spacing between neighbouring passes (ball centres), with the length of path cut again by another pass. Plain text, or `--json`; the first setup, or `--setup`'s
+- It measures on what was already there, with no simulation of its own: the exact stock (`exact::Scene`, Material left's), Surface finish's scallop and uncut test, `left3d`'s distance to the part. It is a new command only: it writes no file, changes no toolpath and no other command's output (but the usage text, which lists it), exits 0 whatever it finds, and is not in the app. The G-code of every example is byte for byte what it was
+- For the API: `coverage::report`, `report_scene`, `pass_spacing`, `Report`, `Cover`, `OpCover`. How to read it, with the plate and knob examples' numbers: docs/testing.md, "Coverage report". Tests: `coverage.rs`'s own four and `cli.rs`'s `coverage_reports_the_plate_examples_dome`, both in the fast gate. Files: `crates/marcam-core/src/coverage.rs`, `crates/marcam-cli/src/lib.rs`
+
 ### Fix: a project file holds what it unpacked to, not what its entries claim (2026-12-24)
 
 - Reading a zip entry (a `.marcam`, a 3MF, a `.tools`, a `.f3d`) reserves memory on the word of the entry's header, 16 MiB at most, and that stayed reserved after an entry that unpacked to less. A made-up `.marcam` of 11,863 bytes, 120 entries of 64 bytes each saying 16 MiB, opened without an error and held 1,920 MiB
