@@ -1334,6 +1334,7 @@ no overloaded move.
   else failed: neither a pass nor a failure. A budget kept beside it counts as a pass. The other probes only
   print their times and don't look: compare theirs only from an idle server. `node web/tests/llm_share.test.mjs`
   checks all this against a stand-in server.
+- The playback's snapshots no longer wait behind the exact picture's mesh calls (any call in a `mesh<n>` worker): they did, and took 62.5 s with the exact picture on against 4.0 s off in a real window (2026-12-23); on chug headless `perf.mjs` they now build in about 5 s. usereye's "the playback in 3D" checks what they wait behind (`machining.warmBlockers`).
 - Frame budgets on chug (`perf.mjs --gate`, the llm-server idle). Headless Chrome there composites by reading the canvas
   back (`GLES2::ReadPixels`, then `CommandBufferHelper::Finish`, in the frame's commit), so a GPU draw that runs long shows
   as a main-thread task of 100 to 270 ms that holds no JavaScript. Found for the snapshots check (the knob's playback

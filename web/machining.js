@@ -1647,6 +1647,14 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   const WARM_MS = 40;
   const SNAPSHOT_SAVES_MS = 750;
   const EXTRAS = new Set(["simSurface", "simHeavy"]);
+  // (the exact picture's own work, in the pool's workers "mesh0", "mesh1"...: exactMesh, exactPatch,
+  // exactCast. It never waits for the snapshots and asks again for as long as the playback sits, so
+  // waiting for it starved them: 62.5 s with the exact picture on, 4.0 s off, on the knob in a real
+  // window, 2026-12-23)
+  const isMeshWorker = (w) => /^mesh\d+$/.test(w || "");
+  /** The engine calls `calls` (see inFlight) the snapshots wait behind: not the background
+   *  simulation's 3D extras, nor anything in the exact picture's mesh workers. */
+  const warmBlockers = (calls) => (calls || []).filter((c) => !EXTRAS.has(c.cmd) && !isMeshWorker(c.worker));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   /** The memory the snapshots may hold, MB: by the device's (where the browser says it). */
   function snapshotMb() {
@@ -1668,7 +1676,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       while (m.session === session && m.stock && m.solid) {
         // (not behind the background simulation's 3D extras, the material left in 3D and the
         // overload check: minutes on the impeller, in a worker of their own)
-        const busy = m.busy || m.playing || document.hidden || (window.__marcam.inFlight?.() || []).some((c) => !EXTRAS.has(c.cmd));
+        const busy = m.busy || m.playing || document.hidden || warmBlockers(window.__marcam.inFlight?.()).length > 0;
         if (busy) {
           await sleep(250);
           continue;
@@ -2363,5 +2371,5 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   }
 
   renderToggles();
-  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, applyLayers, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.seen), state: m };
+  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, applyLayers, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, warmBlockers, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.seen), state: m };
 }

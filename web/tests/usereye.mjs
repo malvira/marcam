@@ -4313,7 +4313,12 @@ try {
       await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 300000 * SLACK).catch(() => {});
       await sleep(800);
       const endTris = await triangles();
+      const tWarm = Date.now();
       await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.snapshotInfo && !m.warming; })()"), "the snapshots built", 120000 * SLACK).catch(() => {});
+      const warmS = (Date.now() - tWarm) / 1000;
+      // (2026-12-23: the exact picture's mesh calls kept the snapshots waiting, 62 s against 4 s) what they wait behind
+      const blockers = await read(`JSON.stringify([["exactPatch", "mesh0"], ["exactMesh", "mesh3"], ["exactCast", "mesh1"], ["simSurface", "sim"], ["simHeavy", "sim"], ["simWarm", "sim"], ["planAndPost", "main"], ["restCheck", "rest"], ["exactGrid", "pool0"]].map(([cmd, worker]) => window.__marcam.machining.warmBlockers([{ cmd, worker }]).length))`).then(JSON.parse);
+      check("the snapshots wait behind planning and the like, not behind the exact picture's mesh calls nor the 3D extras", JSON.stringify(blockers) === "[0,0,0,0,0,1,1,1,1]", `${JSON.stringify(blockers)}; built in ${warmS.toFixed(1)} s with the exact picture ${await read("!!window.__marcam.machining.state.exactMesh")}`);
       const info = await read("JSON.stringify({ built: (window.__marcam.machining.state.snapshots || []).length, ...window.__marcam.machining.state.snapshotInfo })").then(JSON.parse);
       const sr = await read("(() => { const r = document.getElementById('simScrub').getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()");
       const jumps = [];
