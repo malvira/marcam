@@ -925,16 +925,17 @@ vec3 exSampleColor(float tag, float w) {
 }
 
 #ifdef EX_BAKE_POINT
-// (the surface bake, gpu/bake.js: a point's distance to the part and no ray, for the stock's mesh: which
-// of it stands away from the part)
+// (the surface bake, gpu/bake.js: a point's distance to the part and no ray, for the stock's mesh's
+// vertices: as the cast measures it at a pixel's hit point. exT: the distance with its sign, inside the
+// part negative, for the overcut; 15: not measured here, past the part's ends)
 void exactCast() {
   vec4 bakeO = texelFetch(exBakeOrg, ivec2(gl_FragCoord.xy), 0);
   if (bakeO.w < 0.5) discard;
   float leftD = 15.0;
-  if (exLeftHere(bakeO.xyz)) leftD = clamp(exLeftAt(bakeO.xyz), 0.0, 14.0);
-  exPosV = vec4(bakeO.xyz, 1.0 + leftD / 512.0);
+  if (exLeftHere(bakeO.xyz)) leftD = min(exLeftAt(bakeO.xyz), 14.0);
+  exPosV = vec4(bakeO.xyz, 1.0 + clamp(leftD, 0.0, 15.0) / 512.0);
   exNrmV = vec4(0.0);
-  exT = 0.0;
+  exT = leftD;
   exOp = 0.0;
 }
 #else

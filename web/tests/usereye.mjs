@@ -6301,10 +6301,12 @@ try {
     }
   }
   // ---------------------------------------------------------------- the surface bake
-  // (EVALUATION, branch eval/matleft-surface-bake: web/gpu/bake.js) Material left on the knob: baked on the
-  // part's surface, that bake drawn while the view is orbited (no frame over 100 ms), the exact picture, a ray a
-  // pixel, back where the view rests with the bake hidden; the two pictures of one view alike; the same with
-  // the Surface finish, its legend not waiting while the bake is drawn. With the GPU (MARCAM_E2E_GPU=1).
+  // (EVALUATION, branch eval/matleft-surface-bake: web/gpu/bake.js) Material left on the knob: measured once at
+  // the stock's mesh's vertices, that mesh drawn in its colours while the view is orbited (no frame over 100 ms),
+  // the exact picture, a ray a pixel, back where the view rests with the mesh hidden; the two pictures of one view
+  // alike; the same with the Surface finish, its legend not waiting while the mesh is drawn. With the GPU
+  // (MARCAM_E2E_GPU=1). The knurl's grooves in both pictures, and the impeller's finish: web/tests/surface_bake.mjs
+  // --knurl and --patchwork (the impeller is not in the repository).
   if (want("the surface bake")) {
     const soft = await softDrawn();
     if (soft) console.log(`      (the surface bake not checked without the exact stock: ${soft})`);
@@ -6327,14 +6329,14 @@ try {
         await sleep(300);
       }
       await press("Material left");
-      const B = "window.__marcam.machining.state.bake", X = "window.__marcam.machining.state.exact";
-      const rest = (fin) => waitFor(() => read(`(() => { const b = ${B}, e = ${X}; return !!b && b.done && !!e?.complete && e.quad.visible && !b.group.visible${fin ? " && e.finishCurrent" : ""}; })()`), "the bake done and the exact picture shown", 240000 * SLACK).catch(() => false);
+      const B = "window.__marcam.machining.state.bake", X = "window.__marcam.machining.state.exact", SHOWN = "!!window.__marcam.machining.state.meshShown";
+      const rest = (fin) => waitFor(() => read(`(() => { const b = ${B}, e = ${X}; return !!b && b.whole && !!e?.complete && e.quad.visible && !(${SHOWN})${fin ? " && e.finishCurrent" : ""}; })()`), "the bake done and the exact picture shown", 240000 * SLACK).catch(() => false);
       const done = await rest(false);
       const log = await read(`(() => { const b = ${B}; return b ? { failed: b.failed || null, levels: b.log.map((l) => [l.kind, l.h, l.samples, l.ms, l.skipped || ""]) } : null; })()`);
-      check("the knob, Material left on: its bake made (coarse to fine on the part's surface), then the exact picture shown at rest and the bake hidden", !!done && !!log && !log.failed && log.levels.filter((l) => l[0] === "left" && l[2] > 0 && !l[4]).length >= 2, JSON.stringify(log));
+      check("the knob, Material left on: its bake made (the stock's mesh's vertices' distances to the part), then the exact picture shown at rest and the mesh hidden", !!done && !!log && !log.failed && log.levels.some((l) => l[0] === "far" && l[2] > 0 && !l[4]), JSON.stringify(log));
       // (the view orbited: what is drawn in each frame, and the frames' gaps)
       const orbit = async () => {
-        await read(`(() => { const g = (window.__bkOrbit = { d: [], bake: 0, quad: 0, wait: 0, on: true }); let l = performance.now(); const f = (t) => { if (!g.on) return; g.d.push(t - l); l = t; if (${B}?.group.visible) g.bake++; if (${X}?.quad.visible) g.quad++; if (document.getElementById('finishBar')?.classList.contains('waiting')) g.wait++; requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()`);
+        await read(`(() => { const g = (window.__bkOrbit = { d: [], bake: 0, quad: 0, wait: 0, on: true }); let l = performance.now(); const f = (t) => { if (!g.on) return; g.d.push(t - l); l = t; if (${SHOWN}) g.bake++; if (${X}?.quad.visible) g.quad++; if (document.getElementById('finishBar')?.classList.contains('waiting')) g.wait++; requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()`);
         try {
           const vr = await viewRect();
           const c0 = [vr[0] + vr[2] / 2, vr[1] + vr[3] / 2];
@@ -6354,7 +6356,7 @@ try {
       await sleep(400);
       const ex = await shot("surface_bake_knob_exact");
       await read("(window.__marcam.surfaceBakeHold = true, window.__marcam.kickView?.(), true)");
-      await waitFor(() => read(`!!${B}?.group.visible`), "the bake held", 20000).catch(() => {});
+      await waitFor(() => read(SHOWN), "the bake held", 20000).catch(() => {});
       await sleep(500);
       const bk = await shot("surface_bake_knob_bake");
       await read("(window.__marcam.surfaceBakeHold = false, window.__marcam.kickView?.(), true)");
@@ -6374,7 +6376,7 @@ try {
       await rest(false);
       // (the Surface finish: baked as well, drawn while the view moves, its legend not waiting meanwhile)
       await press("Surface finish");
-      const fin = await waitFor(() => read(`(() => { const b = ${B}, e = ${X}; return !!b && b.ready(true) && b.done && !!e?.complete && e.quad.visible && (e.finishCurrent || e.finishFailed); })()`), "the finish baked and its picture shown", 600000 * SLACK).catch(() => false);
+      const fin = await waitFor(() => read(`(() => { const b = ${B}, e = ${X}; return !!b && b.ready(true) && b.whole && !!e?.complete && e.quad.visible && (e.finishCurrent || e.finishFailed); })()`), "the finish baked and its picture shown", 600000 * SLACK).catch(() => false);
       const flog = await read(`(() => { const b = ${B}; return b ? { failed: b.failed || null, levels: b.log.filter((l) => l.kind === 'finish').map((l) => [l.h, l.samples, l.rays, l.ms, l.skipped || ""]) } : null; })()`);
       check("the knob, Surface finish on: the scallop baked (its sites' lines of rays), the finish picture shown at rest", !!fin && !!flog && !flog.failed && flog.levels.some((l) => l[1] > 0 && !l[4]), JSON.stringify(flog));
       const of = await orbit();

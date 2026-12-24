@@ -69,7 +69,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 
 | Offset-ring surface finish: 3D parallel finishing pattern "rings" (Kiri:Moto set, K5; the survey's "scallop / offset rings" gap) | done (2026-12-17, v9.6.0) |
 
-| Material left and the scallop baked on the part's surface, drawn while the view moves (the exact rays still the picture at rest; docs/gpu.md) | on branch eval/matleft-surface-bake, an evaluation for Mar to review (2026-12-24), not merged |
+| Material left and the scallop measured once and drawn as colour on the stock's own mesh while the view moves (the exact rays still the picture at rest; docs/gpu.md) | on branch eval/matleft-surface-bake, an evaluation for Mar to review (2026-12-24; second version after his first look: the knob's knurl and the impeller's finish patchwork), not merged |
 | Material left by point vectors, `left3d --vectors` (survey item 22) | on branch feature/survey-22-pvec, for Mar to review (2026-12-10) |
 | Holder check by tool profile (survey item 24) | measured, parked (2026-12-10): the holder/shank contacts are 0.57 s of a 25 s impeller run |
 | 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |

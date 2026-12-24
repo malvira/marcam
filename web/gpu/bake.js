@@ -1,6 +1,21 @@
-// (EVALUATION, branch eval/matleft-surface-bake: not merged) Material left and the scallop height baked on
-// the part's surface once per toolpath change, and drawn as colour on the part while the view moves; the
+// (EVALUATION, branch eval/matleft-surface-bake: not merged) Material left and the scallop height measured once
+// per toolpath change and drawn as colour ON THE STOCK'S OWN MESH (gpu/exactmesh.js) while the view moves; the
 // view at rest stays the exact picture, a ray a pixel (exact.js), never this.
+//
+// The shape drawn is the stock's, never the part's: what the tools cut into the part by intent (a knurl's
+// grooves, an engraving), stock left standing, a step, are all there, as in the exact picture. (The first
+// version drew the colours on the part's surface: a knurled knob came out a smooth cone.)
+//
+// Material left: each vertex of the stock's mesh has its distance to the part measured, as the cast measures
+// it at a pixel's hit point (CAST's EX_BAKE_POINT variant: a point a texel of a sheet of 1024 x 512).
+//
+// The scallop: sites on the part's surface (its triangles cut up to FINISH_H mm, gathered by cell), at each
+// surface_finish.rs's four lines of rays (window 1 mm, step 0.02 mm) cast by the exact view's own program (its
+// EX_BAKE variant: the ray read from two textures), their material left read back and walked as
+// surface_finish.rs's `prominence` does (ported here). Each vertex of the stock's mesh then takes the sites'
+// values round it, weighted by how near they are (never one site's value over a whole cell), those of faces
+// turned another way left out (the other side of a thin blade). Nothing of it is drawn before the finest sites
+// are all measured: until then the view moving is main's (rays).
 //
 // A sample is a point of the part's surface (its triangles cut up to about `h` mm) and one ray: from
 // START mm above it, along its face's normal, into the stock (the bar less the tools' swept volumes), as
@@ -14,7 +29,7 @@
 //
 // Made for one ExactStock (one toolpath version: a replan makes a new stock, and a new bake with it).
 
-import { CAST, castTarget, FINISH_BINS, FINISH_COLORS, FINISH_UNCUT_COLOR, FINISH_UNCUT, FINISH_WINDOW } from "./exact.js";
+import { CAST, castTarget, FINISH_UNCUT, FINISH_WINDOW } from "./exact.js";
 import { overcut } from "../colors.js";
 
 /** How far above the part a sample's ray starts (mm): surface_finish.rs's START. Stock there already is
@@ -24,19 +39,19 @@ export const START = 0.5;
 export const REACH = 1.5;
 /** The sheet of rays (texels) and a tile of it. */
 const SW = 1024, SH = 512, TILE = 128;
-/** The samples' spacings, coarse to fine (mm), and the spacing where a triangle's corners disagree. */
-export const LEFT_H = [0.4, 0.2, 0.1];
-export const REFINE_H = 0.05;
-/** Corners disagree: their material left this far apart (mm), or of different kinds. */
-export const DISAGREE = 0.03;
-/** The scallop's sites' spacings (mm): 404 rays a site. */
-export const FINISH_H = [0.8, 0.4, 0.2];
+/** The scallop's sites' spacing (mm): 404 rays a site. One level, the finest: a coarser one shown meanwhile was a
+ *  patchwork of blocks (one site's scallop over 0.8 mm of a surface whose scallop changes every 0.2). */
+export const FINISH_H = 0.2;
+/** A vertex of the stock's mesh takes the sites within this many spacings of it (along the part's surface). */
+const BLEND = 1.5;
+/** ... and within this far above or under the site's face (mm): the rays' own reach, START and half as deep. */
+const BLEND_OFF = 0.75;
+/** Stock this far from the part or more (mm) is uncut to the Surface finish (the old bake's and the legend's). */
+const FAR = 0.45;
 /** The rays' spacing along a site's line (mm): surface_finish.rs's default step. */
 export const FINISH_STEP = 0.02;
 /** A fall or rise under this is noise; a flat run this long ends a hill (surface_finish.rs). */
 const HILL_TOL = 0.0002, FLAT_RUN = 5;
-/** The most samples the finer look where corners disagree may take. */
-const REFINE_MOST = 1.5e6;
 /** The most samples a level may have: a coarser spacing is taken past it. */
 const MOST_SAMPLES = 4e6;
 /** A batch on the GPU: about this long (ms). */
@@ -310,7 +325,7 @@ void main() {
       return sc;
     };
     this.scene = quad(this.mat);
-    // (a point's distance to the part and no ray: the stock's mesh's vertices)
+    // (a point's distance to the part, with its sign, and no ray: the stock's mesh's vertices)
     this.matPoint = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: this.uniforms,
@@ -322,7 +337,7 @@ void main() {
 layout(location = 0) out highp vec4 bkOut;
 void main() {
   exactCast();
-  bkOut = vec4(0.0, 0.0, 0.0, 1.0);
+  bkOut = vec4(exT, 0.0, 0.0, 1.0);
   exPosOut = exPosV;
   exNrmOut = exNrmV;
 }`,
@@ -518,117 +533,80 @@ void main() {
   }
 }
 
-const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-const vec3 = (c) => `vec3(${c.map((x) => x.toFixed(5)).join(", ")})`;
-
-/** The bake of one exact stock: its levels made a tick at a time (`step`), its meshes in `group`. */
+/** The bake of one exact stock: made a tick at a time (`step`), its values put on the stock's mesh's chunks
+ *  (`xm`, gpu/exactmesh.js, set by whoever owns both) as vertex attributes. */
 export class SurfaceBake {
   constructor(THREE, ex) {
     this.THREE = THREE;
     this.ex = ex;
     this.part = ex.part;
-    this.group = new THREE.Group();
-    this.group.visible = false;
-    this.group.userData.surfaceBake = true;
+    this.xm = null;
     this.t0 = performance.now();
     this.log = [];
-    this.leftTodo = [...(opts()?.leftH || LEFT_H).map((h) => ({ kind: "left", h })), { kind: "refine", h: opts()?.refineH ?? REFINE_H }];
-    this.finTodo = (opts()?.finishH || FINISH_H).map((h) => ({ kind: "finish", h }));
-    this.leftDone = 0;
-    this.finDone = 0;
+    this.finTodo = [{ kind: "finish", h: opts()?.finishH ?? FINISH_H }];
     this.cut = ex.uniforms.exCut.value;
-    const mat = (fin) => {
-      const m = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.15 });
-      if (fin) m.defines = { BK_FIN: 1 };
-      m.onBeforeCompile = (sh) => {
-        sh.uniforms.exOps = ex.uniforms.exOps;
-        sh.uniforms.bkLo = ex.uniforms.exLeftLo;
-        sh.uniforms.bkHi = ex.uniforms.exLeftHi;
-        sh.vertexShader =
-          "attribute float aD;\nattribute vec4 aK;\nvarying float vD;\nvarying vec3 vK;\n#ifdef BK_FIN\nattribute float aF;\nattribute vec2 aG;\nvarying vec3 vF;\n#endif\n" +
-          sh.vertexShader.replace("void main() {", "void main() {\n\tvD = aD;\n\tvK = aK.xyz;\n#ifdef BK_FIN\n\tvF = vec3(aF, aG);\n#endif");
-        sh.fragmentShader =
-          `uniform highp sampler2D exOps;
-uniform float bkLo;
-uniform float bkHi;
-varying float vD;
-varying vec3 vK;
-#ifdef BK_FIN
-varying vec3 vF;
-#endif
-vec3 bkRamp(float t) {
-  t = clamp(t, 0.0, 1.0);
-  vec3 s0 = vec3(40.0, 60.0, 200.0) / 255.0, s1 = vec3(30.0, 190.0, 210.0) / 255.0, s2 = vec3(240.0, 210.0, 40.0) / 255.0, s3 = vec3(210.0, 40.0, 40.0) / 255.0;
-  float f = t * 3.0;
-  if (f < 1.0) return mix(s0, s1, f);
-  if (f < 2.0) return mix(s1, s2, f - 1.0);
-  return mix(s2, s3, f - 2.0);
-}
-` +
-          sh.fragmentShader.replace(
-            "#include <color_fragment>",
-            `#include <color_fragment>
-	// (no stock within reach of the part here: nothing drawn, as the exact picture has nothing there)
-	if (vK.x > 0.5) discard;
-	vec3 bkC = bkRamp((vD - bkLo) / max(1e-6, bkHi - bkLo));
-	if (vK.y > 0.5) bkC = vec3(1.0, 0.0, 1.0);
-	else if (vK.z > 0.5) bkC = texelFetch(exOps, ivec2(0, 0), 0).rgb;
-#ifdef BK_FIN
-	else if (vF.z > 0.5) {
-		if (vF.y > 0.5) bkC = ${vec3(hexRgb(FINISH_UNCUT_COLOR))};
-		else {
-			bkC = ${vec3(hexRgb(FINISH_COLORS[5]))};
-			${[4, 3, 2, 1, 0].map((i) => `if (vF.x <= ${FINISH_BINS[i].toFixed(4)}) bkC = ${vec3(hexRgb(FINISH_COLORS[i]))};`).join("\n\t\t\t")}
-		}
-	}
-#endif
-	diffuseColor.rgb = bkC;`,
-          );
-      };
-      m.customProgramCacheKey = () => `marcam-surface-bake${fin ? "-fin" : ""}`;
-      return m;
-    };
-    this.matLeft = mat(false);
-    this.matFin = mat(true);
-    this.leftMesh = null;
-    this.refineMesh = null;
-    this.finMesh = null;
-    this.compiled = { left: false, fin: false };
+    // (the scallop's sites, once measured: { id, h, n, pos, fn, F } and a table of them by cell)
+    this.sites = null;
   }
 
-  /** Whether there is something of it to draw: with `finish`, of the scallop. */
+  /** The stock's mesh's chunks, for the stock as this bake has it cut. */
+  chunks() {
+    const xm = this.xm;
+    return xm && xm.cut === this.cut ? xm.group.children : [];
+  }
+
+  /** Whether the stock's mesh may be drawn in material left's colours, or with `finish` the scallop's: every
+   *  chunk of it has its values (a chunk without would be drawn in the wrong colour), the scallop's from sites
+   *  all measured. */
   ready(finish) {
-    return finish ? !!this.finMesh && this.compiled.fin : !!this.leftMesh && this.compiled.left;
+    const ch = this.chunks();
+    if (!ch.length || (finish && !this.sites)) return false;
+    for (const c of ch) {
+      const g = c.geometry;
+      if (!g.attributes.aLeft || (finish && g.userData.finOf !== this.sites.id)) return false;
+    }
+    return true;
   }
 
-  /** Which of its meshes are drawn: the scallop's, or material left's. */
-  show(finish) {
-    const fin = !!finish && !!this.finMesh;
-    if (this.finMesh) this.finMesh.visible = fin;
-    if (this.leftMesh) this.leftMesh.visible = !fin;
-    if (this.refineMesh) this.refineMesh.visible = !fin;
+  /** The chunks still to be measured ("far": their vertices' distances to the part) or coloured ("paint": their
+   *  vertices' scallop, from the sites). */
+  pending(kind) {
+    const out = [];
+    for (const c of this.chunks()) {
+      const g = c.geometry;
+      if (!g.userData.baked) continue;
+      if (kind === "far" ? !g.attributes.aLeft : !!this.sites && !!g.attributes.aLeft && g.userData.finOf !== this.sites.id) out.push(c);
+    }
+    return out;
   }
 
-  /** Whether all that is wanted of it is made. */
+  /** Whether all that is wanted of it, of the mesh as it is now, is made. */
   get done() {
-    return !this.task && !this.extra && !this.leftTodo.length && (!this.wantFinish || !this.finTodo.length) && !this.farPending().length;
+    return !this.task && !this.extra && !this.pending("far").length && (!this.wantFinish || (!this.finTodo.length && !this.pending("paint").length));
   }
 
-  /** The next level to make: the coarsest material left first; with the scallop wanted, its levels in turn
-   *  with material left's, a level behind. */
+  /** ... and the mesh itself has its finest level (for the tests' timings). */
+  get whole() {
+    const xm = this.xm;
+    return this.done && !!xm && xm.done === xm.run && (this.ready(!!this.wantFinish) || !!this.failed);
+  }
+
+  /** The next thing to make: the mesh's vertices' distances first (Material left), then the scallop's sites, then
+   *  the mesh's vertices' scallop from them. */
   nextTask() {
     if (this.extra) {
       const t = this.extra;
       this.extra = null;
       return t;
     }
-    if (this.leftDone > 0 && this.farPending().length) return { kind: "far", h: this.xm.h };
-    if (this.wantFinish && this.finTodo.length && this.leftDone > 0 && (this.finDone < this.leftDone || !this.leftTodo.length)) return this.finTodo.shift();
-    return this.leftTodo.shift() || null;
+    if (this.pending("far").length) return { kind: "far", h: this.xm.h };
+    if (this.wantFinish && this.finTodo.length) return this.finTodo.shift();
+    if (this.wantFinish && this.pending("paint").length) return { kind: "paint", h: this.xm.h };
+    return null;
   }
 
   /** A tick of it: some of the page's own work, or a batch put on the GPU when it is free. Whether there is
-   *  more to do. `hooks.compile(object)`: a mesh's program built ahead (a promise). */
+   *  more to do. `hooks.warm(mesh)`: a chunk's new buffers put on the GPU before it is next drawn; `hooks.kick()`. */
   step(renderer, now, finish, hooks = {}) {
     if (finish) this.wantFinish = true;
     if (this.failed || renderer.getContext().isContextLost()) return false;
@@ -659,7 +637,8 @@ vec3 bkRamp(float t) {
         const r = t.gen.next();
         if (r.done) {
           t.gen = null;
-          this.sampled(t, r.value);
+          if (t.kind === "paint") this.finish(t, hooks);
+          else this.sampled(t, r.value);
           break;
         }
         if (performance.now() > until) break;
@@ -700,22 +679,14 @@ vec3 bkRamp(float t) {
     return true;
   }
 
-  /** The stock's mesh's chunks (gpu/exactmesh.js, `xm`, set by whoever owns both) whose vertices' distances to
-   *  the part are not measured yet. */
-  farPending() {
-    const out = [];
-    for (const c of this.xm?.group.children || []) if (c.geometry?.userData.farPos && c.geometry.userData.farPos.length / 3 <= SW * SH) out.push(c.geometry);
-    return out;
-  }
-
   /** For the tests: these sites (points on the part and outward unit normals, three floats each) measured
-   *  as a scallop level's are, whatever is being made put off behind them: resolves to { F: (scallop mm,
+   *  as the scallop's are, whatever is being made put off behind them: resolves to { F: (scallop mm,
    *  uncut, seen) a site, LH: (the least and most left over its lines), d and kind: its own ray's }. */
   measure(pos, fn) {
     return new Promise((resolve) => (this.extra = { kind: "finish", h: 0, custom: { pos, fn, n: pos.length / 3, index: new Uint32Array(0), area: 0 }, resolve }));
   }
 
-  /** A level begun: its samples made in slices. */
+  /** A task begun. */
   begin(t) {
     if (!t) return null;
     Object.assign(t, { at: performance.now(), cpuMs: 0, readMs: 0, from: 0, sheet: 0 });
@@ -729,156 +700,145 @@ vec3 bkRamp(float t) {
       return t;
     }
     if (t.kind === "far") {
-      // (as many chunks as a sheet holds: each vertex a point, its distance to the part read back into aLeft)
+      // (as many vertices as a sheet holds, of as many chunks: each a point, its distance to the part read back)
       const list = [];
       let n = 0;
-      for (const g of this.farPending()) {
-        const k = g.userData.farPos.length / 3;
-        if (n + k > SW * SH) break;
-        list.push([g, n, k]);
+      for (const mesh of this.pending("far")) {
+        const b = mesh.geometry.userData.baked, total = b.pos.length / 3;
+        b.d ||= new Float32Array(total);
+        b.lk ||= new Uint8Array(2 * total);
+        b.at ||= 0;
+        const k = Math.min(total - b.at, SW * SH - n);
+        if (!total) {
+          mesh.geometry.setAttribute("aLeft", new this.THREE.BufferAttribute(b.d, 1));
+          continue;
+        }
+        if (k <= 0) break;
+        list.push([mesh, n, b.at, k]);
         n += k;
       }
-      Object.assign(t, { per: SW * SH, rays: n, samples: n, point: true, chunks: list.length });
+      Object.assign(t, { per: SW * SH, rays: n, samples: n, point: true, chunks: list.length, made: [] });
       t.fill = (org) => {
-        for (const [g, at, k] of list) {
-          const p = g.userData.farPos;
+        for (const [mesh, at, from, k] of list) {
+          const p = mesh.geometry.userData.baked.pos;
           for (let i = 0; i < k; i++) {
-            org[4 * (at + i)] = p[3 * i];
-            org[4 * (at + i) + 1] = p[3 * i + 1];
-            org[4 * (at + i) + 2] = p[3 * i + 2];
+            org[4 * (at + i)] = p[3 * (from + i)];
+            org[4 * (at + i) + 1] = p[3 * (from + i) + 1];
+            org[4 * (at + i) + 2] = p[3 * (from + i) + 2];
             org[4 * (at + i) + 3] = 1;
           }
         }
       };
+      // (overcut: more than the tolerance inside the part, where the operation that cut there is not one whose cuts
+      // into the part are intended, a knurl's, an engraving's: the cast's own rule)
+      const tol = this.ex.uniforms.exOvercut?.value ?? overcut.mm, intended = this.ex.intended;
       t.take = (res) => {
-        for (const [g, at, k] of list) {
-          const d = new Float32Array(k);
+        for (const [mesh, at, from, k] of list) {
+          const g = mesh.geometry, b = g.userData.baked;
           for (let i = 0; i < k; i++) {
-            const [kd, dd] = decodeW(res[1][4 * (at + i) + 3]);
-            d[i] = kd === 4 ? 15 : dd;
+            const s = res[0][4 * (at + i)], v = from + i;
+            if (s >= 14.5) b.lk[2 * v + 1] = 255;
+            else if (s < -tol && !intended?.has(b.op[v])) b.lk[2 * v] = 255;
+            else b.d[v] = Math.max(0, s);
           }
-          delete g.userData.farPos;
-          g.setAttribute("aLeft", new this.THREE.BufferAttribute(d, 1));
+          b.at = from + k;
+          if (b.at < b.pos.length / 3) continue;
+          g.setAttribute("aLeft", new this.THREE.BufferAttribute(b.d, 1));
+          g.setAttribute("aLK", new this.THREE.BufferAttribute(b.lk, 2, true));
+          t.made.push(mesh);
         }
       };
       return t;
     }
-    if (t.kind === "refine") {
-      const pick = this.disagree();
-      if (!pick) {
-        t.skip = true;
-        t.skipped = this.refineOver ? "too many disagree" : "nothing to refine";
-        return t;
-      }
-      t.picked = pick.tris.length / 12;
-      t.base = pick.keep;
-      t.gen = sites(pick.tris, 1, t.h, t.h / 2);
+    if (t.kind === "paint") {
+      t.made = [];
+      t.list = this.pending("paint");
+      t.verts = 0;
+      t.gen = this.paint(t);
       return t;
     }
-    // (material left: a site a cell of half the spacing; the scallop, 404 rays a site: a cell of the spacing)
-    t.gen = sites(tris, sign, t.h, t.kind === "finish" ? t.h : t.h / 2);
+    // (the scallop, 404 rays a site: a site a cell of the spacing)
+    t.gen = sites(tris, sign, t.h, t.h);
     return t;
   }
 
-  /** The finest level's triangles whose corners disagree: as triangles to cut up finer, and the index of
-   *  the rest. Null: none, or too many. */
-  disagree() {
-    const L = this.left;
-    if (!L) return null;
-    const { index, d, kind, pos } = L, T = index.length / 3;
-    let tol = opts()?.disagree ?? DISAGREE;
-    const bad = new Uint8Array(T), hr = opts()?.refineH ?? REFINE_H;
-    let n = 0, est = 0;
-    // (about how many samples a triangle cut up at the finer spacing takes)
-    const cost = (a, b, c) => {
-      const e = (i, j) => Math.hypot(pos[3 * i] - pos[3 * j], pos[3 * i + 1] - pos[3 * j + 1], pos[3 * i + 2] - pos[3 * j + 2]);
-      const x = e(a, b), y = e(b, c), z = e(c, a), p = 0.5 * (x + y + z);
-      return 3 + (2 * p) / hr + (2 * Math.sqrt(Math.max(0, p * (p - x) * (p - y) * (p - z)))) / (hr * hr);
-    };
-    // (as many as REFINE_MOST samples pay for: more disagreeing, those that disagree most)
-    for (let tries = 0; tries < 6; tries++, tol *= 2) {
-      n = 0;
-      est = 0;
-      for (let i = 0; i < T; i++) {
-        const a = index[3 * i], b = index[3 * i + 1], c = index[3 * i + 2];
-        const ka = kind[a], kb = kind[b], kc = kind[c];
-        let x = ka !== kb || kb !== kc;
-        // (stock at the rays' starts: one kind with stock under them, no finer look wanted between them)
-        if (!x && ka === 1) x = Math.max(d[a], d[b], d[c]) - Math.min(d[a], d[b], d[c]) > tol;
-        bad[i] = x ? 1 : 0;
-        if (x) {
-          n++;
-          est += cost(a, b, c);
+  /** The chunks' vertices given the scallop of the sites round them (a generator: the page's own work, in slices).
+   *  A vertex takes every site within BLEND spacings of it along the site's face and BLEND_OFF above or under it,
+   *  whose face is turned as the stock is there (not the other side of a thin wall), each weighted by how near it
+   *  is: uncut where most of that weight is uncut, else the measured ones' mean; none measured: left to material
+   *  left's colour, as the exact picture leaves what is not on the part. */
+  *paint(t) {
+    const S = this.sites, R = BLEND * S.h, R2 = R * R, inv = 1 / R, { head, next, cell, pos: sp, fn: sn, F } = S, mask = head.length - 1;
+    for (const mesh of t.list) {
+      const g = mesh.geometry, b = g.userData.baked, { pos, nrm, d, lk } = b, V = pos.length / 3;
+      const f = new Float32Array(V), gg = new Uint8Array(2 * V);
+      for (let v = 0; v < V; v++) {
+        if ((v & 511) === 511) yield;
+        if (lk[2 * v + 1]) continue;
+        if (d[v] >= FAR) {
+          gg[2 * v] = gg[2 * v + 1] = 255;
+          continue;
         }
+        const x = pos[3 * v], y = pos[3 * v + 1], z = pos[3 * v + 2], nx = nrm[4 * v], ny = nrm[4 * v + 1], nz = nrm[4 * v + 2];
+        const ix = Math.floor(x * inv), iy = Math.floor(y * inv), iz = Math.floor(z * inv);
+        let W = 0, seen = 0, un = 0, wm = 0, hs = 0;
+        for (let cz = iz - 1; cz <= iz + 1; cz++)
+          for (let cy = iy - 1; cy <= iy + 1; cy++)
+            for (let cx = ix - 1; cx <= ix + 1; cx++)
+              for (let q = head[(Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ Math.imul(cz, 83492791)) & mask]; q >= 0; q = next[q]) {
+                if (cell[3 * q] !== cx || cell[3 * q + 1] !== cy || cell[3 * q + 2] !== cz) continue;
+                const ax = x - sp[3 * q], ay = y - sp[3 * q + 1], az = z - sp[3 * q + 2], qx = sn[3 * q], qy = sn[3 * q + 1], qz = sn[3 * q + 2];
+                const dn = ax * qx + ay * qy + az * qz;
+                if (dn > BLEND_OFF || dn < -BLEND_OFF) continue;
+                const dt2 = ax * ax + ay * ay + az * az - dn * dn;
+                if (dt2 >= R2 || qx * nx + qy * ny + qz * nz < 38) continue; // (38 of 127: within about 72 degrees)
+                const w = (1 - dt2 / R2) * (1 - dt2 / R2);
+                W += w;
+                if (F[3 * q + 2] > 0.5) {
+                  seen += w;
+                  if (F[3 * q + 1] > 0.5) un += w;
+                  else {
+                    wm += w;
+                    hs += w * F[3 * q];
+                  }
+                }
+              }
+        if (!(seen > 0) || seen < 0.5 * W) continue;
+        gg[2 * v + 1] = 255;
+        if (un > wm) gg[2 * v] = 255;
+        else f[v] = hs / wm;
       }
-      if (est <= REFINE_MOST) break;
+      t.verts += V;
+      g.setAttribute("aF", new this.THREE.BufferAttribute(f, 1));
+      g.setAttribute("aG", new this.THREE.BufferAttribute(gg, 2, true));
+      g.userData.finOf = S.id;
+      t.made.push(mesh);
+      yield;
     }
-    this.refineTol = tol;
-    this.refineOver = est > REFINE_MOST;
-    if (!n || est > REFINE_MOST) return null;
-    const tris = new Float32Array(n * 12), keep = new Uint32Array((T - n) * 3);
-    let o = 0, q = 0;
-    for (let i = 0; i < T; i++) {
-      if (!bad[i]) {
-        keep[q++] = index[3 * i];
-        keep[q++] = index[3 * i + 1];
-        keep[q++] = index[3 * i + 2];
-        continue;
-      }
-      for (let c = 0; c < 3; c++) {
-        const v = index[3 * i + c];
-        tris[o++] = pos[3 * v];
-        tris[o++] = pos[3 * v + 1];
-        tris[o++] = pos[3 * v + 2];
-        tris[o++] = 0;
-      }
-    }
-    return { tris, keep };
   }
 
-  /** A level's samples made: its rays, and what is taken from them. */
+  /** The scallop's sites made: their rays, and what is taken from them. */
   sampled(t, { sub, cl }) {
     t.sub = sub;
     t.map = cl.map;
     t.verts = sub.n;
     // (from here on the sites: one ray, or one scallop's lines of them, each)
     const N = cl.n, { pos, fn } = cl;
+    t.sitePos = pos;
+    t.siteFn = fn;
     if (N > MOST_SAMPLES || N === 0) {
       t.skip = true;
       t.skipped = N ? "too many samples" : "no samples";
       return;
     }
     t.samples = N;
-    const d = (t.d = new Float32Array(N)), kind = (t.kind8 = new Uint8Array(N)), K = (t.K = new Float32Array(3 * N)), nrm = (t.nrm = new Float32Array(3 * N));
+    const d = (t.d = new Float32Array(N)), kind = (t.kind8 = new Uint8Array(N));
     const one = (res, r, s) => {
-      // (ray r of the sheet is sample s's own: its kind, its distance, the stock's normal there)
+      // (ray r of the sheet is sample s's own: its kind, its distance)
       const [k, dd] = decodeW(res[1][4 * r + 3]);
       kind[s] = k;
       d[s] = k === 1 || k === 2 ? dd : 0;
-      K[3 * s] = k === 0 || k === 5 ? 1 : 0;
-      K[3 * s + 1] = k === 3 ? 1 : 0;
-      K[3 * s + 2] = k === 4 ? 1 : 0;
-      const hit = k >= 1 && k <= 4;
-      for (let c = 0; c < 3; c++) nrm[3 * s + c] = hit ? res[2][4 * r + c] : fn[3 * s + c];
     };
-    if (t.kind !== "finish") {
-      t.per = 1;
-      t.rays = N;
-      t.fill = (org, dir, from, n) => {
-        for (let i = 0; i < n; i++) {
-          const s = from + i;
-          for (let c = 0; c < 3; c++) {
-            org[4 * i + c] = pos[3 * s + c] + START * fn[3 * s + c];
-            dir[4 * i + c] = -fn[3 * s + c];
-          }
-          org[4 * i + 3] = 1;
-        }
-      };
-      t.take = (res, from, n) => {
-        for (let i = 0; i < n; i++) one(res, i, from + i);
-      };
-      return;
-    }
     // the scallop: four lines of rays a site, 45 degrees apart in its tangent plane (surface_finish.rs)
     const step = opts()?.finishStep ?? FINISH_STEP, m = Math.max(1, Math.round(FINISH_WINDOW / step)), L = 2 * m + 1;
     t.per = 4 * L;
@@ -987,104 +947,40 @@ vec3 bkRamp(float t) {
     };
   }
 
-  /** A level done: its mesh in the group in place of the coarser one. */
+  /** A task done. */
   finish(t, hooks) {
-    const THREE = this.THREE;
     this.task = null;
-    const entry = { kind: t.kind, h: t.h, samples: t.samples || 0, verts: t.verts || 0, rays: t.rays || 0, ms: Math.round(performance.now() - t.at), cpuMs: Math.round(t.cpuMs), readMs: Math.round(t.readMs), sinceStart: Math.round(performance.now() - this.t0), skipped: t.skip ? t.skipped || "nothing to refine" : undefined };
+    const entry = { kind: t.kind, h: t.h, samples: t.samples || 0, verts: t.verts || 0, rays: t.rays || 0, ms: Math.round(performance.now() - t.at), cpuMs: Math.round(t.cpuMs), readMs: Math.round(t.readMs), sinceStart: Math.round(performance.now() - this.t0), skipped: t.skip ? t.skipped || "nothing" : undefined };
     this.log.push(entry);
-    if (t.kind === "far") {
-      entry.chunks = t.chunks;
+    if (t.kind === "far" || t.kind === "paint") {
+      entry.chunks = t.made.length;
+      // (their new buffers on the GPU before the view next draws them)
+      for (const mesh of t.made) if (mesh.parent) hooks.warm?.(mesh);
+      if (this.ready(t.kind === "paint")) entry.shownAt = entry.sinceStart;
       hooks.kick?.();
       return;
     }
-    if (t.kind === "finish") this.finDone++;
-    else this.leftDone++;
     if (t.custom) {
-      this.finDone--;
       t.resolve({ F: t.F, LH: t.LH, d: t.d, kind: t.kind8, ms: entry.ms });
       return;
     }
     if (t.skip) return;
-    const { sub, map } = t;
-    // (each sample of the mesh drawn takes its site's values; packed small: 24 bytes a vertex, 32 with the scallop)
-    const V = sub.n, vd = new Float32Array(V), vkind = new Uint8Array(V), vn = new Int8Array(4 * V), vk = new Uint8Array(4 * V);
-    const vf = t.kind === "finish" ? new Float32Array(V) : null, vg = vf ? new Uint8Array(2 * V) : null;
-    for (let v = 0; v < V; v++) {
-      const q = map ? map[v] : v;
-      vd[v] = t.d[q];
-      vkind[v] = t.kind8[q];
-      for (let c = 0; c < 3; c++) {
-        // (lit by the part's own face: the stock's normal there, a sample every 0.1 mm of a knurl or of a
-        // finish's cusps, lit the part in speckles)
-        vn[4 * v + c] = Math.round(127 * sub.fn[3 * v + c]);
-        vk[4 * v + c] = t.K[3 * q + c] ? 255 : 0;
-      }
-      if (vf) {
-        vf[v] = t.F[3 * q];
-        vg[2 * v] = t.F[3 * q + 1] ? 255 : 0;
-        vg[2 * v + 1] = t.F[3 * q + 2] ? 255 : 0;
-      }
+    // (the sites by cell, a cell the blend's reach: a vertex looks in the 27 round it)
+    const N = t.samples, pos = t.sitePos, inv = 1 / (BLEND * t.h);
+    let size = 1024;
+    while (size < 2 * N) size *= 2;
+    const head = new Int32Array(size).fill(-1), next = new Int32Array(N), cell = new Int32Array(3 * N);
+    for (let q = 0; q < N; q++) {
+      const cx = (cell[3 * q] = Math.floor(pos[3 * q] * inv)), cy = (cell[3 * q + 1] = Math.floor(pos[3 * q + 1] * inv)), cz = (cell[3 * q + 2] = Math.floor(pos[3 * q + 2] * inv));
+      const k = (Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ Math.imul(cz, 83492791)) & (size - 1);
+      next[q] = head[k];
+      head[k] = q;
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(sub.pos, 3));
-    g.setAttribute("normal", new THREE.BufferAttribute(vn, 4, true));
-    g.setAttribute("aD", new THREE.BufferAttribute(vd, 1));
-    g.setAttribute("aK", new THREE.BufferAttribute(vk, 4, true));
-    if (vf) {
-      g.setAttribute("aF", new THREE.BufferAttribute(vf, 1));
-      g.setAttribute("aG", new THREE.BufferAttribute(vg, 2, true));
-    }
-    g.setIndex(new THREE.BufferAttribute(sub.index, 1));
-    entry.triangles = sub.index.length / 3;
-    entry.area = +sub.area.toFixed(1);
-    const mesh = new THREE.Mesh(g, t.kind === "finish" ? this.matFin : this.matLeft);
-    mesh.userData.surfaceBake = t.kind;
-    mesh.frustumCulled = false;
-    const level = { h: t.h, pos: sub.pos, index: sub.index, d: vd, kind: vkind, sites: { n: t.samples, d: t.d, kind: t.kind8, F: t.F, LH: t.LH } };
-    const swap = (key, was) => {
-      if (was) {
-        this.group.remove(was);
-        was.geometry.dispose();
-      }
-      this[key] = mesh;
-      this.group.add(mesh);
-    };
-    if (t.kind === "left") {
-      swap("leftMesh", this.leftMesh);
-      this.left = level;
-    } else if (t.kind === "refine") {
-      swap("refineMesh", this.refineMesh);
-      this.refined = level;
-      // (the triangles cut up finer drawn no more by the level they came from)
-      this.leftMesh.geometry.setIndex(new THREE.BufferAttribute(t.base, 1));
-      entry.picked = t.picked;
-      entry.tol = this.refineTol;
-    } else {
-      swap("finMesh", this.finMesh);
-      this.fin = level;
-    }
-    this.show(this.shownFinish);
-    const key = t.kind === "finish" ? "fin" : "left";
-    if (!this.compiled[key]) {
-      const done = () => {
-        this.compiled[key] = true;
-        entry.shownAt = Math.round(performance.now() - this.t0);
-        hooks.kick?.();
-      };
-      Promise.resolve(hooks.compile?.(mesh)).then(done, done);
-    } else {
-      // (its buffers on the GPU before it is drawn in the view)
-      hooks.compile?.(mesh);
-      entry.shownAt = entry.sinceStart;
-    }
+    this.sites = { id: (this.sites?.id || 0) + 1, h: t.h, n: N, pos, fn: t.siteFn, F: t.F, LH: t.LH, d: t.d, kind: t.kind8, head, next, cell };
+    hooks.kick?.();
   }
 
   dispose() {
-    this.group.removeFromParent();
-    for (const m of [this.leftMesh, this.refineMesh, this.finMesh]) m?.geometry.dispose();
-    this.matLeft.dispose();
-    this.matFin.dispose();
     const b = this.baker;
     this.failed ||= "disposed";
     if (b) {

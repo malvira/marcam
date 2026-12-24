@@ -34,28 +34,6 @@ async function warmUp(v, mesh, alive = () => true) {
   }
 }
 
-/** A level of the surface bake (gpu/bake.js) made ready before it is first in the view: its program built
- *  (not waited for by the page), then its buffers put on the GPU by one draw into a 1 x 1 target, whatever is
- *  shown meanwhile: put there by the frame it first shows in, that frame took a third of a second. */
-async function bakeWarm(v, mesh) {
-  const r = v.renderer, vis = mesh.visible;
-  mesh.visible = true;
-  const built = Promise.race([r.compileAsync(mesh, v.camera, v.scene).catch(() => {}), new Promise((z) => setTimeout(z, 4000))]);
-  mesh.visible = vis;
-  await built;
-  if (!mesh.parent || r.getContext().isContextLost()) return;
-  v.warmTarget ||= new v.THREE.WebGLRenderTarget(1, 1);
-  const target = r.getRenderTarget(), now = mesh.visible;
-  mesh.visible = true;
-  try {
-    r.setRenderTarget(v.warmTarget);
-    r.render(mesh, v.camera);
-  } finally {
-    r.setRenderTarget(target);
-    mesh.visible = now;
-  }
-}
-
 const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6", "#e11d48", "#84cc16"];
 // stock not cut yet: the stock's tint (distinct from cuts and from the part)
 // (View > Colours: the uncut stock's colour)
@@ -356,7 +334,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       w.textContent = failed ? "finish view unavailable" : "waiting for the sharp view…";
     }
     // (the surface bake drawn, gpu/bake.js: the stock in the legend's colours, not waiting)
-    $("finishBar")?.classList.toggle("waiting", !m.bake?.group.visible && (!m.exact?.quad.visible || (view.finish && (!m.exact.finishShown || (m.exact.complete && !m.exact.finishCurrent)))));
+    $("finishBar")?.classList.toggle("waiting", !bakeShown() && (!m.exact?.quad.visible || (view.finish && (!m.exact.finishShown || (m.exact.complete && !m.exact.finishCurrent)))));
   }
 
   function renderToggles() {
@@ -866,7 +844,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   function exactStep() {
     const v = state.three, ex = m.exact;
     if (!v || v.failed || !v.groups.work || !exactWanted()) {
-      if (ex?.quad.visible || m.exactMesh?.seen || m.bake?.group.visible) {
+      if (ex?.quad.visible || m.exactMesh?.seen) {
         m.meshShown = false;
         applyLayers();
       }
@@ -881,33 +859,38 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // (Mar: "Always display the clear view") exact frame by frame however it moves: orbit, zoom
     // or the playback playing
     let meshed = meshInstead(v, ex);
-    // (EVALUATION, gpu/bake.js: material left and the scallop baked on the part's surface, drawn while the
-    // view moves and until the exact picture of where it rests is whole)
+    // (EVALUATION, gpu/bake.js: material left and the scallop measured once and carried by the stock's mesh as
+    // colour, that mesh drawn while the view moves and until the exact picture of where it rests is whole)
     const bake = surfaceBake(v, ex);
-    if (bake) bake.xm = m.exactMesh;
+    if (bake) {
+      bake.xm = m.exactMesh;
+      // (asked for here, not by its step: with nothing else to make it is not stepped)
+      if (view.finish) bake.wantFinish = true;
+    }
     const baked = bakeInstead(v, ex, bake);
     if (baked) meshed = baked;
-    ex.noReuse = !!bake && bake.ready(!!view.finish) && ex.uniforms.exLeftMode.value === 1;
-    if (meshed !== (m.meshShown || null)) {
+    // (the exact picture cast whole where the view rests, none carried on from a view gone by: only when the
+    // mesh is what the moving view shows, else main's reprojection)
+    ex.noReuse = !!bake && bakeFits(v, ex, bake);
+    if (meshed !== (m.meshShown || null) || (m.exactMesh?.bake && m.exactMesh.bake.on.value !== bakeMode(meshed))) {
       m.meshShown = meshed;
       applyLayers();
     }
     const baking = !!bake && !bake.done && window.__marcam?.planIdle?.() !== false;
-    const bakeStep = () => bake.step(v.renderer, performance.now(), !!view.finish, { compile: (o) => bakeWarm(v, o), kick: () => window.__marcam?.kickView?.() });
+    const bakeStep = () => bake.step(v.renderer, performance.now(), !!view.finish, { warm: (o) => warmUp(v, o, () => !!o.parent), kick: () => window.__marcam?.kickView?.() });
     // (the mesh in its place while the view moves: no ray cast, and none behind it)
     if (meshed && !m.meshStill) {
       ex.complete = false;
       // (the GPU is the bake's meanwhile)
       return baking ? bakeStep() : false;
     }
-    // (the bake's coarsest level before anything, the first picture there is; then a batch of it in turn
-    // with the exact picture's; all of the GPU once that is whole. One batch on the GPU at a time: what is
-    // put on here, the exact picture's step below waits for)
+    // (a batch of the bake in turn with the exact picture's; all of the GPU once that is whole. One batch on the
+    // GPU at a time: what is put on here, the exact picture's step below waits for)
     // (in turn: not while the batch last put on was the bake's own, unless the picture's step has left the GPU
     // free three frames running)
     let baked1 = false;
     if (baking) {
-      const turn = !bake.ready(false) || ex.complete || ex.batchOf !== "bake" || (m.bakeHeld = (m.bakeHeld || 0) + 1) > 3;
+      const turn = ex.complete || ex.batchOf !== "bake" || (m.bakeHeld = (m.bakeHeld || 0) + 1) > 3;
       if (turn) {
         m.bakeHeld = 0;
         baked1 = bakeStep();
@@ -932,18 +915,42 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     return want ? m.bake : null;
   }
 
-  /** Whether the bake is the one to show (its group): Material left or the finish on, its first level
-   *  there, and the view moving or its exact picture (and the finish's, with Finish on) not yet whole. */
+  /** Whether the stock's mesh with the bake's colours could be what the moving view shows: Material left (or the
+   *  finish) on, every chunk of the mesh with its values, the mesh of the stock as it is cut and fine enough for
+   *  this view (main's own rule for the mesh: under a pixel and a half off). Else the moving view is main's: rays. */
+  function bakeFits(v, ex, bake) {
+    const xm = m.exactMesh;
+    if (!bake || !xm?.bake || ex.uniforms.exLeftMode.value !== 1 || !bake.ready(!!view.finish)) return false;
+    const cut = ex.uniforms.exCut.value;
+    if (cut !== bake.cut) return false;
+    const size = v.renderer.getDrawingBufferSize(m.meshSize || (m.meshSize = new v.THREE.Vector2()));
+    return xm.fits(cut, pixelsPerMm(v, ex, size));
+  }
+
+  /** The stock's mesh, when it is the one to show in the bake's colours: bakeFits, and the view moving or its
+   *  exact picture (and the finish's, with Finish on) not yet whole. */
   function bakeInstead(v, ex, bake) {
-    if (!bake || ex.uniforms.exLeftMode.value !== 1) return null;
+    if (!bakeFits(v, ex, bake)) return null;
     const fin = !!view.finish;
-    if (!bake.ready(fin)) return null;
     // (__marcam.surfaceBakeHold, for the tests: shown at rest as well, to be compared with the exact picture)
     if (!window.__marcam?.surfaceBakeHold && m.meshStill && ex.complete && ex.showing && (!fin || ex.finishFailed || (ex.finishShown && ex.finishCurrent))) return null;
-    if (bake.group.parent !== v.groups.work) v.groups.work.add(bake.group);
-    bake.shownFinish = fin;
-    bake.show(fin);
-    return bake.group;
+    const xm = m.exactMesh;
+    if (xm.group.parent !== v.groups.work) v.groups.work.add(xm.group);
+    return xm.group;
+  }
+
+  /** What the stock's mesh is coloured by when `shown` is what the view shows: 0 the operations, 1 material left,
+   *  2 the Surface finish (its uniform, ExactMesh's `bake`). */
+  function bakeMode(shown) {
+    const xm = m.exactMesh;
+    if (!shown || !xm || shown !== xm.group || m.exact?.uniforms.exLeftMode.value !== 1 || !m.bake?.ready(!!view.finish)) return 0;
+    return view.finish ? 2 : 1;
+  }
+
+  /** Whether the stock's mesh in the bake's colours is in the view. */
+  function bakeShown() {
+    const xm = m.exactMesh;
+    return !!xm?.bake && xm.bake.on.value > 0 && xm.group.visible;
   }
 
   /** Whether the exact stock's mesh (gpu/exactmesh.js) is the one to show: the view moving (and until
@@ -981,8 +988,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
           // (a chunk's buffers put on the GPU as it is made, in a 1 x 1 target, not all in the frame it first shows in)
           warm: (mesh, alive) => warmUp(v, mesh, alive),
         });
-        // (the surface bake draws, of this mesh, the stock that stands away from the part: gpu/bake.js)
-        if (bakeOn()) m.exactMesh.far = { on: { value: 0 }, lo: ex.uniforms.exLeftLo, hi: ex.uniforms.exLeftHi, min: { value: 0.45 } };
+        // (the surface bake's colours are drawn on this mesh: gpu/bake.js)
+        if (bakeOn()) m.exactMesh.bake = { on: { value: 0 }, lo: ex.uniforms.exLeftLo, hi: ex.uniforms.exLeftHi };
         v.groups.work.add(m.exactMesh.group, m.exactMesh.patch);
         m.exactMesh.put = () => window.__marcam?.kickView?.();
       }
@@ -1090,7 +1097,6 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         work.remove(c);
         // (the exact stock's mesh goes with the exact stock, not with a playback: see dropExact)
         if (m.exactMesh && (c === m.exactMesh.group || c === m.exactMesh.patch)) continue;
-        if (m.bake && c === m.bake.group) continue;
         disposeTree(c);
       }
       for (const c of [...next.children]) work.add(c);
@@ -1286,20 +1292,11 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // the stock coloured by material left shown instead while the view moves)
     if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && (view.left || view.finish));
     if (m.exact) m.exact.quad.visible = exact && !meshed;
-    finishWaiting();
     if (m.exactMesh) for (const g of [m.exactMesh.group, m.exactMesh.patch]) g.visible = meshed && m.meshShown === g;
-    if (m.bake) {
-      const on = meshed && m.meshShown === m.bake.group, xm = m.exactMesh;
-      m.bake.group.visible = on;
-      // (with it, of the stock's mesh, what stands away from the part: see ExactMesh's `far`)
-      if (xm?.far) {
-        xm.far.on.value = on ? (m.bake.shownFinish && m.bake.finMesh ? 2 : 1) : 0;
-        if (on && xm.cut === m.exact.uniforms.exCut.value && xm.group.children.length) {
-          if (xm.group.parent !== v.groups.work) v.groups.work.add(xm.group);
-          xm.group.visible = true;
-        }
-      }
-    }
+    // (the surface bake: what the stock's mesh is coloured by, gpu/bake.js)
+    if (m.exactMesh?.bake) m.exactMesh.bake.on.value = meshed ? bakeMode(m.meshShown) : 0;
+    // (after the mesh is set: the legend is not waiting while the mesh shows the scallop)
+    finishWaiting();
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;
     if (m.ghost) m.ghost.visible = stockOn() && $("simGhost").checked;
     // at rest with the stock on: the background simulation's stock instead of the part
@@ -1380,7 +1377,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       }
       applyLayers();
     }
-    v.groups.simFinal.visible = (!!want || !!bar) && !m.editing && !((m.exact?.quad.visible || m.exactMesh?.seen || m.bake?.group.visible) && !m.expanded);
+    v.groups.simFinal.visible = (!!want || !!bar) && !m.editing && !((m.exact?.quad.visible || m.exactMesh?.seen) && !m.expanded);
   }
 
   /** Only the machining view while it is open. */
@@ -2453,5 +2450,5 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   }
 
   renderToggles();
-  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, applyLayers, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.seen || m.bake?.group.visible), state: m };
+  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, applyLayers, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.seen), state: m };
 }
