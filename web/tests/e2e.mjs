@@ -2863,10 +2863,21 @@ try {
     await shot("29b_only_selected");
     // (Mar, 2026-12-24: Only did nothing with the playback closed) the view's own lines, drawn while
     // the playback steps aside for an operation's picks: the others' cuts folded there too
-    const foldedView = await js("(() => { window.__marcam.legacyLayers(); const v = window.__marcam.state.three; if (!v.cutLines || !v.cutBase) return -1; const p = v.cutLines.geometry.attributes.position.array, p0 = v.cutBase.pos; let f = 0, kept = 0; for (let k = 0; k < p.length; k += 6) { if (p[k] === p[k + 3] && p[k + 1] === p[k + 4] && p[k + 2] === p[k + 5] && (p0[k] !== p0[k + 3] || p0[k + 1] !== p0[k + 4] || p0[k + 2] !== p0[k + 5])) f++; else if (p[k] !== p[k + 3] || p[k + 1] !== p[k + 4] || p[k + 2] !== p[k + 5]) kept++; } return f > 0 && kept > 0 ? f : -f - 2; })()");
+    // (the view without a playback draws one program, its tab: the knob's first, the profile, holds
+    // op1 only, so with op2 selected all of it folds; op2 is in the knurl's program, where it is kept)
+    const viewFolds = "(() => { window.__marcam.legacyLayers(); const v = window.__marcam.state.three; if (!v.cutLines || !v.cutBase) return null; const p = v.cutLines.geometry.attributes.position.array, p0 = v.cutBase.pos; let f = 0, kept = 0; for (let k = 0; k < p.length; k += 6) { if (p[k] === p[k + 3] && p[k + 1] === p[k + 4] && p[k + 2] === p[k + 5] && (p0[k] !== p0[k + 3] || p0[k + 1] !== p0[k + 4] || p0[k + 2] !== p0[k + 5])) f++; else if (p[k] !== p[k + 3] || p[k + 1] !== p[k + 4] || p[k + 2] !== p[k + 5]) kept++; } return { tab: window.__marcam.state.tab, f, kept }; })()";
+    const op2Tab = await js("(() => { const s = window.__marcam.state, d = s.tree.doc.setups.find((x) => x.id === s.tree.setup); const name = d.outputs.find((o) => o.operations.includes('op2')).name; return s.result.programs.findIndex((q) => q.name === name); })()");
+    const tab0 = await js("window.__marcam.state.tab");
+    const otherProgram = await js(viewFolds);
+    await js(`document.querySelector('#tabs [data-index="${op2Tab}"]').click(); true`);
+    await sleep(800);
+    const fv = await js(viewFolds);
+    const foldedView = fv && fv.tab === op2Tab && fv.f > 0 && fv.kept > 0 && otherProgram && otherProgram.tab !== op2Tab && otherProgram.f > 0 && otherProgram.kept === 0 ? fv.f : `${JSON.stringify(otherProgram)} then ${JSON.stringify(fv)}`;
     await key("o");
     await sleep(100);
     const unfoldedView = await js("(() => { window.__marcam.legacyLayers(); const v = window.__marcam.state.three; if (!v.cutLines || !v.cutBase) return false; const p = v.cutLines.geometry.attributes.position.array, p0 = v.cutBase.pos; for (let k = 0; k < p.length; k++) if (p[k] !== p0[k]) return false; return true; })()");
+    await js(`document.querySelector('#tabs [data-index="${tab0}"]').click(); true`);
+    await sleep(800);
     await js("document.querySelector('#tree .tree-op[data-op=\"op2\"] [data-act=\"select\"]').click(); true");
     // the play button: the controls open, the tool shows and the part turns
     await js("document.getElementById('vtPlay').click(); true");

@@ -973,7 +973,9 @@ Rules:
   tree and the toggle, and counts the cuts drawn per operation in whichever lines are shown (the
   playback's own at rest, or the view's while it steps aside for the operation's picks): Only on,
   the selected one's alone; off, the others' drawn again; nothing planned, the camera still. e2e's "the
-  viewer's toggles" checks the fold in both sets of lines.
+  viewer's toggles" checks the fold in both sets of lines; the view without a playback draws one
+  program (its tab), so on the knob it checks that everything folds on the first program, which
+  does not hold the selected op2, and that op2 alone is kept on its own program (the knurl).
 - The stock live in the view: the user-eye section "stock live" works on the plate's Stock. It
   drags the X size as a scrub field and checks that the stock is drawn wider before release, with
   nothing applied or planned, then one edit after. It then drags the X handle in the view

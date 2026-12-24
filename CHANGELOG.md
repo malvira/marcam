@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: e2e's "Only and the selection" in the view looks at the selected operation's own program (2026-12-24)
+
+- The check added with v12.4.3 (Only the selected with the playback closed) selected the knob's op2 and counted the view's lines kept, but the view without a playback draws one program, its tab, and the knob's first program (the radial profile) holds op1 only: with op2 selected and Only on, all 21680 of its cuts are folded and none kept, which is right. The check read that as a failure (`in the view -21682`). It now asks both: on the first program everything folds and nothing is kept; on op2's own program (the knurl) op2's 14400 cuts are kept and op3's 242 folded; with Only off again every line is back; then the first tab again. Test only; the app is unchanged (checked on `:8000`, v12.4.11, with the knob: the same numbers)
+
 ### Fix: a full circle written with its centre only is read, not skipped (2026-12-24)
 
 - A custom toolpath's (or an imported `.nc`'s) arc with its centre and no end, `G2 I-20` or `G3 J5 F300` with no X, Y or Z word, is a full circle back to where it starts on a controller (RS274/NGC, LinuxCNC, Fanuc). The reader took a line with no axis word for no motion and left it out with no warning: `G0 X0 Y0 Z1`, `G1 Z-1 F100`, `G2 I10` was read to 2 steps, the circle not planned, simulated, checked or posted (posted verbatim it was written, unchecked)
