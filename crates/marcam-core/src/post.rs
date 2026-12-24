@@ -930,10 +930,10 @@ pub fn post_lines(
                 s.known = [true; 4];
             }
             Move::Rapid3 { x, y, z } => {
-                // (not across from an unknown height, as the rotary rapid: down or up to it
-                // first; after a tool change the machine is anywhere)
+                // (not across from an unknown height, as the rotary rapid: up to the safe height
+                // first, never down to a cut depth; after a tool change the machine is anywhere)
                 if (x.is_some() || y.is_some()) && z.is_none() && !s.known[2] {
-                    let z = s.z.unwrap_or(tp.safe_r);
+                    let z = s.z.map_or(tp.safe_r, |z| z.max(tp.safe_r));
                     out.push(format!("G0 {}", word(2, z)));
                     s.z = Some(z);
                     s.known[2] = true;
