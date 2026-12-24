@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a rotary rapid after a stop or a tool change rises to the safe radius, never back down (2026-12-24)
+
+- A rotary rapid across (X, no radius) right after a stop (`M600`/`M0`) or a tool change went first to the radius the program was last at, which may be a cut radius: `M600`, `G0 Z3.000`, `G0 X-20.000 Y0.000 A10.000` rapided back down to the cut and across there (with the new tool after a change). It now rises to the safe radius first (or stays at the radius it was at when that is larger). Tests: `crates/marcam-core/tests/post_unknown_r.rs`; the goldens and all 168 programs of the examples and fixture projects are byte for byte the same
+
 ### Fix: a 3-axis rapid after a stop or a tool change rises to the safe height, never back down (2026-12-24)
 
 - A 3-axis rapid across (X or Y, no Z) right after a stop (`M600`/`M0`) or a tool change went first to the Z the program was last at, which may be a cut depth: `M600`, `G0 Z-1.000`, `G0 X30.000 Y5.000` rapided back down into the part (with the new tool after a change) and across at that depth. It now rises to the safe height first (or stays at the height it was at when that is higher). Tests: `crates/marcam-core/tests/post_unknown_z3.rs`; marcam's own operations retract before every tool change and stop, so their programs do not change

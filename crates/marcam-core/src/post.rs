@@ -1051,9 +1051,10 @@ pub fn post_lines(
                 let xw = x.or(s.x.filter(|_| across && !s.known[0]));
                 let yw = (across && !s.known[1]).then(|| s.y.unwrap_or(0.0));
                 let aw = a.or((across && !s.known[3]).then_some(s.a));
-                // (not across from an unknown height: down or up to it first)
+                // (not across from an unknown radius: up to it first, and never lower than the
+                // safe radius, as the last one may be a cut's after a stop or a tool change)
                 if across && r.is_none() && !s.known[2] {
-                    let z = s.z.unwrap_or(tp.safe_r);
+                    let z = s.z.map_or(tp.safe_r, |z| z.max(tp.safe_r));
                     out.push(format!("G0 {}", word(2, z)));
                     s.z = Some(z);
                     s.known[2] = true;
