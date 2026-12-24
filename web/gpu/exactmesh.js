@@ -54,12 +54,36 @@ export class ExactMesh {
     this.run = 0;
     this.log = []; // (each level: its grid, how long it took, its size; for the tests)
     const m = (this.material = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.15 }));
+    // (EVALUATION, the surface bake, gpu/bake.js: `far`, set by whoever made this before its first draw, { on,
+    // lo, hi, min } uniforms: on 1 or 2, only the stock `min` mm or more from the part is drawn (each vertex's
+    // distance in aLeft, put there by the bake; none yet: not drawn), in material left's colours (1) or the
+    // finish's uncut grey (2): the stock that stands away from the part, the bake's colours on the part under
+    // the rest)
+    this.far = null;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.exOps = ops;
       sh.vertexShader = "attribute float aOp;\nflat varying float vOp;\n" + sh.vertexShader.replace("void main() {", "void main() {\n\tvOp = aOp;");
       sh.fragmentShader = "uniform highp sampler2D exOps;\nflat varying float vOp;\n" + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.rgb = texelFetch(exOps, ivec2(int(vOp + 0.5), 0), 0).rgb;");
+      const far = this.far;
+      if (!far) return;
+      Object.assign(sh.uniforms, { exFar: far.on, exFarLo: far.lo, exFarHi: far.hi, exFarMin: far.min });
+      sh.vertexShader = "attribute float aLeft;\nvarying float vLeft;\n" + sh.vertexShader.replace("void main() {", "void main() {\n\tvLeft = aLeft;");
+      sh.fragmentShader =
+        "uniform int exFar;\nuniform float exFarLo;\nuniform float exFarHi;\nuniform float exFarMin;\nvarying float vLeft;\n" +
+        sh.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+	if (exFar > 0) {
+		if (vLeft < exFarMin) discard;
+		float ft = clamp((vLeft - exFarLo) / max(1e-6, exFarHi - exFarLo), 0.0, 1.0) * 3.0;
+		vec3 f0 = vec3(40.0, 60.0, 200.0) / 255.0, f1 = vec3(30.0, 190.0, 210.0) / 255.0, f2 = vec3(240.0, 210.0, 40.0) / 255.0, f3 = vec3(210.0, 40.0, 40.0) / 255.0;
+		if (vLeft >= 14.5) diffuseColor.rgb = texelFetch(exOps, ivec2(0, 0), 0).rgb;
+		else if (exFar == 2) diffuseColor.rgb = vec3(${[0x5a, 0x5f, 0x68].map((x) => (x / 255).toFixed(5)).join(", ")});
+		else diffuseColor.rgb = ft < 1.0 ? mix(f0, f1, ft) : ft < 2.0 ? mix(f1, f2, ft - 1.0) : mix(f2, f3, ft - 2.0);
+	}`,
+        );
     };
-    m.customProgramCacheKey = () => "marcam-exact-mesh";
+    m.customProgramCacheKey = () => (this.far ? "marcam-exact-mesh-far" : "marcam-exact-mesh");
   }
 
   /** Make it, cut up to `cut` segments (those of a setup before counted in): each finer one shown as
@@ -387,6 +411,8 @@ export class ExactMesh {
     const nrm = new Int8Array(r.nrm.buffer, r.nrm.byteOffset, r.nrm.byteLength);
     const op = new Uint16Array(r.op.buffer, r.op.byteOffset, r.op.byteLength >> 1);
     const g = this.buffers(pos, nrm, op, new Uint32Array(r.idx.buffer, r.idx.byteOffset, r.idx.byteLength >> 2));
+    // (kept for the surface bake until it has measured them: the attribute's own array goes once on the GPU)
+    if (this.far) g.userData.farPos = pos;
     const { lo, hi } = r;
     const box = (g.boundingBox = new THREE.Box3(new THREE.Vector3(...lo), new THREE.Vector3(...hi)));
     g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());

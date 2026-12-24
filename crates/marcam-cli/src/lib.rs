@@ -131,13 +131,14 @@ USAGE:
       --spacing mm apart (default 0.2), each point's segment along its normal (2 mm
       out, 2 mm in) clipped by every tool pose 0.05 mm apart. Exits 1 on a gouge.
   marcam surface-finish <project> [--picks <id,...>] [--spacing <mm>] [--window <mm>]
-                         [--step <mm>] [--json]
+                         [--step <mm>] [--json] [--sites <file>]
       The finish the toolpaths leave, measured on the exact simulated stock: at a site
       every --spacing mm (default 1) of the part (or of the faces --picks names), the
       scallop of the stock left over the part within --window mm (default 1) along
       four lines 45 degrees apart, rays --step mm apart (default 0.02): a cusp's height
       over the higher valley beside it (a step to rest material is not one), whatever
-      the tool, the surface's slope or the 4th axis.
+      the tool, the surface's slope or the 4th axis. --sites <file>: every site as
+      measured (JSON: at, normal, h, min_left, max_left, uncut, overcut).
       Prints its spread over <=0.005/0.010/0.020/0.050/0.100 mm bins, percentiles, an
       Ra estimate, and the uncut (the valley under the site over 0.1 mm left) and overcut sites.
   marcam mesh-info <file.stl|file.3mf>
@@ -1147,7 +1148,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         )?),
         "surface-finish" => cmd_surface_finish(&parse(
             rest,
-            &["picks", "spacing", "window", "step", "json?"],
+            &["picks", "spacing", "window", "step", "json?", "sites"],
         )?),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
@@ -1894,6 +1895,11 @@ fn cmd_surface_finish(o: &Opts) -> Result<ExitCode, String> {
     let t = std::time::Instant::now();
     let f = marcam::surface_finish::measure(&job, &tps, &mesh, &ids, &opts)?;
     let secs = t.elapsed().as_secs_f64();
+    // (each site as measured, for a comparison site by site: web/tests/surface_bake.mjs)
+    if let Some(p) = o.flag("sites") {
+        let s = serde_json::to_string(&f.per_site).map_err(|e| e.to_string())?;
+        std::fs::write(p, s).map_err(|e| format!("{p}: {e}"))?;
+    }
     if o.has("json") {
         println!(
             "{}",
