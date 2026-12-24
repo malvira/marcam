@@ -42,6 +42,15 @@ pub fn plan(
     // stop and look, a coolant or vacuum switch, a probe call between operations) are kept:
     // written where it comes, between the operations before and after it
     if p.steps.iter().all(|s| s.rapid) && !o.verbatim {
+        // (cut short at a G code that is not read: that is why, said with its line)
+        if let Some(line) = p.unread_from {
+            let at = format!("line {line}:");
+            let w = p.warnings.iter().find(|w| w.starts_with(&at));
+            return Err(format!(
+                "{}; there are no feed moves before it",
+                w.unwrap_or(&at)
+            ));
+        }
         return Err("the program has no feed moves (G1, G2, G3)".into());
     }
     // (they become G-code comments: no parentheses inside them)
