@@ -245,23 +245,40 @@ fn what_it_cannot_plan_is_an_error_and_what_it_cannot_read_a_warning() {
         e.contains("line 1") && e.contains("off the 4th axis"),
         "{e}"
     );
-    // a canned cycle: a warning in the program's notes, the rest planned
+    // a canned cycle: the program is read up to it, and the note says the rest is not
     let job = project(
         vise_stock(),
         custom(
-            "G0 X5 Y5 Z5\nG81 X5 Y5 Z-3 R1 F100\nG1 Z-1 F100\nG1 X10\n",
+            "G0 X5 Y5 Z5\nG1 Z-1 F100\nG81 X5 Y5 Z-3 R1 F100\nX30 Y30\nG1 X10\n",
             false,
         ),
         "makera-carvera-4axis",
     );
     let tps = plan(&job).unwrap();
     assert!(
-        tps[0]
-            .notes
-            .iter()
-            .any(|n| n.contains("line 2: G81 not supported")),
+        tps[0].notes.iter().any(|n| n.contains(
+            "line 3: G81 not supported: the program is not read from this line on [not simulated or checked]"
+        )),
         "{:?}",
         tps[0].notes
+    );
+    // (the cycle's second hole and the move after it are not planned as plain moves)
+    assert!(
+        !tps[0].moves.iter().any(|m| matches!(m,
+            marcam::Move::Line3 { x, .. } | marcam::Move::Rapid3 { x: Some(x), .. }
+                if (*x - 30.0).abs() < 1e-9 || (*x - 10.0).abs() < 1e-9)),
+        "moves read after the G81"
+    );
+    // inverse time before any feed move: nothing to plan, and the error says why
+    let job = project(
+        vise_stock(),
+        custom("G93\nG0 X5 Y5 Z5\nG1 Z-1 F10\nG1 X10 F2\n", false),
+        "makera-carvera-4axis",
+    );
+    let e = plan(&job).unwrap_err().to_string();
+    assert!(
+        e.contains("line 1: G93 not supported") && e.contains("no feed moves before it"),
+        "{e}"
     );
     // nothing to cut: an error
     let job = project(

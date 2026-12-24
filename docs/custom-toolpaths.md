@@ -26,13 +26,24 @@ Units are mm (G21) unless the program says G20 (inches, read and turned into mm)
 - Tools and spindle: `T`, `M6`, `M3 M4 M5` (M4 is read as M3, with a warning); coolant
   `M7 M8 M9`; `M0 M1` (no stop when planning).
 - Work offsets `G54..G59`: read as the setup's own coordinates (noted once).
-- Harmless modal codes: `G40 G43 G49 G61 G64 G80 G94`.
+- Harmless modal codes: `G40 G43 G49 G61 G64 G80 G94`, and `G91.1` (arc centres from the
+  arc's start, which is how they are read).
 - `G4` (a dwell), comments `( )` and `;`, block numbers `N`, program names `O`, `%`;
   `M2`/`M30` ends it (lines after are not read, with a warning).
 
-Anything else is a **warning with its line number** and that line's motion is not read:
-canned cycles (`G81..G89`), `G28 G53`, cutter compensation `G41 G42`, inverse time `G93`,
-subprograms `M98`, block delete `/`, unknown words. Nothing is dropped silently.
+Anything else is a **warning with its line number**. Nothing is dropped silently.
+
+- An M code or a word that is not read (subprograms `M98`, unknown words) is left out, and a
+  line with block delete `/` is not read; the rest of the program is.
+- A G code that is not read stops the reading there: canned cycles (`G81..G89`), `G28 G53`,
+  cutter compensation `G41 G42`, inverse time `G93`, absolute arc centres `G90.1`, any other.
+  After one of them the lines mean something else (a cycle's holes, F as inverse time) or the
+  machine is somewhere the reader does not know, so they are not read as plain moves. The
+  warning is `line N: G93 not supported: the program is not read from this line on (not
+  simulated or checked)`: the operation is planned, simulated and checked up to that line
+  only. Posted with marcam's post it ends there; posted verbatim its own lines are all
+  written, the ones from that line on unchecked. With no feed move before that line it is an
+  error.
 
 **Errors** (the program is not planned): a move off the 4th axis (Y not 0), `A` on a vise, an
 arc whose ends are not on one circle, an `R` too small for its ends, `A` changing along an

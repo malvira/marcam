@@ -6,8 +6,11 @@
 //! G20 G21, F, S, A, M3 M4 M5, T and M6, the work offsets G54..G59 (taken as the setup's
 //! WCS), G4 (a dwell: no motion), the harmless modal codes (G40 G49 G64 G80 G94 G17..G19 and
 //! the like), comments `( )` and `;`, block numbers `N`, `O` names and `%`. Everything else
-//! is a warning with its line number and the line's motion is not read: nothing is dropped
-//! silently.
+//! is a warning with its line number: nothing is dropped silently. A word or M code that is
+//! not read is left out. A G code that is not read (inverse time G93, a canned cycle, G53,
+//! G28, absolute arc centres G90.1, ...) changes what the lines after it mean or where the
+//! machine is, so the program is not read from that line on ([`Program::unread_from`]): it is
+//! not simulated or checked past it, and the warning says so.
 //!
 //! Frames: on a vise (3-axis) X Y Z are the setup's work coordinates (the tool tip). On the
 //! 4th axis, as the posts write it: X along the bar, Z the radius from the axis, A degrees
@@ -57,6 +60,9 @@ pub struct Program {
     pub errors: Vec<String>,
     /// The program's lines, as given.
     pub lines: Vec<String>,
+    /// The line (1-based) of a G code that is not read: nothing from that line on is in
+    /// `steps` (see `warnings`).
+    pub unread_from: Option<usize>,
 }
 
 /// How finely arcs become lines: the most a chord strays from the arc (mm).
@@ -106,7 +112,6 @@ pub fn read(text: &str, frame: Frame) -> Program {
         }
         let mut axis: [Option<f64>; 4] = [None; 4];
         let (mut ijk, mut rword): ([Option<f64>; 3], Option<f64>) = ([None; 3], None);
-        let mut skip_motion = false;
         let mut dwell = false;
         let mut new_motion: Option<u8> = None;
         // modal G codes first (units and distance mode apply to this line's words)
@@ -136,15 +141,25 @@ pub fn read(text: &str, frame: Frame) -> Program {
                 // harmless: cancel cutter and length compensation, cycles; feed per minute;
                 // path control; length compensation (the machine's lengths)
                 Some(40 | 43 | 49 | 61 | 64 | 80 | 94) => {}
+                // (arc centres from the arc's start: what is read anyway)
+                None if (*v - 91.1).abs() < 1e-9 => {}
                 _ => {
-                    // (decimal codes like G90.1 and anything else: not read)
-                    p.warnings.push(format!(
-                        "line {ln}: G{} not supported: the line's motion is not read",
-                        fmt_num(*v)
-                    ));
-                    skip_motion = true;
+                    // (decimal codes like G90.1 and anything else: not read. What the lines
+                    // after it mean (G93's F, a cycle's holes, G90.1's centres) or where the
+                    // machine is (G53, G28) is not what is held here: they are not read as
+                    // plain moves)
+                    if p.unread_from.is_none() {
+                        p.warnings.push(format!(
+                            "line {ln}: G{} not supported: the program is not read from this line on (not simulated or checked)",
+                            fmt_num(*v)
+                        ));
+                        p.unread_from = Some(ln);
+                    }
                 }
             }
+        }
+        if p.unread_from.is_some() {
+            break;
         }
         let scale = if inch { 25.4 } else { 1.0 };
         let mut has_m6 = false;
@@ -206,10 +221,7 @@ pub fn read(text: &str, frame: Frame) -> Program {
             motion = Some(m);
         }
         let moves_axes = axis.iter().any(Option::is_some);
-        if dwell || skip_motion || !moves_axes {
-            if skip_motion && moves_axes {
-                // (its axes not taken either: where the machine would be is unknown after it)
-            }
+        if dwell || !moves_axes {
             continue;
         }
         let Some(m) = motion else {
@@ -596,21 +608,21 @@ mod tests {
     #[test]
     fn what_it_cannot_read_is_said_with_its_line() {
         let p = read(
-            "G0 X0 Y0 Z5\nG81 X1 Y1 Z-3 R1 F100\nM98 P100\nQ5\nG1 X2 F100\n/G1 X3\nM30\nG1 X9\n",
+            "G0 X0 Y0 Z5\nM98 P100\nQ5\nG1 X2 F100\n/G1 X3\nM30\nG1 X9\n",
             Frame::Three,
         );
         let w = p.warnings.join(" | ");
         for want in [
-            "line 2: G81",
-            "line 3: M98",
-            "line 4: word Q5",
-            "line 6: block delete",
-            "line 8: after the program's end",
+            "line 2: M98",
+            "line 3: word Q5",
+            "line 5: block delete",
+            "line 7: after the program's end",
         ] {
             assert!(w.contains(want), "{want}: {w}");
         }
-        // the canned cycle's line moved nothing
+        // (the lines it could read: read)
         assert_eq!(p.steps.len(), 2);
+        assert_eq!(p.unread_from, None);
     }
 
     #[test]
@@ -669,5 +681,67 @@ mod tests {
             "{:?}",
             q.warnings
         );
+    }
+
+    /// (review item A4) After a G code that is not read the program's modes or place are not
+    /// what the reader holds: the lines after it are not read as plain moves.
+    #[test]
+    fn nothing_is_read_after_a_code_that_is_not_supported() {
+        for (code, text) in [
+            // inverse time: the F words after it are not mm/min
+            (
+                "G93",
+                "G0 X0 Y0 Z5\nG1 Z-1 F100\nG93\nG1 X10 F2.5\nG1 X20 F2.5\n",
+            ),
+            // a drilling cycle: the lines after it are holes, not moves
+            (
+                "G81",
+                "G0 X0 Y0 Z5\nG1 Z1 F100\nG81 X1 Y1 Z-3 R1 F100\nX5 Y5\nX9 Y9\nG80\n",
+            ),
+            (
+                "G83",
+                "G0 X0 Y0 Z5\nG1 Z1 F100\nG83 X1 Y1 Z-3 R1 Q1 F100\nX5 Y5\n",
+            ),
+            // arc centres absolute: the arcs after it are other circles
+            (
+                "G90.1",
+                "G0 X0 Y0 Z5\nG1 Z-1 F100\nG90.1\nG2 X10 Y0 I5 J0\n",
+            ),
+            // machine coordinates, the reference point: where the machine is after it is not known
+            (
+                "G53",
+                "G0 X0 Y0 Z5\nG1 Z-1 F100\nG53 G0 Z0\nG0 X10\nG1 Z-1\n",
+            ),
+            ("G28", "G0 X0 Y0 Z5\nG1 Z-1 F100\nG28 Z0\nG0 X10\nG1 Z-1\n"),
+        ] {
+            let p = read(text, Frame::Three);
+            assert!(p.errors.is_empty(), "{code}: {:?}", p.errors);
+            assert_eq!(p.unread_from, Some(3), "{code}");
+            assert!(
+                p.steps.iter().all(|s| s.line < 3),
+                "{code}: moves read after it: {:?}",
+                p.steps
+            );
+            assert_eq!(p.steps.len(), 2, "{code}");
+            let w = p
+                .warnings
+                .iter()
+                .find(|w| w.starts_with(&format!("line 3: {code} not supported")))
+                .unwrap_or_else(|| panic!("{code}: {:?}", p.warnings));
+            assert!(w.contains("not simulated"), "{w}");
+            assert_eq!(p.warnings.len(), 1, "{code}: said once: {:?}", p.warnings);
+        }
+        // (arc centres from the start, G91.1: what is read anyway)
+        let p = read(
+            "G90 G91.1 G94\nG0 X0 Y0 Z5\nG1 Z-1 F100\nG2 X10 Y0 I5 J0\n",
+            Frame::Three,
+        );
+        assert!(
+            p.warnings.is_empty() && p.errors.is_empty(),
+            "{:?}",
+            p.warnings
+        );
+        assert_eq!(p.unread_from, None);
+        assert!(p.steps.len() > 3);
     }
 }

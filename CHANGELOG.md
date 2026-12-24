@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: a custom toolpath is not read past a G code marcam does not support (2026-12-24)
+
+- After a G code it does not read (inverse time `G93`, a canned cycle `G81`..`G89`, `G53`, `G28`, absolute arc centres `G90.1`, any other) the reader skipped that one line and read the lines after it as plain moves: a cycle's next holes as rapids or cuts, inverse-time F words as mm/min, moves after `G53`/`G28` from the wrong place. That was simulated and checked as if it were what the machine would do
+- The program is now read up to that line only, with one warning: `line N: G93 not supported: the program is not read from this line on (not simulated or checked)`. It shows where the program's warnings already show (the custom toolpath's line list, the program's notes, `read.warnings` from the CLI and MCP). A program with no feed move before that line is an error that names the line
+- `G91.1` (arc centres from the arc's start, as they are read anyway) is now accepted without a warning, so a program with it in its first line is still read
+- For the API: `gcode_in::Program` has a new field `unread_from` (the line, or none). Tests: `gcode_in`'s `nothing_is_read_after_a_code_that_is_not_supported`, `tests/custom.rs`
+
 ### Fix: 3-axis moves after a tool change or a stop never start from wherever the machine was (2026-12-24)
 
 - A 3-axis rapid across (X or Y, no Z) right after a tool change was written as it stood: a sideways rapid at whatever height the length probe left the tool. It is now written after a Z (the height the program was at, or the safe height when it has none yet), as the rotary rapid already was

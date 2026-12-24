@@ -370,7 +370,9 @@ deeper than 0.3 of the tool's diameter (`PLUNGE_MAX` in `strategy/parting.rs`) i
 says nothing.
 
 **Custom toolpaths** ([custom-toolpaths.md](custom-toolpaths.md)) read outside G-code
-(`gcode_in.rs`) into the same moves, with the same checks. One posted verbatim keeps its lines
+(`gcode_in.rs`) into the same moves, with the same checks. A G code it does not read (G93, a
+canned cycle, G53, G28, G90.1) ends the reading at that line (`Program::unread_from`, one warning):
+the lines after it are not taken for plain moves. One posted verbatim keeps its lines
 on its operation's marker (`Move::Operation`'s `verbatim`), with the line each move after the
 marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
