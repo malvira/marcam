@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: a 3-axis rapid after a stop or a tool change rises to the safe height, never back down (2026-12-24)
+
+- A 3-axis rapid across (X or Y, no Z) right after a stop (`M600`/`M0`) or a tool change went first to the Z the program was last at, which may be a cut depth: `M600`, `G0 Z-1.000`, `G0 X30.000 Y5.000` rapided back down into the part (with the new tool after a change) and across at that depth. It now rises to the safe height first (or stays at the height it was at when that is higher). Tests: `crates/marcam-core/tests/post_unknown_z3.rs`; marcam's own operations retract before every tool change and stop, so their programs do not change
+
 ### Fix: a custom toolpath is not read past a G code marcam does not support (2026-12-24)
 
 - After a G code it does not read (inverse time `G93`, a canned cycle `G81`..`G89`, `G53`, `G28`, absolute arc centres `G90.1`, any other) the reader skipped that one line and read the lines after it as plain moves: a cycle's next holes as rapids or cuts, inverse-time F words as mm/min, moves after `G53`/`G28` from the wrong place. That was simulated and checked as if it were what the machine would do
