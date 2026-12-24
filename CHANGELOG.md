@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: the playback's snapshots no longer wait behind the exact picture's mesh (Mar, 2026-12-23)
+
+- The 3D playback's background snapshots waited while any engine call but the 3D extras was in flight, and the exact picture's mesh (`exactPatch`, `exactMesh`, `exactCast`, in the `mesh<n>` workers) asks again all the while the playback sits: on the knob in a real window they took 62.5 s with the exact picture on and 4.0 s off. Calls in the mesh workers no longer count (`warmBlockers`); on chug headless `perf.mjs` they build in about 5 s. No change to the exact picture's batch size or any budget. usereye's "the playback in 3D" checks what they wait behind.
+
 ### Feature: Import NC, a `.nc` file as one operation with the project's tools (Mar, 2026-12-23)
 
 - Mar: "marcam should have the ability to import .nc files. You could make this as an op called 'import nc' the imported nc would use the same tool indexes as is in the marcam project, and the stock in the project." Add operation, *Import NC (.nc file)*, then choose the file (or paste it). Its `T` with `M6` changes are the project's tools by number, changed in the middle of the operation (the plate's tools are T1, T3 and T4: a program's T4 is the plate's V-bit), the form lists the tools the program names as the project's, and a `T` the project lacks is a warning (the program goes on with the tool it has). Its coordinates are the setup's, so it cuts the project's stock: simulated, checked, estimated and posted like the others, never verbatim; what it can't read is listed with its line. Custom toolpath (G-code) is as it was (one tool, the operation's).
