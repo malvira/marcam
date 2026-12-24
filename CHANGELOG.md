@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a machine with its own axis words gets no X-Z arcs, and the unwind in its own letters (2026-12-24)
+
+- On a machine profile whose axes are not plain X Y Z A (an axis reversed or named otherwise), a rotary finish or parallel with `arc_fit` still wrote its runs as G18 arcs, with I and K unsigned and G2/G3 not mirrored: with X reversed, `G18 G3 X-8.000 W10.000 I4.000 K0.000`, a different circle from the one planned. Those runs are now written as straight moves there, as the X-Y arcs and the drilling cycles already were
+- The unwind at the end of a program wound past a turn wrote a literal `G0 Z...` and `G92 A0`; it now uses the machine's letters and signs
+- The bundled profiles (all plain X Y Z A) post exactly as before. Test `crates/marcam-core/tests/post_axis_map_arcs.rs`
+
 ### Fix: a probe-feature zero no longer turns A by the whole origin at feed on pose moves (2026-12-24)
 
 - With a work zero on a probe feature (`a_origin`, say 120 degrees) the post wrote A from that zero for rotary rapids and cuts, but a pose move (rotary wall, flowline, adaptive finish) was written from the machine's A: after rotary moves the next pose turned A by the whole origin in one feed move (`G1 X6 Z10 A-30 F100`, then `G1 X7 Y0 Z10 A90 F362`)

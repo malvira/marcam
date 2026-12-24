@@ -806,7 +806,13 @@ pub fn post_lines(
                 verbatim_at = at.as_deref().map(|at| (at, mi));
                 arc_tol = *fit;
                 // (rotary: the arcs are in X-Z, at one A; back to G17 for the next operation)
-                xz_tol = if rotary { *fit } else { None };
+                // (and only on a machine with plain X Y Z A words, as the X-Y arcs: I, K and
+                // the turn's sense are not mapped)
+                xz_tol = if rotary && machine.axes.is_identity() {
+                    *fit
+                } else {
+                    None
+                };
                 if plane_xz {
                     out.push("G17".into());
                     plane_xz = false;
@@ -1237,12 +1243,16 @@ pub fn post_lines(
         && s.x.is_some()
         && !(0.0..360.0).contains(&s.a)
     {
-        let up = format!("G0 Z{safe}");
+        // (in the machine's own words: its letter for Z, and for A)
+        let up = format!("G0 {}", word(2, tp.safe_r));
         if out.last() != Some(&up) {
             out.push(up);
         }
         out.push(format!("G0 {}", word(3, (s.a / 360.0).round() * 360.0)));
-        out.push("G92 A0 (A at a whole turn: the next program does not wind it back)".into());
+        out.push(format!(
+            "G92 {}0 (A at a whole turn: the next program does not wind it back)",
+            machine.axes.letters[3]
+        ));
     }
     for line in &machine.postamble {
         out.push(fill(line, tool, 0, &safe));
