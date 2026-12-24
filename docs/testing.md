@@ -621,6 +621,8 @@ with T1 6 mm, T2 4 mm, T3 3.175 tries 4 sequences and picks T1 then T3 (rest), a
 faster than T3 alone with no more left; the operation is replaced by the two. The usereye
 section "tool sequence" opens the project and checks the after setup's rest roughing plans. On the op test part `op_block`: `tests/op_parts_survey26t.rs` runs the wizard on its 3D roughing with a 6 mm and a 4 mm flat beside the 3.175: every sequence slower than the 3.175 alone (its small pocket), so the operation is left as it was; its time in a band, its program clean.
 
+A machine with other axis words (X reversed, Z named W, A named B): `crates/marcam-core/tests/post_axis_map_arcs.rs` posts a bead cut at one A with `arcs` set and A wound to 720: no G18 arc, no literal Z or A word, the unwind in the machine's letters; the Z1 writes the arc and the unwind as before.
+
 Arcs at one A (survey item 26): `crates/marcam-core/tests/rotary_arcs.rs` on
 `tests/fixtures/rotary_arcs/arcs_before_after.marcam` (a turned bar, two beads and a cove; a ball's
 rotary finish along X): with `arc_fit` under half the lines, verified clean, and read back by
