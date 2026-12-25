@@ -102,8 +102,8 @@ browser's is the way in.
 - **From another machine** (LAN): `http://chug.home:8000/web/` or `http://192.168.50.133:8000/web/` is *not*
   a secure context: no service worker and no install. **Installing over the LAN needs HTTPS**, so chug
   also serves the same two checkouts over TLS: **<https://chug.home:8443/web/>** (the checkout of `:8000`,
-  the bleeding edge) and **<https://chug.home:8444/web/>** (the checkout of `:8001`, stable: it has the app
-  only after the next stable promotion). `https://192.168.50.133:8443/web/` works too. Each https address is
+  the bleeding edge) and **<https://chug.home:8444/web/>** (the checkout of `:8001`, stable, since
+  v13.0.0). `https://192.168.50.133:8443/web/` and `:8444` work too. Each https address is
   a different origin, so its install is a separate app from the http one.
 - **HTTPS on chug.** `scripts/serve.py ... --cert FILE --key FILE` serves over TLS (both or neither; the
   handshake runs in the connection's own thread). The certificates are made with `openssl` in
@@ -227,10 +227,10 @@ Never start them as children of your own shell: they end with it. The units are 
 The HTTPS servers and the certificate's server ([Installing the app](#installing-the-app-pwa)) are units of
 the same kind and are left alone in the same way; tests never use their ports either:
 
-| Unit | Port | Serves | State (checked 2026-12-24) |
+| Unit | Port | Serves | State (checked 2026-12-25) |
 | --- | --- | --- | --- |
-| `marcam-server-8443` | 8443, HTTPS | `marcam-serve`, the same checkout as `:8000` | enabled, running (v12.2.0) |
-| `marcam-server-8444` | 8444, HTTPS | `marcam-serve-8001`, the same checkout as `:8001` | installed, not enabled or started: the stable checkout (v12.0.0) has no `--cert`/`--key` in its `scripts/serve.py` yet |
+| `marcam-server-8443` | 8443, HTTPS | `marcam-serve`, the same checkout as `:8000` | enabled, running |
+| `marcam-server-8444` | 8444, HTTPS | `marcam-serve-8001`, the same checkout as `:8001` | enabled, running (Mar turned it on 2026-12-25, with v13.0.0) |
 | `marcam-ca-8442` | 8442, plain http | `~/ClaudeCode/marcam-ca/public/`, the root certificate only | enabled, running |
 
 ### The nightly starts on chug
@@ -278,10 +278,8 @@ What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitH
 4. Check that `:8001` serves it: its files are the commit's, and the core path passes
    (`node web/tests/usereye.mjs --fast --url http://127.0.0.1:8001/web/`).
 5. `node scripts/release.mjs stable`, then report the commit, the tag and the run's link.
-6. The first promotion of a commit that has v12.2.0's `scripts/serve.py` (`--cert`, `--key`): start the
-   stable checkout's HTTPS server, `systemctl --user enable --now marcam-server-8444`, and check
-   <https://chug.home:8444/web/> answers. `:8001`'s own unit needs a restart only if `scripts/serve.py`
-   changed since the stable before (say so: the gap is seconds).
+6. Check <https://chug.home:8444/web/> too: `marcam-server-8444` serves the same checkout over HTTPS. The two
+   units need a restart only if `scripts/serve.py` changed since the stable before (say so: the gap is seconds).
 
 A run that is red in a gating job (not pre-existing), or a GPU part that failed or was not run, promotes nothing; a monitor
 job's red is queued and does not hold it back. After a reboot both start by themselves (systemd, above).

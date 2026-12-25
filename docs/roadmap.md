@@ -176,7 +176,7 @@ Steps 3, 5 and 6 wait for Mar.
   `web/sw.js`, `web/pwa.js`, [release.md](release.md#installing-the-app-pwa)): installs from `localhost`
   with the browser's own button, starts offline, never serves a stale shell after a deploy. Installs over the LAN go
   through HTTPS (v12.2.0): `scripts/serve.py --cert --key`, chug's `:8443` (and `:8444` for the stable
-  checkout, from the next stable promotion on) with a local certificate authority.
+  checkout, since v13.0.0) with a local certificate authority.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 - **Surface finish view** (Mar, 2026-12-17): the expected finish from the actual toolpaths, a view

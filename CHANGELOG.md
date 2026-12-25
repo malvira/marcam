@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Docs: the stable version's HTTPS server is on (2026-12-25)
+
+- `marcam-server-8444` runs on chug since v13.0.0 went to `:8001`: <https://chug.home:8444/web/> serves the stable checkout, and it can be installed from there as an app of its own. docs/release.md and docs/roadmap.md said it was still to be started.
+
 ### Tests: GitHub's STEP import job builds SolidCraft less optimised for its tests (2026-12-25)
 
 - The job took 70 min in full-44 and 82 in full-45, with a limit of 90. Until full-30 it read a build cache saved on main and took 7 to 8. That cache was gone a week after the full runs moved to tags (GitHub gives a tag's cache to that tag only), so from full-31 it built everything from nothing, about 20 min, and SolidCraft's design crates (from full-37) more than doubled the packages. `scripts/check-step.sh` now builds the crates from outside this repository at `opt-level` 1, without debug information, for `cargo test -p marcam-step`; marcam's own stay at 3. On 4 of chug's CPUs that build takes 616 s instead of 994 s, and the same tests 29 s instead of 24 s. The browser's modules are built as before. The full run's jobs no longer save caches on a tag, where no other run could read them; one run by hand on main saves them for every tag after it.
