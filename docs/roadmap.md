@@ -185,6 +185,11 @@ Steps 3, 5 and 6 wait for Mar.
 - **Coverage report** (review item C1, 2026-12-24): `marcam coverage`, the finished surface against the
   part in numbers (material left, scallop, uncut areas, pass spacing, by face class and by
   operation; gouges are the gouge checks'). The rotary flowline's spacing and coverage options (C2 to C4) are judged by it.
+- **Rotary flowline, passes even on the surface** (review item C2, 2026-12-24): `pass_spacing: on_surface`
+  on blade sides, each pass the stepover from the one before it where `by_fraction` (the default, unchanged) shares each X's way out
+  among all the passes. The form shows the field from the registry, its two values as "Even by fraction"
+  and "Even on the surface"; the user-eye check has its section ("flowline pass spacing") and the e2e
+  suite its check (8st4).
 
 ## Next
 
