@@ -637,7 +637,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
 The tri-dexel stays for everything else: the reports (material left, gouges, rapids through the
 stock), collisions, rest material and snapshots.
 
-## Evaluation: Material left and the scallop baked on the part's surface (branch `eval/matleft-surface-bake-v4`, not merged)
+## Evaluation: Material left and the scallop baked on the part's surface (branch `eval/matleft-surface-bake-v5`, not merged)
 
 Asked for by Mar's review (2026-12-24, group D): what Material left and Surface finish show is a
 property of the surface, so measure it once per toolpath change and draw it as colour while the view
@@ -961,7 +961,7 @@ view 966 x 640, machine load about 20):
 
 **What was changed.**
 
-- **The scallop's first level** (`FINISH_FIRST`, 0.3 mm): the sites are still those of the finest
+- **The scallop's first level** (`FINISH_FIRST`, 0.3 mm in this version; off since the fifth): the sites are still those of the finest
   spacing, 0.2 mm, each measured once, but one in each cell of 0.3 mm is measured first (`firstOf`:
   43% of the impeller's sites, 47% of the knob's), and the mesh is coloured from those alone, blended
   over their own spacing (`BLEND` of 0.3 mm), while the rest are measured; then it is coloured again
@@ -986,6 +986,9 @@ view 966 x 640, machine load about 20):
   of the first version (43 to 51% the same, 38 to 47% two or more bins apart: one site's value over
   a whole cell, unblended). Whether a level three points coarser is worth having the colours sooner
   is Mar's to say: `?bakefirst=0` is the third version's behaviour.
+  **Mar's answer (2026-12-25): off.** "id rather see nothing but have an indication that something
+  was generating in the background. like a progress wheel": `FINISH_FIRST` is 0 since the fifth
+  version (below), and `?bakefirst=0.3` or `0.4` turns a first level on for comparing.
 - **The bake's other work no longer waits for the last site** (`between`): a finer grid of the mesh
   arriving while the sites are measured has its vertices measured and coloured between two sheets of
   rays (it waited up to two minutes on the impeller, the moving view main's rays meanwhile).
@@ -1069,3 +1072,52 @@ table), and anything of the orbit or the settle on the impeller, whose plan alon
 harness's five minutes under that load. Nothing in this version changes what is drawn while the view
 moves or how the picture is cast at rest, but a batch of 100 ms put on just before the view moves
 delays its first moving frame by that much (third version: up to 0.6 s).
+
+### Fifth version (branch `eval/matleft-surface-bake-v5`, 2026-12-25): nothing until all of it is made, and a progress ring
+
+Mar, of the fourth version's first colours: "id rather see nothing but have an indication that
+something was generating in the background. like a progress wheel". Asked for in words, for this
+evaluation build.
+
+- **Nothing of the bake is drawn before all of it is made**, for both views. Material left: the
+  stock's mesh is drawn in the bake's colours only once it has its last grid (`ExactMesh.done`) and
+  every vertex of it is measured (`SurfaceBake.ready`); the coarser grids before it are still
+  measured as they come (a third of a second each) but not drawn. Surface finish: no first level
+  (`FINISH_FIRST` 0), the mesh coloured once, from all sites. Until then the view is main's: the
+  exact picture at rest, its own moving frames. The exact picture is as before.
+- **For comparing**, in the page's address: `?bakeearly=1` draws the mesh in Material left's colours
+  from its first grid on (the third and fourth versions' way; `__marcam.surfaceBake = { early: true }`),
+  `?bakefirst=0.3` (or `0.4`) colours the scallop from a first level of the sites.
+- **The progress ring** (`bakeWheel`, machining.js; `#bakeRing`): the simulation's ring (`.sim-ring`:
+  the same size, colours and fill), beside the colour bar of the view that is on (Material left's
+  bar or the finish's legend), at its foot on the left. It is the bar's child placed outside it, so
+  neither the bar nor anything else moves for it, and it goes with the bar (the view turned off, the
+  playback). It fills with `SurfaceBake.progress(finish)`: the mesh's grids as the workers answer
+  (a quarter, a quarter and a half for the three grids), and for the finish the sites' rays as well
+  (four fifths of the whole); it turns, a quarter filled, while there is nothing to tell yet (the
+  mesh not begun). It never goes back for one bake of one view, is shown only once the bake has
+  taken 0.4 s, and is never shown for a bake already made (the view turned on again). Its percent is
+  in its tooltip and `aria-label` (`role="progressbar"`). It is not a button: nothing is cancelled
+  by it. Gone when all is made or the bake failed: told after each of the view's steps (gone in the
+  frame the bake is made) and every quarter second while it is shown (the view is not drawn while
+  the bake waits on the mesh's workers).
+- A grid of the mesh that fails is now the end of the ladder (the grid before it is the last; none
+  before it: `ExactMesh.failed`), where the build was left unfinished: the ring would have waited
+  for ever.
+- **The check**: `surface_bake.mjs --complete --assert` (the ring in the view while each bake is
+  made, a percent told, never back, gone once made; the mesh in the bake's colours in no frame
+  before; no first level), and the user-eye section "the surface bake" (the same on the knob, the
+  bar not moved, the ring gone when Surface finish is turned off mid-bake and back when it is on
+  again, and no ring for a bake already made).
+- **Rebased** with the four versions before it on main 2010bb62 (v13.0.2: Material left's CPU hand-off
+  keeps its workers busy). The one conflict, in `exact.js`, keeps both: the hand-off's rays stopped
+  when the job is dropped, and the job dropped as well when the bake's mesh is what moves (`noReuse`).
+- **Measured** (chug, RTX 5080, under the other threads' load): the knob's Material left made in 19 s,
+  its finish in 22 s; the impeller's in 69 s and 112 s (view 1280 x 800 at twice the pixels). The ring
+  was in the view from 0.4 s on, told its percent rising to 99 and was gone in the frame each bake was
+  made; the mesh in the bake's colours in no frame before. The knob's bake was made in time in three
+  runs of the user-eye section of five (the last two passed whole); in the other two the knob's Material left bake stood still on its last sheet of the
+  finest grid's vertices (the ring at 99%, nothing failed): once for the whole 4-minute wait, once
+  for 240 s before it was made. Not explained yet, and not seen in `surface_bake.mjs` (two knob runs,
+  one impeller run). The check now says what the bake waited on when it fails, with a trace of its
+  state each second.

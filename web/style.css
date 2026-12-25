@@ -417,6 +417,10 @@ details.menu[open] > summary { background: rgba(255, 255, 255, 0.16); }
   -webkit-mask: radial-gradient(circle, transparent calc(6 * var(--u)), #000 calc(7 * var(--u))); mask: radial-gradient(circle, transparent calc(6 * var(--u)), #000 calc(7 * var(--u))); }
 .sim-ring.spin { animation: sim-ring-spin 1s linear infinite; }
 .sim-ring:hover { filter: brightness(1.3); }
+/* (Mar: "an indication that something was generating in the background. like a progress wheel") the surface bake's
+   ring: the simulation's, beside the colour bar (its child, outside it at its foot: the bar does not move for it) */
+.sim-ring.bake-ring { left: auto; right: 100%; bottom: 0; margin-right: calc(6 * var(--u)); cursor: default; }
+.sim-ring.bake-ring:hover { filter: none; }
 @keyframes sim-ring-spin { to { transform: rotate(360deg); } }
 
 /* an operation's state in the tree (live updating) */

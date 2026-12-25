@@ -297,6 +297,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       <span class="lb-over" title="Overcut: the stock is inside the part (more than ${overcut.mm} mm), whatever the extents"><i></i>Overcut</span>
       <button type="button" class="lb-reset" data-lb="reset" title="Back to 0 to 0.5 mm" aria-label="Material left: extents back to 0 to 0.5 mm">↺</button>
       ${resRow()}`;
+    // (the surface bake's ring is the bar's child: put back)
+    bakeWheel();
   }
   /** The resolution slider's row (Material left's picture at rest: the share of the view's pixels
    *  along a side that is cast). */
@@ -363,6 +365,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     }
     bar.classList.remove("hidden");
     finishWaiting();
+    bakeWheel();
   }
   /** The legend says it is waiting while the sharp view is not shown, while there is no finish picture of
    *  this cut (the material-left colours stand in for it: the cast's, not the scallops'), and at rest while
@@ -379,6 +382,61 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     }
     // (the surface bake drawn, gpu/bake.js: the stock in the legend's colours, not waiting)
     $("finishBar")?.classList.toggle("waiting", !bakeShown() && (!m.exact?.quad.visible || (view.finish && (!m.exact.finishShown || (m.exact.complete && !m.exact.finishCurrent)))));
+  }
+
+  /** (Mar, 2026-12-25, of the surface bake's first colours: "id rather see nothing but have an indication that
+   *  something was generating in the background. like a progress wheel") A ring beside the colour bar (Material
+   *  left's, or the finish's legend) while the surface bake (gpu/bake.js) of what that view shows is being made: the
+   *  simulation's ring's look, filling with the bake's progress, turning while there is none to tell. Gone once all
+   *  of it is there to draw, when it failed, and with the bar itself (the view turned off, the playback); never
+   *  shown for a bake already made. It is the bar's child, placed outside it: nothing in the view moves for it.
+   *  `bake`: the bake as the view's step has it (null: none wanted); none given: as it was last told. */
+  function bakeWheel(bake) {
+    if (bake !== undefined) m.wheelBake = bake;
+    const b = m.wheelBake;
+    const fin = !!view.finish;
+    const bar = fin ? $("finishBar") : $("leftBar");
+    let el = $("bakeRing");
+    const f = b && b === m.bake && !m.expanded && (view.left || fin) && bar && !bar.classList.contains("hidden") ? b.progress(fin) : 1;
+    if (f >= 1) {
+      m.wheel = null;
+      el?.classList.add("hidden");
+      return;
+    }
+    // (looked at again while it is not made: the view is not drawn while the bake waits on the stock's mesh's
+    // workers, nor once all is still)
+    m.wheelTick ||= setTimeout(() => {
+      m.wheelTick = 0;
+      bakeWheel();
+    }, 250);
+    const now = performance.now();
+    // (never going back while it is the same bake's, of the same view)
+    if (!m.wheel || m.wheel.bake !== b || m.wheel.fin !== fin) m.wheel = { bake: b, fin, at: now, f: 0 };
+    const w = m.wheel;
+    w.f = Math.max(w.f, f);
+    // (shown once it takes a moment, as the simulation's)
+    if (now - w.at < 400) return;
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "bakeRing";
+      el.className = "sim-ring bake-ring hidden";
+      el.setAttribute("role", "progressbar");
+      el.setAttribute("aria-valuemin", "0");
+      el.setAttribute("aria-valuemax", "100");
+    }
+    if (el.parentNode !== bar) bar.appendChild(el);
+    const pct = Math.round(w.f * 100);
+    if (el.dataset.pct !== String(pct) || el.dataset.fin !== String(fin)) {
+      el.dataset.pct = String(pct);
+      el.dataset.fin = String(fin);
+      el.classList.toggle("spin", pct === 0);
+      el.style.setProperty("--p", pct === 0 ? "0.25" : (pct / 100).toFixed(2));
+      const label = `${fin ? "Surface finish" : "Material left"}: the colours for the moving view are being made${pct ? ` (${pct}%)` : ""}; the sharp view at rest does not wait for them`;
+      el.title = label;
+      el.setAttribute("aria-label", label);
+      el.setAttribute("aria-valuenow", String(pct));
+    }
+    el.classList.remove("hidden");
   }
 
   function renderToggles() {
@@ -903,6 +961,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         m.meshShown = false;
         applyLayers();
       }
+      bakeWheel(null);
       return false;
     }
     // (at rest the whole job, coloured by material left when that is on; playing, the playhead)
@@ -919,6 +978,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // (EVALUATION, gpu/bake.js: material left and the scallop measured once and carried by the stock's mesh as
     // colour, that mesh drawn while the view moves and until the exact picture of where it rests is whole)
     const bake = surfaceBake(v, ex);
+    bakeWheel(bake);
     if (bake) {
       bake.xm = m.exactMesh;
       // (asked for here, not by its step: with nothing else to make it is not stepped)
@@ -946,7 +1006,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (meshed && !still) {
       ex.complete = false;
       // (the GPU is the bake's meanwhile)
-      return baking ? bakeStep() : false;
+      const r = baking ? bakeStep() : false;
+      bakeWheel();
+      return r;
     }
     // (a batch of the bake in turn with the exact picture's; all of the GPU once that is whole. One batch on the
     // GPU at a time: what is put on here, the exact picture's step below waits for)
@@ -982,6 +1044,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // took a third longer. `__marcam.surfaceBake = { redraw: "always" }`: drawn each frame, for the tests)
     const quiet = busy && !!baked && m.meshShown === baked && m.meshStill && ex.job?.resume?.phase === "tail" && layers0 === (m.layersGen || 0) && !m.bakeDrew && window.__marcam?.surfaceBake?.redraw !== "always";
     m.bakeDrew = false;
+    // (the ring as the bake is after this step: gone in the very frame it is made)
+    bakeWheel();
     return quiet ? "quiet" : busy;
   }
 

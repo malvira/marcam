@@ -122,11 +122,19 @@ export class ExactMesh {
       // (`__marcam.exactMeshMostMs`, for the tests: a machine busy with other work stops at the first grid else)
       if (last && (4 * last.triangles > MOST_TRIS || 4 * last.ms > (globalThis.__marcam?.exactMeshMostMs ?? MOST_MS))) break;
       const t0 = performance.now();
+      // (for the surface bake's progress ring, gpu/bake.js: the grid being made, and how much of it)
+      this.prog = { level, f: 0 };
       const r = await this.level(cut, h, run, level === LEVELS - 1).catch((e) => {
         if (run === this.run) console.warn("exact stock, mesh:", e.message);
         return null;
       });
-      if (!r || run !== this.run) return;
+      if (run !== this.run) return;
+      // (a grid that failed: the one before it is the last there will be; none before it: `failed`, for the
+      // surface bake's progress ring, which would wait for ever else)
+      if (!r) {
+        if (!last) this.failed = run;
+        break;
+      }
       last = { cut, h, ms: performance.now() - t0, ...r };
       this.log.push(last);
     }
@@ -163,6 +171,7 @@ export class ExactMesh {
           const r = await this.ask(w, { ...opts, from, to });
           batch = Math.max(1, Math.min(4, 2 * batch, Math.floor(((to - from) * 150) / Math.max(1, performance.now() - t1))));
           if (run !== this.run) return;
+          if (this.prog) this.prog.f = Math.max(this.prog.f, to / n);
           const g = r.count ? this.geometry(r) : null;
           if (!g) continue;
           made.push(g);

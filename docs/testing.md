@@ -1335,7 +1335,7 @@ The standard check for any operation that cuts to the part: judge it on the part
   `--sites <file>` also writes each site (its point, the part's normal, the scallop, the least and
   most material left along its lines, uncut, overcut) as JSON: what `web/tests/surface_bake.mjs`
   compares the page's bake with.
-- `web/tests/surface_bake.mjs` (branch `eval/matleft-surface-bake-v4`; real GPU, `MARCAM_E2E_GPU=1`,
+- `web/tests/surface_bake.mjs` (branch `eval/matleft-surface-bake-v5`; real GPU, `MARCAM_E2E_GPU=1`,
   pc-test-lock) measures the surface bake (docs/gpu.md, "Evaluation: Material left and the scallop
   baked on the part's surface"): `--project <file or example>`, Material left on (the time to the
   first picture, to each of the bake's steps and to the whole of it), two orbits of 120 frames (each
@@ -1374,7 +1374,12 @@ The standard check for any operation that cuts to the part: judge it on the part
     stock's mesh's grids' times (and the workers' first answers'), the bake's tasks and its batches on
     the GPU. `--verify 5`: every 5th of the bake's own sites measured again with every ray's operation
     looked for (`lateColour: false`), which must differ at none. Timings only: the machine's load
-    moves them by half.
+    moves them by half. With `--assert` (fifth version): the progress ring beside the colour bar is
+    in the view while each bake is made, tells a percent, never goes back and is gone once it is
+    made; the mesh is drawn in the bake's colours in no frame before that, and no first level of the
+    sites is coloured from (these two not with `?bakeearly=1` or `?bakefirst=` in `--url`). A
+    picture of the view `--wheel-ms` (4000) into each bake: `wheel-left`, `wheel-finish`, and once each
+    is made: `left-exact`, `finish-exact` (`--dsf 2` with `--size`: at twice the pixels).
   - with `--patchwork`: `--borders` also takes `first:0.4` (the mesh coloured again from one site in
     each 0.4 mm alone, as a first level of that spacing is; `first:0`: from all) and a fourth field
     in a rule, `share/over/lift/bare`; `--why` adds, for each, the pixels grey in the exact picture
@@ -1388,9 +1393,10 @@ The standard check for any operation that cuts to the part: judge it on the part
 - usereye's "the surface bake" (GPU only; said and skipped in software GL): the knob's bake made
   (the stock's mesh's vertices measured), the mesh drawn through an orbit with no frame over 100 ms,
   the exact picture back at rest and the mesh hidden, the two pictures of one view alike, and the same
-  for Surface finish with the legend not waiting meanwhile; and (fourth version, written and not yet
-  run: the test lock was held) a first level of the scallop's sites told of before all are measured,
-  the mesh coloured from all of them at the end.
+  for Surface finish with the legend not waiting meanwhile; and (fifth version) the progress ring: beside the colour bar while
+  each bake is made, a percent told and never back, the bar not moved by it, gone once made, no
+  frame with the mesh in the bake's colours before that and no first level of the sites; no ring
+  for a bake already made, and none with the view turned off mid-bake (back when it is on again).
 - In tests: `cargo test -p marcam-core --test project surface_finish::`: a ball-nose raster over a flat and a
   rotary raster round a cylinder each within 5% of the analytic scallop (`ball_scallop_flat`,
   `ball_scallop_cylinder`), a finished flat beside stock left at 0.3 mm (the step is not a scallop:

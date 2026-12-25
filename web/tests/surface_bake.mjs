@@ -1,11 +1,11 @@
-// (EVALUATION, branch eval/matleft-surface-bake-v3) The surface bake (web/gpu/bake.js) measured: Material left
+// (EVALUATION, branch eval/matleft-surface-bake-v5) The surface bake (web/gpu/bake.js) measured: Material left
 // turned on (the time to the first picture and which it was, the bake's levels, the exact picture whole), an
 // orbit (frame times, then the settle), the bake against the exact picture at rest (each pixel's material
 // left, mm), the Surface finish the same, and the bake's scallop against `marcam surface-finish --sites`
 // site by site. `--off`: the same with the bake off (`__marcam.surfaceBake = false`), the baseline.
 //
 //   MARCAM_E2E_GPU=1 node web/tests/surface_bake.mjs --project <file | example> [--off] [--sites <json>]
-//       [--size 1400x900] [--out <dir>] [--name <file>] [--no-finish] [--assert] [--url <page>]
+//       [--size 1400x900 [--dsf 2]] [--out <dir>] [--name <file>] [--no-finish] [--assert] [--url <page>]
 //       [--knurl [--diag]] [--patchwork [--rounds done] [--borders v2,0.5/0.1/0,...]] [--res <0.2 to 1>] [--cputail 0]
 //       [--settle [--reps 2] [--during first] [--redraw always]]
 //
@@ -21,6 +21,8 @@
 //
 // --assert (the knob, CI has no GPU: run by hand): the bake shown first, done, drawn while the view moves,
 // the exact picture back at rest, the bake within 0.02 mm of it on 95 pixels in 100.
+// --complete --assert: the bake's progress ring in the view while each bake is made and gone after, nothing of the
+// bake drawn before all of it is made (docs/gpu.md, "Fifth version").
 // Needs the GPU (the PC test lock; on chug the llm-server idle: exit 87 when it generated meanwhile).
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
@@ -42,7 +44,7 @@ const say = (w) => process.stderr.write(`[${((Date.now() - T0) / 1000).toFixed(0
 if (!process.env.MARCAM_E2E_GPU) throw new Error("needs the real GPU: MARCAM_E2E_GPU=1");
 const app = await startApp(arg("--url", "") ? { url: arg("--url") } : {});
 const { js, S } = app;
-if (W && H) await S("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+if (W && H) await S("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: Number(arg("--dsf", "1")), mobile: false });
 const R = { project, off: has("--off"), stages: {} };
 const fails = [];
 // (a page function's answer, awaited there)
@@ -211,11 +213,24 @@ const PAGE = `(() => {
       if (fin && bk?.ready(true)) ev.bakeFirstFinish ??= at;
       if ((bk?.whole ?? bk?.done) && (!fin || bk.wantFinish)) ev.bakeDone ??= at;
       if (bk?.failed) ev.bakeFailed = bk.failed;
+      // (the bake's progress ring: in the view, the percents it tells, whether it stands once all is made ("late"), and
+      // whether the mesh is drawn in the bake's colours before all is made ("early": only with ?bakeearly=1 or ?bakefirst)
+      {
+        const w = (ev.wheel ??= { frames: 0, seen: 0, pcts: [], late: 0, early: 0, shownAt: null, goneAt: null });
+        const el = document.getElementById("bakeRing"), vis = !!el && !el.classList.contains("hidden") && !!el.offsetParent;
+        const made = !!bk && bk.progress(fin) >= 1;
+        w.frames++;
+        if (vis) { w.seen++; w.shownAt ??= at; w.goneAt = null; const p = +el.dataset.pct; if (w.pcts[w.pcts.length - 1] !== p) w.pcts.push(p); if (made) w.late++; } else if (w.seen) w.goneAt ??= at;
+        if (m.exactMesh?.bake?.on.value > 0 && m.exactMesh.group.visible && !made) w.early++;
+      }
       const bakeEnd = window.__marcam.surfaceBake === false || (!!bk && (!!bk.failed || ((bk.whole ?? bk.done) && (!fin || bk.wantFinish))));
       if (ev.exactWhole != null && bakeEnd && t - t0 > 500) break;
       if (B.lost != null) { ev.lost = true; break; }
       if (t - t0 > 1200000) { ev.timedOut = true; break; }
     }
+    // (the ring a moment after: gone)
+    await new Promise((r) => setTimeout(r, 700));
+    if (ev.wheel) { const el = document.getElementById("bakeRing"); ev.wheel.shownAfter = !!el && !el.classList.contains("hidden") && !!el.offsetParent; }
     ev.first = Math.min(ev.bakeShown ?? Infinity, ev.exactShown ?? Infinity);
     ev.firstWas = ev.first === Infinity ? null : ev.first === ev.bakeShown ? "bake" : "exact";
     const bk = M().bake;
@@ -637,8 +652,11 @@ try {
   // Material left on
   // (a watch ended by the WebGL context lost: said so, exit 88)
   const watch = async (toggle, want) => { const r = await call(`window.__bk.watch('${toggle}', '${want}')`); if (r.ev.lost) throw new Error(`the WebGL context was lost while ${want} was watched`); return r; };
-  R.left = await watch("left", "left");
+  // (--complete: a picture of the view while each bake is made, its progress ring beside the colour bar)
+  const during = async (p, name, ms) => { if (has("--complete")) { await sleep(ms); await shot(name).catch(() => {}); } return p; };
+  R.left = await during(watch("left", "left"), "wheel-left", Number(arg("--wheel-ms", "4000")));
   say(`material left: first picture ${R.left.ev.first} ms (${R.left.ev.firstWas}); exact whole ${R.left.ev.exactWhole} ms; bake first level ${R.left.ev.bakeFirstLevel}, done ${R.left.ev.bakeDone} ms`);
+  say(`  progress ring: ${JSON.stringify(R.left.ev.wheel)}`);
   for (const l of R.left.log || []) say(`  ${l.kind} ${l.h} mm: ${l.samples} samples (${l.verts} vertices), ${l.rays} rays, ${l.ms} ms (cpu ${l.cpuMs}, read ${l.readMs}), at ${l.sinceStart} ms${l.skipped ? " SKIPPED: " + l.skipped : ""}`);
   await sleep(500);
   await shot("left-exact");
@@ -649,11 +667,14 @@ try {
     C.mesh = await js("(window.__marcam.state.machining.exactMesh?.log || []).map((l) => ({ h: l.h, ms: Math.round(l.ms), chunks: l.chunks, triangles: l.triangles, vertices: l.vertices, askMs: Math.round(l.askMs ?? -1) }))");
     for (const l of C.mesh) say(`  the stock's mesh ${l.h} mm: ${l.ms} ms (the workers' first answers ${l.askMs}), ${l.chunks} chunks, ${l.triangles} triangles`);
     if (!has("--no-finish")) {
-      R.finish = await watch("finish", "finish");
+      R.finish = await during(watch("finish", "finish"), "wheel-finish", Number(arg("--wheel-ms", "4000")));
       C.finish = R.finish.ev.bakeDone;
       say(`surface finish: bake done ${R.finish.ev.bakeDone} ms; frames ${JSON.stringify(R.finish.frames)}`);
+      say(`  progress ring: ${JSON.stringify(R.finish.ev.wheel)}`);
       for (const l of (R.finish.log || []).filter((l) => l.kind !== "far")) say(`  ${l.kind} ${l.h} mm: ${l.samples} sites, ${l.rays} rays, ${l.ms} ms (cpu ${l.cpuMs}, read ${l.readMs}${l.linesAgain != null ? ", lines cast whole " + l.linesAgain : ""}${l.prof ? ", " + JSON.stringify(l.prof) : ""}), at ${l.sinceStart} ms${l.skipped ? " SKIPPED: " + l.skipped : ""}`);
       say(`  baker ${JSON.stringify(R.finish.baker)}`);
+      await sleep(500);
+      await shot("finish-exact");
     }
     if (arg("--verify", "") && !has("--no-finish")) {
       C.verify = await call(`window.__bk.verify(${Number(arg("--verify"))}, ${arg("--verify-flags", "{ lateColour: false, calm: false }")})`);
@@ -869,6 +890,23 @@ try {
       if (!(k.colours.apart <= COLOUR_MOST)) fails.push(`${what}: the moving view's picture has another colour than the exact picture of the same view on ${(100 * k.colours.apart).toFixed(0)}% of the stock (over ${100 * COLOUR_MOST}%)`);
       if (!(k.alike.extra <= MOIRE_MOST)) fails.push(`${what}: the moving view's picture has fine detail (a moire) on ${(100 * k.alike.extra).toFixed(1)}% of the stock where the exact picture is smooth (over ${100 * MOIRE_MOST}%)`);
     }
+    if (R.errors.length) fails.push(`page errors: ${R.errors.join(" | ").slice(0, 400)}`);
+  } else if (has("--assert") && R.complete) {
+    // (the progress ring while the bake is made, gone after; nothing of the bake drawn before all of it is made)
+    const plain = !/[?&]bake(early|first)=/.test(arg("--url", ""));
+    for (const [name, r] of [["Material left", R.left], ["Surface finish", R.finish]]) {
+      if (!r) continue;
+      const w = r.ev.wheel;
+      if (r.ev.bakeDone == null) fails.push(`${name}: the bake was not done`);
+      if (!w || w.seen < 5) fails.push(`${name}: the progress ring was in the view in ${w?.seen} frames while the bake was made`);
+      else {
+        if (!w.pcts.every((p, i) => !i || p >= w.pcts[i - 1])) fails.push(`${name}: the progress ring went back: ${w.pcts.join(" ")}`);
+        if (!w.pcts.some((p) => p > 0 && p < 100)) fails.push(`${name}: the progress ring told no percent: ${w.pcts.join(" ")}`);
+        if (w.late > 2 || w.shownAfter) fails.push(`${name}: the progress ring stood once the bake was made (${w.late} frames, still shown 0.7 s after: ${w.shownAfter})`);
+      }
+      if (plain && w?.early) fails.push(`${name}: the mesh was drawn in the bake's colours in ${w.early} frames before all of it was made`);
+    }
+    if (plain && (R.finish?.log || []).some((l) => l.kind === "first")) fails.push("Surface finish: a first level of the sites was coloured from");
     if (R.errors.length) fails.push(`page errors: ${R.errors.join(" | ").slice(0, 400)}`);
   } else if (has("--assert") && R.patchwork) {
     // (the impeller's Surface finish: whatever the moving view draws, whenever, agrees with the exact finish picture

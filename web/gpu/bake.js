@@ -62,16 +62,21 @@ export const FINISH_STEP = 0.02;
 const HILL_TOL = 0.0002, FLAT_RUN = 5;
 /** The most samples a level may have: a coarser spacing is taken past it. */
 const MOST_SAMPLES = 4e6;
-/** The scallop's first level (fourth version): one site in each cell of this many mm is measured first, and the
- *  mesh coloured from those (blended over BLEND of THIS spacing), before the rest are measured: about two fifths
- *  of the rays (0.4: three tenths). They are sites of the finest level itself, measured once. 0: none, nothing
- *  drawn before all are measured. Why 0.3: docs/gpu.md, "Fourth version". */
-export const FINISH_FIRST = 0.3;
-/** ... as the page's address has it (`?bakefirst=0.4`, `?bakefirst=0`: none), for trying it without the console. */
+/** The scallop's first level (fourth version; off since Mar's word on it, 2026-12-25: "id rather see nothing but
+ *  have an indication that something was generating in the background"): one site in each cell of this many mm is
+ *  measured first, and the mesh coloured from those (blended over BLEND of THIS spacing), before the rest are
+ *  measured: about two fifths of the rays with 0.3 (0.4: three tenths). They are sites of the finest level itself,
+ *  measured once. 0: none, nothing drawn before all are measured. docs/gpu.md, "Fourth version". */
+export const FINISH_FIRST = 0;
+/** ... as the page's address has it (`?bakefirst=0.3`, `?bakefirst=0.4`), for comparing it without the console. */
 const firstAsked = () => {
   const q = globalThis.location?.search?.match(/[?&]bakefirst=([\d.]+)/)?.[1];
   return q == null ? null : Number(q);
 };
+/** Whether the mesh is drawn in the bake's colours before it is the finest there will be (its first grids, each
+ *  measured as it comes: the third and fourth versions' way). Off: nothing of the bake is drawn until the mesh has
+ *  its last grid and all of it is measured. `?bakeearly=1` in the address, or `__marcam.surfaceBake = { early: true }`. */
+const early = () => opts()?.early ?? /[?&]bakeearly=1\b/.test(globalThis.location?.search || "");
 /** A batch on the GPU: about this long (ms); and while the view rests with its picture whole (nothing else
  *  wants the GPU, and a frame is only the page's own). */
 const BATCH_MS = 30, BATCH_CALM_MS = 100;
@@ -633,6 +638,8 @@ export class SurfaceBake {
   ready(finish) {
     const ch = this.chunks();
     if (!ch.length || (finish && !this.sites)) return false;
+    // (the mesh's last grid only: `early`)
+    if (!early() && this.xm.done !== this.xm.run) return false;
     for (const c of ch) {
       const g = c.geometry;
       // (the scallop: coloured from the sites as they were told last or before, the first level's or all of them: each is
@@ -664,6 +671,24 @@ export class SurfaceBake {
   get whole() {
     const xm = this.xm;
     return this.done && !!xm && xm.done === xm.run && (this.ready(!!this.wantFinish) || !!this.failed);
+  }
+
+  /** How much of what Material left's colours need is made, or with `finish` the scallop's, 0 to 1, for the view's
+   *  progress ring: the stock's mesh's grids (a quarter, a quarter and a half of it: about what the three take), and
+   *  for the finish the scallop's sites' rays as well (four fifths of the whole: they take longest). 1: all of it
+   *  is there to draw, or it failed. */
+  progress(finish) {
+    const xm = this.xm;
+    if (this.failed || (xm && xm.failed === xm.run)) return 1;
+    const last = !!xm && xm.wanted === this.cut && xm.done === xm.run;
+    if (finish ? this.whole && !!this.wantFinish : last && this.ready(false)) return 1;
+    let mesh = 0;
+    if (last) mesh = 1;
+    else if (xm?.prog && xm.wanted === this.cut) mesh = [0, 0.25, 0.5][xm.prog.level] + [0.25, 0.25, 0.5][xm.prog.level] * Math.min(1, xm.prog.f);
+    if (!finish) return Math.min(0.99, mesh);
+    const t = this.task?.kind === "finish" && !this.task.custom ? this.task : this.held;
+    const sites = !this.finTodo.length && !t ? 1 : t?.samples && t.per ? Math.min(1, (t.from || 0) / (t.samples * t.per)) : 0;
+    return Math.min(0.99, 0.2 * mesh + 0.8 * sites);
   }
 
   /** The next thing to make: the mesh's vertices' distances first (Material left), then the scallop's sites, then

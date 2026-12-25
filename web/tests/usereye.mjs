@@ -6538,12 +6538,29 @@ try {
         if (pb) await drag(pb, pb, 1);
         await sleep(300);
       }
-      await press("Material left");
       const B = "window.__marcam.machining.state.bake", X = "window.__marcam.machining.state.exact", SHOWN = "!!window.__marcam.machining.state.meshShown";
+      // (the bake's progress ring, each frame: whether it is in the view, the percent it tells, whether the mesh is
+      // drawn in the bake's colours before the bake is all made ("early"), and whether the ring stands after that; the bar
+      // compared with itself in one state of the legend's own "waiting" line, which changes its height)
+      const wheelOn = () => read(`(() => { const g = (window.__bkWheel = { on: true, frames: 0, seen: 0, pcts: [], early: 0, late: 0, inBar: 0, barMoved: 0, bar0: null }); const f = () => { if (!g.on) return; const st = window.__marcam.machining.state, b = st.bake, xm = st.exactMesh, fin = !!st.view.finish; const el = document.getElementById('bakeRing'); const bar = document.getElementById(fin ? 'finishBar' : 'leftBar'); const vis = !!el && !el.classList.contains('hidden') && !!el.offsetParent; const made = !!b && b.progress(fin) >= 1; g.frames++; if (vis) { g.seen++; const p = +el.dataset.pct; if (g.pcts[g.pcts.length - 1] !== p) g.pcts.push(p); if (el.parentNode === bar) g.inBar++; if (made) g.late++; } if (!!xm?.bake && xm.bake.on.value > 0 && xm.group.visible && !made) g.early++; if (bar && !bar.classList.contains('hidden')) { const r = bar.getBoundingClientRect(), k = [fin + ':' + bar.classList.contains('waiting'), Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(); if (g.bar0 && g.bar0.split(',')[0] === k.split(',')[0] && g.bar0 !== k) g.barMoved++; g.bar0 = k; } requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()`);
+      const wheelOff = async () => (await sleep(700), read("(() => { const g = window.__bkWheel; if (!g) return null; g.on = false; const el = document.getElementById('bakeRing'); return { frames: g.frames, seen: g.seen, pcts: g.pcts, early: g.early, late: g.late, inBar: g.inBar, barMoved: g.barMoved, shownNow: !!el && !el.classList.contains('hidden') && !!el.offsetParent, label: el?.getAttribute('aria-label') || null }; })()"));
+      const rising = (a) => a.every((x, i) => !i || x >= a[i - 1]);
+      await wheelOn();
+      // (the bake's state each second while it is made, its changes kept: what it waited on, should it take long)
+      await read(`(() => { const T = (window.__bkTrace = { at: performance.now(), last: '', rows: [] }); T.id = setInterval(() => { const st = window.__marcam.machining.state, b = st.bake, e = st.exact; if (!b || b.done && b.whole) return; const r = [window.__marcam.planIdle?.() ? 1 : 0, b.task?.kind || '-', b.task?.from ?? '-', b.mine ? 1 : 0, e?.fence ? 1 : 0, typeof e?.batchOf === 'string' ? e.batchOf : e?.batchOf ? 'job' : '-', e?.complete ? 1 : 0, st.bakeHeld ?? '-', st.busy ? 1 : 0].join(' '); if (r !== T.last) { T.last = r; T.rows.push(Math.round(performance.now() - T.at) + ': ' + r); if (T.rows.length > 60) T.rows.splice(1, 1); } }, 1000); return true; })()`);
+      await press("Material left");
       const rest = (fin) => waitFor(() => read(`(() => { const b = ${B}, e = ${X}; return !!b && b.whole && !!e?.complete && e.quad.visible && !(${SHOWN})${fin ? " && e.finishCurrent" : ""}; })()`), "the bake done and the exact picture shown", 240000 * SLACK).catch(() => false);
       const done = await rest(false);
+      // (what the bake waits on, when it is not made: for whoever reads a failure)
+      const why = done ? null : await read(`(() => { const st = window.__marcam.machining.state, b = st.bake, xm = st.exactMesh, e = st.exact; const pend = (k) => { try { return b?.pending(k).length; } catch { return -1; } }; return { planIdle: window.__marcam.planIdle?.(), done: b?.done, task: b?.task?.kind || null, held: !!b?.held, far: pend('far'), batches: b?.baker?.stats?.batches, cut: b?.cut, xm: xm && { done: xm.done, run: xm.run, wanted: xm.wanted, cut: xm.cut, jobs: xm.jobs?.size, chunks: xm.group.children.length }, ex: e && { complete: e.complete, showing: !!e.showing, quad: e.quad.visible, batchOf: typeof e.batchOf === 'string' ? e.batchOf : e.batchOf ? 'job' : null, cut: e.uniforms.exCut.value }, busy: st.busy, meshShown: !!st.meshShown, meshStill: st.meshStill, hidden: document.hidden }; })()`);
       const log = await read(`(() => { const b = ${B}; return b ? { failed: b.failed || null, levels: b.log.map((l) => [l.kind, l.h, l.samples, l.ms, l.skipped || ""]) } : null; })()`);
+      if (why && log) log.why = { ...why, trace: await read("(window.__bkTrace?.rows || []).join(' | ')") };
+      await read("(() => { clearInterval(window.__bkTrace?.id); return true; })()");
       check("the knob, Material left on: its bake made (the stock's mesh's vertices' distances to the part), then the exact picture shown at rest and the mesh hidden", !!done && !!log && !log.failed && log.levels.some((l) => l[0] === "far" && l[2] > 0 && !l[4]), JSON.stringify(log));
+      // (Mar, 2026-12-25: "id rather see nothing but have an indication that something was generating in the
+      // background. like a progress wheel")
+      const w1 = await wheelOff();
+      check("the knob, Material left on: a progress ring beside the colour bar while its bake is made (a percent told, never going back, the bar not moved by it), gone once it is made; the mesh never drawn in the bake's colours before its last grid is measured", !!w1 && w1.seen > 5 && w1.inBar === w1.seen && w1.pcts.some((p) => p > 0 && p < 100) && rising(w1.pcts) && w1.late <= 2 && !w1.shownNow && w1.early === 0 && w1.barMoved === 0, JSON.stringify(w1));
       // (the view orbited: what is drawn in each frame, and the frames' gaps)
       const orbit = async () => {
         await read(`(() => { const g = (window.__bkOrbit = { d: [], bake: 0, quad: 0, wait: 0, on: true }); let l = performance.now(); const f = (t) => { if (!g.on) return; g.d.push(t - l); l = t; if (${SHOWN}) g.bake++; if (${X}?.quad.visible) g.quad++; if (document.getElementById('finishBar')?.classList.contains('waiting')) g.wait++; requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()`);
@@ -6585,20 +6602,38 @@ try {
       }
       await rest(false);
       // (the Surface finish: baked as well, drawn while the view moves, its legend not waiting meanwhile)
+      await wheelOn();
       await press("Surface finish");
+      // (the view turned off while its bake is made: the ring goes with it; on again, the bake goes on, the ring back)
+      const RING = "(() => { const el = document.getElementById('bakeRing'); return !!el && !el.classList.contains('hidden') && !!el.offsetParent; })()";
+      const ringUp = await waitFor(() => read(RING), "the progress ring", 60000 * SLACK).catch(() => false);
+      await press("Surface finish", "false");
+      await sleep(600);
+      const ringOff = await read(RING);
+      await press("Surface finish");
+      const ringBack = await waitFor(() => read(RING), "the progress ring again", 10000 * SLACK).catch(() => false);
+      check("the knob, Surface finish turned off while its bake is made: the progress ring gone with it, back when it is on again", !!ringUp && ringOff === false && !!ringBack, JSON.stringify({ ringUp, ringOff, ringBack }));
       const fin = await waitFor(() => read(`(() => { const b = ${B}, e = ${X}; return !!b && b.ready(true) && b.whole && !!e?.complete && e.quad.visible && (e.finishCurrent || e.finishFailed); })()`), "the finish baked and its picture shown", 600000 * SLACK).catch(() => false);
       const flog = await read(`(() => { const b = ${B}; return b ? { failed: b.failed || null, levels: b.log.filter((l) => l.kind === 'finish').map((l) => [l.h, l.samples, l.rays, l.ms, l.skipped || ""]), first: b.log.filter((l) => l.kind === 'first').map((l) => [l.h, l.samples, l.sinceStart]), whole: b.log.filter((l) => l.kind === 'finish').map((l) => l.sinceStart), sites: b.sites ? [b.sites.n, b.sites.all] : null } : null; })()`);
       check("the knob, Surface finish on: the scallop baked (its sites' lines of rays), the finish picture shown at rest", !!fin && !!flog && !flog.failed && flog.levels.some((l) => l[1] > 0 && !l[4]), JSON.stringify(flog));
-      // (fourth version: a part of the sites measured first and the mesh coloured from those, then from all of them)
-      check("the knob, Surface finish on: a first level of the scallop's sites was told of before all were measured, and the mesh is coloured from all of them at the end", !!flog && flog.first.length === 1 && flog.first[0][1] > 0 && flog.first[0][1] < flog.levels[0]?.[1] && flog.first[0][2] < flog.whole[0] && !!flog.sites && flog.sites[0] === flog.sites[1], JSON.stringify(flog && { first: flog.first, whole: flog.whole, sites: flog.sites }));
+      // (fourth version: a part of the sites could be measured first and the mesh coloured from those; off since
+      // Mar's word, `?bakefirst=0.3` for comparing: nothing of the scallop drawn before all sites are measured, the ring meanwhile)
+      const w2 = await wheelOff();
+      check("the knob, Surface finish on: no first level of the scallop's sites is coloured from (the mesh from all of them, once), the progress ring beside the legend meanwhile and gone at the end", !!flog && flog.first.length === 0 && !!flog.sites && flog.sites[0] === flog.sites[1] && !!w2 && w2.seen > 5 && w2.inBar === w2.seen && w2.pcts.some((p) => p > 0 && p < 100) && rising(w2.pcts) && w2.late <= 2 && !w2.shownNow && w2.early === 0 && w2.barMoved === 0, JSON.stringify({ first: flog?.first, sites: flog?.sites, wheel: w2 }));
       const of = await orbit();
       check("the knob, Surface finish on, the view orbited: the bake drawn in the legend's colours, the legend not waiting, no frame over 100 ms", of.frames > 5 && of.bake >= 0.8 * of.frames && of.waiting <= 2 && of.over100 <= 2 && of.worst < 400, JSON.stringify(of));
       await waitFor(() => read(`(() => { const e = ${X}; return !!e?.complete && e.quad.visible && (e.finishCurrent || e.finishFailed); })()`), "the finish picture again", 120000 * SLACK).catch(() => {});
       await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) { delete o.visible; o.visible = true; } return true; })()");
+      // (a bake already made: no ring)
+      await wheelOn();
       await press("Material left");
-      await sleep(300);
+      await sleep(1500);
+      const w3 = await wheelOff();
+      check("the knob, Material left on again, its bake already made: no progress ring", !!w3 && w3.frames > 5 && w3.seen === 0, JSON.stringify(w3));
       await press("Material left", "false");
       await sleep(500);
+      const w4 = await read("(() => { const el = document.getElementById('bakeRing'); return !!el && !el.classList.contains('hidden') && !!el.offsetParent; })()");
+      check("the knob, Material left off: no progress ring", w4 === false);
       await clean("the surface bake");
     }
   }
