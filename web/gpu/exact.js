@@ -2183,6 +2183,8 @@ void main() {
       // (a frame being cast for a later playhead, or the first there is, goes on by the pose it
       // was begun with: its points are the stock's, moved on to this view once it is whole)
       if (!(this.job?.keep && sizeSame && this.job.cut <= cut)) {
+        // (its rays on the workers, if any, are not wanted: the mesh wants the workers now)
+        if (this.tailAb) this.tailAb.stop = true;
         this.job = null;
         this.castPose = null;
       }
@@ -2251,6 +2253,7 @@ void main() {
     // the view still
     if (this.job && this.job.vals !== this.vals && this.prev && now - this.changedAt >= 120) {
       // (begun for a view gone by, and the view at rest with something shown: cast for this one)
+      if (this.tailAb) this.tailAb.stop = true;
       this.job = null;
       this.castPose = null;
     }
@@ -2541,18 +2544,54 @@ void main() {
       }
       this.rq = null;
       this.rqJob = null;
-      if (!r.tiles.length) return true;
-      // (the last rays' work done on the CPU instead, unless turned off: see exacttail.js)
+      const tlog = (e) => {
+        const log = (globalThis.__marcam.exactTailLog ||= []);
+        // (a line a hand-off, for the tests: the last 200 kept)
+        if (log.length > 200) log.splice(0, log.length - 200);
+        log.push({ rounds: r.rounds, live: r.tailLive, ...e });
+      };
+      if (!r.tiles.length) {
+        // (whole before the CPU's answers came: they are not wanted any more)
+        if (r.tailAb && !r.tailEnd) {
+          r.tailAb.stop = r.tailEnd = true;
+          tlog({ error: "the GPU was first", waitedMs: Math.round(performance.now() - r.tailAt) });
+        }
+        return true;
+      }
+      // (the last rays' work done on the CPU as well, unless turned off: see exacttail.js. The GPU's rounds go on
+      // while the workers cast, so the picture never waits for them: they once held it 3 s after the first orbit of
+      // a page, the mesh's short jobs between their chunks. Their answers are written at the first round's start
+      // after they come, for the rays still stopped then)
       const tail = tailOpts();
       if (tail && this.tailEngine) {
         const ctl = (this.tail ||= new CpuTail(this, this.tailEngine));
         ctl.warm(tail);
-        if (!r.tailDone && r.snap && r.rounds >= tail.after && !this.meshBusy?.()) {
+        if (r.tailAb && !r.tailEnd) {
+          // (no chunk back by `early`, the workers busy with the mesh, or the whole not by the limit: the cast is stopped)
+          const waited = performance.now() - r.tailAt;
+          if (!r.tailRes && !r.tailErr && (waited > r.tailLimit || (r.tailEarly && !r.tailAb.done && waited > r.tailEarly))) {
+            r.tailAb.stop = true;
+            r.tailErr = new Error(r.tailAb.done ? "timed out" : "workers busy");
+          }
+          if (r.tailRes) {
+            r.tailEnd = true;
+            const t0 = performance.now();
+            // (only the rays still stopped: one the GPU has finished since is marked done, and would not be resumed)
+            const still = ctl.still(renderer, rt, r.tiles.map(tile), r.tailRes.px);
+            const miss = ctl.write(renderer, rt, r.tailRes.px, r.tailRes, still);
+            this.resumeCopyMark(renderer, rt);
+            tlog({ miss, written: still.size, readMs: Math.round(ctl.readMs), prepMs: Math.round(r.tailRes.prepMs), castMs: Math.round(r.tailRes.castMs), waitedMs: Math.round(t0 - r.tailAt), writeMs: Math.round(performance.now() - t0), gpuRounds: r.rounds - r.tailRound, workers: r.tailRes.per });
+          } else if (r.tailErr) {
+            r.tailEnd = true;
+            tlog({ error: String(r.tailErr?.message || r.tailErr), waitedMs: Math.round(waited) });
+          }
+        } else if (!r.tailDone && r.snap && r.rounds >= tail.after && !this.meshBusy?.()) {
           const px = ctl.take(renderer, rt, r.tiles.map(tile), tail, r.snap);
           (r.liveSeen ||= []).push(ctl.lastLive);
           if (px) {
             r.tailDone = true;
             r.tailAt = performance.now();
+            r.tailRound = r.rounds;
             r.tailLive = px.length;
             r.tailLimit = tail.timeout;
             r.tailEarly = tail.early;
@@ -2560,35 +2599,13 @@ void main() {
             if (this.tailAb) this.tailAb.stop = true;
             this.tailAb = r.tailAb = {};
             ctl.cast(px, jb.cut, tail, r.snap, r.tailAb).then((res) => (r.tailRes = { px, ...res }), (e) => (r.tailErr = e));
-            r.phase = "tail";
-            return false;
           }
         }
       }
+      // (after a write too: the written rays are in these tiles, copied and marked above, each finished by one step of no work)
       r.rounds++;
       r.at = 0;
       r.phase = "cast";
-    }
-    if (r.phase === "tail") {
-      jb.lastKind = "check";
-      // (the workers may be busy with the mesh: no chunk back by `early`, or the whole not by the limit: the GPU goes on)
-      const waited = performance.now() - r.tailAt;
-      if (!r.tailRes && !r.tailErr && (waited > r.tailLimit || (r.tailEarly && !r.tailAb.done && waited > r.tailEarly))) {
-        r.tailAb.stop = true;
-        r.tailErr = new Error(r.tailAb.done ? "timed out" : "workers busy");
-      }
-      if (!r.tailRes && !r.tailErr) return false;
-      const ctl = this.tail, log = (globalThis.__marcam.exactTailLog ||= []);
-      // (a line a settled turn, for the tests: the last 200 kept)
-      if (log.length > 200) log.splice(0, log.length - 200);
-      if (r.tailRes) {
-        const t0 = performance.now();
-        const miss = ctl.write(renderer, rt, r.tailRes.px, r.tailRes);
-        this.resumeCopyMark(renderer, rt);
-        log.push({ rounds: r.rounds, live: r.tailLive, miss, readMs: Math.round(ctl.readMs), prepMs: Math.round(r.tailRes.prepMs), castMs: Math.round(r.tailRes.castMs), waitedMs: Math.round(t0 - r.tailAt), writeMs: Math.round(performance.now() - t0), workers: r.tailRes.per });
-      } else log.push({ rounds: r.rounds, live: r.tailLive, error: String(r.tailErr?.message || r.tailErr) });
-      // (the next round looks for what is left: the written rays, finished by one step of no work)
-      r.phase = "start";
     }
     if (r.phase === "cast") {
       // the tiles with rays to go on with: cast on from where each stopped

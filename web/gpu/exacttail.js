@@ -12,7 +12,9 @@
 //   globalThis.__marcam.exactCpuTail = false | true | { early: 400, hedge: 150, after: 1, max: 1200, workers: min(8, cores / 2), chunk: 6, timeout: 3000 }
 //
 // The workers are the mesh's (`mesh0` ...: one pool, one budget; a worker answers one call at a time, so a cast
-// waits for the mesh chunk it is behind, and falls back to the GPU's rounds after `timeout`). Each holds the scene
+// waits for the mesh chunk it is behind). The GPU's rounds go on while they cast, so the picture never waits for
+// them: the answers are written, for the rays still stopped, at the first round's start after they come; a cast not
+// back after `timeout`, or with the picture whole first, is stopped and dropped. Each holds the scene
 // a second time, for casting (and its empty-cell grid).
 //
 // Left undone (the pure GPU's way goes on): the camera inside the stock (the near plane cuts it), a
@@ -186,13 +188,21 @@ export class CpuTail {
     return { hits, tb, castMs: performance.now() - t1, prepMs: t1 - t0, per: per.slice() };
   }
 
-  /** The answers written into `rt`'s targets as stopped rays' kept marches (see the header). */
-  write(renderer, rt, pixels, { hits, tb }) {
+  /** Which of `pixels` are still stopped in `rt` (their tiles `rects`): the keys "x,y" of those. */
+  still(renderer, rt, rects, pixels) {
+    const live = new Set(livePixels(renderer, rt, rects).map(([x, y]) => `${x},${y}`));
+    return new Set(pixels.map(([x, y]) => `${x},${y}`).filter((k) => live.has(k)));
+  }
+
+  /** The answers written into `rt`'s targets as stopped rays' kept marches (see the header); with `only`, those
+   *  pixels alone. */
+  write(renderer, rt, pixels, { hits, tb }, only = null) {
     const gl = renderer.getContext();
     const was = gl.getParameter(gl.TEXTURE_BINDING_2D);
     const tex = rt.texture.map((t) => renderer.properties.get(t).__webglTexture);
     let miss = 0;
     pixels.forEach(([x, y], i) => {
+      if (only && !only.has(`${x},${y}`)) return;
       const h = hits[i];
       if (!h[0]) {
         // (out of the bar: nothing, as a ray the GPU found leaving it is written)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fix: Material left's picture never waits for the CPU hand-off (2026-12-25)
+
+- Since v12.4.0 the GPU's rounds stood still while the engine's workers cast the last rays, up to 3 s. When the mesh was being made at the same time in short jobs (after an orbit, most of all in the first minute of a page), the cast's chunks queued between them on every worker, the 3 s ran out, and the picture came 2.7 to 3 s later than with the hand-off off (measured: 7.7 s against 5.0 s on Mar's impeller, RTX 3080 Ti; the review thread saw 8.1 to 8.5 s against 5.3 s on the RTX 5080). The GPU's rounds now go on while the workers cast; their answers are written when they come, for the rays still stopped, and are dropped if the picture is whole first. A slow or failed hand-off costs nothing. docs/gpu.md; `post_orbit_frames.mjs --orbits 3` measures it.
 ### Test fix: usereye's "a custom toolpath" runs its Python fixture with python3 off Windows (2026-12-25)
 
 - The section makes its .nc with a small Python script and ran it as `python` (or `$PYTHON`). chug has only `python3`, as most Linux systems do, so the section failed there with "spawnSync python ENOENT" in the full run of 0099c037. It now runs `python3` off Windows, as the test harness already does for its web server; `$PYTHON` still names another. The app is unchanged

@@ -4,7 +4,11 @@
 // frame after the orbit is longer.
 //
 //   MARCAM_E2E_GPU=1 node web/tests/post_orbit_frames.mjs --project <file | example> [--size 2560x1440]
-//       [--assert 300] [--url http://127.0.0.1:8000/web/] [--out <dir>] [--name <file>]
+//       [--assert 300] [--url http://127.0.0.1:8000/web/] [--out <dir>] [--name <file>] [--orbits 3]
+//
+// --orbits <n>: the orbit made n times in the one page (the first is the first after the page's load), each one's
+// settle and what the CPU hand-off did in it (`tail`: the lines of exactTailLog it added; `held`: the longest a mesh
+// job was out, ms, and how many frames had one out) under `orbits` in the JSON; the frame limits judge the first.
 //
 // Needs the GPU (the PC test lock); stops on a GPU reset (nvlddmkm 153).
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
@@ -22,6 +26,7 @@ mkdirSync(out, { recursive: true });
 const T0 = new Date();
 const say = (w) => process.stderr.write(`[${((Date.now() - T0.getTime()) / 1000).toFixed(0)} s] ${w}\n`);
 const flags = arg("--flags", "");
+const orbits = Math.max(1, +arg("--orbits", 1));
 const url = arg("--url", "");
 const app = await startApp(url ? { url } : {});
 const { js, S } = app;
@@ -60,23 +65,35 @@ try {
   if (flags) await js(`Object.assign(window.__marcam, ${flags}); true`);
   await js("window.__marcam.exactResumeTrace = true; true");
   // the orbit, then the frames until whole
-  const res = JSON.parse(await js(`await (async () => {
+  const one = () => js(`await (async () => {
     const exact = () => window.__marcam.state.machining.exact;
     const frame = () => new Promise((r) => requestAnimationFrame(() => r(performance.now())));
     const stats = (a) => { const s = [...a].sort((x, y) => x - y); const q = (p) => +s[Math.min(s.length - 1, Math.floor(s.length * p))].toFixed(1); return { n: s.length, p50: q(0.5), p95: q(0.95), worst: +s[s.length - 1].toFixed(1) }; };
     await frame(); await frame();
     exact().longestBatch = 0;
     const jobs0 = exact().swaps || 0;
+    const tl0 = (window.__marcam.exactTailLog || []).length, mesh = () => window.__marcam.state.machining.exactMesh;
+    let heldMax = 0, heldFrames = 0;
     const orbit = []; let last = await frame(), reopened = false;
     for (let i = 0; i < 120; i++) { window.__turn(0.015); const t = await frame(); orbit.push(t - last); last = t; if (!exact().complete) reopened = true; }
     const t0 = performance.now(), post = [];
-    for (let i = 0; i < 4000; i++) { const t = await frame(); post.push(t - last); last = t; const e = exact(); if (e.complete && !window.__marcam.state.machining.busy && t - t0 > 300) break; }
+    for (let i = 0; i < 4000; i++) { const t = await frame(); post.push(t - last); last = t; const hm = mesh()?.heldMs?.() || 0; heldMax = Math.max(heldMax, hm); if (mesh()?.jobs?.size) heldFrames++; const e = exact(); if (e.complete && !window.__marcam.state.machining.busy && t - t0 > 300) break; }
     const e = exact();
-    return JSON.stringify({ orbit: stats(orbit), post: stats(post), settleMs: Math.round(performance.now() - t0), complete: !!e.complete, reopened, newPictures: (e.swaps || 0) - jobs0, longestBatchMs: +(e.longestBatch || 0).toFixed(1), passes: e.lastJob?.passes, resumed: e.lastJob?.resumed, trace: e.lastJob?.trace });
-  })()`));
+    return JSON.stringify({ orbit: stats(orbit), post: stats(post), settleMs: Math.round(performance.now() - t0), complete: !!e.complete, reopened, newPictures: (e.swaps || 0) - jobs0, longestBatchMs: +(e.longestBatch || 0).toFixed(1), passes: e.lastJob?.passes, resumed: e.lastJob?.resumed, trace: e.lastJob?.trace, tail: (window.__marcam.exactTailLog || []).slice(tl0), held: [Math.round(heldMax), heldFrames], warmed: !!e.tail?.warmed });
+  })()`);
+  const res = JSON.parse(await one());
   Object.assign(R, res);
   guard();
   say(`orbit p50 ${res.orbit.p50} p95 ${res.orbit.p95} worst ${res.orbit.worst}; after: p50 ${res.post.p50} p95 ${res.post.p95} worst ${res.post.worst} ms over ${res.post.n} frames, settle ${res.settleMs} ms, longest batch ${res.longestBatchMs} ms`);
+  R.orbits = [{ settleMs: res.settleMs, tail: res.tail, held: res.held, warmed: res.warmed, resumed: res.resumed }];
+  say(`  hand-off: ${JSON.stringify(res.tail)}, mesh held ${JSON.stringify(res.held)}, warmed ${res.warmed}`);
+  for (let k = 1; k < orbits; k++) {
+    await sleep(1500);
+    const o = JSON.parse(await one());
+    guard();
+    R.orbits.push({ settleMs: o.settleMs, tail: o.tail, held: o.held, warmed: o.warmed, resumed: o.resumed });
+    say(`orbit ${k + 1}: settle ${o.settleMs} ms, hand-off: ${JSON.stringify(o.tail)}, mesh held ${JSON.stringify(o.held)}`);
+  }
   if (!res.reopened) throw new Error("the orbit never started a new picture (the check measured nothing)");
   if (!res.complete) throw new Error("the picture was not whole after 4000 frames");
   if (limit && res.post.worst > limit) throw new Error(`a frame after the orbit took ${res.post.worst} ms (limit ${limit})`);
@@ -86,7 +103,7 @@ try {
   R.errors = app.pageErrors();
 } finally {
   writeFileSync(join(out, `${name}.json`), JSON.stringify(R, null, 1));
-  console.log(JSON.stringify({ size: R.size, orbit: R.orbit, post: R.post, settleMs: R.settleMs, error: R.error }));
+  console.log(JSON.stringify({ size: R.size, orbit: R.orbit, post: R.post, settleMs: R.settleMs, settles: R.orbits?.map((o) => o.settleMs), error: R.error }));
   await app.close();
   await endTiming(R.error ? [R.error] : []);
 }

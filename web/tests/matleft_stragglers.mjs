@@ -119,7 +119,7 @@ try {
       // (round 0 is the warm-up of the tail: its workers given the scene; not counted)
       t.warmup = rd === 0;
       R.trials.push(t);
-      say(`${m} ${rd}: settle ${t.ex.settleMs?.toFixed?.(0)} ms, wall ${t.wallMs} ms, resumed ${t.ex.resumed}, tail ${JSON.stringify(t.tail.map((x) => ({ live: x.live, cast: x.castMs, waited: x.waitedMs, miss: x.miss, err: x.error })))}`);
+      say(`${m} ${rd}: settle ${t.ex.settleMs?.toFixed?.(0)} ms, wall ${t.wallMs} ms, resumed ${t.ex.resumed}, tail ${JSON.stringify(t.tail.map((x) => ({ live: x.live, cast: x.castMs, waited: x.waitedMs, written: x.written, miss: x.miss, err: x.error })))}`);
     }
     R.diffs.push(JSON.parse(await js(`JSON.stringify(window.__cmp('base${rd}', 'tail${rd}'))`)));
     say(`diff ${rd}: ${JSON.stringify({ ...R.diffs[rd], list: undefined })}`);
@@ -154,7 +154,7 @@ try {
   }
   if (ASSERT) {
     R.failed ||= [];
-    if (!R.trials.some((t) => !t.warmup && t.mode === "tail" && t.tail.length && !t.tail[0].error)) R.failed.push("the hand-off never ran (no run's tail log has an answer)");
+    if (!R.trials.some((t) => !t.warmup && t.mode === "tail" && t.tail.some((x) => x.written > 0))) R.failed.push("the hand-off never ran (no run's tail log has an answer written into the picture)");
     for (const [i, d] of R.diffs.entries()) {
       if (i === 0) continue;
       if (d.flag) R.failed.push(`round ${i}: stock/nothing differs on ${d.flag} px`);

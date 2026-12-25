@@ -398,8 +398,13 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   The workers are given the scene when the exact stock is ready, so the first turn does not pay the 2.9 s of building it. The
   answers are written into the picture's targets as stopped rays' kept marches (piece, colour piece, t, normal; walk done), a ray
   leaving the bar as nothing, and the next resume round finishes them in one step of no work: the material left's distance, the
-  colour and the depth are the GPU's own, never the CPU's. Left to the GPU's rounds: the camera inside the stock, an orthographic
-  view (its near plane is far behind the camera), a worker that fails, the whole cast taking over 3 s (`timeout`; the workers' first scene has 15 s, `warmTimeout`), or none of the workers has answered a first chunk in 400 ms (`early`; they are all busy with the mesh, as after a live orbit): the GPU rounds then go on at once, the late answers dropped. A chunk held by a worker the mesh is using is cast again by a free worker after 150 ms (`hedge`); the first answer counts. No hand-off is made while a mesh job has held a worker for over 250 ms (`ExactMesh.heldMs`): tried again in the next round. Off, nothing of it runs (the flag is read
+  colour and the depth are the GPU's own, never the CPU's. **The picture never waits for the workers** (2026-12-25): the GPU's
+  rounds go on while they cast, and the answers are written at the first round's start after they come, only for the rays
+  still stopped then (one the GPU finished meanwhile is marked done and is left alone); the picture whole first, the cast is
+  stopped and dropped. Before, the rounds stood still until the answers came or 3 s had passed: in the first orbit after a
+  page's load the mesh's short jobs sat between the cast's chunks on every worker, the hold rule below did not see them (none
+  out over 250 ms), and the picture waited the whole 3 s for nothing. Left to the GPU's rounds: the camera inside the stock, an orthographic
+  view (its near plane is far behind the camera), a worker that fails, the whole cast taking over 3 s (`timeout`; the workers' first scene has 15 s, `warmTimeout`), or none of the workers has answered a first chunk in 400 ms (`early`; they are all busy with the mesh, as after a live orbit): the cast is then stopped, the late answers dropped. A chunk held by a worker the mesh is using is cast again by a free worker after 150 ms (`hedge`); the first answer counts. No hand-off is made while a mesh job has held a worker for over 250 ms (`ExactMesh.heldMs`): tried again in the next round. Off, nothing of it runs (the flag is read
   where a round begins) and the picture is the GPU's as before. Measured (Mar's impeller-13, 148k pieces, RTX 3080 Ti, a turn of 0.2
   rad, the llm-server idle): settle 6.1 s pure GPU, 4.0 s handing over about 1,200 stopped rays in 8 workers (4.25 s at 300 rays,
   4.3 s at 3,000; 4 workers 4.4 to 5.1 s); the picture's t within 0.16 um, the colour operation different on 33 of 618,240 pixels,
