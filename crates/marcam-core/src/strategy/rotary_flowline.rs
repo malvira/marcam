@@ -1319,17 +1319,15 @@ fn surface_layout(
     let centre = |i: usize, s: f64| profile_centre(side, xs[i], &profs[i], s, ball);
     let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    // (the distance from `c` to the line from `a` to `b`: within it, or `past` its ends too)
-    let to_line = |c: [f64; 3], a: [f64; 3], b: [f64; 3], past: (bool, bool)| -> f64 {
+    // (the distance from `c` to the line from `a` to `b`, between the two)
+    let to_line = |c: [f64; 3], a: [f64; 3], b: [f64; 3]| -> f64 {
         let (ab, ac) = (sub(b, a), sub(c, a));
         let l2 = dot(ab, ab);
-        let mut t = if l2 > 1e-18 { dot(ac, ab) / l2 } else { 0.0 };
-        if !past.0 {
-            t = t.max(0.0);
-        }
-        if !past.1 {
-            t = t.min(1.0);
-        }
+        let t = if l2 > 1e-18 {
+            (dot(ac, ab) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let e = [ac[0] - ab[0] * t, ac[1] - ab[1] * t, ac[2] - ab[2] * t];
         dot(e, e).sqrt()
     };
@@ -1345,16 +1343,38 @@ fn surface_layout(
     let most = 2 * ((longest / d).ceil() as usize) + 16;
     for _ in 0..most {
         let line: Vec<[f64; 3]> = (0..m).map(|i| centre(i, front[i])).collect();
-        // (the front goes on straight past the channel's ends: a pass askew of X keeps its
-        // distance up to them)
+        // (the front ends with the channel, and is not gone on with past it: at a channel's
+        // last X a pass is the distance from the front's end there. Gone on with straight, by
+        // the front's last two points, it stepped too far wherever those two are not one
+        // line: past a blade's end, where the ball comes round the end's edge, the last X's
+        // profile stands back from its neighbour's, the step there was two to four times the
+        // distance, and the front, ahead at the end, pushed its neighbours ahead in turn, one
+        // X more with each pass: a third of the passes gone by the channel's end, the channel
+        // as wide as before. Without it the leading end of a pass askew of X is the distance
+        // along its profile, not square to the pass: a little nearer, at the one X)
+        // (and where the front's points at two X next to each other are far apart
+        // ([`FRONT_TORN`]: past a blade's end the one X's profile is over the hub, its
+        // neighbour's up the blade) the line between them is not on the surface: no pass is
+        // measured from it, only from its own X's point)
+        let torn = |j: usize| {
+            let e = sub(line[j + 1], line[j]);
+            dot(e, e).sqrt() > FRONT_TORN * d.max((xs[j + 1] - xs[j]).abs())
+        };
         let dist = |i: usize, c: [f64; 3]| -> f64 {
+            let own = {
+                let e = sub(c, line[i]);
+                dot(e, e).sqrt()
+            };
             if m < 2 {
-                let e = sub(c, line[0]);
-                return dot(e, e).sqrt();
+                return own;
             }
             let (lo, hi) = (i.saturating_sub(reach), (i + reach).min(m - 1));
-            (lo..hi).fold(f64::INFINITY, |best, j| {
-                best.min(to_line(c, line[j], line[j + 1], (j == 0, j + 2 == m)))
+            (lo..hi).fold(own, |best, j| {
+                if torn(j) {
+                    best
+                } else {
+                    best.min(to_line(c, line[j], line[j + 1]))
+                }
             })
         };
         let mut pass: Vec<Option<f64>> = vec![None; m];
@@ -1407,6 +1427,11 @@ fn surface_layout(
     out
 }
 
+/// (`pass_spacing: on_surface`) The front of what is cut, at two X next to each other, is a line
+/// on the surface only where its two points are no further apart than this many times the
+/// pass distance (or the X step, the larger): see [`surface_layout`].
+const FRONT_TORN: f64 = 4.0;
+
 /// The ball's centre in the part's frame, `s` along the profile `prof` of the X `x` (the tip's
 /// points with the length to each, [`Side::profile`]).
 fn profile_centre(side: &Side, x: f64, prof: &[(f64, f64, f64)], s: f64, ball: f64) -> [f64; 3] {
@@ -1432,6 +1457,12 @@ fn profile_centre(side: &Side, x: f64, prof: &[(f64, f64, f64)], s: f64, ball: f
 /// beside it that the other side has cut already, are not cut again. None at an X: no last pass
 /// of the other side is found on the profile there (the sides' channels differ, or the other's
 /// last pass is past this profile's end); the side keeps its own.
+///
+/// This counts on the other side's last pass being cut. The plan does not know which moves the
+/// shank check leaves out after it ([`super::flowline_reach`]: the flutes shorter than the
+/// channel is deep): where it leaves the other side's last pass out this side does not cut it
+/// in its place, and the strip between the two sides stays (by fraction each side cuts its own
+/// last pass, half a stepover past the middle). Said in the docs; not made up for here.
 fn surface_meet<'a>(
     side: &Side,
     xs: &[f64],
@@ -2028,6 +2059,15 @@ pub fn rotary_flowline_sides(
                     } else {
                         (0..c.xs.len()).collect()
                     };
+                    // (even on the surface the passes may have ended anywhere along the channel:
+                    // up, if the pencil pass starts far from there)
+                    if let (true, Some((q, p))) = (surface, down) {
+                        if (q[0] - c.xs[idx[0]]).abs() > SURFACE_HOP * apart {
+                            out.push(upright(p[0], p[1], safe_r, p[3], None));
+                            at = Some(([p[0], p[2], p[3]], p[1]));
+                            down = None;
+                        }
+                    }
                     for q in rolling(&side, &c.xs, &profs, &idx, ball) {
                         let q = q.map(|mut q| {
                             q[2] += turn;
@@ -2160,9 +2200,17 @@ pub fn rotary_flowline_sides(
                         cut[idx[j]] = Some(q);
                     }
                     here = idx[idx.len() - 1];
-                    ended_back = here != 0;
                 }
             }
+            // (even on the surface the last stretch may end anywhere along the channel (the
+            // second side has no last pass where the first side's is): the pencil pass starts
+            // at the channel's nearer end, and is gone to along the surface only from near by)
+            let last_x = c.xs.len() - 1;
+            if surface {
+                ended_back = c.xs[here] - c.xs[0] > c.xs[last_x] - c.xs[here];
+            }
+            let far_off =
+                |p: &Pt, q: [f64; 3]| surface && (q[0] - p.0[0]).abs() > SURFACE_HOP * apart;
             for k in 0..=n {
                 if surface || crate::budget::over() {
                     break;
@@ -2201,6 +2249,8 @@ pub fn rotary_flowline_sides(
                     (0..c.xs.len()).collect()
                 };
                 let mut lifted = false;
+                // (its first point: see `far_off`)
+                let mut begun = false;
                 for q in rolling(&side, &c.xs, &profs, &idx, ball) {
                     let Some(mut q) = q else {
                         lifted = true;
@@ -2208,7 +2258,7 @@ pub fn rotary_flowline_sides(
                     };
                     q[2] += turn;
                     let q4 = side.facing(fc, q);
-                    if lifted {
+                    if lifted || (!begun && far_off(&p, q)) {
                         let r = p.1;
                         out.push(upright(r[0], r[1], safe_r, r[3], None));
                         out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
@@ -2224,6 +2274,7 @@ pub fn rotary_flowline_sides(
                     } else {
                         side.follow(fc, &mut out, p, (q, q4));
                     }
+                    begun = true;
                     lowest = lowest.min(q4[1].hypot(q4[2]));
                     p = (q, q4);
                 }
@@ -2242,8 +2293,22 @@ pub fn rotary_flowline_sides(
                     })
                     .collect();
                 let (q4s, _) = side.facings(fc, &qs);
-                for (&q, &q4) in qs.iter().zip(&q4s) {
-                    side.follow(fc, &mut out, p, (q, q4));
+                for (j, (&q, &q4)) in qs.iter().zip(&q4s).enumerate() {
+                    if j == 0 && far_off(&p, q) {
+                        let r = p.1;
+                        out.push(upright(r[0], r[1], safe_r, r[3], None));
+                        out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
+                        out.push(upright(
+                            q4[0],
+                            q4[1],
+                            q4[2] + op.pencil_lead_in_mm,
+                            q4[3],
+                            None,
+                        ));
+                        out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+                    } else {
+                        side.follow(fc, &mut out, p, (q, q4));
+                    }
                     lowest = lowest.min(q4[1].hypot(q4[2]));
                     p = (q, q4);
                 }

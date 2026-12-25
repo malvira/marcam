@@ -13,6 +13,12 @@ use serde_json::{json, Value};
 /// the way down a blade and over the floor to the channel's middle is longer at the one end,
 /// and a line along the blade runs askew of X.
 fn tapered() -> Mesh {
+    bladed(3.5)
+}
+
+/// [`tapered`], the blades' tops `lower` (mm) at the far end than at the near one (0: level, the
+/// channels between them as wide all along).
+fn bladed(lower: f64) -> Mesh {
     let hub = marcam::job::Profile {
         points: vec![[-26.0, 4.0], [0.0, 4.0]],
         beyond_front: None,
@@ -29,7 +35,7 @@ fn tapered() -> Mesh {
         let n = 20;
         let at = |i: usize| {
             let u = i as f64 / n as f64;
-            ring(-18.0 + 10.0 * u, 10.0 - 3.5 * u, 30.0 * u)
+            ring(-18.0 + 10.0 * u, 10.0 - lower * u, 30.0 * u)
         };
         for i in 0..n {
             let (a, b) = (at(i), at(i + 1));
@@ -75,15 +81,7 @@ fn job(extra: Value) -> Job {
 /// The plan, its G-code verified for the Z1's 4th axis and nothing cut into the part.
 fn plan(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
     let j = job(extra);
-    let tps = marcam::plan_with_mesh(&j, Some(mesh)).unwrap();
-    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
-    for tp in &tps {
-        let issues = marcam::verify_gcode(
-            &marcam::post(tp, &profile.post),
-            &marcam::limits_for(tp, &profile.post),
-        );
-        assert!(issues.is_empty(), "{} issues", issues.len());
-    }
+    let tps = verified(&j, mesh);
     for r in &marcam::gouge_check(&j, &tps, Some(mesh)).unwrap() {
         assert!(r.moves_checked > 100, "{r:?}");
         assert!(r.max_depth < 0.01 && r.ops.is_empty(), "{r:?}");
@@ -92,6 +90,39 @@ fn plan(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
     let d = &s.programs[0].2;
     assert!(d.max_gouge < 0.02 && d.gouge_cells == 0, "{d:?}");
     tps
+}
+
+/// The plan, its G-code verified for the Z1's 4th axis.
+fn verified(j: &Job, mesh: &Mesh) -> Vec<Toolpath> {
+    let tps = marcam::plan_with_mesh(j, Some(mesh)).unwrap();
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    for tp in &tps {
+        let issues = marcam::verify_gcode(
+            &marcam::post(tp, &profile.post),
+            &marcam::limits_for(tp, &profile.post),
+        );
+        assert!(issues.is_empty(), "{} issues", issues.len());
+    }
+    tps
+}
+
+/// How often the ball's centre crosses `x` at the feed: the passes there (and the links
+/// that cross it).
+fn across(tps: &[Toolpath], x: f64) -> usize {
+    let mut n = 0;
+    let mut prev: Option<f64> = None;
+    for m in &tps[0].moves {
+        let Move::Pose { tip, axis, feed } = m else {
+            prev = None;
+            continue;
+        };
+        let c = tip[0] + axis[0];
+        if feed.is_some() && prev.is_some_and(|p| (p - x) * (c - x) < 0.0) {
+            n += 1;
+        }
+        prev = Some(c);
+    }
+    n
 }
 
 /// What the passes show: the length they cut (mm), how often the tool comes down, how many
@@ -205,7 +236,8 @@ fn on_the_surface_the_passes_are_evenly_apart() {
 /// many passes at the low end as at the high one, on the surface fewer, as many as fit a
 /// stepover apart; at the high end as many as by fraction, or fewer (they are not closer than
 /// the stepover across a twisted blade either). A pass that stops a little along X from where
-/// the next starts is joined to it along the surface: no more ways in than by fraction.
+/// the next starts is joined to it along the surface, and one that stops further off is gone to
+/// by a lift: at the most one more way in a channel than by fraction.
 #[test]
 fn passes_stop_where_the_channel_narrows() {
     let mesh = tapered();
@@ -219,7 +251,10 @@ fn passes_stop_where_the_channel_narrows() {
         after.across[0] * 10 > before.across[0] * 7,
         "{before:?} {after:?}"
     );
-    assert_eq!((before.plunges, after.plunges), (4, 4));
+    // (one way in a channel by fraction; on the surface one more where a pass stops further
+    // along X than `SURFACE_HOP` stepovers from where the next starts, 1.25 mm here)
+    assert_eq!(before.plunges, 4);
+    assert!((4..=8).contains(&after.plunges), "{after:?}");
 }
 
 /// Both blade sides, turned to face the walls, with the pencil pass and the passes round the
@@ -304,4 +339,128 @@ fn unset_the_passes_are_by_fraction() {
         .unwrap();
     assert_eq!(p["choices"], json!(["by_fraction", "on_surface"]));
     assert_eq!(p["default"], json!("by_fraction"));
+}
+
+/// Level blades, the channels as wide at every X, and an X range that runs past the blades'
+/// ends, where the ball comes round the end's edge: the passes go on to the channel's ends,
+/// about as many there as in its middle (the front of what is cut was gone on with straight
+/// past the channel's last X, stepped too far there, and a third of the passes stopped short of
+/// the blades' ends, one X sooner with each pass).
+#[test]
+fn a_level_channel_keeps_its_passes_past_the_blades_ends() {
+    let mesh = bladed(0.0);
+    let run = |spacing: &str| {
+        let j = job(json!({"x_range": [-20.0, -6.0], "pass_spacing": spacing}));
+        let tps = verified(&j, &mesh);
+        let gouge = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        let s = marcam::simulate_job(&j, &tps, Some(&mesh), 0.1, 720, 0.02).unwrap();
+        // (in the middle; 0.6 mm inside each end of the blades; and past their ends, where the
+        // ball is round the end's edge)
+        let n = [-13.1, -17.4, -8.6, -18.6, -7.4].map(|x| across(&tps, x));
+        eprintln!(
+            "{spacing}: across {n:?}, gouge check {:.4}, simulated {:.4}",
+            gouge[0].max_depth, s.programs[0].2.max_gouge
+        );
+        (n, gouge[0].max_depth, s.programs[0].2.max_gouge)
+    };
+    let (before, gouge_before, sim_before) = run("by_fraction");
+    let (after, gouge_after, sim_after) = run("on_surface");
+    // by fraction: every pass at every X
+    assert!(before.iter().all(|&n| n == before[0]), "{before:?}");
+    // on the surface: as many inside the blades' ends as in the middle, to two a channel (of
+    // four; the blades are twisted: a pass askew of X ends a little sooner at the one end)
+    let mid = after[0];
+    assert!(mid > 80 && mid <= before[0], "{after:?} {before:?}");
+    for &n in &after[1..3] {
+        assert!(n + 8 >= mid && n <= mid + 8, "{after:?}");
+    }
+    // and past them no fewer than three in four (the way round the end's edge is shorter)
+    for &n in &after[3..] {
+        assert!(4 * n >= 3 * mid, "{after:?}");
+    }
+    // nothing cut into the part, as simulated. The gouge check says 2.5 mm at the blades'
+    // end faces with this X range, by fraction as well (as before this option): here only
+    // that on the surface is no deeper than by fraction
+    assert!(
+        sim_after < 0.02 && sim_before < 0.02,
+        "{sim_before} {sim_after}"
+    );
+    assert!(
+        gouge_after <= gouge_before.max(0.01) + 0.1,
+        "{gouge_before} {gouge_after}"
+    );
+}
+
+/// The four-blade impeller of the operation tests (`tests/fixtures/op_tests`): blades X -10 to
+/// -2, twisted, level; a back disc behind them.
+fn impeller() -> Mesh {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/op_tests/op_impeller.stl"
+    );
+    Mesh::load(std::path::Path::new(path)).unwrap()
+}
+
+/// Both sides and the pencil pass, the X range past the blades' ends: the second side's passes
+/// stop where the first side's last pass is, its last stretch anywhere along the channel, and
+/// the pencil pass after them starts at the channel's nearer end. From further than four
+/// stepovers along X (`SURFACE_HOP`) the tool is taken up and comes down at the pencil pass's
+/// start: it was fed there along the surface from wherever it was, over the passes cut and up
+/// the wall over the blade's end, 3.5 mm on this part.
+#[test]
+fn the_pencil_pass_is_not_fed_to_from_far_along_the_channel() {
+    use marcam::toolpath::{pass_kinds, PassKind};
+    let mesh = impeller();
+    for find in ["foot", "rolling_ball"] {
+        let j = job(
+            json!({"x_range": [-13.5, 0.0], "span": "sector", "y_offset": 0.0,
+            "sides": "both", "fillet_pencil": true, "fillet_find": find,
+            "pass_spacing": "on_surface"}),
+        );
+        let tps = verified(&j, &mesh);
+        let tp = &tps[0];
+        let kinds = pass_kinds(tp);
+        // each pencil pass: the ball's centre along X before it, and whether the tool is fed
+        // to it (the feed moves to it are the pencil pass's own); and the X the passes go over
+        let mut runs: Vec<(f64, bool)> = Vec::new();
+        let mut ends = [f64::INFINITY, f64::NEG_INFINITY];
+        let mut prev: Option<f64> = None;
+        let mut was_pencil = false;
+        for (m, k) in tp.moves.iter().zip(&kinds) {
+            let Move::Pose { tip, axis, feed } = m else {
+                continue;
+            };
+            let x = tip[0] + axis[0];
+            let pencil = *k == Some(PassKind::FilletPencil);
+            if pencil && !was_pencil {
+                runs.push((prev.expect("a pass before the pencil pass"), feed.is_some()));
+            }
+            if !pencil && feed.is_some() {
+                ends = [ends[0].min(x), ends[1].max(x)];
+            }
+            was_pencil = pencil;
+            prev = Some(x);
+        }
+        // (four channels, two sides; every channel over the same X)
+        assert_eq!(runs.len(), 8, "{find}: {runs:?}");
+        let hop = 4.0 * STEPOVER;
+        let (mut near, mut lifted) = (0, 0);
+        for &(from, fed) in &runs {
+            // (how far along X the passes ended from the channel's nearer end, where the
+            // pencil pass starts)
+            let off = (from - ends[0]).abs().min((from - ends[1]).abs());
+            if fed {
+                assert!(
+                    off <= hop + 1e-6,
+                    "{find}: fed to from {off:.2} mm off, {runs:?}"
+                );
+                near += 1;
+            } else if off > hop {
+                lifted += 1;
+            }
+        }
+        eprintln!("{find}: pencil passes fed to from near by {near}, lifted to from far {lifted}");
+        // (the second side's passes end far from the channels' ends, one side of each channel)
+        assert!(lifted >= 4, "{find}: {runs:?}");
+    }
 }

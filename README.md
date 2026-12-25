@@ -254,8 +254,9 @@ finishing, deburring, parting), played back:
   and across a twisted blade; `on_surface` keeps each pass the stepover from the one before it (the
   ball's centre, square to the pass), the passes that do not fit stopping where the channel narrows
   (the last that fits halfway to the end, no nearer than half a stepover), the second side's going
-  up to the first side's last pass, and a stretch that cuts only what was cut left out: fewer
-  passes, the scallop the stepover asks for. Its `y_range` ([from, to], empty: no limit) is
+  up to the first side's last pass (which it counts on: where the shank check leaves moves of that
+  one out, the strip is not cut from the second side either), and a stretch that cuts only what
+  was cut left out: fewer passes, the scallop the stepover asks for. Its `y_range` ([from, to], empty: no limit) is
   the Y the tool's centre line may be at: each side's Y and the turns facing the walls are kept
   in it, a side out of its reach is left out, and any stretch still outside is left out with the
   tool lifted over it (`ywindow.rs`); over the axis it must take Y 0 in. In the app it is two
