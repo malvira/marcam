@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: scad_eye waits for a half typed value's mark, not 0.9 s (2026-12-25)
+
+- "A half typed value: marked, nothing run, the part as it was" typed `abc` into a variable's field and read the field 0.9 s later. The app reads a field 400 ms after the last key; measured on chug, the mark came 0.49 s after the last key on a quiet machine and 0.6 to 2.3 s after it with every thread busy (six runs; the page stalled for 1 to 4.7 s at a time), so on a busy machine the fixed wait could end before the mark: the check failed twice in the full run of 0099c037 and passed four times alone. It now waits for the mark (15 s at most), then 0.6 s more, and asserts what it did, the field marked and the part as it was, and also that OpenSCAD's line is quiet (no render begun); a failure now says which of the three it was, what the field holds and where the typing went (one of six runs of the new check under that load still failed, the field unmarked, for a reason not yet known). The app is unchanged
+
 ### Test fix: usereye's "operations paused" and "a copy plans nothing" open the app as it is again (2026-12-25)
 
 - These two sections open the app without the tests' knob that plans a new operation at once (`testNewOpsRun`). They took it out of the address by cutting the word and its `?`; since the installable app (2026-12-24) the address has a second word, `testNoSW`, and the cut left `/web/&testNoSW=1`, a page that is not there: both sections failed with "timed out waiting for the app" in the full suite (the fast gate and `--only` runs of other sections do not reach them). The address is now made by `appAsIs`, which takes out that one word and keeps the rest. The app is unchanged

@@ -117,8 +117,14 @@ try {
   // a value that makes nothing: said, the part kept, the field as typed
   const wall = await field("wall");
   await typeIn(wall, "abc");
-  await sleep(900);
-  check("a half typed value: marked, nothing run, the part as it was", (await js(`document.querySelector('${wall}').classList.contains('bad')`)) && same(await drawn(), [106, 64, 18]));
+  // (the field is read 400 ms after the last key, tree.js paneLater: on a busy machine the mark
+  // came 0.8 to 0.9 s after it, and a fixed 0.9 s wait could end before it was marked) once
+  // it is marked, or after 15 s unmarked, and then a little longer, for a render wrongly begun
+  await waitFor(() => js(`document.querySelector('${wall}').classList.contains('bad')`), "the half typed value marked", 15000).catch(() => {});
+  await sleep(600);
+  // (nothing run: a render begun says so in OpenSCAD's line at once, done or not)
+  const marked = await js(`document.querySelector('${wall}').classList.contains('bad')`);
+  check("a half typed value: marked, nothing run, the part as it was", marked && (await status()) === "" && same(await drawn(), [106, 64, 18]), `marked ${marked}, OpenSCAD's line "${await status()}", ${(await drawn()).join(" x ")}, the field holds ${await js(`JSON.stringify(document.querySelector('${wall}').value)`)}, typing in ${await js("document.activeElement?.id || document.activeElement?.tagName")}`);
   const dome = await field("dome_d");
   await typeIn(wall, "8");
   await typeIn(dome, "-100");
