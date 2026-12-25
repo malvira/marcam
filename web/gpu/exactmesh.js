@@ -119,7 +119,8 @@ export class ExactMesh {
     let last = null;
     const LEVELS = 3;
     for (let level = 0; level < LEVELS; level++, h /= 2) {
-      if (last && (4 * last.triangles > MOST_TRIS || 4 * last.ms > MOST_MS)) break;
+      // (`__marcam.exactMeshMostMs`, for the tests: a machine busy with other work stops at the first grid else)
+      if (last && (4 * last.triangles > MOST_TRIS || 4 * last.ms > (globalThis.__marcam?.exactMeshMostMs ?? MOST_MS))) break;
       const t0 = performance.now();
       const r = await this.level(cut, h, run, level === LEVELS - 1).catch((e) => {
         if (run === this.run) console.warn("exact stock, mesh:", e.message);
@@ -138,7 +139,11 @@ export class ExactMesh {
     // (what is thinner than the grid on a finer one, in the last alone)
     const opts = { key: this.key, cut, h, foils };
     // (how many chunks there are: any worker's)
-    const first = await this.ask(workers[0], { ...opts, from: 0, to: 0 });
+    // (asked of every worker at once: each makes its scene of the pieces at its first ask, and one after the other
+    // the first worker's was waited for before the rest began theirs)
+    const t0 = performance.now();
+    const [first] = await Promise.all(workers.map((w) => this.ask(w, { ...opts, from: 0, to: 0 })));
+    const askMs = performance.now() - t0;
     if (run !== this.run) return null;
     const n = first.chunks;
     const made = [];
@@ -181,7 +186,7 @@ export class ExactMesh {
     this.cut = cut;
     this.h = h;
     this.shown(this.group);
-    return { chunks: n, triangles, vertices, bytes, showMs: performance.now() - t1 };
+    return { chunks: n, triangles, vertices, bytes, askMs, showMs: performance.now() - t1 };
   }
 
   /** Whether any of it is in the view. */
