@@ -54,8 +54,8 @@ the operations share one entry and the plugin describes them at run time:
 | `rotary-rough`, `rotary-finish`, `helical-knurl`, `flank-chamfer` | `plan` for that operation, its fields at the top level (as the earlier one-entry-per-operation plugin took them); `rotary-finish`, the retired Rotary finish, is kept for good and plans a Rotary parallel (`plan`'s `operation` takes `rotary_finish` or `rotary-finish` as `rotary_parallel` too) |
 
 `plan` takes every operation but `rotary_turning`, which needs a revolved profile (the
-plugin gets a mesh, and `rotary_rough` covers the same work on one), and `custom`, whose
-G-code is its own program. A new operation costs the
+plugin gets a mesh, and `rotary_rough` covers the same work on one), and `custom` and
+`import_nc`, whose G-code is its own program, not made from the part. A new operation costs the
 manifest only its name; the manifest is about 6.7 KiB.
 
 ```json

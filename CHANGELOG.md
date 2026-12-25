@@ -5,6 +5,9 @@
 ### Test fix: the GPU tests watch both llm-servers, and one that can't be read is never taken for idle (2026-12-25)
 
 - chug's GPUs are shared with two llm-servers now, a router on the RTX 3080 Ti and Basalt on the RTX 5080, and the one address set for the tests had stopped answering. They then ran without waiting, and a frame budget broken while a model generated would have been a failure. `MARCAM_LLM_URL` and `~/.config/marcam/llm-url` take several servers, each with its GPU (`http://host:8082 gpu=0`); only the one on the test's GPU is waited for and counts. A router is asked for its loaded models only and never made to load one. A server that can't be read is said, and a broken budget in that run is not judged (exit 87), as beside a busy one; anything else that goes wrong in it is still a failure. One address alone works as before. The 1 GB of free GPU memory asked for is unchanged. The app is unchanged. docs/testing.md, "GPU and WebGL".
+### Fix: the SolidCraft plugin no longer offers Import NC (2026-12-25)
+
+- The plugin offers every operation it can make from a SolidCraft body. Import NC, added in v12.1.0, came into its list by itself, though its G-code is a file of its own: picking it without giving a program ended in "a custom toolpath with no G-code (or moves)". It is left out, as a custom toolpath already was. Found by the full run on d163bad2 (`every_entry_matches_the_cli`). Only the plugin changes; the web app and the command line are as they were. docs/adapters/solidcraft.md.
 
 ### Fix: Material left's picture never waits for the CPU hand-off (2026-12-25)
 
