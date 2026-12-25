@@ -531,6 +531,35 @@ wrapped" (`tests/fixtures/short_fin_hub.py`: the finned hub's fins ending 6 mm s
 and usereye's "wall finishing facing the walls" (its G-code no more than 3 times the upright tool's lines); rotary adaptive finishing's steep levels:
 `adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls". The rolling ball on the op test part `op_impeller`: `tests/survey/op_parts_survey8.rs` runs its flowline on both blade sides over X -8..-4 with the pencil at the foot and by the rolling ball, unpicked and with the sides near the roots picked (all clean; the rolling ball jumps no more and leaves no more on the sharp roots, less where picked, in bands).
 
+Rotary flowline's blade tip lands (`tip_lands`, review item C4): `tests/rotary/flowline_tip_lands.rs` (not
+in `--fast`; about 40 s) on a hub with four blades 1.2 mm thick, flat on top, upright and leaning 10 degrees
+either way, a 2 mm ball 0.25 mm apart, each plan's G-code verified, gouge-checked and simulated (nothing
+cut into the part, no rapid through the stock). It
+measures what the ball leaves over the lands (points 0.1 mm apart across each, the ball's centres along
+the feed moves). With a Y offset of 2 mm typed and both sides, unset, no pass comes over the lands at all
+(every point keeps the 1 mm the measure is capped at); on, 0.007 mm at the most
+(`both_sides_finish_the_lands`, which also has the offset worked out: finished either way). One side:
+unset 0.05 and 0.26 mm on a fifth and nearly half of the lands, on 0.008 (`one_side_finishes_the_whole_land`).
+With the walls not faced, the smooth lean, a 3 mm offset and the edge wrap (`with_the_other_options`);
+even on the surface (`pass_spacing: on_surface`, leaning either way, the 2 mm offset: unset no pass over
+the lands, on 0.007 mm; `on_the_surface_too`); each blade's land and sides picked (the same, the passes
+kept to the picks; `on_picked_faces`); unset it is off, the same moves, not written, nothing over the axis, in the registry
+(`unset_it_is_off`). By `marcam coverage` on a part: copy the project, add `tip_lands = true` to the
+flowline and compare the sites on the lands; the report has no region filter, so the sites after the
+operation were listed by a scratch build and filtered by a script (outward faces above a radius). Mar's
+impeller: 37.8% of 23.6 mm2 over 0.02 mm becomes 0.0% (CHANGELOG, 2026-12-25).
+
+In the app: `web/tests/blade_ends.mjs` makes a part for it (a hub of radius 4 from X -26 to 0, four
+upright blades 1.2 mm thick out to 10 mm off the axis, flat on top, from X -18 to -1.5) and its project (the
+2 mm ball's flowline on both blade sides, a 2 mm Y offset typed, X -8 to 0, 0.4 mm apart). The e2e suite's
+8st5 opens it: Blade tip lands in the flowline's form, unticked and not in the project; on, it plans another
+program; off, the first, line for line. Usereye's "flowline tip lands and end faces" opens it through the
+file chooser, finds the checkbox by its label and ticks it by a click on the label: in the project, planned
+again by itself into another program, clean, and the new passes in its G-code, read as the ball's centres
+turned back to the part by A (on the lands, 10.9 mm off the axis or more: none off, 808 on, by `marcam
+run`); unticked, the program it was. Run alone: `node web/tests/usereye.mjs --only "flowline tip lands and
+end faces"`.
+
 The smooth lean (`lean: smooth`, survey item 3): `strategy/lean.rs`'s unit tests (the shortest path over
 (point, lean): a steady wanted lean followed, a flipping one smoothed within the cap, a blocked lean
 gone round, a split where nothing smooth goes on, the lean measured off the radius) and

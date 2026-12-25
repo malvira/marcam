@@ -774,6 +774,12 @@ const LEVEL: f64 = 0.05;
 /// The nearest together a wall's points are looked for (degrees).
 const STEEP_DEG: f64 = 0.05;
 
+/// (`tip_lands`) A land's highest points: within this of the highest (mm).
+const LAND_LEVEL: f64 = 0.01;
+/// (`tip_lands`) How near a land's edges are found (mm): what the two sides' first passes
+/// overlap by at the least.
+const LAND_FOUND: f64 = 0.1;
+
 /// How far a point of a pass moves back from a wall before it climbs instead (mm).
 const BACK_OFF: f64 = 0.3;
 
@@ -1102,6 +1108,76 @@ impl Side<'_> {
             out.push((a, z, len));
         }
         out
+    }
+
+    /// (review item C4, `tip_lands`) Where this side's passes start on the wall whose top is at
+    /// `top` (degrees: the channel's edge, halfway between its floor and the next one's as this
+    /// side's tool sees them), so that they go on over the land on top of it. `row`: this side's
+    /// surface at `x`, [`SEARCH_DEG`] apart. The wall is the stretch round `top` that stands
+    /// more than `wall_height` over the lowest at `x`; its land, from the wall's highest point
+    /// either way as far as the tip's line is no steeper than 45 degrees (where the ball has
+    /// rolled off the land's edge and goes down a face). With both sides (`both`) the middle of
+    /// the land's highest stretch (what is within [`LAND_LEVEL`] of the highest: a level land,
+    /// all of it) and [`Side::land_over`] past it, the other side's passes coming up to the same
+    /// line from the other face; with one, the land's far edge. `sign`: the side (the A+ side's
+    /// wall is at its channel's high end). `top` as it is where no wall stands there.
+    fn land_top(&self, x: f64, top: f64, row: &[f64], sign: f64, both: bool) -> f64 {
+        let n = row.len();
+        let thr = row.iter().copied().fold(f64::INFINITY, f64::min) + self.op.wall_height.max(0.0);
+        let at = |k: i64| row[k.rem_euclid(n as i64) as usize];
+        let k0 = (top / SEARCH_DEG).round() as i64;
+        if at(k0) <= thr {
+            return top;
+        }
+        // (the wall: no further than halfway round either way)
+        let (mut lo, mut hi) = (k0, k0);
+        while at(lo - 1) > thr && k0 - lo < n as i64 / 2 {
+            lo -= 1;
+        }
+        while at(hi + 1) > thr && hi - k0 < n as i64 / 2 {
+            hi += 1;
+        }
+        let prof = self.profile(x, lo as f64 * SEARCH_DEG, hi as f64 * SEARCH_DEG);
+        // (its highest point: of a level land, the middle of what is as high)
+        let peak = prof.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+        let Some(first) = prof.iter().position(|p| p.1 >= peak - LAND_LEVEL) else {
+            return top;
+        };
+        let mut last = first;
+        while last + 1 < prof.len() && prof[last + 1].1 >= peak - LAND_LEVEL {
+            last += 1;
+        }
+        let r = self.dc.cutter().radius();
+        let steep = |p: (f64, f64, f64), q: (f64, f64, f64)| {
+            let rho = self.y_at(x).hypot(0.5 * (p.1 + q.1) + r);
+            (q.1 - p.1).abs() >= rho * (q.0 - p.0).to_radians().abs()
+        };
+        let (mut i, mut j) = (first, last);
+        while i > 0 && !steep(prof[i - 1], prof[i]) {
+            i -= 1;
+        }
+        while j + 1 < prof.len() && !steep(prof[j], prof[j + 1]) {
+            j += 1;
+        }
+        if both {
+            // (the middle of what is highest, not of the land between its edges: the ball goes
+            // down a face that leans out further than down one that leans under, so the two
+            // sides, each seeing the other's face from behind, would not find the same middle;
+            // what is highest they both see alike)
+            let rho = self.y_at(x).hypot(peak + r).max(1e-6);
+            0.5 * (prof[first].0 + prof[last].0) + sign * (self.land_over() / rho).to_degrees()
+        } else if sign > 0.0 {
+            prof[j].0
+        } else {
+            prof[i].0
+        }
+    }
+
+    /// How far past a land's middle each side's first pass is (mm), with both sides: half a
+    /// stepover, and no less than the land's edges are found to (a step of the search round the
+    /// axis at the land).
+    fn land_over(&self) -> f64 {
+        (0.5 * self.op.stepover_mm).max(LAND_FOUND)
     }
 
     /// Where a profile's wall meets its floor (its fillet, as the tip goes round it): the first
@@ -1856,6 +1932,13 @@ pub fn rotary_flowline_sides(
             let profs: Vec<Vec<(f64, f64, f64)>> = (0..c.xs.len())
                 .map(|i| {
                     let top = if sign > 0.0 { c.hi[i] } else { c.lo[i] };
+                    // (review item C4, `tip_lands`: from the land on top of the wall)
+                    let top = if op.tip_lands {
+                        let row = &scans[si].0[ix_of(c.xs[i])];
+                        side.land_top(c.xs[i], top, row, sign, sides == 2)
+                    } else {
+                        top
+                    };
                     side.profile(c.xs[i], top, mids[si][ci][i])
                 })
                 .collect();

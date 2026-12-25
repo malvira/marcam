@@ -473,6 +473,7 @@ fn types() -> Vec<OperationType> {
                 p("leave_radial", "number", "mm", "Stock to leave on the bar, radially (for a finish after it).").opt(json!(0.0)).typical(0.1).label("Radial"),
                 p("tolerance", "number", "mm", "Largest dip of a straight move below the surface.").opt(json!(0.005)).min(0.0001),
                 p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0),
+                p("tip_lands", "boolean", "", "For blade sides: the passes go on over the blades' tips (the land on top of each wall). Off (as before), a side's passes start at the middle of the wall's top as the tool off the axis sees it, which on a tall or leaning blade leaves a strip of the land. On: with both sides each side starts at the land's middle, half a stepover past it; with one side, at the land's far edge.").opt(json!(false)).label("Blade tip lands"),
                 p("rest_tool", "integer", "", "Rest finishing: the number of an earlier finish's bigger ball (a flowline before this one); the passes cut only where this tool reaches deeper than it could (fillets, narrow channel floors), over the axis; 0: everywhere.").opt(json!(0)).min(0.0).label("Rest after tool"),
                 feed(),
                 plunge(),
