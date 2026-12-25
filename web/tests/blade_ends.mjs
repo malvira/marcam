@@ -1,8 +1,8 @@
 // A part for rotary flowline's Blade tip lands and Wrap the blades' end faces (review item C4), as
 // a binary STL: a hub of radius 4 round the X axis from X -26 to 0, with four upright blades 1.2 mm
 // thick out to 10 mm off the axis, from X -18 to -1.5: flat on top (the lands), their front ends
-// square across the axis 1.5 mm behind the hub's front. The same part as the engine's test
-// (`tests/rotary/flowline_tip_lands.rs`, upright).
+// square across the axis 1.5 mm behind the hub's front. The same part as the engine's tests
+// (`tests/rotary/flowline_tip_lands.rs` upright, `flowline_wrap_end_faces.rs`).
 
 const N = 120;
 
