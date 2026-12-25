@@ -263,7 +263,7 @@ if [ -n "$FAILED" ]; then
   exit 1
 fi
 if [ -n "$UNMEASURED" ]; then
-  echo "NO FAILURES, BUT NOT MEASURED (the llm-server was busy; run them again):$UNMEASURED"
+  echo "NO FAILURES, BUT NOT MEASURED (the llm-server was busy or could not be read; run them again):$UNMEASURED"
   exit 87
 fi
 echo "ALL CHECKS PASSED${MARCAM_PART:+ (part $MARCAM_PART)}"

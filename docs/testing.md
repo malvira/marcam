@@ -21,7 +21,8 @@ bash ~/ClaudeCode/pc-test-lock/pc-test-lock.sh --status        # who holds it
 
 - The browser suites run in software GL; the exact stock view, frame times and WebGPU need
   `MARCAM_E2E_GPU=1` and the GPU lock ([GPU and WebGL](#gpu-and-webgl)). Exit 86 means the GPU was
-  reset, 87 that the llm-server was generating during a frame-time run (neither a pass nor a failure).
+  reset, 87 that the llm-server was generating, or could not be read, during a frame-time run (neither a pass nor a
+  failure).
 - The fast suite stops at its first failure; the full suite runs on and lists every failure at the end
   (`--stop` ends it at the first). A user-eye check lists its FAILs.
 - Read the result, not a wrapper's exit code. Report only what the log says. A skip is a skip.
@@ -1385,17 +1386,32 @@ no overloaded move.
   bypass it. A native command goes through it as
   `node scripts/gpu-run.mjs cargo test -p marcam-gpu -- --test-threads=1`, and a script that starts
   its own browser must use it.
-- On Linux (chug) the same lock holds, without the watch for resets. The GPUs there are shared with an
-  llm-server (llama.cpp's), whose model stays in their memory. Its address is `MARCAM_LLM_URL`, else the first
-  line of `~/.config/marcam/llm-url`; with neither, no server is looked for. Before a GPU test starts
-  (`web/tests/llm_share.mjs`): at least 1 GB of GPU memory must be free, or it stops and says so; then it waits
-  until the server's `/slots` page has shown it idle for 5 s, 10 minutes at most, and then runs beside it.
-- The server does not wait for the tests, so it is watched while one runs. `perf.mjs` and
-  `post_orbit_frames.mjs` don't judge a broken frame budget when it generated during the run: they run again,
+- On Linux (chug) the same lock holds, without the watch for resets. The GPUs there are shared with
+  llm-servers, whose models stay in their memory: a llama.cpp router on the RTX 3080 Ti, Basalt on the RTX 5080
+  (2026-12-25). Their addresses are `MARCAM_LLM_URL`, else `~/.config/marcam/llm-url`, one to a line (or between
+  commas), each with its GPU by nvidia-smi's index, as chug's file has them:
+  ```
+  http://omdp18.home:8082 gpu=0
+  http://omdp18.home:8081 gpu=1
+  ```
+  One address alone, with no `gpu=`, works as it always did and counts for every test; with neither, no server is
+  looked for. One on another GPU than the test's (`MARCAM_GPU_INDEX`) is not waited for and never keeps a test from
+  being judged; what it generated meanwhile is said. `MARCAM_GPU_INDEX`
+  says which GPU the tests draw on (Chrome takes the first, the 3080 Ti); it does not choose one. A router's `/slots` is asked for its loaded models only, with
+  `autoload=false`: the tests never load or unload a model.
+- Before a GPU test starts (`web/tests/llm_share.mjs`): at least 1 GB of GPU memory must be free, or it stops and
+  says so (with its usual model loaded the 3080 Ti has about 0.7 GB free, so that model must be unloaded by hand,
+  when idle, and loaded back after); then it waits until the server's `/slots` page has shown it idle for 5 s, 10
+  minutes at most, and then runs beside it.
+- The server does not wait for the tests, so it is watched while one runs. One that can't be read is never taken
+  for an idle one: the test says so and runs, and a broken frame budget in it is no more judged than beside a busy
+  one (exit 87 at once if it still does not answer). What goes wrong otherwise in such a run, a picture never whole,
+  a page that threw, is a failure all the same. `perf.mjs` and
+  `post_orbit_frames.mjs` don't judge a broken frame budget when it generated (or could not be read) during the run: they run again,
   twice at most, then say `NOT MEASURED` and exit 87. `check.sh` lists those apart and exits 87 when nothing
   else failed: neither a pass nor a failure. A budget kept beside it counts as a pass. The other probes only
   print their times and don't look: compare theirs only from an idle server. `node web/tests/llm_share.test.mjs`
-  checks all this against a stand-in server.
+  checks all this against stand-in servers.
 - The playback's snapshots no longer wait behind the exact picture's mesh calls (any call in a `mesh<n>` worker): they did, and took 62.5 s with the exact picture on against 4.0 s off in a real window (2026-12-23); on chug headless `perf.mjs` they now build in about 5 s. usereye's "the playback in 3D" checks what they wait behind (`machining.warmBlockers`).
 - Frame budgets on chug (`perf.mjs --gate`, the llm-server idle). Headless Chrome there composites by reading the canvas
   back (`GLES2::ReadPixels`, then `CommandBufferHelper::Finish`, in the frame's commit), so a GPU draw that runs long shows
@@ -1415,7 +1431,7 @@ no overloaded move.
 | `MARCAM_E2E_GPU=1` | browser suites on the GPU (default: software GL) |
 | `MARCAM_E2E_SOFTWARE_GL=1` | a suite in software GL (the suites above set it) |
 | `MARCAM_PERF_SLACK=<n>` | loosens time limits on slow machines |
-| `MARCAM_LLM_URL=<address>` | the llm-server the GPUs are shared with, on Linux (`off`: none) |
+| `MARCAM_LLM_URL=<address> [gpu=<n>], ...` | the llm-servers the GPUs are shared with, on Linux, each with its GPU (`off`: none) |
 | `MARCAM_LLM_WAIT_S`, `MARCAM_LLM_IDLE_S` | how long a GPU test waits for it (600), how long it must have been idle (5) |
 | `MARCAM_GPU_FREE_MB`, `MARCAM_GPU_INDEX` | the free GPU memory a test asks for (1024), on which GPU (0) |
 | `MARCAM_FIXTURES_LOCAL=<folder>` | local-only parts (default: `fixtures-local` beside the checkout) |

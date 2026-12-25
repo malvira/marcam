@@ -180,11 +180,14 @@ try {
   R.error = e.message;
   R.errors = app.pageErrors();
 } finally {
-  // (the llm-server generated at some point of the run: its times are not the app's; rerun it)
-  R.llmOverlapped = await llmOverlapped().catch(() => null);
+  // (the llm-server generated at some point of the run, or could not be read: its times are not the app's, or
+  // nobody knows; rerun it)
+  R.llmOverlapped = await llmOverlapped().catch(() => "unreadable");
   writeFileSync(join(out, `${name}.json`), JSON.stringify(R, null, 1));
   console.log(JSON.stringify({ llmOverlapped: R.llmOverlapped, error: R.error, trials: R.trials.map((t) => [t.label, t.ex.settleMs && Math.round(t.ex.settleMs), t.wallMs]) }));
   await app.close();
   for (const f of R.failed || []) console.log(`FAIL  ${f}`);
-  process.exit(R.llmOverlapped && !PICTURES_ONLY ? 87 : R.error ? 1 : R.failed?.length ? 1 : 0);
+  // (beside a server that could not be read, what went wrong is still wrong)
+  const wrong = R.error || R.failed?.length;
+  process.exit(R.llmOverlapped && !PICTURES_ONLY && !(R.llmOverlapped === "unreadable" && wrong) ? 87 : R.error ? 1 : R.failed?.length ? 1 : 0);
 }

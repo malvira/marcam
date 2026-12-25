@@ -96,14 +96,14 @@ try {
   }
   if (!res.reopened) throw new Error("the orbit never started a new picture (the check measured nothing)");
   if (!res.complete) throw new Error("the picture was not whole after 4000 frames");
-  if (limit && res.post.worst > limit) throw new Error(`a frame after the orbit took ${res.post.worst} ms (limit ${limit})`);
+  if (limit && res.post.worst > limit) R.overBudget = `a frame after the orbit took ${res.post.worst} ms (limit ${limit})`;
   R.errors = app.pageErrors();
 } catch (e) {
   R.error = e.message;
   R.errors = app.pageErrors();
 } finally {
   writeFileSync(join(out, `${name}.json`), JSON.stringify(R, null, 1));
-  console.log(JSON.stringify({ size: R.size, orbit: R.orbit, post: R.post, settleMs: R.settleMs, settles: R.orbits?.map((o) => o.settleMs), error: R.error }));
+  console.log(JSON.stringify({ size: R.size, orbit: R.orbit, post: R.post, settleMs: R.settleMs, settles: R.orbits?.map((o) => o.settleMs), error: R.error || R.overBudget }));
   await app.close();
-  await endTiming(R.error ? [R.error] : []);
+  await endTiming(R.overBudget ? [R.overBudget] : [], R.error ? [R.error] : []);
 }

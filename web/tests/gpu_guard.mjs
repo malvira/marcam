@@ -9,7 +9,7 @@
 // A test in software GL (MARCAM_E2E_SOFTWARE_GL) touches no GPU: neither applies to it.
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { connect, createServer } from "node:net";
-import { NOT_MEASURED_EXIT, llmOverlapped, vramShort, waitForLlm, watchLlm } from "./llm_share.mjs";
+import { NOT_MEASURED_EXIT, llmElsewhere, llmOverlapped, llmSilent, vramShort, waitForLlm, watchLlm } from "./llm_share.mjs";
 
 export const GPU_EXIT = 86;
 const PORT = 47153;
@@ -107,20 +107,32 @@ async function share() {
   await watchLlm({ already: (await waitForLlm()) === "busy" });
 }
 
-/** A timing test's end, its browser closed: `fails` (what broke a budget) judged. Failures measured while the
- *  llm-server generated say nothing about the app: the test is run again, twice at most, then said as not
- *  measured (exit 87). A pass beside it is a pass: it only slows. */
-export async function endTiming(fails) {
+/** A timing test's end, its browser closed: `fails` (what broke a budget) and `errors` (what went wrong otherwise)
+ *  judged. Failures measured while the
+ *  llm-server generated, or while it could not be asked whether it did, say nothing about the app: the test is
+ *  run again, twice at most, then said as not measured (exit 87). A pass beside it is a pass: it only slows.
+ *  An error is let off only beside a server seen generating (a wait may have run out for it), never for one
+ *  that could not be read; and that one still silent, no other run is made: it would end the same. */
+export async function endTiming(fails, errors = []) {
   const beside = await llmOverlapped();
+  const unread = beside === "unreadable";
+  for (const o of await llmElsewhere()) console.log(`      (an llm-server on another GPU generated during this run, ${o}: the times are judged)`);
+  if (unread && errors.length) {
+    for (const f of fails) console.log(`      not judged, the llm-server could not be read: ${f}`);
+    for (const f of errors) console.log(`FAIL  ${f}`);
+    process.exit(1);
+  }
+  fails = [...fails, ...errors];
   if (!fails.length || !beside) {
-    if (beside) console.log("      (the llm-server generated during this run: the times above are slower than the app's own)");
+    if (unread) console.log("      (the llm-server could not be read during this run: whether it slowed the times above is not known)");
+    else if (beside) console.log("      (the llm-server generated during this run: the times above are slower than the app's own)");
     for (const f of fails) console.log(`FAIL  ${f}`);
     process.exit(fails.length ? 1 : 0);
   }
-  for (const f of fails) console.log(`      not judged, the llm-server was generating: ${f}`);
+  for (const f of fails) console.log(`      not judged, ${unread ? "the llm-server could not be read" : "the llm-server was generating"}: ${f}`);
   const again = Number(process.env.MARCAM_LLM_AGAIN || 0);
-  if (again >= 2) {
-    console.log("NOT MEASURED  the llm-server generated during each of 3 runs: run it again when it is idle");
+  if (again >= 2 || (unread && llmSilent())) {
+    console.log(unread ? "NOT MEASURED  the llm-server could not be read, so nobody knows whether it generated: look at its address (MARCAM_LLM_URL, ~/.config/marcam/llm-url), then run it again" : "NOT MEASURED  the llm-server generated during each of 3 runs: run it again when it is idle");
     process.exit(NOT_MEASURED_EXIT);
   }
   console.log(`      (run again, ${again + 1} of 2)`);

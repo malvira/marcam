@@ -40,7 +40,8 @@ const app = await startApp(ROOT ? { root: ROOT } : {});
 const { js } = app;
 const rows = [];
 // (said at the end: beside a busy llm-server they are not judged, endTiming)
-const fails = [];
+const fails = []; // budgets broken
+const errors = []; // anything else that went wrong
 try {
   for (const ex of ["knob", "plate"]) {
     await js(`document.getElementById('example').value = '${ex}'; document.getElementById('loadExample').click(); true`);
@@ -251,8 +252,8 @@ try {
     }
   }
 } catch (e) {
-  fails.push(`${e.message}`);
+  errors.push(`${e.message}`);
 } finally {
   await app.close?.();
 }
-await endTiming(fails);
+await endTiming(fails, errors);

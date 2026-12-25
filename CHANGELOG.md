@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: the GPU tests watch both llm-servers, and one that can't be read is never taken for idle (2026-12-25)
+
+- chug's GPUs are shared with two llm-servers now, a router on the RTX 3080 Ti and Basalt on the RTX 5080, and the one address set for the tests had stopped answering. They then ran without waiting, and a frame budget broken while a model generated would have been a failure. `MARCAM_LLM_URL` and `~/.config/marcam/llm-url` take several servers, each with its GPU (`http://host:8082 gpu=0`); only the one on the test's GPU is waited for and counts. A router is asked for its loaded models only and never made to load one. A server that can't be read is said, and a broken budget in that run is not judged (exit 87), as beside a busy one; anything else that goes wrong in it is still a failure. One address alone works as before. The 1 GB of free GPU memory asked for is unchanged. The app is unchanged. docs/testing.md, "GPU and WebGL".
+
 ### Fix: Material left's picture never waits for the CPU hand-off (2026-12-25)
 
 - Since v12.4.0 the GPU's rounds stood still while the engine's workers cast the last rays, up to 3 s. When the mesh was being made at the same time in short jobs (after an orbit, most of all in the first minute of a page), the cast's chunks queued between them on every worker, the 3 s ran out, and the picture came 2.7 to 3 s later than with the hand-off off (measured: 7.7 s against 5.0 s on Mar's impeller, RTX 3080 Ti; the review thread saw 8.1 to 8.5 s against 5.3 s on the RTX 5080). The GPU's rounds now go on while the workers cast; their answers are written when they come, for the rays still stopped, and are dropped if the picture is whole first. A slow or failed hand-off costs nothing. docs/gpu.md; `post_orbit_frames.mjs --orbits 3` measures it.
