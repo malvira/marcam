@@ -3150,6 +3150,16 @@ pub struct RotaryFlowline {
     /// way.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tip_lands: bool,
+    /// (review item C4) With `edge_wrap`, on blade sides: a blade's end with less than two ball
+    /// diameters and a sample of the part past it (a leading edge just behind the hub's front)
+    /// is wrapped too, each level only where every point of it has the tip in the X range and
+    /// over the part's own length, with the part under it; and the tool stays upright over the
+    /// axis all the way round. Off (as before): such an end is taken for the part's own end and
+    /// left out, and the tool is turned to face the nearest face at each point (with
+    /// `follow_walls`), which round a thin, leaning blade's end swings it from one face to the
+    /// other.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wrap_end_faces: bool,
     /// Rest finishing (Mar): the number of an earlier finish's bigger ball; the passes cut only
     /// where this tool reaches deeper than it could (fillets, narrow channel floors), up over the
     /// rest. 0: everywhere. Over the axis only.
