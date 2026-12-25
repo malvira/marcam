@@ -1,0 +1,205 @@
+//! Rotary flowline's wrap round the blades' ends (`edge_wrap`, on by default) with a typed Y
+//! offset: the levels are cut with the tool over the axis but were looked for at the channel's
+//! edge as the side's tool, off the axis, saw it, beside the blade with an offset of a ball's
+//! diameter or so, and no level was cut. The blade is now looked for where that side's ball had
+//! its centre round the axis, under the wrap's own tool.
+
+use marcam::{Job, Mesh, Move, Toolpath};
+use serde_json::{json, Value};
+
+/// A hub (radius 4, X -26 to 0) with four upright blades 1.2 mm thick to 10 mm off the axis,
+/// from `x0` to `x1`, their ends square across the axis.
+fn blades_over(x0: f64, x1: f64) -> Mesh {
+    let hub = marcam::job::Profile {
+        points: vec![[-26.0, 4.0], [0.0, 4.0]],
+        beyond_front: None,
+    };
+    let mut t = Mesh::revolve(&hub, 120).triangles;
+    for k in 0..4 {
+        let (s, c) = (k as f64 * 90.0).to_radians().sin_cos();
+        let p = |x: f64, y: f64, z: f64| [x, y * c - z * s, y * s + z * c];
+        let ring = |x: f64| {
+            [
+                p(x, -0.6, 0.0),
+                p(x, 0.6, 0.0),
+                p(x, 0.6, 10.0),
+                p(x, -0.6, 10.0),
+            ]
+        };
+        let (a, b) = (ring(x0), ring(x1));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            t.push([a[i], a[j], b[j]]);
+            t.push([a[i], b[j], b[i]]);
+        }
+        t.push([a[0], a[2], a[1]]);
+        t.push([a[0], a[3], a[2]]);
+        t.push([b[0], b[1], b[2]]);
+        t.push([b[0], b[2], b[3]]);
+    }
+    Mesh {
+        triangles: t,
+        faces: Vec::new(),
+    }
+}
+
+fn job(extra: Value) -> Job {
+    let mut op = json!({"type": "rotary_flowline", "tool": 1, "x_range": [-15.0, 0.0],
+        "stepover_mm": 0.25, "sample_mm": 0.25, "wall_height": 1.0, "span": "sector",
+        "sides": "both", "tolerance": 0.005, "feed": 375.0, "plunge_feed": 60.0});
+    op.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    Job::from_json(
+        &json!({"schema_version": "0.1", "name": "t", "stock": {"radius": 11.0, "length": 40.0},
+            "clearance": 3.0, "spindle_rpm": 12000, "part": {"mesh": {"file": "p.stl"}},
+            "tools": [{"number": 1, "description": "2 mm", "kind": "ball", "diameter": 2.0, "flute_length": 30.0}],
+            "programs": [{"name": "p", "title": "p", "operations": [op]}]})
+        .to_string(),
+    )
+    .unwrap()
+}
+
+fn distance(p: [f64; 3], t: &[[f64; 3]; 3]) -> f64 {
+    // (sampled finely: the closest of the triangle's points)
+    let mut best = f64::INFINITY;
+    let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| a[k] * b[k]).sum::<f64>();
+    let sub = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|k| a[k] - b[k]);
+    let (u, v, w) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
+    let (uu, uv, vv, wu, wv) = (dot(u, u), dot(u, v), dot(v, v), dot(w, u), dot(w, v));
+    let det = uu * vv - uv * uv;
+    if det > 1e-12 {
+        let (s, r) = ((vv * wu - uv * wv) / det, (uu * wv - uv * wu) / det);
+        if s >= 0.0 && r >= 0.0 && s + r <= 1.0 {
+            let q = [0, 1, 2].map(|k| t[0][k] + s * u[k] + r * v[k]);
+            best = dot(sub(p, q), sub(p, q)).sqrt();
+        }
+    }
+    for k in 0..3 {
+        let (a, b) = (t[k], t[(k + 1) % 3]);
+        let e = sub(b, a);
+        let s = (dot(sub(p, a), e) / dot(e, e).max(1e-12)).clamp(0.0, 1.0);
+        let q = [0, 1, 2].map(|i| a[i] + s * e[i]);
+        best = best.min(dot(sub(p, q), sub(p, q)).sqrt());
+    }
+    best
+}
+
+/// The posed moves' ball centres (radius 1), every 0.02 mm along the feed moves.
+fn swept_centres(tps: &[Toolpath]) -> Vec<[f64; 3]> {
+    let mut centres: Vec<[f64; 3]> = Vec::new();
+    let mut prev: Option<[f64; 3]> = None;
+    for m in &tps[0].moves {
+        let p = match m {
+            Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } => [0, 1, 2].map(|i| tip[i] + axis[i]),
+            _ => {
+                prev = None;
+                continue;
+            }
+        };
+        if let Some(q) = prev {
+            let d = (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>().sqrt();
+            let n = (d / 0.02).ceil().min(200.0) as usize;
+            for k in 1..n {
+                let t = k as f64 / n as f64;
+                centres.push([0, 1, 2].map(|i| q[i] + (p[i] - q[i]) * t));
+            }
+        }
+        centres.push(p);
+        prev = Some(p);
+    }
+    centres
+}
+
+/// Planned, its G-code verified for the Z1's 4th axis, the ball's centre (along its moves) never
+/// nearer the part than its radius but for 0.01 mm (round a blade's end the drop checks take the
+/// blade's height beside its end face for a gouge: the part's own triangles here, as
+/// `flowline_sides.rs`'s `plan_ends`), and no rapid through the stock in the simulation.
+fn plan(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
+    let j = job(extra);
+    let tps = marcam::plan_with_mesh(&j, Some(mesh)).unwrap();
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    for tp in &tps {
+        let issues = marcam::verify_gcode(
+            &marcam::post(tp, &profile.post),
+            &marcam::limits_for(tp, &profile.post),
+        );
+        assert!(issues.is_empty(), "{} issues", issues.len());
+    }
+    let mut worst = (0.0f64, [0.0; 3]);
+    for c in swept_centres(&tps) {
+        let d = mesh
+            .triangles
+            .iter()
+            .map(|t| distance(c, t))
+            .fold(f64::INFINITY, f64::min);
+        if 1.0 - d > worst.0 {
+            worst = (1.0 - d, c);
+        }
+    }
+    assert!(worst.0 < 0.01, "{worst:?}");
+    tps
+}
+
+/// What the ball leaves on the blades' end faces at `x` (they look along +X): the most, and the
+/// share with more than 0.02 mm, over points 0.2 mm apart across each face and 0.25 mm up it,
+/// from a ball's radius over the hub to half a millimetre under the tip.
+fn left_on_end_faces(tps: &[Toolpath], x: f64) -> (f64, f64) {
+    let cs: Vec<[f64; 3]> = swept_centres(tps)
+        .into_iter()
+        .filter(|c| (c[0] - x).abs() < 1.5)
+        .collect();
+    let (mut worst, mut over, mut all) = (0.0f64, 0usize, 0usize);
+    for k in 0..4 {
+        let (s, c) = (k as f64 * 90.0).to_radians().sin_cos();
+        for iz in 0..18 {
+            for iy in 0..5 {
+                let (y, z) = (-0.4 + 0.2 * iy as f64, 5.25 + 0.25 * iz as f64);
+                let q = [x, y * c - z * s, y * s + z * c];
+                let out = cs
+                    .iter()
+                    .filter_map(|p| {
+                        let d = [0, 1, 2].map(|i| p[i] - q[i]);
+                        let along = d[0];
+                        let off2 = d[1] * d[1] + d[2] * d[2];
+                        (off2 < 1.0 && along > 0.0).then(|| (along - (1.0 - off2).sqrt()).max(0.0))
+                    })
+                    .fold(1.0f64, f64::min);
+                worst = worst.max(out);
+                all += 1;
+                if out > 0.02 {
+                    over += 1;
+                }
+            }
+        }
+    }
+    (worst, over as f64 / all as f64)
+}
+
+/// Blades that end well inside the part (8 mm before it does, in the X range), a typed Y offset
+/// of 2 and 3 mm: the ends are wrapped, their end faces finished (the most left, and the share
+/// with more than 0.02 mm), no gouge, the G-code verified. Before: no wrap level at all, 1 mm left
+/// on 91% of the end faces (offset 2).
+#[test]
+fn a_typed_y_offset_wraps_the_blade_ends() {
+    let mesh = blades_over(-18.0, -8.0);
+    for y in [2.0, 3.0] {
+        let tps = plan(json!({"y_offset": y, "x_range": [-15.0, -5.0]}), &mesh);
+        let left = left_on_end_faces(&tps, -8.0);
+        eprintln!("offset {y}: left on the end faces {left:?}");
+        assert!(left.0 < 0.02 && left.1 == 0.0, "offset {y}: {left:?}");
+    }
+}
+
+/// With the offset worked out (`y_offset` not set) the ends were wrapped already, and still are.
+#[test]
+fn the_offset_worked_out_as_before() {
+    let mesh = blades_over(-18.0, -8.0);
+    let tps = plan(json!({"x_range": [-15.0, -5.0]}), &mesh);
+    let left = left_on_end_faces(&tps, -8.0);
+    assert!(left.0 < 0.02 && left.1 == 0.0, "{left:?}");
+}
