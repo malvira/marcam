@@ -3102,6 +3102,53 @@ try {
     check("every operation form shows every parameter of its type (the registry's)", gaps.out.length === 0, gaps.out.join(", "));
   }
 
+  // 8st4. (review item C2) rotary flowline on blade sides (the twisted-blade test part, both
+  // sides): Pass spacing in its form, "Even by fraction" (the default, not written in the
+  // project) or "Even on the surface"; on the surface plans another program, and by fraction
+  // again plans the one it was, line for line
+  {
+    const fx = join(root, "tests", "fixtures", "twisted_blades");
+    const proj = { schema_version: "0.2", name: "flowline_pass_spacing",
+      models: [{ id: "part", name: "twisted_blades.stl", kind: "mesh", file: "twisted_blades.stl", axis: "x", translate: [-36, 0, 0] }],
+      tools: [{ number: 1, description: "2 mm ball end mill, 12 mm flute", kind: "ball", diameter: 2, flute_length: 12 }],
+      setups: [{ id: "setup1", name: "Rotary setup", machine: "makera-z1-4axis", clearance: 3, part: ["part"], spindle_rpm: 12000,
+        stock: { shape: "cylinder", radius: 11.5, length: 40 }, holding: { kind: "rotary_chuck", tailstock: false },
+        operations: [{ id: "op1", name: "Flowline blade sides", type: "rotary_flowline", tool: 1, x_range: [-24, -12], stepover_mm: 0.6, sample_mm: 0.4,
+          span: "sector", sides: "both", feed: 600, plunge_feed: 60 }],
+        outputs: [{ name: "flowline", title: "Flowline blade sides", reset_a: false, operations: ["op1"] }] }] };
+    const file = JSON.stringify({ format: "marcam-project", version: 1, project: proj, meshes: { "twisted_blades.stl": readFileSync(join(fx, "twisted_blades.stl")).toString("base64") } });
+    await js(`await window.__marcam.project.openText(${JSON.stringify(file)}, "flowline_pass_spacing.marcam.json").then(() => true)`);
+    await settle();
+    // (every program's G-code: how many lines, and a hash of them)
+    const program = () => js(`(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode).join('|'); let h = 2166136261; for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g.charCodeAt(i), 16777619) >>> 0; return { lines: g ? g.split(String.fromCharCode(10)).length : 0, hash: h }; })()`);
+    const op = () => js("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op1') || null");
+    const plan = async (what) => { await clickGenerate(); await waitDone(what, 240000); return program(); };
+    const g0 = await plan("the flowline planned by fraction");
+    await js("document.querySelector('#tree .tree-op[data-op=\"op1\"] [data-act=\"select\"]').click(); true");
+    await waitFor(() => js(`${SEL}?.id === 'op1' && !!document.getElementById('opForm')?.elements.pass_spacing`), "the flowline's form", 60000);
+    const field = () => js(`(() => { const e = document.getElementById('opForm').elements.pass_spacing; return { label: e.closest('label')?.textContent.trim().split(String.fromCharCode(10))[0] || '', value: e.value, chosen: e.options[e.selectedIndex]?.textContent.trim(), options: [...e.options].map((o) => o.textContent.trim()) }; })()`);
+    const choose = async (text, value) => {
+      await js(`(() => { const e = document.getElementById('opForm').elements.pass_spacing; e.value = [...e.options].find((o) => o.textContent.trim() === ${JSON.stringify(text)}).value; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await waitFor(async () => ((await op())?.pass_spacing ?? "by_fraction") === value, `pass spacing ${value}`, 20000);
+    };
+    const f0 = await field();
+    const o0 = await op();
+    check("rotary flowline on blade sides: Pass spacing in its form, Even by fraction or Even on the surface, Even by fraction at first and not written in the project",
+      /^Pass spacing/.test(f0.label) && f0.value === "by_fraction" && f0.chosen === "Even by fraction" && f0.options.join() === "Even by fraction,Even on the surface" && !("pass_spacing" in o0) && g0.lines > 100,
+      JSON.stringify({ f0, o0: o0?.pass_spacing, g0 }));
+    await choose("Even on the surface", "on_surface");
+    const g1 = await plan("the flowline planned on the surface");
+    const f1 = await field();
+    await shot("17e_flowline_pass_spacing");
+    await choose("Even by fraction", "by_fraction");
+    const g2 = await plan("the flowline planned by fraction again");
+    check("rotary flowline: Even on the surface plans another program; Even by fraction again the one it was, line for line",
+      f1.value === "on_surface" && f1.chosen === "Even on the surface" && g1.lines > 100 && g1.hash !== g0.hash && g2.lines === g0.lines && g2.hash === g0.hash,
+      JSON.stringify({ f1: f1.chosen, g0, g1, g2 }));
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+    await settle();
+  }
+
   // 8y. (Mar) undo and redo for every edit: Edit > Undo / Redo and Ctrl+Z / Ctrl+Shift+Z
   // (Ctrl+Y); typing in the JSON is one step; the keys in a field are the field's own
   {

@@ -558,6 +558,39 @@ smooth lean in fewer moves), `morph_passes_cover_a_picked_channel_floor` (a chan
 whole strips of the hub picked) and `angle_is_as_it_was` (the same moves as with no `passes`);
 usereye's "field passes on picked faces". On the op test part `op_impeller`: `tests/survey/op_parts_survey5.rs` picks one blade's side (painted triangles) and runs its flowline on both sides by angle and as the morph with the smooth lean (both clean; the morph leaves less of the pick over 0.05 mm and no worse a worst, each in a band).
 
+Rotary flowline's pass spacing on blade sides (`pass_spacing`, review item C2): `tests/rotary/flowline_pass_spacing.rs`
+(not in `--fast`; about 30 s) on a hub with four blades that are lower at one end (radius 10 to 6.5) and
+turned 30 degrees end to end, a 2 mm ball 0.25 mm apart, each plan's G-code verified, gouge-checked and
+simulated. It measures the passes itself (the ball's centre along the feed moves that go along X, each
+point's nearest point of another stretch alongside and square to it): by fraction p5/p50/p95 0.151/0.183/0.231 mm,
+on the surface 0.221/0.250/0.258 (`on_the_surface_the_passes_are_evenly_apart`: p5 to p95 within 1.3 times,
+the median at the stepover, less length cut); 140 passes at both ends by fraction, 116 and 92 on the surface,
+with at the most one more way in a channel, where a pass stops more than four stepovers along X from where
+the next starts (`passes_stop_where_the_channel_narrows`); the same hub with level blades and the X range
+past their ends, where the ball comes round the end's edge: as many passes 0.6 mm inside the blades' ends
+as in the channel's middle, to two a channel, and three in four of them past the ends
+(`a_level_channel_keeps_its_passes_past_the_blades_ends`: 128 in the middle, 128 and 124 inside the ends,
+118 and 124 past them; simulated, nothing cut into the part; the gouge check says 2.5 mm at the blades'
+end faces with that X range, by fraction as well, so the test only holds on the surface to no more); on `tests/fixtures/op_tests/op_impeller.stl`, both sides with the pencil
+pass (the foot's and the rolling ball's), the tool is fed to a pencil pass only from within four stepovers
+along X of the channel's end it starts at, and is lifted to it from further, the second side's four
+(`the_pencil_pass_is_not_fed_to_from_far_along_the_channel`); both sides with the pencil pass and the
+passes round the blades' ends (`on_the_surface_with_everything_on`); one blade's sides picked
+(`on_the_surface_on_picked_faces`); unset it is `by_fraction`, the same moves, not written in the project,
+and the registry offers both (`unset_the_passes_are_by_fraction`). In the app: usereye's "flowline pass
+spacing" opens `tests/fixtures/twisted_blades/lean_before_after.marcam`, finds Pass spacing in the after
+flowline's form by its label (Even by fraction or Even on the surface, Even by fraction at first and not
+in the project), checks the program as it comes and the same again with Even by fraction picked, then
+Even on the surface (in the project, planned again by itself into another program, clean) and back (the
+program it was). Run alone: `node web/tests/usereye.mjs --only "flowline pass spacing"`. By `marcam coverage` on a part: copy the
+project, add `pass_spacing = "on_surface"` to the flowline, run both and compare the operation's own block
+(pass spacing, the surface it cut last); with `fillet_pencil` and `edge_wrap` on, those passes lie beside
+the others at any distance and hold p5 down in both on the "all passes" line, so compare the "regular
+passes" lines ([Coverage report](#coverage-report)).
+`tests/fixtures/twisted_blades/lean_before_after.marcam`'s op 1 alone (0.4 mm stepover), regular passes:
+0.356/0.382/0.395 mm by fraction, 0.374/0.399/0.401 on the surface (all passes: 0.161/0.381/0.395 and
+0.185/0.396/0.401), uncut 212.8 and 213.0 mm2.
+
 A narrow strip picked round the bar (Mar's impeller, one blade's tip): `tests/rotary/rotary_picked_strip.rs` on a hub with thin twisted fins whose tips fall towards the hub near one end (`tests/picked_strip/mod.rs`), the first fin's tip picked. Rotary adaptive finishing touches the part only on the tip (never the rest, hardly ever on its edge), with no sideways feed move of 2 mm or more and few rapids, and no gouge. A rotary flowline on the same pick likewise keeps off the rest and off the tip's edges (before: three quarters of its cut on them); `flowline_sides.rs`'s strays count only a ball that touches the part (a link lifted off the picks touches nothing). `tests/rotary/rotary_picked_body.rs` picks the rest instead, every face but that tip (Mar's impeller, its body picked): rotary adaptive finishing at 0 keeps off the tip, its steep levels joined over the tip's edge (at most 3,000 ways in and out: 2,729; 5,353 unjoined, 3,370 as v4.8.4 joined them), and no gouge.
 
 A narrow strip picked round the bar (Mar's impeller, one blade's tip): `tests/rotary/rotary_picked_strip.rs` on a hub with thin twisted fins whose tips fall towards the hub near one end (`tests/picked_strip/mod.rs`), the first fin's tip picked. Rotary adaptive finishing touches the part only on the tip (never the rest, hardly ever on its edge), with no sideways feed move of 2 mm or more and few rapids, and no gouge. A rotary flowline on the same pick likewise keeps off the rest and off the tip's edges (before: three quarters of its cut on them); `flowline_sides.rs`'s strays count only a ball that touches the part (a link lifted off the picks touches nothing). `tests/rotary/rotary_picked_body.rs` picks the rest instead, every face but that tip (Mar's impeller, its body picked): rotary adaptive finishing at 0 keeps off the tip, its steep levels joined over the tip's edge (at most 2,500 ways in and out: 2,357; 5,353 unjoined, 3,370 as v4.8.4 joined them, 2,729 before a level's piece was linked along the surface to the next below it), and no gouge.
