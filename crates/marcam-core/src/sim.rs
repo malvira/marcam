@@ -1718,6 +1718,7 @@ mod tests {
             reset_a: false,
             safe_r: 12.0,
             reliefs: Vec::new(),
+            passes: Vec::new(),
             moves: b.moves,
             origin_comment: None,
             plunge_limit: None,
@@ -1775,6 +1776,7 @@ mod tests {
             reset_a: false,
             safe_r: 12.0,
             reliefs: Vec::new(),
+            passes: Vec::new(),
             moves: vec![
                 Move::ToolChange { tool: 1, rpm: 1 },
                 Move::Rapid {
@@ -1822,6 +1824,7 @@ mod tests {
                 reset_a: false,
                 safe_r: 12.0,
                 reliefs: Vec::new(),
+                passes: Vec::new(),
                 moves: vec![
                     Move::ToolChange { tool: 1, rpm: 1 },
                     Move::Rapid {

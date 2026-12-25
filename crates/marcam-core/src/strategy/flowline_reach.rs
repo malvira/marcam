@@ -11,7 +11,7 @@ use crate::collision::{contact_radial, ray_top, Contact, ToolBody};
 use crate::det::Det;
 use crate::dropcutter::Cutter;
 use crate::sim::{self, RadialMap, Segment};
-use crate::toolpath::{Move, Toolpath};
+use crate::toolpath::{Move, PassKind, PassSpan, Toolpath};
 
 /// Tool positions checked along a move are at most this far apart (mm).
 const CHECK: f64 = 0.25;
@@ -32,6 +32,11 @@ pub(super) const RAPID_MARGIN: f64 = 0.5;
 pub const PENCIL_ON: &str = "marcam:fillet-pencil";
 /// See [`PENCIL_ON`].
 pub const PENCIL_OFF: &str = "marcam:fillet-pencil-end";
+/// The comments the flowline puts round its edge-wrap levels, as [`PENCIL_ON`] round the pencil
+/// passes: they tell the levels from the other passes ([`take_markers`]) and come out too.
+pub const WRAP_ON: &str = "marcam:edge-wrap";
+/// See [`WRAP_ON`].
+pub const WRAP_OFF: &str = "marcam:edge-wrap-end";
 
 /// The lead-in of a way in (mm): how far over where the pass comes onto the stock the rapid
 /// stops and the feed begins, and how much wider than the ball a rapid down to it is tested (the
@@ -271,7 +276,7 @@ pub fn keep_shank_clear_with(
     lead: LeadIn,
     mk: &dyn Fn(Vec<Move>) -> Toolpath,
 ) -> (Vec<Move>, Reach) {
-    let (mut out, rep) = clear_inner(
+    let (mut out, rep) = keep_shank_clear_marked(
         moves,
         start,
         stock,
@@ -288,9 +293,81 @@ pub fn keep_shank_clear_with(
     (out, rep)
 }
 
-/// Whether `m` is one of the comments that mark the pencil passes.
+/// [`keep_shank_clear_with`], the comments that mark the pencil passes and the edge-wrap levels
+/// left in where they stand in the path made: [`take_markers`] takes them out.
+#[allow(clippy::too_many_arguments)]
+pub fn keep_shank_clear_marked(
+    moves: &[Move],
+    start: Option<(f64, f64, f64)>,
+    stock: &mut RadialMap,
+    bar: (f64, f64, f64),
+    tool: u32,
+    cutter: &Cutter,
+    body: &ToolBody,
+    safe_r: f64,
+    plunge_feed: f64,
+    lead: LeadIn,
+    mk: &dyn Fn(Vec<Move>) -> Toolpath,
+) -> (Vec<Move>, Reach) {
+    clear_inner(
+        moves,
+        start,
+        stock,
+        bar,
+        tool,
+        cutter,
+        body,
+        safe_r,
+        plunge_feed,
+        lead,
+        mk,
+    )
+}
+
+/// Whether `m` is one of the comments that mark the pencil passes or the edge-wrap levels.
 pub fn is_marker(m: &Move) -> bool {
-    matches!(m, Move::Comment { text } if text == PENCIL_ON || text == PENCIL_OFF)
+    matches!(m, Move::Comment { text }
+        if text == PENCIL_ON || text == PENCIL_OFF || text == WRAP_ON || text == WRAP_OFF)
+}
+
+/// An operation's moves (after its marker) without the comments that mark its pencil passes
+/// and edge-wrap levels, and the stretches they marked as [`PassSpan`]s of operation `op`
+/// (counted as [`PassSpan`] counts: comments and stops are not).
+pub fn take_markers(moves: &[Move], op: u32) -> (Vec<Move>, Vec<PassSpan>) {
+    let mut out = Vec::with_capacity(moves.len());
+    let mut spans = Vec::new();
+    let mut open: Option<(PassKind, u32)> = None;
+    let mut n = 0u32;
+    for m in moves {
+        if let Move::Comment { text } = m {
+            let kind = match text.as_str() {
+                PENCIL_ON | PENCIL_OFF => Some(PassKind::FilletPencil),
+                WRAP_ON | WRAP_OFF => Some(PassKind::EdgeWrap),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                if let Some((k, from)) = open.take() {
+                    if n > from {
+                        spans.push(PassSpan {
+                            op,
+                            kind: k,
+                            from,
+                            to: n,
+                        });
+                    }
+                }
+                if text == PENCIL_ON || text == WRAP_ON {
+                    open = Some((kind, n));
+                }
+                continue;
+            }
+        }
+        if !matches!(m, Move::Comment { .. } | Move::Stop { .. }) {
+            n += 1;
+        }
+        out.push(m.clone());
+    }
+    (out, spans)
 }
 
 #[allow(clippy::too_many_arguments)]

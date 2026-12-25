@@ -173,6 +173,7 @@ fn gpu_reports_the_rapids_that_cut_like_the_cpu() {
         reset_a: false,
         safe_r: 15.0,
         reliefs: Vec::new(),
+        passes: Vec::new(),
         moves: b.moves,
         origin_comment: None,
         plunge_limit: None,
