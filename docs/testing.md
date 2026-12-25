@@ -1366,7 +1366,20 @@ each face is the class its normal is nearest), and for each operation:
   air and a roughing's upper levels are left out). "Beside" is the nearest other stretch of the path that
   runs alongside (within 45 degrees), square to the path and along the surface (each within 30 degrees),
   no further than the ball's radius. A stretch within 0.005 mm of another is the same pass cut again and is
-  counted apart, as is the length with no pass beside it;
+  counted apart, as is the length with no pass beside it. One line for each kind of pass, each measured
+  among its own passes only, then one for all of them together:
+  - `pass spacing, regular passes`: the operation's passes a stepover apart (a regular pass's neighbour is
+    a regular pass). Read the stepover and its evenness off this line;
+  - `pass spacing, pencil`: rotary flowline's fillet pencil passes (`fillet_pencil`), along the walls'
+    feet. One pass along a foot has no other pencil pass beside it: the line then says so ("no pass of its
+    kind beside another") and gives its length, all of it "with no pass within";
+  - `pass spacing, edge wrap`: rotary flowline's levels round the blades' ends (`edge_wrap`);
+  - `pass spacing, all passes`: every pass, whatever its kind: a pencil pass beside a regular one is its
+    neighbour, so this line reads tighter than the regular passes' where they meet.
+
+  The pencil and edge wrap lines are there only where the operation has such passes; an operation without
+  them reads the same on its regular and all passes lines. Which moves are which is in the toolpath's own
+  data (`Toolpath::passes`, [architecture.md](architecture.md)), not guessed from their shape;
 - **the surface it cut last**: the sites whose stock it was the last to cut (the operation the exact view
   colours them by), with the same figures and face classes as the whole part. An operation a later one cuts
   over everywhere has none.
@@ -1419,7 +1432,8 @@ by the way the faces look
 
 op 6 [op5, "Dome"] raster3d (T3, ball radius 1.5875 mm), program plate_2_dome
   after it, on the part (276.4 mm2): left max >=0.500, p95 >=0.500, p50 0.027, mean >=0.220 mm; over tolerance 138.8 mm2 (50.2%), of it 0.0 mm2 where its ball cannot fit; gouged 0.0 mm2 (0.0%), deepest 0.005 mm
-  pass spacing (ball centres): p5 0.300, p50 0.312, p95 0.435, p99 0.790, max 1.531 mm over 1209 mm of passes on the part; 823 mm cut again by another pass, 0 mm with no pass within 1.5875 mm
+  pass spacing, regular passes (ball centres): p5 0.300, p50 0.312, p95 0.435, p99 0.790, max 1.531 mm over 1209 mm of passes on the part; 823 mm cut again by another pass, 0 mm with no pass within 1.5875 mm
+  pass spacing, all passes (ball centres): p5 0.300, p50 0.312, p95 0.435, p99 0.790, max 1.531 mm over 1209 mm of passes on the part; 823 mm cut again by another pass, 0 mm with no pass within 1.5875 mm
   the surface it cut last: 163.3 mm2 (59.1%)
     material left   max 0.392, p95 0.199, p50 0.001, mean 0.026 mm
     over tolerance  25.8 mm2 (15.8%), of it 0.0 mm2 where the ball cannot fit
@@ -1460,7 +1474,8 @@ by the way the faces look
   along_x         535.3    0.000  >=0.500  >=0.500      10.6%      5.3%      0.0%      0.1632
 ...
 op 2 [op2] rotary_parallel (T3, ball radius 1.5875 mm), program knob_4_finish_along
-  pass spacing (ball centres): p5 0.242, p50 0.525, p95 0.602, p99 0.606, max 0.607 mm over 3357 mm of passes on the part; 0 mm cut again by another pass, 42 mm with no pass within 1.5875 mm
+  pass spacing, regular passes (ball centres): p5 0.242, p50 0.525, p95 0.602, p99 0.606, max 0.607 mm over 3357 mm of passes on the part; 0 mm cut again by another pass, 42 mm with no pass within 1.5875 mm
+  pass spacing, all passes (ball centres): p5 0.242, p50 0.525, p95 0.602, p99 0.606, max 0.607 mm over 3357 mm of passes on the part; 0 mm cut again by another pass, 42 mm with no pass within 1.5875 mm
 ```
 
 (passes 3 degrees apart: 0.607 mm between ball centres at the body's 10 mm radius, 0.24 mm on the 3 mm stem.)
@@ -1471,8 +1486,10 @@ Mar's parts are run the same way from the local fixtures folder; their numbers a
   stepover as the pass spacing and the analytic scallop, with no gouge
   (`a_raster_over_a_flat_reads_its_stepover_scallop_and_no_gouge`); a second operation 0.1 mm too deep over
   a third of the top is a 0.1 mm gouge of that operation alone, not of the first nor "after" the first, and
-  the half no pass came to is uncut (`a_pass_too_deep_is_a_gouge_and_a_half_not_cut_is_uncut`);
-  a slot right through the slab is a 2 mm gouge
+  the half no pass came to is uncut (`a_pass_too_deep_is_a_gouge_and_a_half_not_cut_is_uncut`); a pass
+  marked a pencil's midway between two of the raster's leaves the regular passes' spacing the stepover,
+  halves all passes' beside it and has no pass of its own kind beside it, a comment put into the moves
+  after or not (`pass_spacing_is_told_by_the_kind_of_pass`); a slot right through the slab is a 2 mm gouge
   from the top and from under, not "the stock never covered"
   (`a_slot_right_through_the_part_is_a_gouge_not_no_stock`); a slot whose floor is level with the slab's
   underside, stock going on below, is a gouge of its depth, 2 mm over its middle
@@ -1480,6 +1497,10 @@ Mar's parts are run the same way from the local fixtures folder; their numbers a
   low reads no more than 0.1 mm (`a_ray_along_a_shallow_cut_reads_no_deeper_than_the_cut`); an open mesh, a
   spacing and a step too fine are refused with the reason (`an_open_mesh_and_too_many_sites_are_refused`);
   the face classes; the ball's fit.
+- `flowline_sides.rs`'s `the_pencil_and_wrap_moves_are_told_apart` (not in the fast gate): rotary
+  flowline with the fillet pencil, the edge wrap, or both has those moves and no others in
+  `Toolpath::passes`, the moves of neither kind as many as with both off, none of the planner's marker
+  comments left in the path, and no `passes` in the toolpath's JSON (read back where a JSON has it).
 - `cargo test -p marcam-cli --test cli coverage` (in the fast gate, about 7 s):
   `coverage_reports_the_plate_examples_dome` runs the command on the plate example, `--json` and text;
   `coverage_refuses_an_open_mesh_and_too_fine_a_spacing` (the plaque's relief, `--spacing 0.001`,
