@@ -1930,9 +1930,23 @@ pub fn rotary_flowline_sides(
                         continue;
                     };
                     let i = if dir > 0.0 { last - j } else { j };
-                    let o = [c.xs[i], if sign > 0.0 { c.hi[i] } else { c.lo[i] }];
+                    // (the channel's edge and middle are in A as this side's tool, off the axis,
+                    // has them under it; the wrap's tool is over the axis: each turned to where
+                    // that tool's ball had its centre, `atan(y / (z + r))` round from the A it is
+                    // under, so the tool over the axis stands where it stood. Over the axis: the
+                    // same A)
+                    let seen = |a: f64| {
+                        let y = side.y_at(c.xs[i]);
+                        if y == 0.0 {
+                            return a;
+                        }
+                        let z = side.cl(c.xs[i], a) - op.leave_radial;
+                        a + y.atan2(z + ball).to_degrees()
+                    };
+                    let edge = if sign > 0.0 { c.hi[i] } else { c.lo[i] };
+                    let o = [c.xs[i], seen(edge)];
                     let top = w.cl(o[0], o[1]);
-                    let mid = 0.5 * (c.lo[i] + c.hi[i]);
+                    let mid = seen(0.5 * (c.lo[i] + c.hi[i]));
                     // (down to the channel's floor there)
                     let bottom = w.cl(o[0], mid);
                     let beyond = x_e + dir * (2.0 * ball + op.sample_mm);
