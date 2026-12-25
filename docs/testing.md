@@ -569,22 +569,25 @@ G-code verified, gouge-checked and simulated with no rapid through the stock or 
 ends, where those checks take the blade's height for a graze, the ball's centre against the part's triangles
 instead, as `flowline_sides.rs`'s `plan_ends`). It reads the plan itself: each stretch of feed moves between
 two rapids, how far it goes towards +X and -X, and the length it cuts with a blade's side face nearest the
-ball and to the tool's right or left as it goes (seen down the tool: on the right is climb milling, the
-spindle clockwise). Zigzag: 8 stretches (4 channels, 2 sides), each there and back, 0.48 of the walls'
-length climbing; one way: 192 stretches, each the whole X range one way (the A+ side's towards -X, the A-
-side's towards +X), all of it climbing, every rapid that goes anywhere at the safe radius
-(`one_way_every_pass_climbs_and_the_links_are_at_the_safe_radius`); with the walls faced, the pencil pass
+ball and to the tool's right or left as it goes (seen down the tool). Zigzag: 8 stretches (4 channels,
+2 sides), each there and back, the wall on the right for 0.48 of the walls' length; one way: 192
+stretches, each the whole X range one way (the A+ side's towards -X, the A- side's towards +X), the wall
+on the right for all of it, every rapid that goes anywhere at the safe radius
+(`one_way_has_the_wall_on_the_right_and_links_at_the_safe_radius`); with the walls faced, the pencil pass
 (by the foot and the rolling ball) and the passes round the blades' ends, each of those levels clockwise
 seen down the tool (`one_way_with_everything_on`); one blade's sides picked (`one_way_on_picked_faces`);
-over the axis, with and without the hub picked, every cut towards -X and a way in for every pass
-(`one_way_over_the_axis`); unset it is `zigzag`, the same moves, not written in the project, and the
+over the axis on the bar as it comes (nothing roughed), between the walls and from wall top to wall top,
+with and without the hub picked, every cut towards -X and a way in for every pass, by rapid down to just
+over the stock and not fed from the safe radius (`one_way_over_the_axis`); a rest finish with a 1 mm ball
+after it likewise (`one_way_rest_finish_over_the_axis`); unset it is `zigzag`, the same moves, not written in the project, and the
 registry offers both (`unset_it_is_zigzag`). usereye's "cut direction on twisted blades" opens
 `tests/fixtures/twisted_blades/lean_before_after.marcam`, finds Cut direction in the first flowline's form
 (Zigzag, One way), clicks One way (planned again, clean, 236 stretches each one way along X, 713 rapids
 for 29) and Zigzag again (the G-code it had at first). By `marcam coverage` on a part: copy the project, add
 `cut_direction = "one_way"` to the flowline, run both and compare the operation's own block: the passes
 are the same, so are the figures (that fixture's first flowline alone: uncut 212.8 and 212.5 mm2, scallop
-p95 0.4048 both; Mar's impeller's 2 mm flowline: the block the same to the last digit); `marcam run` gives
+p95 0.4048 both; Mar's impeller's 2 mm flowline: every figure of the surface the same, the pass spacing line not: 6997 mm
+of passes on the part zigzag, 7245 one way); `marcam run` gives
 the time, which is what changes.
 
 Rotary wall finishing on a picked wall (Mar: "It doesn't look like wall stays on the picked surfaces"; the operation had no `faces`, so the picks were dropped): `tests/rotary_wall_picked.rs`, one side of one fin of `picked_strip/mod.rs`'s hub picked, over the axis and facing the walls: every cut point touches that side alone, none the other fins, the hub or the side's edges (before: 30,570 of 36,639 points over the axis on the rest), no gouge; in the fast gate (3 s).

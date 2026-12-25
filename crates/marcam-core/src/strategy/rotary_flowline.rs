@@ -359,6 +359,19 @@ pub fn rotary_flowline(
     let left = std::cell::Cell::new(None::<P>);
     let near = LINK_NEAR.max(4.0 * op.stepover_mm);
     let cl_up = |x: f64, a: f64| cl(x, a) + LINK_LIFT;
+    // (review item C3) one way: every pass towards -X, the side the passes step to (up in A,
+    // towards +Y under the tool) on the tool's right
+    let one_way = op.cut_direction == CutDirection::OneWay;
+    // one way, a way in for every pass: by rapid down to the lead-in over where it starts, then
+    // at the plunge feed, as the blade sides' ways in are. The rapid down is the clearing pass's
+    // to test (`flowline_reach`): where the stock as cut so far stands in its way it is left
+    // out, and the tool comes down by rapid only to the lead-in over that stock. (Zigzag's few
+    // ways in are fed from the safe radius, as before.)
+    let lead_down = |b: &mut Builder, r: f64| {
+        if one_way && r + op.lead_in_mm < safe_r - 1e-6 {
+            b.rapid_r(r + op.lead_in_mm);
+        }
+    };
     let go = |b: &mut Builder, x: f64, a: f64| {
         if sel.is_none() && rest.is_none() {
             cut(b, x, a);
@@ -401,6 +414,7 @@ pub fn rotary_flowline(
                     _ => {
                         b.rapid_r(safe_r);
                         b.rapid(Some(e.0), None, Some(e.1));
+                        lead_down(b, cl(e.0, e.1));
                     }
                 }
                 b.plunge(cl(e.0, e.1), op.plunge_feed);
@@ -426,9 +440,6 @@ pub fn rotary_flowline(
             .fold(0.0, f64::max)
     };
     // (on every core: the passes asked ahead, each from where the one before should end)
-    // (review item C3) one way: every pass towards -X, the floor still to cut (the passes step
-    // up in A, towards +Y under the tool) on the tool's right: climb milling
-    let one_way = op.cut_direction == CutDirection::OneWay;
     let ahead = if sel.is_none() && rest.is_none() && !one_way {
         passes_ahead(
             &chans,
@@ -467,6 +478,7 @@ pub fn rotary_flowline(
             let turn = a0 - at(i0, vs[0]);
             if sel.is_none() && rest.is_none() {
                 b.rapid(Some(c.xs[i0]), None, Some(a0));
+                lead_down(b, cl(c.xs[i0], a0));
                 b.plunge(cl(c.xs[i0], a0), op.plunge_feed);
             } else {
                 up.set(true);
@@ -489,6 +501,7 @@ pub fn rotary_flowline(
                         if sel.is_none() && rest.is_none() {
                             b.rapid_r(safe_r);
                             b.rapid(Some(x), None, Some(a));
+                            lead_down(b, cl(x, a));
                             b.plunge(cl(x, a), op.plunge_feed);
                         } else {
                             if !up.get() || left.take().is_some() {
@@ -1495,7 +1508,7 @@ pub fn rotary_flowline_sides(
             op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
         ),
     };
-    // (review item C3) one way: every pass with its wall on the tool's right, climb milling. The
+    // (review item C3) one way: the wall on the tool's right on every pass. The
     // A+ side's wall is up in A from its passes, towards +Y under the tool: its passes go
     // towards -X; the A- side's towards +X
     let one_way = op.cut_direction == CutDirection::OneWay;

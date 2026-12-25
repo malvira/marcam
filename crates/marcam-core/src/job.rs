@@ -3463,15 +3463,17 @@ fn is_default_lead_in(v: &f64) -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum CutDirection {
     /// Back and forth (as before): each pass the other way from the one before it, linked to it
-    /// on the surface at the channel's end. One blade side is cut climbing on every other pass
-    /// and conventionally on the rest.
+    /// on the surface at the channel's end. A blade side's wall is on the tool's right on every
+    /// other pass and on its left on the rest.
     #[default]
     Zigzag,
-    /// Every pass the same way, climb milling (the spindle clockwise): on blade sides the wall
-    /// on the tool's right as it goes, so one side's passes go towards +X and the other's towards
-    /// -X; over the axis the floor still to cut on its right. After each pass the tool goes up to
-    /// the safe radius, back over the pass's start and in again by the lead-in. The fillet pencil
-    /// pass and each level round a blade's end go the same way.
+    /// Every pass the same way: on blade sides the wall on the tool's right on every pass (on
+    /// the wall that is climb milling, the spindle clockwise; over the floor's half of a pass
+    /// the stock still to cut is on its left), so one side's passes go towards +X and the
+    /// other's towards -X; over the axis the side the passes step to on its right. After each
+    /// pass the tool goes up to the safe radius, back over the next pass's start, down by rapid
+    /// to the lead-in over the stock and in at the plunge feed. The fillet pencil pass and each
+    /// level round a blade's end go the same way.
     OneWay,
 }
 

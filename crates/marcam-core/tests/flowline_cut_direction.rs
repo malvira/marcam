@@ -1,8 +1,8 @@
 //! Rotary flowline's `cut_direction` (review item C3). `zigzag` (the default, as before) cuts
-//! each pass the other way from the one before it, so a blade's side is cut climbing on every
-//! other pass and conventionally on the rest. `one_way` cuts every pass the same way, climb
-//! milling (the spindle clockwise: the wall on the tool's right as it goes), the tool up to the
-//! safe radius and back over the pass's start between them.
+//! each pass the other way from the one before it, so a blade side's wall is on the tool's right
+//! on every other pass and on its left on the rest. `one_way` cuts every pass the same way, the
+//! wall on the tool's right on every pass, the tool up to the safe radius and back over the next
+//! pass's start between them.
 
 use marcam::{Job, Mesh, Move, Toolpath};
 use serde_json::{json, Value};
@@ -50,6 +50,11 @@ fn bladed() -> Mesh {
 }
 
 fn job(extra: Value) -> Job {
+    job_of(vec![op_with(extra)])
+}
+
+/// The flowline (the 2 mm ball's) with `extra` said.
+fn op_with(extra: Value) -> Value {
     let mut op = json!({"type": "rotary_flowline", "tool": 1, "x_range": [-17.0, -9.0],
         "stepover_mm": 0.4, "sample_mm": 0.25, "wall_height": 1.0, "span": "floor",
         "sides": "both", "y_offset": 2.0, "fillet_pencil": false, "edge_wrap": false,
@@ -57,11 +62,18 @@ fn job(extra: Value) -> Job {
     op.as_object_mut()
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
+    op
+}
+
+/// One program of `ops` on the bar as it comes (radius 11: nothing roughed), a 2 mm ball and
+/// a 1 mm one.
+fn job_of(ops: Vec<Value>) -> Job {
     Job::from_json(
         &json!({"schema_version": "0.1", "name": "t", "stock": {"radius": 11.0, "length": 40.0},
             "clearance": 3.0, "spindle_rpm": 12000, "part": {"mesh": {"file": "p.stl"}},
-            "tools": [{"number": 1, "description": "2 mm", "kind": "ball", "diameter": 2.0, "flute_length": 30.0}],
-            "programs": [{"name": "p", "title": "p", "operations": [op]}]})
+            "tools": [{"number": 1, "description": "2 mm", "kind": "ball", "diameter": 2.0, "flute_length": 30.0},
+                {"number": 2, "description": "1 mm", "kind": "ball", "diameter": 1.0, "flute_length": 30.0}],
+            "programs": [{"name": "p", "title": "p", "operations": ops}]})
         .to_string(),
     )
     .unwrap()
@@ -71,8 +83,12 @@ fn job(extra: Value) -> Job {
 /// axis, nothing cut into the part (the gouge check and the simulated stock), and no rapid
 /// through the stock or grazing it.
 fn plan(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
-    let j = job(extra);
-    let tps = marcam::plan_with_mesh(&j, Some(mesh)).unwrap();
+    plan_job(&job(extra), mesh)
+}
+
+/// [`plan`] of a whole job.
+fn plan_job(j: &Job, mesh: &Mesh) -> Vec<Toolpath> {
+    let tps = marcam::plan_with_mesh(j, Some(mesh)).unwrap();
     let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
     for tp in &tps {
         let issues = marcam::verify_gcode(
@@ -81,11 +97,11 @@ fn plan(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
         );
         assert!(issues.is_empty(), "{} issues", issues.len());
     }
-    for r in &marcam::gouge_check(&j, &tps, Some(mesh)).unwrap() {
+    for r in &marcam::gouge_check(j, &tps, Some(mesh)).unwrap() {
         assert!(r.moves_checked > 20, "{r:?}");
         assert!(r.max_depth < 0.01 && r.ops.is_empty(), "{r:?}");
     }
-    let s = marcam::simulate_job(&j, &tps, Some(mesh), 0.1, 720, 0.02).unwrap();
+    let s = marcam::simulate_job(j, &tps, Some(mesh), 0.1, 720, 0.02).unwrap();
     let (_, st, d) = &s.programs[0];
     assert!(d.max_gouge < 0.02 && d.gouge_cells == 0, "{d:?}");
     assert!(
@@ -204,8 +220,8 @@ struct Stretch {
     x: [f64; 2],
     /// The length cut with the ball on a blade's side (its centre within 1.05 mm of the part, the
     /// nearest point of it on a blade's side face, not at its ends or its top, and to one side of the way
-    /// the tool goes, seen down the tool): the blade on the tool's right as it goes (climb milling, the spindle clockwise
-    /// seen from above), and on its left (conventional).
+    /// the tool goes, seen down the tool): the blade on the tool's right as it goes, and on
+    /// its left.
     wall: [f64; 2],
     /// How far its way turns in all (radians; the ball's centre, seen down the tool with +X to
     /// the right: anticlockwise positive), and the way its last move went.
@@ -302,33 +318,33 @@ fn seen(tps: &[Toolpath], mesh: &Mesh) -> Seen {
     out
 }
 
-/// The share of the length cut beside a wall that is climb milling.
-fn climb(s: &[Stretch]) -> f64 {
+/// The share of the length cut beside a wall that has the wall on the tool's right.
+fn on_right(s: &[Stretch]) -> f64 {
     let (c, v) = s
         .iter()
         .fold((0.0, 0.0), |(c, v), s| (c + s.wall[0], v + s.wall[1]));
     c / (c + v).max(1e-9)
 }
 
-/// The passes alone on both sides of every blade: zigzag climbs on half of the walls' length and
+/// The passes alone on both sides of every blade: zigzag has the wall on the tool's right for half of the walls' length and
 /// stays down for a whole channel; one way every pass is its own stretch between two rapids at
 /// the safe radius, each goes one way along X (the A+ side's towards -X, the A- side's towards
-/// +X) and all of it climbs. Nothing is cut into the part and no rapid meets the stock.
+/// +X) with the wall on its right all along. Nothing is cut into the part and no rapid meets the stock.
 #[test]
-fn one_way_every_pass_climbs_and_the_links_are_at_the_safe_radius() {
+fn one_way_has_the_wall_on_the_right_and_links_at_the_safe_radius() {
     let mesh = bladed();
     let zig = seen(&plan(json!({}), &mesh), &mesh);
     let one = seen(&plan(json!({"cut_direction": "one_way"}), &mesh), &mesh);
-    let (cz, co) = (climb(&zig.stretches), climb(&one.stretches));
+    let (cz, co) = (on_right(&zig.stretches), on_right(&one.stretches));
     eprintln!(
-        "zigzag: {} stretches, {} links, climb {cz:.3}; one way: {} stretches, {} links (lowest {:.3}), climb {co:.3}",
+        "zigzag: {} stretches, {} links, wall on the right {cz:.3}; one way: {} stretches, {} links (lowest {:.3}), wall on the right {co:.3}",
         zig.stretches.len(),
         zig.links,
         one.stretches.len(),
         one.links,
         one.lowest_link
     );
-    // zigzag: one stretch a channel and side (4 channels, 2 sides), about half of it climbing
+    // zigzag: one stretch a channel and side (4 channels, 2 sides), the wall on the right for about half of it
     assert_eq!(zig.stretches.len(), 8);
     assert!((0.4..0.6).contains(&cz), "{cz}");
     for s in &zig.stretches {
@@ -356,7 +372,7 @@ fn one_way_every_pass_climbs_and_the_links_are_at_the_safe_radius() {
 }
 
 /// With everything on (the walls faced, the fillet pencil pass, the passes round the blades'
-/// ends), each side alone and both: one way the walls are still cut climbing (the passes round
+/// ends), each side alone and both: one way the walls are still on the tool's right (the passes round
 /// an end go clockwise round it seen down the tool, the blade on the right), with the checks
 /// clean.
 #[test]
@@ -375,9 +391,9 @@ fn one_way_with_everything_on() {
             seen(&plan_ends(v, &mesh), &mesh)
         };
         let (zig, one) = (with("zigzag"), with("one_way"));
-        let (cz, co) = (climb(&zig.stretches), climb(&one.stretches));
+        let (cz, co) = (on_right(&zig.stretches), on_right(&one.stretches));
         eprintln!(
-            "{sides} {find}: zigzag {} stretches climb {cz:.3}; one way {} stretches climb {co:.3}",
+            "{sides} {find}: zigzag {} stretches wall on the right {cz:.3}; one way {} stretches wall on the right {co:.3}",
             zig.stretches.len(),
             one.stretches.len()
         );
@@ -403,7 +419,7 @@ fn one_way_with_everything_on() {
     }
 }
 
-/// One blade's two sides picked: one way the passes on them climb too, each come onto from the
+/// One blade's two sides picked: one way the passes on them have the wall on the right too, each come onto from the
 /// safe radius.
 #[test]
 fn one_way_on_picked_faces() {
@@ -421,9 +437,9 @@ fn one_way_on_picked_faces() {
         )
     };
     let (zig, one) = (with("zigzag"), with("one_way"));
-    let (cz, co) = (climb(&zig.stretches), climb(&one.stretches));
+    let (cz, co) = (on_right(&zig.stretches), on_right(&one.stretches));
     eprintln!(
-        "picked: zigzag {} stretches climb {cz:.3}; one way {} stretches climb {co:.3}",
+        "picked: zigzag {} stretches wall on the right {cz:.3}; one way {} stretches wall on the right {co:.3}",
         zig.stretches.len(),
         one.stretches.len()
     );
@@ -436,75 +452,137 @@ fn one_way_on_picked_faces() {
     assert!(one.lowest_link > SAFE - 1e-6, "{}", one.lowest_link);
 }
 
-/// Over the axis (no blade sides): one way every pass goes towards -X, the floor still to cut
-/// (up in A) on the tool's right, and between two passes the tool is at the safe radius.
+/// What a plan over the axis (the rotary axes' own moves) shows.
+#[derive(Debug, Default)]
+struct OverAxis {
+    /// How far the cuts go towards +X and towards -X (mm).
+    along: [f64; 2],
+    /// The rapids that go along X or round A below the safe radius.
+    low_links: usize,
+    /// The ways in (plunges), the highest radius one starts from, and how far they are fed in
+    /// all (mm).
+    plunges: usize,
+    highest_plunge: f64,
+    plunged: f64,
+    /// How far the rapids go down in all (mm).
+    rapid_down: f64,
+}
+
+fn over_axis(tps: &[Toolpath]) -> OverAxis {
+    let mut o = OverAxis::default();
+    let (mut x, mut r, mut a) = (None::<f64>, SAFE, 0.0);
+    for m in &tps[0].moves {
+        match *m {
+            Move::Rapid {
+                x: nx,
+                r: nr,
+                a: na,
+            } => {
+                let moved = nx.is_some_and(|v| x.is_some_and(|x| (v - x).abs() > 1e-9))
+                    || na.is_some_and(|v| (v - a).abs() > 1e-9);
+                // (below the safe radius at either end of a rapid that goes somewhere)
+                if moved && r.min(nr.unwrap_or(r)) < SAFE - 1e-6 {
+                    o.low_links += 1;
+                }
+                if let Some(nr) = nr {
+                    o.rapid_down += (r - nr).max(0.0);
+                    r = nr;
+                }
+                x = nx.or(x);
+                a = na.unwrap_or(a);
+            }
+            Move::Plunge { r: nr, .. } => {
+                o.plunges += 1;
+                o.highest_plunge = o.highest_plunge.max(r);
+                o.plunged += (r - nr).max(0.0);
+                r = nr;
+            }
+            Move::Cut {
+                x: nx,
+                r: nr,
+                a: na,
+                ..
+            } => {
+                if let Some(x) = x {
+                    o.along[usize::from(nx < x)] += (nx - x).abs();
+                }
+                (x, r, a) = (Some(nx), nr, na);
+            }
+            _ => {}
+        }
+    }
+    o
+}
+
+/// Over the axis (no blade sides), on the bar as it comes (nothing roughed), between the walls
+/// and from wall top to wall top, with and without the hub picked: one way every pass goes
+/// towards -X, the side the passes step to (up in A) on the tool's right; between two passes the
+/// tool is at the safe radius; and a way in is by rapid down to the lead-in over the stock, not
+/// fed from the safe radius (zigzag's few ways in are, as before). No rapid goes into the stock
+/// ([`plan`]'s simulation).
 #[test]
 fn one_way_over_the_axis() {
     let mesh = bladed();
-    for faces in [false, true] {
+    for (span, faces) in [("floor", false), ("floor", true), ("sector", false)] {
         // (the hub picked: every pass comes off it at the blades' feet)
         let extra = |d: &str| {
-            let mut v = json!({"sides": "over_axis", "y_offset": 0.0, "cut_direction": d});
+            let mut v =
+                json!({"sides": "over_axis", "y_offset": 0.0, "span": span, "cut_direction": d});
             if faces {
                 let on: Vec<bool> = (0..mesh.triangles.len()).map(|i| i < 2 * HUB).collect();
                 v["faces"] = json!([marcam::surface::painted_id(&on)]);
             }
             v
         };
-        // what the cuts show: how far towards +X and -X, how far A goes up and down while X
-        // moves, and the rapids that go along X or round A below the safe radius
-        let read = |tps: &[Toolpath]| {
-            let (mut x, mut r, mut a) = (None::<f64>, 0.0, 0.0);
-            let (mut along, mut low, mut plunges) = ([0.0; 2], 0, 0);
-            for m in &tps[0].moves {
-                match *m {
-                    Move::Rapid {
-                        x: nx,
-                        r: nr,
-                        a: na,
-                    } => {
-                        let moved = nx.is_some_and(|v| x.is_some_and(|x| (v - x).abs() > 1e-9))
-                            || na.is_some_and(|v| (v - a).abs() > 1e-9);
-                        r = nr.unwrap_or(r);
-                        if moved && r < SAFE - 1e-6 {
-                            low += 1;
-                        }
-                        x = nx.or(x);
-                        a = na.unwrap_or(a);
-                    }
-                    Move::Plunge { r: nr, .. } => {
-                        r = nr;
-                        plunges += 1;
-                    }
-                    Move::Cut {
-                        x: nx,
-                        r: nr,
-                        a: na,
-                        ..
-                    } => {
-                        if let Some(x) = x {
-                            along[usize::from(nx < x)] += (nx - x).abs();
-                        }
-                        (x, r, a) = (Some(nx), nr, na);
-                    }
-                    _ => {}
-                }
-            }
-            (along, low, plunges)
-        };
-        let zig = read(&plan(extra("zigzag"), &mesh));
-        let one = read(&plan(extra("one_way"), &mesh));
-        eprintln!("over the axis, faces {faces}: zigzag {zig:?}, one way {one:?}");
+        let zig = over_axis(&plan(extra("zigzag"), &mesh));
+        let one = over_axis(&plan(extra("one_way"), &mesh));
+        eprintln!("over the axis, {span}, faces {faces}:\n  zigzag {zig:?}\n  one way {one:?}");
         // zigzag: as far the one way as the other; one way: all of it towards -X
-        assert!((zig.0[0] - zig.0[1]).abs() < 0.1 * zig.0[0], "{zig:?}");
         assert!(
-            one.0[0] < 1e-6 && one.0[1] > 0.9 * (zig.0[0] + zig.0[1]),
+            (zig.along[0] - zig.along[1]).abs() < 0.1 * zig.along[0],
+            "{zig:?}"
+        );
+        assert!(
+            one.along[0] < 1e-6 && one.along[1] > 0.9 * (zig.along[0] + zig.along[1]),
             "{one:?}"
         );
-        assert_eq!((zig.1, one.1), (0, 0));
+        assert_eq!((zig.low_links, one.low_links), (0, 0));
         // a way in for every pass
-        assert!(one.2 > 5 * zig.2.max(1), "{zig:?} {one:?}");
+        assert!(one.plunges > 5 * zig.plunges.max(1), "{zig:?} {one:?}");
+        // none of them fed from the safe radius: by rapid down to just over the bar's own
+        // surface (radius 11) at the highest, lower where the passes before have cut
+        assert!(one.highest_plunge < 11.0 + 1.5, "{one:?}");
+        assert!(one.rapid_down > 2.0 * one.plunges as f64, "{one:?}");
+        assert!((zig.highest_plunge - SAFE).abs() < 1e-6, "{zig:?}");
     }
+}
+
+/// A rest finish over the axis, one way, after a one-way flowline with the bigger ball, on the
+/// bar as it comes: the 1 mm ball's passes only where it reaches deeper than the 2 mm one, every
+/// one towards -X, its ways in by rapid down to the lead-in, no rapid into the stock.
+#[test]
+fn one_way_rest_finish_over_the_axis() {
+    let mesh = bladed();
+    let ops = |d: &str| {
+        let first = op_with(json!({"sides": "over_axis", "y_offset": 0.0, "cut_direction": d}));
+        let rest = op_with(
+            json!({"sides": "over_axis", "y_offset": 0.0, "cut_direction": d,
+            "tool": 2, "rest_tool": 1, "stepover_mm": 0.2}),
+        );
+        vec![first, rest]
+    };
+    let both = |d: &str| over_axis(&plan_job(&job_of(ops(d)), &mesh));
+    let alone = |d: &str| over_axis(&plan_job(&job_of(vec![ops(d).remove(0)]), &mesh));
+    let (zig, one, first) = (both("zigzag"), both("one_way"), alone("one_way"));
+    eprintln!("rest finish:\n  zigzag {zig:?}\n  one way {one:?}\n  the first alone {first:?}");
+    // the rest finish cuts something of its own, all of it towards -X
+    assert!(one.along[1] > first.along[1] + 1.0, "{one:?} {first:?}");
+    assert!(one.plunges > first.plunges, "{one:?} {first:?}");
+    assert!(one.along[0] < 1e-6, "{one:?}");
+    assert!(zig.along[0] > 1.0, "{zig:?}");
+    assert_eq!((zig.low_links, one.low_links), (0, 0));
+    assert!(one.highest_plunge < 11.0 + 1.5, "{one:?}");
+    assert!(one.rapid_down > 2.0 * one.plunges as f64, "{one:?}");
 }
 
 /// Unset it is zigzag: the same moves as with it said, the same as before the field was there
