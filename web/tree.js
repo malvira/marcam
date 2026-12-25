@@ -8,6 +8,7 @@ const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6
 const CHOICE_TEXT = {
   ring_spacing: { constant: "Even (plan view)", mean: "Mean slope", steepest: "Steepest slope" },
   pass_spacing: { by_fraction: "Even by fraction", on_surface: "Even on the surface" },
+  cut_direction: { zigzag: "Zigzag", one_way: "One way" },
 };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 

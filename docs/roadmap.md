@@ -190,8 +190,20 @@ Steps 3, 5 and 6 wait for Mar.
   among all the passes. The form shows the field from the registry, its two values as "Even by fraction"
   and "Even on the surface"; the user-eye check has its section ("flowline pass spacing") and the e2e
   suite its check (8st4).
+- **Rotary flowline, cut direction** (review item C3, 2026-12-26): `cut_direction: one_way`, the wall on the tool's right on every pass with a
+  lift to the safe radius between, where `zigzag` (the default, unchanged) goes back and forth. In the
+  form as Cut direction, Zigzag or One way. One way with the wall on the left is not offered. With
+  `pass_spacing: on_surface` too, each stretch of a pass its way. The user-eye check has its section
+  ("cut direction on twisted blades") and the e2e suite its check (8st5).
 
 ## Next
+
+- **Zigzag ways in on a bar too long for the stock grid** (low; found in review item C3, 2026-12-26):
+  where the clearing pass tests nothing (`cleared_path` returns at once: a bar over 66.7 m, which
+  `marcam run` flags as longer than the rotary axis but still plans and writes), rotary flowline's zigzag ways in rapid down
+  to the lead-in over the finished surface, through the bar as it came: 2 to 16 a setup in the
+  reviewer's runs on a 70 m bar, 24 with `pass_spacing: on_surface` on twisted blades (down to 4.27 mm
+  off the axis). One way keeps its over the bar (`lead_ins_over_the_bar`); zigzag could do the same, as its own fix.
 
 1. Stability and the full suite's fix queue ([testing.md](testing.md)).
 2. The remaining 4-axis simultaneous strategies above.

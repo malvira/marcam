@@ -523,18 +523,13 @@ fn cleared_path(
     mut cache: Option<&mut PlanCache>,
     raw_key: Option<u64>,
 ) {
-    let (Some(cutter), true) = (tool_cutter(job, number), job.stock_box.is_none()) else {
+    let (Some(cutter), Some(grid)) = (tool_cutter(job, number), clearing_grid(job)) else {
         return;
     };
     if b.moves.len() <= first + 1 {
         return;
     }
-    // (the bar as the check has it: 0.3 mm by 2 degrees)
     let len = job.stock.length.max(1.0);
-    let grid = sim::Grid::new(-len - 1.0, 3.0, 0.3, 180);
-    if grid.len() > sim::MAX_CELLS {
-        return;
-    }
     // (kept under the flowline as planned and what the moves before it are: the clearing is
     // made again when they change, not on each plan)
     let cleared_key = raw_key
@@ -598,6 +593,179 @@ fn cleared_path(
     }
 }
 
+/// Where the tool stands for the clearing of `moves` when `start` (X, radius, A) does not say
+/// (the first operation of a program): where the rapids that lead them put it, once they have
+/// said its X and a radius at or over `safe_r`, all of them at that height or not saying one.
+/// Otherwise `start` as it is.
+fn start_after_leading_rapids(
+    moves: &[Move],
+    start: (Option<f64>, Option<f64>, f64),
+    safe_r: f64,
+) -> (Option<f64>, Option<f64>, f64) {
+    if start.0.is_some() && start.1.is_some() {
+        return start;
+    }
+    let (mut x, mut r, mut a) = start;
+    for m in moves {
+        match *m {
+            Move::Rapid {
+                x: nx,
+                r: nr,
+                a: na,
+            } => {
+                if nr.is_some_and(|v| v < safe_r - 1e-6) {
+                    break;
+                }
+                (x, r) = (nx.or(x), nr.or(r));
+                a = na.unwrap_or(a);
+                if x.is_some() && r.is_some() {
+                    return (x, r, a);
+                }
+            }
+            Move::Operation { .. }
+            | Move::ToolChange { .. }
+            | Move::Comment { .. }
+            | Move::Dwell { .. } => {}
+            _ => break,
+        }
+    }
+    start
+}
+
+/// The grid [`cleared_path`] tests the moves on (the bar as the check has it: 0.3 mm by 2
+/// degrees), or None where it tests nothing: a block in a vise, or a bar too long for it.
+fn clearing_grid(job: &Job) -> Option<sim::Grid> {
+    if job.stock_box.is_some() {
+        return None;
+    }
+    let len = job.stock.length.max(1.0);
+    let grid = sim::Grid::new(-len - 1.0, 3.0, 0.3, 180);
+    (grid.len() <= sim::MAX_CELLS).then_some(grid)
+}
+
+/// (review item C3) One way's ways in where [`cleared_path`] tests nothing (no cutter for the
+/// tool, a block, a bar too long for its grid): each rapid down to the lead-in over a pass's
+/// start (over the axis a rapid in the radius, on blade sides a pose along the tool's axis),
+/// with the plunge feed straight after it, stops `lead` over the bar as it came, `bar_r` (the
+/// ball's lowest point off the axis), and the plunge feeds in from there; a way in that starts
+/// no higher than that is fed from where the tool is. What the operations before cut is not
+/// known there: the whole bar is taken as there. A rapid is never made lower.
+fn lead_ins_over_the_bar(moves: &mut Vec<Move>, bar_r: f64, lead: f64, ball: f64) {
+    let top = bar_r + lead;
+    // (the next move that is not a comment)
+    let next = |moves: &[Move], i: usize| {
+        moves[i + 1..]
+            .iter()
+            .find(|m| !matches!(m, Move::Comment { .. }))
+            .cloned()
+    };
+    let yz = |p: [f64; 3]| p[1].hypot(p[2]);
+    let mut out: Vec<Move> = Vec::with_capacity(moves.len());
+    let mut r: Option<f64> = None;
+    let mut pose: Option<([f64; 3], [f64; 3])> = None;
+    for i in 0..moves.len() {
+        let m = moves[i].clone();
+        match m {
+            Move::Rapid {
+                x: None,
+                r: Some(nr),
+                a: None,
+            } if r.is_some_and(|r| r > nr)
+                && nr < top - 1e-9
+                && matches!(next(moves, i), Some(Move::Plunge { .. })) =>
+            {
+                let cur = r.unwrap_or(nr);
+                if cur > top + 1e-9 {
+                    out.push(Move::Rapid {
+                        x: None,
+                        r: Some(top),
+                        a: None,
+                    });
+                    r = Some(top);
+                }
+                continue;
+            }
+            Move::Pose {
+                tip,
+                axis,
+                feed: None,
+            } => {
+                if let (
+                    Some((pt, pa)),
+                    Some(Move::Pose {
+                        tip: q,
+                        axis: qa,
+                        feed: Some(_),
+                    }),
+                ) = (pose, next(moves, i))
+                {
+                    // (straight down the tool's axis from the last pose to the plunge's start)
+                    let along = |a: [f64; 3], b: [f64; 3]| {
+                        let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+                        let s = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+                        let off = [d[0] - s * axis[0], d[1] - s * axis[1], d[2] - s * axis[2]];
+                        (s, off[0].hypot(off[1]).hypot(off[2]) < 1e-6)
+                    };
+                    let (s_now, on_line) = along(tip, q);
+                    let (s_was, was_on) = along(pt, q);
+                    let same =
+                        |u: [f64; 3], v: [f64; 3]| (0..3).all(|k| (u[k] - v[k]).abs() < 1e-9);
+                    let low = |s: f64| {
+                        let c = [0, 1, 2].map(|k| q[k] + axis[k] * (s + ball));
+                        yz(c) - ball
+                    };
+                    if on_line
+                        && was_on
+                        && same(axis, qa)
+                        && same(axis, pa)
+                        && s_was > s_now
+                        && low(s_now) < top - 1e-9
+                    {
+                        if low(s_was) < top - 1e-9 {
+                            // (the last pose no higher: fed from there)
+                            continue;
+                        }
+                        let (mut lo, mut hi) = (s_now, s_was);
+                        for _ in 0..50 {
+                            let mid = 0.5 * (lo + hi);
+                            if low(mid) < top {
+                                lo = mid;
+                            } else {
+                                hi = mid;
+                            }
+                        }
+                        let t = [0, 1, 2].map(|k| q[k] + axis[k] * hi);
+                        out.push(Move::Pose {
+                            tip: t,
+                            axis,
+                            feed: None,
+                        });
+                        pose = Some((t, axis));
+                        continue;
+                    }
+                }
+                pose = Some((tip, axis));
+                r = None;
+            }
+            Move::Pose { tip, axis, .. } => {
+                pose = Some((tip, axis));
+                r = None;
+            }
+            Move::Rapid { r: Some(nr), .. } | Move::Plunge { r: nr, .. } => {
+                r = Some(nr);
+                pose = None;
+            }
+            Move::Cut { r: nr, .. } => {
+                r = Some(nr);
+                pose = None;
+            }
+            _ => {}
+        }
+        out.push(m);
+    }
+    *moves = out;
+}
+
 /// [`cleared_path`] for rotary flowline: the cutting moves left out where the shank or holder
 /// would go into the stock ([`strategy::flowline_reach`]).
 #[allow(clippy::too_many_arguments)]
@@ -616,6 +784,16 @@ fn flowline_shank_clear(
 ) {
     let body = collision::ToolBody::of(tool);
     let plunge_feed = o.plunge_feed;
+    // (review item C3) one way rapids down to the lead-in over each pass's start, and the
+    // clearing is what keeps those rapids out of the stock: it tests the moves from where the
+    // tool stands. A flowline that starts the program has no such place (the tool's X is not
+    // known): its first rapids, at the safe radius, put it over the first pass, and the
+    // clearing takes it from there. (Zigzag's path is cleared as it was.)
+    let start = if o.cut_direction == job::CutDirection::OneWay {
+        start_after_leading_rapids(&b.moves[first..], start, safe_r)
+    } else {
+        start
+    };
     let lead = strategy::flowline_reach::LeadIn {
         general: o.lead_in_mm,
         pencil: o.pencil_lead_in_mm,
@@ -650,6 +828,26 @@ fn flowline_shank_clear(
     cleared_path(
         job, prior, b, first, start, number, "cleared", &work, cache, raw_key,
     );
+    // (review item C3) one way with nothing tested: its ways in kept over the bar as it came
+    if o.cut_direction == job::CutDirection::OneWay
+        && (tool_cutter(job, number).is_none() || clearing_grid(job).is_none())
+    {
+        let ball = match tool_cutter(job, number) {
+            Some(Cutter::Ball { radius }) => radius,
+            Some(Cutter::TaperedBall { tip_radius, .. }) => tip_radius,
+            _ => 0.0,
+        };
+        let mut moves = b.moves.split_off(first);
+        lead_ins_over_the_bar(
+            &mut moves,
+            job.stock.radius,
+            o.lead_in_mm.max(o.pencil_lead_in_mm),
+            ball,
+        );
+        b.moves.truncate(first);
+        b.tell(None, false);
+        b.moves.extend(moves);
+    }
     // (the comments that mark the pencil passes and the edge-wrap levels are the flowline's own:
     // they are taken out here, and say which of its moves those passes are)
     if b.moves[first..]

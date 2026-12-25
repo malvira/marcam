@@ -3149,6 +3149,54 @@ try {
     await settle();
   }
 
+  // 8st5. (review item C3) rotary flowline over the twisted-blade test part (both blade sides):
+  // Cut direction in its form, "Zigzag" (the default, not written in the project) or "One way";
+  // one way plans another program, the tool lifted between the passes (many more rapids), and
+  // zigzag again plans the one it was, line for line
+  {
+    const fx = join(root, "tests", "fixtures", "twisted_blades");
+    const proj = { schema_version: "0.2", name: "flowline_cut_direction",
+      models: [{ id: "part", name: "twisted_blades.stl", kind: "mesh", file: "twisted_blades.stl", axis: "x", translate: [-36, 0, 0] }],
+      tools: [{ number: 1, description: "2 mm ball end mill, 12 mm flute", kind: "ball", diameter: 2, flute_length: 12 }],
+      setups: [{ id: "setup1", name: "Rotary setup", machine: "makera-z1-4axis", clearance: 3, part: ["part"], spindle_rpm: 12000,
+        stock: { shape: "cylinder", radius: 11.5, length: 40 }, holding: { kind: "rotary_chuck", tailstock: false },
+        operations: [{ id: "op1", name: "Flowline blade sides", type: "rotary_flowline", tool: 1, x_range: [-24, -12], stepover_mm: 0.6, sample_mm: 0.4,
+          span: "sector", sides: "both", feed: 600, plunge_feed: 60 }],
+        outputs: [{ name: "flowline", title: "Flowline blade sides", reset_a: false, operations: ["op1"] }] }] };
+    const file = JSON.stringify({ format: "marcam-project", version: 1, project: proj, meshes: { "twisted_blades.stl": readFileSync(join(fx, "twisted_blades.stl")).toString("base64") } });
+    await js(`await window.__marcam.project.openText(${JSON.stringify(file)}, "flowline_cut_direction.marcam.json").then(() => true)`);
+    await settle();
+    // (every program's G-code: how many lines, how many rapids, and a hash of them)
+    const program = () => js(`(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode).join('|'); let h = 2166136261; for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g.charCodeAt(i), 16777619) >>> 0; const ls = g ? g.split(String.fromCharCode(10)) : []; return { lines: ls.length, rapids: ls.filter((l) => /^G0(?![0-9])/.test(l)).length, hash: h }; })()`);
+    const op = () => js("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op1') || null");
+    const plan = async (what) => { await clickGenerate(); await waitDone(what, 240000); return program(); };
+    const g0 = await plan("the flowline planned zigzag");
+    await js("document.querySelector('#tree .tree-op[data-op=\"op1\"] [data-act=\"select\"]').click(); true");
+    await waitFor(() => js(`${SEL}?.id === 'op1' && !!document.getElementById('opForm')?.elements.cut_direction`), "the flowline's form", 60000);
+    const field = () => js(`(() => { const e = document.getElementById('opForm').elements.cut_direction; return { label: e.closest('label')?.textContent.trim().split(String.fromCharCode(10))[0] || '', value: e.value, chosen: e.options[e.selectedIndex]?.textContent.trim(), options: [...e.options].map((o) => o.textContent.trim()) }; })()`);
+    const choose = async (text, value) => {
+      await js(`(() => { const e = document.getElementById('opForm').elements.cut_direction; e.value = [...e.options].find((o) => o.textContent.trim() === ${JSON.stringify(text)}).value; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await waitFor(async () => ((await op())?.cut_direction ?? "zigzag") === value, `cut direction ${value}`, 20000);
+    };
+    const f0 = await field();
+    const o0 = await op();
+    check("rotary flowline: Cut direction in its form, Zigzag or One way, Zigzag at first and not written in the project",
+      /^Cut direction/.test(f0.label) && f0.value === "zigzag" && f0.chosen === "Zigzag" && f0.options.join() === "Zigzag,One way" && !("cut_direction" in o0) && g0.lines > 100,
+      JSON.stringify({ f0, o0: o0?.cut_direction, g0 }));
+    await choose("One way", "one_way");
+    const g1 = await plan("the flowline planned one way");
+    const f1 = await field();
+    await shot("17f_flowline_cut_direction");
+    await choose("Zigzag", "zigzag");
+    const g2 = await plan("the flowline planned zigzag again");
+    check("rotary flowline: One way plans another program, lifted between the passes (five times the rapids at least); Zigzag again the one it was, line for line",
+      f1.value === "one_way" && f1.chosen === "One way" && g1.lines > 100 && g1.hash !== g0.hash && g1.rapids > 5 * g0.rapids
+        && g2.lines === g0.lines && g2.hash === g0.hash,
+      JSON.stringify({ f1: f1.chosen, g0, g1, g2 }));
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+    await settle();
+  }
+
   // 8y. (Mar) undo and redo for every edit: Edit > Undo / Redo and Ctrl+Z / Ctrl+Shift+Z
   // (Ctrl+Y); typing in the JSON is one step; the keys in a field are the field's own
   {

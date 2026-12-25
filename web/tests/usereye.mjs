@@ -11202,6 +11202,81 @@ try {
     check("flowline pass spacing: back to Even by fraction: the program it was at first", g2.lines === g0.lines && g2.hash === g0.hash, JSON.stringify({ g0, g2 }));
     await clean("flowline pass spacing");
   }
+  // (review item C3) rotary flowline's Cut direction: the twisted blades' before/after project
+  // opened, its first flowline (both blade sides) planned; Cut direction in its form, Zigzag or
+  // One way, Zigzag at first and not in the project; One way clicked: planned again by itself,
+  // clean, the tool lifted between the passes, each stretch it stays down going one way along X;
+  // Zigzag clicked again: the G-code it had at first, to the line
+  if (want("cut direction on twisted blades")) {
+    const file = join(root, "tests", "fixtures", "twisted_blades", "lean_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op2]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned' || e.dataset.state === 'paused') && document.querySelector('#tree .tree-op[data-op=op1] .op-state')?.dataset.state === 'planned'"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // (a paused operation's badge clicked: planned)
+    if (await read("document.querySelector('#tree .tree-op[data-op=op1] .op-state')?.dataset.state === 'paused'")) await click("#tree .tree-op[data-op=op1] .op-state");
+    await planned();
+    const op = () => read("JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'op1') || null");
+    // the program's G-code: its lines, its rapids, and each stretch of feed moves between two
+    // rapids that goes more than 5 mm along X: how many go one way only (under a twentieth of
+    // their way the other way) and how many both ways
+    const cuts = () => read(`(() => { const p = (window.__marcam.state.result?.programs || []).find((p) => p.name === 'before_flowline'); const g = p?.gcode || ''; let mode = 0, x = null, up = 0, dn = 0, rapids = 0, one = 0, both = 0; const end = () => { if (up + dn > 5) { if (Math.min(up, dn) < 0.05 * (up + dn)) one++; else both++; } up = dn = 0; }; for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0].split(';')[0].toUpperCase(); const gm = /G0*([0-3])(?![0-9])/.exec(c); if (gm) mode = +gm[1]; const m = /X(-?[0-9.]+)/.exec(c); if (mode === 0) { if (gm) rapids++; end(); } else if (m && x !== null) { const d = +m[1] - x; if (d > 0) up += d; else dn -= d; } if (m) x = +m[1]; } end(); let h = 0; for (let i = 0; i < g.length; i++) h = (h * 31 + g.charCodeAt(i)) | 0; return { lines: g ? g.split(String.fromCharCode(10)).length : 0, hash: h, rapids, one, both }; })()`);
+    const cleanPlan = async () => {
+      // (the first program's tab: the first flowline's)
+      const t = (await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())"))[0] || "";
+      await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+      await sleep(800);
+      const lines = await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|^Rapid check|GOUGE:|through (the )?stock/i.test(l))`);
+      return lines.some((l) => /^Verifier/.test(l)) && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) && !lines.some((l) => /rapid.*[1-9][0-9]* .*through/i.test(l)) ? "clean" : lines.join(" | ");
+    };
+    await click("#tree .tree-op[data-op=op1] .tree-label");
+    await settled();
+    // (optional fields: folded under the form's More; 2 to 4 choices: a segmented control stands
+    // for the select, hidden behind it)
+    await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+    const field = () => read(`(() => { const vis = ${VISIBLE}; const lab = [...document.querySelectorAll('#opForm label')].find((l) => /^Cut direction/.test(l.textContent.trim())); const e = lab?.querySelector('select') || null; const sg = e ? document.querySelector('#opForm [data-seg-for=' + e.name + ']') : null; (sg || e)?.scrollIntoView({ block: 'center' }); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), name: e?.name, value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], buttons: sg ? [...sg.querySelectorAll('[data-seg-val]')].filter((b) => vis(b)).map((b) => b.textContent.trim()) : [] }; })()`);
+    // (clicked by the words a person reads: the segmented control's button, else the select's option)
+    const choose = async (words, value) => {
+      const f = await field();
+      if (f.buttons.includes(words)) await click(`#opForm [data-seg-for=${f.name}] [data-seg-val]`, `^${words}$`);
+      else {
+        await click(`#opForm [name=${f.name}]`);
+        await read(`(() => { const e = document.querySelector('#opForm [name=${f.name}]'); const o = [...e.options].find((o) => o.textContent.trim() === ${JSON.stringify(words)}); e.value = o.value; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      }
+      await waitFor(async () => ((await op())?.cut_direction ?? "zigzag") === value, `Cut direction ${words}`, 20000).catch(() => {});
+      await planned();
+    };
+    const f0 = await field();
+    const zig = await cuts();
+    const c0 = await cleanPlan();
+    const o0 = await op();
+    await shot("cut_direction_zigzag");
+    check("cut direction: Cut direction in rotary flowline's form, Zigzag or One way, Zigzag at first and not in the project", f0.shown && f0.name === "cut_direction" && f0.value === "zigzag" && f0.options.join() === "Zigzag,One way" && !!o0 && !("cut_direction" in o0), JSON.stringify({ f0, set: o0?.cut_direction }));
+    check("cut direction: zigzag planned clean, the tool down for many passes there and back (no stretch one way only)", zig.lines > 1000 && c0 === "clean" && zig.both > 0 && zig.one === 0, JSON.stringify({ zig, c0 }));
+    await choose("One way", "one_way");
+    const one = await cuts();
+    const c1 = await cleanPlan();
+    const f1 = await field();
+    await shot("cut_direction_one_way");
+    check("cut direction: One way clicked: planned again by itself, clean, another program", f1.value === "one_way" && (await op())?.cut_direction === "one_way" && one.lines > 1000 && one.hash !== zig.hash && c1 === "clean", JSON.stringify({ one, zig, c1 }));
+    check("cut direction: one way every stretch the tool stays down goes one way along X, with a lift between (ten times the rapids)", one.one > 20 * zig.both && one.both === 0 && one.rapids > 10 * zig.rapids, JSON.stringify({ one, zig }));
+    await choose("Zigzag", "zigzag");
+    const back = await cuts();
+    check("cut direction: Zigzag clicked again: the G-code it had at first, to the line", back.hash === zig.hash && back.lines === zig.lines && back.one === 0, JSON.stringify({ back, zig }));
+    await clean("cut direction on twisted blades");
+  }
   if (want("field passes on picked faces")) {
     // (survey items 5 and 6) a patch of the twisted blades picked for a rotary flowline; Passes
     // angle (as before), then morph and geodesic: planned on the picks, clean
