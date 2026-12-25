@@ -88,6 +88,10 @@ const CAST_WORK = 500, RESUME_WORK = 4000;
 /** The page's own work a tick (ms); and while the view rests with its picture whole. */
 const SLICE_MS = 6, SLICE_CALM_MS = 20;
 
+/** A bake that makes nothing for this long while it is wanted (ms: no batch put on the GPU, no sheet read, no task
+ *  done, the stock's mesh not grown either) has failed: its ring goes, the view is main's (the exact picture). */
+const STALL_MS = 60000;
+
 const opts = () => globalThis.__marcam?.surfaceBake;
 /** Whether the bake is on (this branch: on unless `__marcam.surfaceBake === false`). */
 export const bakeOn = () => opts() !== false;
@@ -715,13 +719,49 @@ export class SurfaceBake {
    *  more to do. `hooks.warm(mesh)`: a chunk's new buffers put on the GPU before it is next drawn; `hooks.kick()`. */
   step(renderer, now, finish, hooks = {}) {
     if (finish) this.wantFinish = true;
-    if (this.failed || renderer.getContext().isContextLost()) return false;
+    if (this.failed) return false;
+    // (the WebGL context lost: what is on the GPU is gone, the bake with it. Failed, not left waiting: its ring would
+    // stand at its last percent for ever)
+    if (renderer.getContext().isContextLost()) {
+      this.failed = "the WebGL context was lost";
+      return false;
+    }
+    // (`__marcam.surfaceBake = { failAt: "cast" | "timeout", failAfter: ms }`, for the tests: the bake made to fail
+    // (thrown, as a GPU error is) or to stand still (nothing more made: the watch below fails it), `failAfter` after it began)
+    const fa = opts()?.failAt;
+    if (fa && performance.now() - this.t0 > (opts()?.failAfter ?? 2000)) {
+      if (fa === "timeout") return true;
+      this.failed = "made to fail (a test's)";
+      return false;
+    }
     try {
       return this.stepIn(renderer, now, hooks);
     } catch (e) {
       console.warn("surface bake:", e.message);
       this.failed = e.message;
       return false;
+    }
+  }
+
+  /** Called each frame while the bake is wanted and not made, whether it is stepped or not: a bake that has made
+   *  nothing for STALL_MS (`__marcam.surfaceBake = { stallMs }`) is failed, so that its ring goes and the view is
+   *  main's, never a ring standing for ever. Not counted while it is not watched (the view off, a plan running), nor
+   *  while the exact picture, which goes first, is being made. */
+  watch(now) {
+    if (this.failed) return;
+    const xm = this.xm, t = this.task || this.held, bs = this.baker?.stats, ej = this.ex.job;
+    // (the exact picture's job as well: the bake waits its turn while that is made, and on the mesh, which is begun
+    // only once that is whole)
+    const sig = [ej ? (ej.cursor ?? 0) + ":" + (ej.resume?.rounds ?? -1) + ":" + (ej.resume?.at ?? -1) : this.ex.complete ? "c" : "-",this.log.length, bs?.draws ?? 0, bs?.batches ?? 0, t?.from ?? -1, Math.round(t?.cpuMs ?? 0), t?.sheet ?? 0, xm?.done ?? 0, xm?.run ?? 0, xm?.prog?.level ?? -1, xm?.prog?.f ?? 0, xm?.group.children.length ?? 0, this.building ? 1 : 0].join();
+    if (sig !== this.sig || now - (this.watchedAt ?? -1e9) > 1000) {
+      this.sig = sig;
+      this.sigAt = now;
+    }
+    this.watchedAt = now;
+    const most = opts()?.stallMs ?? STALL_MS;
+    if (now - this.sigAt > most) {
+      this.failed = `timed out: nothing made for ${Math.round(most / 1000)} s`;
+      console.warn("surface bake:", this.failed);
     }
   }
 

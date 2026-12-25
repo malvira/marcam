@@ -67,7 +67,8 @@ export class ExactMesh {
     const m = (this.material = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.15 }));
     // (EVALUATION, the surface bake, gpu/bake.js: `bake`, set by whoever made this before its first draw, { on, lo,
     // hi } uniforms. on 1: the mesh in material left's colours, each vertex's distance to the part in aLeft (aLK:
-    // overcut, past the part's ends), measured by the bake; on 2: in the Surface finish's, each vertex's scallop in
+    // overcut, past the part's ends), measured by the bake; on 3: plain, the uncut stock's colour (the bake not made
+    // yet: nothing of the view's colours until they are, Mar 2026-12-25); on 2: in the Surface finish's, each vertex's scallop in
     // aF (aG: uncut, measured; not measured: material left's colour, as the exact picture's). The stock's own
     // shape whatever it is coloured by: a knurl's grooves, stock left standing, a step. Drawn so only once every
     // chunk has its values: see SurfaceBake.ready)
@@ -102,6 +103,8 @@ export class ExactMesh {
 				${[4, 3, 2, 1, 0].map((i) => `if (vF <= ${FINISH_BINS[i].toFixed(4)}) bc = ${glsl(FINISH_COLORS[i])};`).join("\n\t\t\t\t")}
 			}
 		}
+		// (3: the bake of the view that is on not made yet: the stock in its plain colour, the uncut stock's)
+		if (exBaked == 3) bc = texelFetch(exOps, ivec2(0, 0), 0).rgb;
 		diffuseColor.rgb = bc;
 	}`,
         );

@@ -1378,7 +1378,7 @@ The standard check for any operation that cuts to the part: judge it on the part
     in the view while each bake is made, tells a percent, never goes back and is gone once it is
     made; the mesh is drawn in the bake's colours in no frame before that, and no first level of the
     sites is coloured from (these two not with `?bakeearly=1` or `?bakefirst=` in `--url`). A
-    picture of the view `--wheel-ms` (4000) into each bake: `wheel-left`, `wheel-finish`, and once each
+    picture of the view `--wheel-ms` (4000) into each bake (`--wheel-finish-ms` for the finish's alone: 700 shows the stock plain before the finish's exact picture is there; the log says which it showed): `wheel-left`, `wheel-finish`, and once each
     is made: `left-exact`, `finish-exact` (`--dsf 2` with `--size`: at twice the pixels).
   - with `--patchwork`: `--borders` also takes `first:0.4` (the mesh coloured again from one site in
     each 0.4 mm alone, as a first level of that spacing is; `first:0`: from all) and a fourth field
@@ -1397,6 +1397,24 @@ The standard check for any operation that cuts to the part: judge it on the part
   each bake is made, a percent told and never back, the bar not moved by it, gone once made, no
   frame with the mesh in the bake's colours before that and no first level of the sites; no ring
   for a bake already made, and none with the view turned off mid-bake (back when it is on again).
+  Second round of the fifth version: while the finish is baked and its exact picture is not there yet,
+  the stock plain (no material-left colour standing in for the finish: under 40 coloured pixels of the
+  view, the triad hidden), no "waiting" line, the ring up; and the bake made to stand still (Material
+  left) and to fail (Surface finish) by `__marcam.surfaceBake = { failAt, failAfter, stallMs }`: the
+  ring seen, then gone with the bake failed, the stock not left plain, the exact picture whole at rest
+  and again after an orbit. When the bake is not made in time the check says what it waited on, with a
+  trace of its state each second and the longest gap between two ticks (a run frozen from outside, as
+  `cpujob.sh` freezes one while another thread holds the test lock, shows as one: such a run is invalid).
+- `web/tests/surface_bake_loop.mjs` (branch `eval/matleft-surface-bake-v5`; real GPU,
+  `MARCAM_E2E_GPU=1`; `--url <page> [--loads 20] [--cap 120] [--finish] [--fail cast|timeout|lost]
+  [--out <json>]`): the knob's Material left bake (with `--finish` the Surface finish's too) made again
+  and again as the user-eye section makes it, a fresh browser each load: each load made in time or
+  not, and when not, the bake's state every half second (the task and sheet, the GPU batch it waits
+  on, the exact picture's job, the mesh, the ring, the WebGL context lost or not). A load whose page
+  was frozen 5 s or more is said and not counted; it ends with how many were clean, in a row. `--fail`
+  makes each load's bake fail (`cast`: thrown; `timeout`: standing still until the bake's own watch
+  fails it; `lost`: the WebGL context lost) and checks the ring gone and, but for `lost`, the exact
+  picture whole at rest and after an orbit. docs/gpu.md, "The stall".
 - In tests: `cargo test -p marcam-core --test project surface_finish::`: a ball-nose raster over a flat and a
   rotary raster round a cylinder each within 5% of the analytic scallop (`ball_scallop_flat`,
   `ball_scallop_cylinder`), a finished flat beside stock left at 0.3 mm (the step is not a scallop:

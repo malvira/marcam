@@ -6,7 +6,7 @@
 //
 //   MARCAM_E2E_GPU=1 node web/tests/surface_bake.mjs --project <file | example> [--off] [--sites <json>]
 //       [--size 1400x900 [--dsf 2]] [--out <dir>] [--name <file>] [--no-finish] [--assert] [--url <page>]
-//       [--knurl [--diag]] [--patchwork [--rounds done] [--borders v2,0.5/0.1/0,...]] [--res <0.2 to 1>] [--cputail 0]
+//       [--wheel-ms 4000] [--wheel-finish-ms <ms>] [--knurl [--diag]] [--patchwork [--rounds done] [--borders v2,0.5/0.1/0,...]] [--res <0.2 to 1>] [--cputail 0]
 //       [--settle [--reps 2] [--during first] [--redraw always]]
 //
 // --knurl (the knob) and --patchwork (Mar's impeller): the user's eye on the page's screenshots, one view three
@@ -221,7 +221,7 @@ const PAGE = `(() => {
         const made = !!bk && bk.progress(fin) >= 1;
         w.frames++;
         if (vis) { w.seen++; w.shownAt ??= at; w.goneAt = null; const p = +el.dataset.pct; if (w.pcts[w.pcts.length - 1] !== p) w.pcts.push(p); if (made) w.late++; } else if (w.seen) w.goneAt ??= at;
-        if (m.exactMesh?.bake?.on.value > 0 && m.exactMesh.group.visible && !made) w.early++;
+        if ((m.exactMesh?.bake?.on.value === 1 || m.exactMesh?.bake?.on.value === 2) && m.exactMesh.group.visible && !made) w.early++;
       }
       const bakeEnd = window.__marcam.surfaceBake === false || (!!bk && (!!bk.failed || ((bk.whole ?? bk.done) && (!fin || bk.wantFinish))));
       if (ev.exactWhole != null && bakeEnd && t - t0 > 500) break;
@@ -653,7 +653,15 @@ try {
   // (a watch ended by the WebGL context lost: said so, exit 88)
   const watch = async (toggle, want) => { const r = await call(`window.__bk.watch('${toggle}', '${want}')`); if (r.ev.lost) throw new Error(`the WebGL context was lost while ${want} was watched`); return r; };
   // (--complete: a picture of the view while each bake is made, its progress ring beside the colour bar)
-  const during = async (p, name, ms) => { if (has("--complete")) { await sleep(ms); await shot(name).catch(() => {}); } return p; };
+  const during = async (p, name, ms) => {
+    if (has("--complete")) {
+      await sleep(ms);
+      await shot(name).catch(() => {});
+      // (what the picture shows: the finish's exact picture or not, the stock plain or not, the ring)
+      say(`  ${name} at ${ms} ms: ${await js("JSON.stringify((() => { const e = window.__marcam.state.machining.exact, el = document.getElementById('bakeRing'); return { finishShown: !!e?.finishShown, plain: e?.quadMat.uniforms.uPlain.value ?? null, ring: !!el && !el.classList.contains('hidden') ? el.dataset.pct : null }; })())")}`);
+    }
+    return p;
+  };
   R.left = await during(watch("left", "left"), "wheel-left", Number(arg("--wheel-ms", "4000")));
   say(`material left: first picture ${R.left.ev.first} ms (${R.left.ev.firstWas}); exact whole ${R.left.ev.exactWhole} ms; bake first level ${R.left.ev.bakeFirstLevel}, done ${R.left.ev.bakeDone} ms`);
   say(`  progress ring: ${JSON.stringify(R.left.ev.wheel)}`);
@@ -667,7 +675,8 @@ try {
     C.mesh = await js("(window.__marcam.state.machining.exactMesh?.log || []).map((l) => ({ h: l.h, ms: Math.round(l.ms), chunks: l.chunks, triangles: l.triangles, vertices: l.vertices, askMs: Math.round(l.askMs ?? -1) }))");
     for (const l of C.mesh) say(`  the stock's mesh ${l.h} mm: ${l.ms} ms (the workers' first answers ${l.askMs}), ${l.chunks} chunks, ${l.triangles} triangles`);
     if (!has("--no-finish")) {
-      R.finish = await during(watch("finish", "finish"), "wheel-finish", Number(arg("--wheel-ms", "4000")));
+      // (`--wheel-finish-ms`: the finish's picture taken sooner, before the finish's exact picture is there: the stock plain)
+      R.finish = await during(watch("finish", "finish"), "wheel-finish", Number(arg("--wheel-finish-ms", arg("--wheel-ms", "4000"))));
       C.finish = R.finish.ev.bakeDone;
       say(`surface finish: bake done ${R.finish.ev.bakeDone} ms; frames ${JSON.stringify(R.finish.frames)}`);
       say(`  progress ring: ${JSON.stringify(R.finish.ev.wheel)}`);

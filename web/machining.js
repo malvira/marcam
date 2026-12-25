@@ -381,7 +381,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       w.textContent = failed ? "finish view unavailable" : "waiting for the sharp view…";
     }
     // (the surface bake drawn, gpu/bake.js: the stock in the legend's colours, not waiting)
-    $("finishBar")?.classList.toggle("waiting", !bakeShown() && (!m.exact?.quad.visible || (view.finish && (!m.exact.finishShown || (m.exact.complete && !m.exact.finishCurrent)))));
+    // (nor while the finish's bake is made: the stock plain, the ring beside the legend)
+    $("finishBar")?.classList.toggle("waiting", !bakeShown() && !(view.finish && bakePlain()) && (!m.exact?.quad.visible || (view.finish && (!m.exact.finishShown || (m.exact.complete && !m.exact.finishCurrent)))));
   }
 
   /** (Mar, 2026-12-25, of the surface bake's first colours: "id rather see nothing but have an indication that
@@ -993,7 +994,16 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       m.meshShown = meshed;
       applyLayers();
     }
-    const baking = !!bake && !bake.done && window.__marcam?.planIdle?.() !== false;
+    const baking = !!bake && !bake.done && !bake.failed && window.__marcam?.planIdle?.() !== false;
+    // (a bake that makes nothing for a minute is failed, whatever it waits on: the ring gone, the view main's)
+    if (baking) bake.watch(performance.now());
+    // (the finish on and its bake being made: the stock plain where the finish's picture is not there yet)
+    const plain = !!view.finish && bakePlain();
+    if (plain !== !!m.plainOn) {
+      m.plainOn = plain;
+      window.__marcam?.kickView?.();
+    }
+    ex.setPlain(plain);
     // (kick: the mesh's colours changed, to be drawn: see `quiet` below)
     // (calm: the view at rest, its picture whole and the stock's mesh not being made, whose workers' answers wait for
     // the page's thread: a longer batch of the bake's then holds up nothing but the page's own frame)
@@ -1089,14 +1099,25 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
    *  2 the Surface finish (its uniform, ExactMesh's `bake`). */
   function bakeMode(shown) {
     const xm = m.exactMesh;
-    if (!shown || !xm || shown !== xm.group || m.exact?.uniforms.exLeftMode.value !== 1 || !m.bake?.ready(!!view.finish)) return 0;
+    if (!shown || !xm || shown !== xm.group || m.exact?.uniforms.exLeftMode.value !== 1) return 0;
+    // (3: main's mesh in the view while the bake of the view that is on is still made: plain, not the operations'
+    // colours, Mar 2026-12-25 "id rather see nothing")
+    if (!m.bake?.ready(!!view.finish)) return bakePlain() ? 3 : 0;
     return view.finish ? 2 : 1;
+  }
+
+  /** (Mar, 2026-12-25: nothing until the colours are ready) Whether the view that is on (Material left or the Surface
+   *  finish) has its bake being made, not failed: the stock is drawn plain meanwhile where nothing else has its
+   *  colours (the finish's exact picture not there, main's mesh while the view moves), the ring beside the bar. */
+  function bakePlain() {
+    const b = m.bake;
+    return !!b && b === m.wheelBake && !b.failed && !m.expanded && (view.left || view.finish) && b.progress(!!view.finish) < 1;
   }
 
   /** Whether the stock's mesh in the bake's colours is in the view. */
   function bakeShown() {
     const xm = m.exactMesh;
-    return !!xm?.bake && xm.bake.on.value > 0 && xm.group.visible;
+    return !!xm?.bake && (xm.bake.on.value === 1 || xm.bake.on.value === 2) && xm.group.visible;
   }
 
   /** Whether the exact stock's mesh (gpu/exactmesh.js) is the one to show: the view moving (and until

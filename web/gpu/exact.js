@@ -1448,6 +1448,11 @@ function finishUniforms(THREE) {
     uFinUncutCol: { value: new THREE.Vector3(...hexRgb(FINISH_UNCUT_COLOR)) },
     uLeftLo: { value: 0 },
     uLeftHi: { value: 0.5 },
+    // (EVALUATION, the surface bake, gpu/bake.js: 1, the Surface finish on and its bake not made yet: where no finish
+    // colour is drawn, the stock in its plain colour (uPlainCol, the uncut stock's), lit as the cast lit it, not the
+    // material-left colours standing in for the finish. Mar, 2026-12-25: nothing until the colours are ready)
+    uPlain: { value: 0 },
+    uPlainCol: { value: new THREE.Vector3(0.6, 0.6, 0.6) },
   };
 }
 // The surface finish of a shown pixel (the finish pass's, not the quad's: see FinishPass): its material left (kept in its point's w)
@@ -1480,6 +1485,8 @@ uniform vec3 uFinCols[6];
 uniform vec3 uFinUncutCol;
 uniform float uLeftLo;
 uniform float uLeftHi;
+uniform int uPlain;
+uniform vec3 uPlainCol;
 vec3 exFinRamp(float t) {
   t = clamp(t, 0.0, 1.0);
   vec3 s0 = vec3(40.0, 60.0, 200.0) / 255.0, s1 = vec3(30.0, 190.0, 210.0) / 255.0, s2 = vec3(240.0, 210.0, 40.0) / 255.0, s3 = vec3(210.0, 40.0, 40.0) / 255.0;
@@ -1497,6 +1504,15 @@ vec3 exFinishColor(float h, vec4 at, vec3 lit) {
   vec3 L = vec3(0.2126, 0.7152, 0.0722);
   float shade = clamp(dot(lit, L) / max(1e-3, dot(exFinRamp((exFinLeft(at.w) - uLeftLo) / max(1e-6, uLeftHi - uLeftLo)), L)), 0.1, 1.6);
   return c * shade;
+}
+// (uPlain: the stock's plain colour where the cast drew a material-left colour, lit as it lit that; the uncut stock,
+// past the part's ends, as it was drawn)
+vec3 exPlainColor(vec4 at, vec3 lit) {
+  float d = exFinLeft(at.w);
+  if (d >= 14.5) return lit;
+  vec3 L = vec3(0.2126, 0.7152, 0.0722);
+  vec3 base = d >= 14.125 ? vec3(1.0, 0.0, 1.0) : exFinRamp((d - uLeftLo) / max(1e-6, uLeftHi - uLeftLo));
+  return uPlainCol * clamp(dot(lit, L) / max(1e-3, dot(base, L)), 0.1, 1.6);
 }`;
 // The finish pass's walk: needs tPos, uMVP and FINISH_LEFT_GLSL before it.
 const FINISH_WALK_GLSL = `uniform highp sampler2D tNrm;
@@ -1977,9 +1993,10 @@ void main() {
   vec4 clip = uMVP * vec4(at.xyz, 1.0);
   float z = clamp(0.5 * clip.z / clip.w + 0.5, 0.0, 0.999999);
   vec4 c = texelFetch(tColor, src, 0);
+  bool painted = false;
   if (uFinish == 1) {
     float fh = texelFetch(tFin, p, 0).a;
-    if (fh >= 0.0) c.rgb = exFinishColor(fh, at, c.rgb);
+    if (fh >= 0.0) { c.rgb = exFinishColor(fh, at, c.rgb); painted = true; }
   } else if (uFinish == 2) {
     // (the finish picture of another view: where this sample's point falls in it, taken if the point
     // stored there is this one, within three of this view's pixels' size here, so another surface
@@ -2000,9 +2017,10 @@ void main() {
       float fpx = 2.0 * fc.w / (length(vec3(uFinMVP[0][0], uFinMVP[1][0], uFinMVP[2][0])) * float(textureSize(tFin, 0).x));
       float tol = 0.03 + 1.5 * fpx;
       if (d < 1e8) tol = max(tol, 3.0 * d + 1.5 * fpx);
-      if (fp.a >= 0.0 && distance(fp.xyz, at.xyz) <= tol) c.rgb = exFinishColor(fp.a, at, c.rgb);
+      if (fp.a >= 0.0 && distance(fp.xyz, at.xyz) <= tol) { c.rgb = exFinishColor(fp.a, at, c.rgb); painted = true; }
     }
   }
+  if (uPlain == 1 && !painted) c.rgb = exPlainColor(at, c.rgb);
   pcOut = linearToOutputTexel(vec4(c.rgb, 1.0));
   gl_FragDepth = z;
 }`,
@@ -3531,6 +3549,15 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.finishShown = mode > 0;
     // (and whether it is the one for the picture shown, not an older one held while it is made)
     this.finishCurrent = mode === 1 && f.gen === this.shownGen;
+  }
+
+  /** (EVALUATION, the surface bake) The stock in its plain colour where no finish colour is drawn (true), not the
+   *  material-left colours standing in for the finish: see the quad's uPlain. */
+  setPlain(on) {
+    const u = this.quadMat.uniforms;
+    u.uPlain.value = on ? 1 : 0;
+    const c = this.palette?.[0];
+    if (c) u.uPlainCol.value.set(c[0], c[1], c[2]);
   }
 
   /** The finish picture's targets let go (Finish off). */

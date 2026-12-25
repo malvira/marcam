@@ -1118,6 +1118,74 @@ evaluation build.
   made; the mesh in the bake's colours in no frame before. The knob's bake was made in time in three
   runs of the user-eye section of five (the last two passed whole); in the other two the knob's Material left bake stood still on its last sheet of the
   finest grid's vertices (the ring at 99%, nothing failed): once for the whole 4-minute wait, once
-  for 240 s before it was made. Not explained yet, and not seen in `surface_bake.mjs` (two knob runs,
-  one impeller run). The check now says what the bake waited on when it fails, with a trace of its
-  state each second.
+  for 240 s before it was made. Explained below ("The stall"): both runs were frozen from outside.
+
+#### The stall, and the bake that fails (fifth version, second round)
+
+- **Reproduced in a loop**: `web/tests/surface_bake_loop.mjs` makes the knob's Material left bake again
+  and again as the user-eye section does (the knob from the examples, the toggles clicked, Material left
+  clicked 2.5 s after the plan looks at rest, while the exact picture and the stock's mesh are still
+  being made; a fresh browser each load, the user-eye check's browser flags), with the bake's state
+  every half second. On the fifth version as committed (c198c77c, served apart): 12 loads clean, then 6
+  runs of the user-eye section clean, then 11 loads clean with the impeller's `surface_bake.mjs` on the
+  GPU beside them. The 12th of those stalled exactly as reported (the ring at 98 to 99%, the bake's last
+  task begun and not done, nothing failed, 676 s) and was made at once afterwards: its run had been
+  frozen (`cpujob.sh` stops the whole job with SIGSTOP while another thread holds the test lock), the
+  page with it, the test's own clock running on.
+- **The cause**: the two user-eye runs that failed were frozen the same way. Their frame counts say so:
+  1,547 and 1,358 frames in the 240 s waits (60 a second in every clean run: 1,206 in 20 s), that is
+  about 25 s of the page running; each ran while, by the coordinator's status notes, another thread's gate held the test lock
+  (B4's, about 17:52 to 18:05, the first taking 27 minutes in all for a 3-minute section; C1 v6's, from 19:58). Run 2: the bake was made the moment the run was let go, and the test, whose wait had
+  run out while frozen, read it made just after failing it. Run 1: frozen about 13 minutes, the
+  browser's GPU process gone when it was let go: the WebGL context lost (in its checks after: nothing
+  coloured in the view, the exact picture never whole again, the Surface finish never begun, frames at
+  60 a second drawing nothing). No lost worker message and no clash with v13.0.2's CPU hand-off: the
+  bake's sheets of the mesh's vertices use no worker (one GPU batch of about 40 ms each), and every
+  trace showed the bake stepped each frame until the freeze. Such runs are invalid (the CPU rule);
+  `surface_bake_loop.mjs` and the user-eye trace now say the longest gap between two of their
+  ticks, so that a frozen run shows itself (5 s or more: not counted by the loop).
+- **What was wrong in the bake all the same**: a lost WebGL context left it waiting for ever (its step
+  returned without failing it), the ring standing at its last percent. Now (bake.js):
+  - the context lost: the bake failed ("the WebGL context was lost"), its ring gone;
+  - **a watch**: a bake that makes nothing for a minute while it is wanted (no batch on the GPU, no
+    sheet read, no task done, the stock's mesh not grown, and the exact picture, which goes first, not
+    moved on either) is failed, whatever it waits on: its ring goes and the view is main's.
+    `__marcam.surfaceBake = { stallMs }` for the tests;
+  - a failed bake is no longer counted as busy (the view was drawn each frame for it).
+  The view without the bake is main's: the exact picture at rest and its own moving frames.
+- **The check of a failure**: `__marcam.surfaceBake = { failAt: "cast" | "timeout", failAfter, stallMs }`
+  makes the bake fail (thrown, as a GPU error is) or stand still (its watch then fails it) `failAfter`
+  ms after it began. The user-eye section does both on the knob (standing still with Material left,
+  failing with the Surface finish): the ring seen, then gone with the bake failed, the stock not left
+  plain, and the exact picture whole at rest and again after an orbit. `surface_bake_loop.mjs --fail
+  cast|timeout|lost` the same in a loop (`lost`: the context lost by `forceContextLoss` 3 s in: the
+  bake failed and its ring gone; the view itself is not drawn again without a reload). On the fifth
+  version as it was, the ring stood after the context was lost.
+
+#### Plain until the colours are there (fifth version, second round)
+
+Mar, of the Surface finish while its bake is made (the flat dark-blue stock and "waiting for the sharp
+view…"): see nothing until the colours are ready.
+
+- While the bake of the view that is on is made (not failed), the stock is drawn **plain**, in the uncut
+  stock's grey, lit as before, where nothing else has its colours: with the Surface finish, the exact
+  picture until the finish's own picture of it is there (the quad's `uPlain`: the material-left colour the
+  cast drew there, which stood in for the finish, replaced by the grey at the same lighting, the ratio of
+  their luminances as the finish's own colours are lit); and main's mesh while the view moves (the stock's
+  mesh's mode 3, not the operations' colours). The finish's picture at rest, once made, is shown as
+  before (it is the finish's own colours), and the bake's mesh once the bake is made.
+- The legend's "waiting for the sharp view…" line is not shown meanwhile: the ring beside it says it.
+- Material left has no stand-in colour at rest (its exact picture is its own colours from the first
+  frame); only main's mesh while the view moves is plain until its bake is made.
+- Nothing else changes: the ring, the bar, the legend, the views once made. With the bake off
+  (`__marcam.surfaceBake = false`) or failed, the view is main's (the stand-in colours and the line).
+- **Measured after** (chug, RTX 5080, the fixed build on :8027): `surface_bake_loop.mjs` 20 loads of 20
+  clean in a row (the knob's Material left made in 21 to 31 s, no page frozen); `--fail lost` (2), `--fail
+  timeout` (2) and `--fail cast --finish` (2): each bake failed, its ring gone, and but for `lost` the exact
+  picture whole at rest and after an orbit (on the fifth version as it was, `--fail lost` left the ring
+  standing and the bake not failed). `surface_bake.mjs --complete --assert`: the knob's Material left made
+  in 21 s, its finish in 29 s; the impeller's (1280 x 800 at twice the pixels) in 75 s and 124 s; `--knurl
+  --assert` on the knob passed; the user-eye section twice, all passed (the finish plain before its
+  picture: no coloured pixel of the view). The impeller's Surface finish 0.7 s into its bake: the stock
+  plain and the ring (the finish's exact picture there from about 6 s on, in its own colours, while the
+  bake goes on to 124 s).
