@@ -811,6 +811,12 @@ const LEVEL: f64 = 0.05;
 /// The nearest together a wall's points are looked for (degrees).
 const STEEP_DEG: f64 = 0.05;
 
+/// (`wrap_end_faces`) The blade's middle plane round a wrap's origin: looked for this many steps
+/// of [`WRAP_PEAK_DEG`] either way of it.
+const WRAP_PEAK_STEPS: i32 = 48;
+/// See [`WRAP_PEAK_STEPS`] (degrees).
+const WRAP_PEAK_DEG: f64 = 0.25;
+
 /// (`tip_lands`) A land's highest points: within this of the highest (mm).
 const LAND_LEVEL: f64 = 0.01;
 /// (`tip_lands`) How near a land's edges are found (mm): what the two sides' first passes
@@ -2487,6 +2493,12 @@ pub fn rotary_flowline_sides(
                     ..side
                 };
                 let reach = 4.0 * ball + 6.0;
+                // (`wrap_end_faces`: the part's own X extent; read only with it on)
+                let part_x = if op.wrap_end_faces {
+                    mesh.bounds().map_or([x0, x1], |(lo, hi)| [lo[0], hi[0]])
+                } else {
+                    [x0, x1]
+                };
                 let n = ((std::f64::consts::PI * (ball + 1.0) / op.sample_mm).ceil() as usize)
                     .clamp(16, 90);
                 let last = c.xs.len() - 1;
@@ -2527,12 +2539,38 @@ pub fn rotary_flowline_sides(
                     let bottom = w.cl(o[0], mid);
                     let beyond = x_e + dir * (2.0 * ball + op.sample_mm);
                     // (the blade goes on past it: not its end; or nothing past it, the part's own
-                    // end: the bar's stock is there, not air)
+                    // end: the bar's stock is there, not air. Review item C4, `wrap_end_faces`: an
+                    // end with less than that of the part past it is wrapped too, each level only
+                    // where the part is under the tool and the tip in the X range, below)
                     if w.above(beyond, o[1], top - op.stepover_mm)
-                        || w.cl(beyond, mid) - op.leave_radial <= floor + w.tol
+                        || (!op.wrap_end_faces
+                            && w.cl(beyond, mid) - op.leave_radial <= floor + w.tol)
                     {
                         continue;
                     }
+                    // (`wrap_end_faces`: the levels from the blade's own top. The origin's A, as
+                    // this side's tool saw the channel's edge, can be off the blade's middle plane
+                    // (a Y offset typed), and an end face that leans back stands higher there than
+                    // over the origin: the origin moved round its A to the blade's highest point,
+                    // the middle of what is as high (a level land's middle). Not back along X: a
+                    // blade whose top rises away from its end would take the levels from up there,
+                    // over the end's height, and none of them would reach round the end)
+                    let (o, top) = if op.wrap_end_faces {
+                        let zs: Vec<f64> = (-WRAP_PEAK_STEPS..=WRAP_PEAK_STEPS)
+                            .map(|s| w.cl(o[0], o[1] + s as f64 * WRAP_PEAK_DEG))
+                            .collect();
+                        let hi = zs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                        let at =
+                            |k: usize| o[1] + (k as i32 - WRAP_PEAK_STEPS) as f64 * WRAP_PEAK_DEG;
+                        let k = zs.iter().position(|&z| z >= hi - w.tol).unwrap_or(0);
+                        let mut l = k;
+                        while l + 1 < zs.len() && zs[l + 1] >= hi - w.tol {
+                            l += 1;
+                        }
+                        ([o[0], 0.5 * (at(k) + at(l))], hi.max(top))
+                    } else {
+                        (o, top)
+                    };
                     if top - bottom < op.stepover_mm {
                         continue;
                     }
@@ -2551,6 +2589,18 @@ pub fn rotary_flowline_sides(
                         let Some(mut pts) = w.wrap_level(o, dir, z, n, reach) else {
                             continue;
                         };
+                        // (`wrap_end_faces`: the tip in the X range and over the part's own
+                        // length, the part under it: past its end is the bar's stock, or the
+                        // chuck)
+                        if op.wrap_end_faces
+                            && pts.iter().any(|q| {
+                                q[0] < x0.max(part_x[0]) - 1e-9
+                                    || q[0] > x1.min(part_x[1]) + 1e-9
+                                    || w.cl(q[0], q[2]) - op.leave_radial <= floor + w.tol
+                            })
+                        {
+                            continue;
+                        }
                         // (one way: every level clockwise round the blade's end seen down the
                         // tool, the blade on its right: the levels run up in A, towards +Y, round
                         // the end at `dir`; each from the safe radius)
@@ -2564,6 +2614,10 @@ pub fn rotary_flowline_sides(
                         for q in &mut pts {
                             q[2] += turn;
                         }
+                        // (`wrap_end_faces`: upright over the axis all the way round. The faces
+                        // round a thin, leaning blade's end are near one another, and a tool
+                        // turned to the nearest at each point swings from one to the other)
+                        let fc = if op.wrap_end_faces { None } else { fc };
                         let (q4s, _) = w.facings(fc, &pts);
                         for (&q, &q4) in pts.iter().zip(&q4s) {
                             if !down {
