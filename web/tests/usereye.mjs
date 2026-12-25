@@ -11110,6 +11110,88 @@ try {
     check("Pose check: in rotary flowline's form, ends or between, ends at first; between checked clean", pc.shown && pc.value === "ends" && pc.options.join() === "ends,between" && (await op("op2"))?.pose_check === "between" && c3 === "clean", JSON.stringify({ pc, c3 }));
     await clean("smooth lean on twisted blades");
   }
+  // ---------------------------------------------------------------- flowline pass spacing
+  // (review item C2) the twisted-blade test part's rotary flowline on both blade sides, opened
+  // from its file: Pass spacing found in its form by its label, "Even by fraction" at first and
+  // not written in the project, the plan as it comes; set to "Even on the surface": planned
+  // again by itself, clean, another program; set back: the program it was
+  if (want("flowline pass spacing")) {
+    const file = join(root, "tests", "fixtures", "twisted_blades", "lean_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op2]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    const ID = "op2";
+    const op = () => read(`JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === ${JSON.stringify(ID)}) || null`);
+    // (its own program, as written: how many lines, and a hash of them)
+    const program = () => read(`(() => { const p = (window.__marcam.state.result?.programs || []).find((p) => p.name === "after_flowline"); const g = p?.gcode || ''; let h = 2166136261; for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g.charCodeAt(i), 16777619) >>> 0; return { lines: g ? g.split(String.fromCharCode(10)).length : 0, hash: h }; })()`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read(`document.body.dataset.state !== 'busy' && document.querySelector('#tree .tree-op[data-op=${ID}] .op-state')?.dataset.state === 'planned'`), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // (a paused operation's badge clicked: planned)
+    if (await read(`document.querySelector('#tree .tree-op[data-op=${ID}] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op=${ID}] .op-state`);
+    await planned();
+    const cleanPlan = async () => {
+      await click("#tabs button", "^after.flowline$").catch(() => {});
+      await sleep(800);
+      const lines = await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`);
+      return lines.filter((l) => /^Verifier/.test(l)).length > 0 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) ? "clean" : lines.join(" | ");
+    };
+    // the option, found by the label a person reads
+    await click(`#tree .tree-op[data-op=${ID}] .tree-label`);
+    await settled();
+    await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+    const FIELD = `(() => { const lab = [...document.querySelectorAll('#opForm label')].find((l) => /^Pass spacing/.test(l.textContent.trim())); const e = lab?.querySelector('select'); return { lab, e, sg: e ? document.querySelector('#opForm [data-seg-for=' + e.name + ']') : null }; })()`;
+    const field = () => read(`(() => { const vis = ${VISIBLE}; const { lab, e, sg } = ${FIELD}; (sg || e)?.scrollIntoView({ block: 'center' }); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), name: e?.name, value: e?.value, chosen: e ? e.options[e.selectedIndex]?.textContent.trim() : '', options: e ? [...e.options].map((o) => o.textContent.trim()) : [], pressed: sg ? [...sg.querySelectorAll('[data-seg-val]')].filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.textContent.trim()) : null }; })()`);
+    const choose = async (text, value) => {
+      await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+      const f = await field();
+      // (two choices: a segmented control stands for the select, hidden behind it)
+      if (f.pressed) await click(`#opForm [data-seg-for=${f.name}] [data-seg-val]`, `^${text}$`);
+      else {
+        await click(`#opForm [name=${f.name}]`);
+        await read(`(() => { const { e } = ${FIELD}; e.value = [...e.options].find((o) => o.textContent.trim() === ${JSON.stringify(text)})?.value; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      }
+      await waitFor(async () => ((await op())?.pass_spacing ?? "by_fraction") === value, `pass spacing ${value}`, 20000).catch(() => {});
+    };
+    const f0 = await field();
+    const o0 = await op();
+    const g0 = await program();
+    const c0 = await cleanPlan();
+    await shot("flowline_pass_spacing_default");
+    check("flowline pass spacing: Pass spacing in rotary flowline's form, Even by fraction or Even on the surface, Even by fraction at first",
+      f0.shown && f0.name === "pass_spacing" && f0.value === "by_fraction" && f0.chosen === "Even by fraction" && f0.options.join() === "Even by fraction,Even on the surface", JSON.stringify(f0));
+    check("flowline pass spacing: at its default nothing of it is in the project, and the operation is planned, clean", !!o0 && !("pass_spacing" in o0) && g0.lines > 100 && c0 === "clean", JSON.stringify({ o0: o0 && o0.pass_spacing, g0, c0 }));
+    // (the default picked again, as a person might: the plan is the one it was)
+    await choose("Even by fraction", "by_fraction");
+    await planned();
+    const g0b = await program();
+    check("flowline pass spacing: Even by fraction picked again: the same program, line for line", g0b.lines === g0.lines && g0b.hash === g0.hash, JSON.stringify({ g0, g0b }));
+    await choose("Even on the surface", "on_surface");
+    await waitFor(async () => (await program()).hash !== g0.hash, "planned again", 300000 * SLACK).catch(() => {});
+    await planned();
+    const f1 = await field();
+    const g1 = await program();
+    const c1 = await cleanPlan();
+    await shot("flowline_pass_spacing_on_surface");
+    check("flowline pass spacing: Even on the surface picked: in the project, shown picked, and planned again by itself into another program, clean",
+      (await op())?.pass_spacing === "on_surface" && f1.value === "on_surface" && f1.chosen === "Even on the surface" && g1.lines > 100 && g1.hash !== g0.hash && c1 === "clean", JSON.stringify({ f1, g0, g1, c1 }));
+    await choose("Even by fraction", "by_fraction");
+    await waitFor(async () => (await program()).hash === g0.hash, "planned again", 300000 * SLACK).catch(() => {});
+    await planned();
+    const g2 = await program();
+    check("flowline pass spacing: back to Even by fraction: the program it was at first", g2.lines === g0.lines && g2.hash === g0.hash, JSON.stringify({ g0, g2 }));
+    await clean("flowline pass spacing");
+  }
   if (want("field passes on picked faces")) {
     // (survey items 5 and 6) a patch of the twisted blades picked for a rotary flowline; Passes
     // angle (as before), then morph and geodesic: planned on the picks, clean
