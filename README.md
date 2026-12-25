@@ -247,7 +247,16 @@ finishing, deburring, parting), played back:
   down the blade (`edge_wrap`, on by default). The lead-in (`lead_in_mm`, 0.5 mm: how far over where a pass
   starts, or comes back onto the stock, the tool stops rapiding and feeds in at the plunge feed; a rapid down
   to it stays that far clear of the stock) has its own for the pencil pass (`pencil_lead_in_mm`, 0.5 mm,
-  which overrides it there); both from 0.2 to 10 mm. Its `y_range` ([from, to], empty: no limit) is
+  which overrides it there); both from 0.2 to 10 mm. `cut_direction` says which way
+  its passes are cut: `zigzag` (the default, as before), back and forth, each pass linked to the
+  next on the surface at the channel's end, so a blade's side is cut climbing on every other pass
+  and conventionally on the rest; or `one_way`, every pass the same way, climb milling (the spindle
+  clockwise: a blade side's wall on the tool's right as it goes, so the A+ sides' passes go towards
+  -X and the A- sides' towards +X; over the axis every pass towards -X, the floor still to cut on
+  its right), the tool up to the safe radius after each pass, back over the next one's start and
+  in again by the lead-in; the fillet pencil pass goes the same way and every level round a
+  blade's end clockwise seen down the tool. The same passes, so the same surface, for more time in
+  the air. With `passes` `morph` or `geodesic` it changes nothing. Its `y_range` ([from, to], empty: no limit) is
   the Y the tool's centre line may be at: each side's Y and the turns facing the walls are kept
   in it, a side out of its reach is left out, and any stretch still outside is left out with the
   tool lifted over it (`ywindow.rs`); over the axis it must take Y 0 in. In the app it is two

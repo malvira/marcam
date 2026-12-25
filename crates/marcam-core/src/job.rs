@@ -3131,6 +3131,9 @@ pub struct RotaryFlowline {
     /// at levels down the blade, for edges that come out round, not stepped.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub edge_wrap: bool,
+    /// Which way the passes are cut ([`CutDirection`]): back and forth, or every one the same way.
+    #[serde(default, skip_serializing_if = "is_default_cut_direction")]
+    pub cut_direction: CutDirection,
     /// Radial stock to leave (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,
@@ -3455,6 +3458,27 @@ fn default_lead_in() -> f64 {
 fn is_default_lead_in(v: &f64) -> bool {
     *v == LEAD_IN
 }
+/// Which way rotary flowline cuts its passes (review item C3).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CutDirection {
+    /// Back and forth (as before): each pass the other way from the one before it, linked to it
+    /// on the surface at the channel's end. One blade side is cut climbing on every other pass
+    /// and conventionally on the rest.
+    #[default]
+    Zigzag,
+    /// Every pass the same way, climb milling (the spindle clockwise): on blade sides the wall
+    /// on the tool's right as it goes, so one side's passes go towards +X and the other's towards
+    /// -X; over the axis the floor still to cut on its right. After each pass the tool goes up to
+    /// the safe radius, back over the pass's start and in again by the lead-in. The fillet pencil
+    /// pass and each level round a blade's end go the same way.
+    OneWay,
+}
+
+fn is_default_cut_direction(d: &CutDirection) -> bool {
+    *d == CutDirection::Zigzag
+}
+
 /// The fillet pencil pass's lead-in (mm).
 pub const PENCIL_LEAD_IN: f64 = 0.5;
 fn default_pencil_lead_in() -> f64 {

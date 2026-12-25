@@ -1,0 +1,546 @@
+//! Rotary flowline's `cut_direction` (review item C3). `zigzag` (the default, as before) cuts
+//! each pass the other way from the one before it, so a blade's side is cut climbing on every
+//! other pass and conventionally on the rest. `one_way` cuts every pass the same way, climb
+//! milling (the spindle clockwise: the wall on the tool's right as it goes), the tool up to the
+//! safe radius and back over the pass's start between them.
+
+use marcam::{Job, Mesh, Move, Toolpath};
+use serde_json::{json, Value};
+
+const HUB: usize = 120;
+/// The safe radius: the stock's 11 and the clearance 3.
+const SAFE: f64 = 14.0;
+
+/// A hub (radius 4) with four blades from X -18 to -8 to radius 10, 1.2 mm thick, leaning 8
+/// degrees over the channel on one side.
+fn bladed() -> Mesh {
+    let hub = marcam::job::Profile {
+        points: vec![[-26.0, 4.0], [0.0, 4.0]],
+        beyond_front: None,
+    };
+    let mut t = Mesh::revolve(&hub, HUB).triangles;
+    let off = 10.0 * 8f64.to_radians().tan();
+    for k in 0..4 {
+        let (s, c) = (k as f64 * 90.0).to_radians().sin_cos();
+        let p = |x: f64, y: f64, z: f64| [x, y * c - z * s, y * s + z * c];
+        // (its root inside the hub)
+        let ring = |x: f64| {
+            [
+                p(x, -0.6, 0.0),
+                p(x, 0.6, 0.0),
+                p(x, 0.6 + off, 10.0),
+                p(x, -0.6 + off, 10.0),
+            ]
+        };
+        let (a, b) = (ring(-18.0), ring(-8.0));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            t.push([a[i], a[j], b[j]]);
+            t.push([a[i], b[j], b[i]]);
+        }
+        t.push([a[0], a[2], a[1]]);
+        t.push([a[0], a[3], a[2]]);
+        t.push([b[0], b[1], b[2]]);
+        t.push([b[0], b[2], b[3]]);
+    }
+    Mesh {
+        triangles: t,
+        faces: Vec::new(),
+    }
+}
+
+fn job(extra: Value) -> Job {
+    let mut op = json!({"type": "rotary_flowline", "tool": 1, "x_range": [-17.0, -9.0],
+        "stepover_mm": 0.4, "sample_mm": 0.25, "wall_height": 1.0, "span": "floor",
+        "sides": "both", "y_offset": 2.0, "fillet_pencil": false, "edge_wrap": false,
+        "tolerance": 0.005, "feed": 375.0, "plunge_feed": 60.0});
+    op.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    Job::from_json(
+        &json!({"schema_version": "0.1", "name": "t", "stock": {"radius": 11.0, "length": 40.0},
+            "clearance": 3.0, "spindle_rpm": 12000, "part": {"mesh": {"file": "p.stl"}},
+            "tools": [{"number": 1, "description": "2 mm", "kind": "ball", "diameter": 2.0, "flute_length": 30.0}],
+            "programs": [{"name": "p", "title": "p", "operations": [op]}]})
+        .to_string(),
+    )
+    .unwrap()
+}
+
+/// The plan, checked as `marcam run` checks a program: its G-code verified for the Z1's 4th
+/// axis, nothing cut into the part (the gouge check and the simulated stock), and no rapid
+/// through the stock or grazing it.
+fn plan(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
+    let j = job(extra);
+    let tps = marcam::plan_with_mesh(&j, Some(mesh)).unwrap();
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    for tp in &tps {
+        let issues = marcam::verify_gcode(
+            &marcam::post(tp, &profile.post),
+            &marcam::limits_for(tp, &profile.post),
+        );
+        assert!(issues.is_empty(), "{} issues", issues.len());
+    }
+    for r in &marcam::gouge_check(&j, &tps, Some(mesh)).unwrap() {
+        assert!(r.moves_checked > 20, "{r:?}");
+        assert!(r.max_depth < 0.01 && r.ops.is_empty(), "{r:?}");
+    }
+    let s = marcam::simulate_job(&j, &tps, Some(mesh), 0.1, 720, 0.02).unwrap();
+    let (_, st, d) = &s.programs[0];
+    assert!(d.max_gouge < 0.02 && d.gouge_cells == 0, "{d:?}");
+    assert!(
+        st.rapid_hits.is_empty() && st.rapid_grazes.is_empty(),
+        "rapids through the stock {:?}, grazing {:?}",
+        st.rapid_hits,
+        st.rapid_grazes
+    );
+    tps
+}
+
+/// [`plan`] round the blades' ends, where the gouge check and the simulated stock take the
+/// blade's height beside an end's face for a graze (as `flowline_sides.rs`'s `plan_ends`): the
+/// G-code verified, the ball's centre (every 0.02 mm along the feed moves) never nearer the part
+/// than its radius, and no rapid through the stock or grazing it.
+fn plan_ends(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
+    let j = job(extra);
+    let tps = marcam::plan_with_mesh(&j, Some(mesh)).unwrap();
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let issues = marcam::verify_gcode(
+        &marcam::post(&tps[0], &profile.post),
+        &marcam::limits_for(&tps[0], &profile.post),
+    );
+    assert!(issues.is_empty(), "{} issues", issues.len());
+    let mut prev: Option<V> = None;
+    let mut worst = 0.0f64;
+    for m in &tps[0].moves {
+        let Move::Pose {
+            tip,
+            axis,
+            feed: Some(_),
+        } = m
+        else {
+            prev = None;
+            continue;
+        };
+        let p = [0, 1, 2].map(|i| tip[i] + axis[i]);
+        let q = prev.replace(p).unwrap_or(p);
+        let v = sub(p, q);
+        let n = ((dot(v, v).sqrt() / 0.02).ceil().min(200.0) as usize).max(1);
+        for k in 1..=n {
+            let c = [0, 1, 2].map(|i| q[i] + v[i] * k as f64 / n as f64);
+            for t in &mesh.triangles {
+                let w = sub(nearest(c, t), c);
+                worst = worst.max(1.0 - dot(w, w).sqrt());
+            }
+        }
+    }
+    assert!(worst < 0.01, "the ball {worst} mm into the part");
+    let s = marcam::simulate_job(&j, &tps, Some(mesh), 0.1, 720, 0.02).unwrap();
+    let st = &s.programs[0].1;
+    assert!(
+        st.rapid_hits.is_empty() && st.rapid_grazes.is_empty(),
+        "rapids through the stock {:?}, grazing {:?}",
+        st.rapid_hits,
+        st.rapid_grazes
+    );
+    tps
+}
+
+type V = [f64; 3];
+fn sub(a: V, b: V) -> V {
+    [0, 1, 2].map(|k| a[k] - b[k])
+}
+fn dot(a: V, b: V) -> f64 {
+    (0..3).map(|k| a[k] * b[k]).sum()
+}
+fn cross(a: V, b: V) -> V {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// The point of triangle `t` nearest `p`.
+fn nearest(p: V, t: &[V; 3]) -> V {
+    let [a, b, c] = *t;
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = sub(p, b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let along = |o: V, d: V, t: f64| [0, 1, 2].map(|k| o[k] + d[k] * t);
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return along(a, ab, d1 / (d1 - d3));
+    }
+    let cp = sub(p, c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return along(a, ac, d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        return along(b, sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let den = 1.0 / (va + vb + vc);
+    let q = along(a, ab, vb * den);
+    along(q, ac, vc * den)
+}
+
+/// One stretch of feed moves between two rapids (the tool down from the one to the other).
+#[derive(Debug, Default)]
+struct Stretch {
+    /// How far it goes towards +X and towards -X (mm, the moves' own X).
+    x: [f64; 2],
+    /// The length cut with the ball on a blade's side (its centre within 1.05 mm of the part, the
+    /// nearest point of it on a blade's side face, not at its ends or its top, and to one side of the way
+    /// the tool goes, seen down the tool): the blade on the tool's right as it goes (climb milling, the spindle clockwise
+    /// seen from above), and on its left (conventional).
+    wall: [f64; 2],
+    /// How far its way turns in all (radians; the ball's centre, seen down the tool with +X to
+    /// the right: anticlockwise positive), and the way its last move went.
+    turn: f64,
+    went: Option<[f64; 2]>,
+}
+
+/// What a plan on blade sides (poses) shows: its stretches, how many of its rapids move along X
+/// or Y or turn A, and the lowest of those (the ball's tip, its Z on the machine).
+struct Seen {
+    stretches: Vec<Stretch>,
+    links: usize,
+    lowest_link: f64,
+}
+
+fn seen(tps: &[Toolpath], mesh: &Mesh) -> Seen {
+    let mut out = Seen {
+        stretches: Vec::new(),
+        links: 0,
+        lowest_link: f64::INFINITY,
+    };
+    let mut cur: Option<Stretch> = None;
+    let mut prev: Option<(V, V)> = None;
+    // (as the machine has it: X, Y, Z and A)
+    let (mut at, mut a) = ([0.0; 3], 0.0);
+    for m in &tps[0].moves {
+        let Move::Pose { tip, axis, feed } = m else {
+            continue;
+        };
+        let na = marcam::kinematics::solve_a(*axis, a).unwrap();
+        let q = marcam::kinematics::to_machine(*tip, na);
+        let was = std::mem::replace(&mut at, q);
+        let turned = (na - std::mem::replace(&mut a, na)).abs();
+        if let Some((p, _)) = prev {
+            let v = sub(*tip, p);
+            let len = dot(v, v).sqrt();
+            match feed {
+                None => {
+                    out.stretches.extend(cur.take());
+                    // (a rapid straight up or down keeps its X, its Y and A)
+                    if (q[0] - was[0]).abs() > 1e-6 || (q[1] - was[1]).abs() > 1e-6 || turned > 1e-6
+                    {
+                        out.links += 1;
+                        out.lowest_link = out.lowest_link.min(q[2]).min(was[2]);
+                    }
+                }
+                Some(_) => {
+                    let s = cur.get_or_insert_with(Stretch::default);
+                    s.x[usize::from(v[0] < 0.0)] += v[0].abs();
+                    if len > 1e-9 {
+                        // (the ball's centre halfway along the move)
+                        let c = [0, 1, 2].map(|k| p[k] + 0.5 * v[k] + axis[k]);
+                        let (mut best, mut to, mut wall) = (f64::INFINITY, [0.0; 3], false);
+                        for (i, t) in mesh.triangles.iter().enumerate() {
+                            let w = sub(nearest(c, t), c);
+                            let d = dot(w, w);
+                            if d < best {
+                                // (a blade's 12 triangles: the 3rd, 4th, 7th and 8th its sides)
+                                let side =
+                                    i >= 2 * HUB && [2, 3, 6, 7].contains(&((i - 2 * HUB) % 12));
+                                // (below its top's edges, which a pass over the top touches
+                                // from either side, and within its ends)
+                                let q = [0, 1, 2].map(|k| c[k] + w[k]);
+                                let on =
+                                    side && q[1].hypot(q[2]) < 9.9 && (q[0] + 13.0).abs() < 4.9;
+                                (best, to, wall) = (d, w, on);
+                            }
+                        }
+                        let d = best.sqrt();
+                        // (seen down the tool, the right of the way it goes)
+                        let right = cross(v, *axis);
+                        let side = dot(right, to) / dot(right, right).sqrt().max(1e-12);
+                        if wall && d < 1.05 && side.abs() > 0.2 * d {
+                            s.wall[usize::from(side < 0.0)] += len;
+                        }
+                        // (the ball's centre unrolled: X, and round the axis, up towards +Y
+                        // under the tool)
+                        let ends = [p, *tip].map(|q| [0, 1, 2].map(|k| q[k] + axis[k]));
+                        let [e0, e1] = ends;
+                        let round = (e1[1] * e0[2] - e1[2] * e0[1])
+                            .atan2(e1[1] * e0[1] + e1[2] * e0[2])
+                            * e0[1].hypot(e0[2]);
+                        let w = [e1[0] - e0[0], round];
+                        if let Some(u) = s.went.replace(w) {
+                            s.turn += (u[0] * w[1] - u[1] * w[0]).atan2(u[0] * w[0] + u[1] * w[1]);
+                        }
+                    }
+                }
+            }
+        }
+        prev = Some((*tip, *axis));
+    }
+    out.stretches.extend(cur);
+    out
+}
+
+/// The share of the length cut beside a wall that is climb milling.
+fn climb(s: &[Stretch]) -> f64 {
+    let (c, v) = s
+        .iter()
+        .fold((0.0, 0.0), |(c, v), s| (c + s.wall[0], v + s.wall[1]));
+    c / (c + v).max(1e-9)
+}
+
+/// The passes alone on both sides of every blade: zigzag climbs on half of the walls' length and
+/// stays down for a whole channel; one way every pass is its own stretch between two rapids at
+/// the safe radius, each goes one way along X (the A+ side's towards -X, the A- side's towards
+/// +X) and all of it climbs. Nothing is cut into the part and no rapid meets the stock.
+#[test]
+fn one_way_every_pass_climbs_and_the_links_are_at_the_safe_radius() {
+    let mesh = bladed();
+    let zig = seen(&plan(json!({}), &mesh), &mesh);
+    let one = seen(&plan(json!({"cut_direction": "one_way"}), &mesh), &mesh);
+    let (cz, co) = (climb(&zig.stretches), climb(&one.stretches));
+    eprintln!(
+        "zigzag: {} stretches, {} links, climb {cz:.3}; one way: {} stretches, {} links (lowest {:.3}), climb {co:.3}",
+        zig.stretches.len(),
+        zig.links,
+        one.stretches.len(),
+        one.links,
+        one.lowest_link
+    );
+    // zigzag: one stretch a channel and side (4 channels, 2 sides), about half of it climbing
+    assert_eq!(zig.stretches.len(), 8);
+    assert!((0.4..0.6).contains(&cz), "{cz}");
+    for s in &zig.stretches {
+        assert!(s.x[0] > 50.0 && s.x[1] > 50.0, "{s:?}");
+    }
+    // one way: many stretches, each one pass
+    assert!(one.stretches.len() > 10 * zig.stretches.len());
+    assert!(co > 0.995, "{co}");
+    let n = one.stretches.len() / 2;
+    for (i, s) in one.stretches.iter().enumerate() {
+        // (the A+ side's channels first: towards -X; then the A- side's: towards +X)
+        let (with, against) = if i < n {
+            (s.x[1], s.x[0])
+        } else {
+            (s.x[0], s.x[1])
+        };
+        // the whole X range, and nothing back (a turned pose's tip: a hair)
+        assert!(with > 7.9 && with < 8.2 && against < 0.05, "{i}: {s:?}");
+        assert!(s.wall[1] < 0.02 * (s.wall[0] + 0.5), "{i}: {s:?}");
+    }
+    // every rapid that goes anywhere is at the safe radius
+    assert!(one.links >= one.stretches.len() - 1);
+    assert!(one.lowest_link > SAFE - 1e-6, "{}", one.lowest_link);
+    assert!(zig.lowest_link > SAFE - 1e-6, "{}", zig.lowest_link);
+}
+
+/// With everything on (the walls faced, the fillet pencil pass, the passes round the blades'
+/// ends), each side alone and both: one way the walls are still cut climbing (the passes round
+/// an end go clockwise round it seen down the tool, the blade on the right), with the checks
+/// clean.
+#[test]
+fn one_way_with_everything_on() {
+    let mesh = bladed();
+    for (sides, find) in [
+        ("plus", "foot"),
+        ("minus", "rolling_ball"),
+        ("both", "foot"),
+    ] {
+        let on = json!({"sides": sides, "fillet_pencil": true, "fillet_find": find,
+            "edge_wrap": true, "follow_walls": true, "x_range": [-19.9, -6.1], "y_offset": 0.0});
+        let with = |d: &str| {
+            let mut v = on.clone();
+            v["cut_direction"] = json!(d);
+            seen(&plan_ends(v, &mesh), &mesh)
+        };
+        let (zig, one) = (with("zigzag"), with("one_way"));
+        let (cz, co) = (climb(&zig.stretches), climb(&one.stretches));
+        eprintln!(
+            "{sides} {find}: zigzag {} stretches climb {cz:.3}; one way {} stretches climb {co:.3}",
+            zig.stretches.len(),
+            one.stretches.len()
+        );
+        assert!((0.3..0.7).contains(&cz), "{sides}: {cz}");
+        assert!(co > 0.99, "{sides}: {co}");
+        assert!(one.stretches.len() > 5 * zig.stretches.len());
+        // the levels round a blade's end, one way each its own stretch (there and back along
+        // X): every one clockwise seen down the tool, the blade on the right (a quarter turn
+        // by the ball's centre unrolled; zigzag goes round each end in one stretch, every
+        // other level anticlockwise)
+        let ro: Vec<f64> = one
+            .stretches
+            .iter()
+            .filter(|s| s.x[0] > 1.0 && s.x[1] > 1.0)
+            .map(|s| s.turn)
+            .collect();
+        assert!(
+            ro.len() > 20 && ro.iter().all(|t| (-2.0..-1.2).contains(t)),
+            "{sides}: {ro:?}"
+        );
+        assert!(zig.stretches.iter().any(|s| s.turn > 1.2), "{sides}");
+        assert!(one.lowest_link > SAFE - 1e-6, "{}", one.lowest_link);
+    }
+}
+
+/// One blade's two sides picked: one way the passes on them climb too, each come onto from the
+/// safe radius.
+#[test]
+fn one_way_on_picked_faces() {
+    let mesh = bladed();
+    // (the first blade's sides: the quads from its Y -0.6 and Y +0.6 edges up)
+    let n = mesh.triangles.len() - 4 * 12;
+    let on: Vec<bool> = (0..mesh.triangles.len())
+        .map(|i| [n + 2, n + 3, n + 6, n + 7].contains(&i))
+        .collect();
+    let picks = json!([marcam::surface::painted_id(&on)]);
+    let with = |d: &str| {
+        seen(
+            &plan(json!({"faces": picks, "cut_direction": d}), &mesh),
+            &mesh,
+        )
+    };
+    let (zig, one) = (with("zigzag"), with("one_way"));
+    let (cz, co) = (climb(&zig.stretches), climb(&one.stretches));
+    eprintln!(
+        "picked: zigzag {} stretches climb {cz:.3}; one way {} stretches climb {co:.3}",
+        zig.stretches.len(),
+        one.stretches.len()
+    );
+    assert!((0.3..0.7).contains(&cz), "{cz}");
+    assert!(co > 0.99, "{co}");
+    assert!(one.stretches.len() > 5 * zig.stretches.len());
+    for s in &one.stretches {
+        assert!(s.x[0].min(s.x[1]) < 0.05, "{s:?}");
+    }
+    assert!(one.lowest_link > SAFE - 1e-6, "{}", one.lowest_link);
+}
+
+/// Over the axis (no blade sides): one way every pass goes towards -X, the floor still to cut
+/// (up in A) on the tool's right, and between two passes the tool is at the safe radius.
+#[test]
+fn one_way_over_the_axis() {
+    let mesh = bladed();
+    for faces in [false, true] {
+        // (the hub picked: every pass comes off it at the blades' feet)
+        let extra = |d: &str| {
+            let mut v = json!({"sides": "over_axis", "y_offset": 0.0, "cut_direction": d});
+            if faces {
+                let on: Vec<bool> = (0..mesh.triangles.len()).map(|i| i < 2 * HUB).collect();
+                v["faces"] = json!([marcam::surface::painted_id(&on)]);
+            }
+            v
+        };
+        // what the cuts show: how far towards +X and -X, how far A goes up and down while X
+        // moves, and the rapids that go along X or round A below the safe radius
+        let read = |tps: &[Toolpath]| {
+            let (mut x, mut r, mut a) = (None::<f64>, 0.0, 0.0);
+            let (mut along, mut low, mut plunges) = ([0.0; 2], 0, 0);
+            for m in &tps[0].moves {
+                match *m {
+                    Move::Rapid {
+                        x: nx,
+                        r: nr,
+                        a: na,
+                    } => {
+                        let moved = nx.is_some_and(|v| x.is_some_and(|x| (v - x).abs() > 1e-9))
+                            || na.is_some_and(|v| (v - a).abs() > 1e-9);
+                        r = nr.unwrap_or(r);
+                        if moved && r < SAFE - 1e-6 {
+                            low += 1;
+                        }
+                        x = nx.or(x);
+                        a = na.unwrap_or(a);
+                    }
+                    Move::Plunge { r: nr, .. } => {
+                        r = nr;
+                        plunges += 1;
+                    }
+                    Move::Cut {
+                        x: nx,
+                        r: nr,
+                        a: na,
+                        ..
+                    } => {
+                        if let Some(x) = x {
+                            along[usize::from(nx < x)] += (nx - x).abs();
+                        }
+                        (x, r, a) = (Some(nx), nr, na);
+                    }
+                    _ => {}
+                }
+            }
+            (along, low, plunges)
+        };
+        let zig = read(&plan(extra("zigzag"), &mesh));
+        let one = read(&plan(extra("one_way"), &mesh));
+        eprintln!("over the axis, faces {faces}: zigzag {zig:?}, one way {one:?}");
+        // zigzag: as far the one way as the other; one way: all of it towards -X
+        assert!((zig.0[0] - zig.0[1]).abs() < 0.1 * zig.0[0], "{zig:?}");
+        assert!(
+            one.0[0] < 1e-6 && one.0[1] > 0.9 * (zig.0[0] + zig.0[1]),
+            "{one:?}"
+        );
+        assert_eq!((zig.1, one.1), (0, 0));
+        // a way in for every pass
+        assert!(one.2 > 5 * zig.2.max(1), "{zig:?} {one:?}");
+    }
+}
+
+/// Unset it is zigzag: the same moves as with it said, the same as before the field was there
+/// (the first pass towards +X, the next towards -X, the tool down between them), not written in
+/// the project; the registry offers both, zigzag the default.
+#[test]
+fn unset_it_is_zigzag() {
+    let mesh = bladed();
+    for sides in ["over_axis", "both"] {
+        let y = if sides == "both" { 2.0 } else { 0.0 };
+        let run = |extra: Value| {
+            let mut v =
+                json!({"sides": sides, "y_offset": y, "fillet_pencil": true, "edge_wrap": true});
+            v.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::to_string(&marcam::plan_with_mesh(&job(v), Some(&mesh)).unwrap()[0].moves)
+                .unwrap()
+        };
+        let unset = run(json!({}));
+        assert_eq!(unset, run(json!({"cut_direction": "zigzag"})), "{sides}");
+        assert_ne!(unset, run(json!({"cut_direction": "one_way"})), "{sides}");
+    }
+    let t = serde_json::to_string(&job(json!({"cut_direction": "zigzag"}))).unwrap();
+    assert!(!t.contains("cut_direction"), "{t}");
+    let t = serde_json::to_string(&job(json!({"cut_direction": "one_way"}))).unwrap();
+    assert!(t.contains(r#""cut_direction":"one_way""#), "{t}");
+    assert!(Job::from_json(&t.replace("one_way", "sideways")).is_err());
+    let flow = serde_json::to_value(marcam::ops::find("rotary_flowline").unwrap()).unwrap();
+    let p = flow["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "cut_direction")
+        .unwrap();
+    assert_eq!(p["choices"], json!(["zigzag", "one_way"]), "{p}");
+    assert_eq!(p["default"], json!("zigzag"), "{p}");
+    assert_eq!(p["label"], json!("Cut direction"), "{p}");
+}

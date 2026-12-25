@@ -182,6 +182,10 @@ Steps 3, 5 and 6 wait for Mar.
 - **Surface finish view** (Mar, 2026-12-17): the expected finish from the actual toolpaths, a view
   toggle beside Material left with its legend, and `marcam surface-finish`. Next (Mar): the impeller
   finished with each rotary finish, compared on it, and the generators refined.
+- **Rotary flowline, cut direction** (review item C3, 2026-12-25; on the branch
+  `feature/c3-cut-direction`, not shipped): `cut_direction: one_way`, every pass climb milling with a
+  lift to the safe radius between, where `zigzag` (the default, unchanged) goes back and forth. In the
+  form as Cut direction, Zigzag or One way. A conventional one way is not offered yet.
 - **Coverage report** (review item C1, 2026-12-24; on the branch `feature/c1-coverage-report`, not
   shipped): `marcam coverage`, the finished surface against the part in numbers (material left, scallop,
   gouged and uncut areas, pass spacing, by face class and by operation). The rotary flowline's spacing
