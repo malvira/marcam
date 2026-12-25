@@ -154,7 +154,9 @@ USAGE:
       For the whole part, by the way its faces look (4th axis: floor, wall sides, faces
       along X; vise: top, walls, under), and for each operation: the surface it was the
       last to cut, what was left after it on its picked faces (or the part), and for a
-      ball tool the spacing between neighbouring passes (ball centres). A report only:
+      ball tool the spacing between neighbouring passes (ball centres): its regular
+      passes, rotary flowline's fillet pencil passes and edge-wrap levels (each kind
+      among its own passes), and all passes together. A report only:
       it writes no file and exits 0 whatever it finds. The first setup, or --setup's.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
@@ -2169,13 +2171,33 @@ fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String
             part(a.over_tolerance, a.area),
             a.over_tolerance_cannot_fit
         );
-        if let Some(p) = &op.pass_spacing {
-            let d = &p.spread;
-            let _ = writeln!(
-                s,
-                "  pass spacing (ball centres): p5 {:.3}, p50 {:.3}, p95 {:.3}, p99 {:.3}, max {:.3} mm over {:.0} mm of passes on the part; {:.0} mm cut again by another pass, {:.0} mm with no pass within {} mm",
-                d.p5, d.p50, d.p95, d.p99, d.max, p.length, p.retraced, p.alone, p.reach
-            );
+        if let Some(ps) = &op.pass_spacing {
+            // (each kind among its own passes, then all of them together)
+            for (what, p) in [
+                ("regular passes", ps.regular.as_ref()),
+                ("pencil", ps.pencil.as_ref()),
+                ("edge wrap", ps.edge_wrap.as_ref()),
+                ("all passes", Some(&ps.all)),
+            ] {
+                let Some(p) = p else {
+                    continue;
+                };
+                let d = &p.spread;
+                if d.count == 0 {
+                    // (a kind's one pass along a foot: no spread to give)
+                    let _ = writeln!(
+                        s,
+                        "  pass spacing, {what} (ball centres): no pass of its kind beside another over {:.0} mm of passes on the part; {:.0} mm cut again by another pass, {:.0} mm with no pass within {} mm",
+                        p.length, p.retraced, p.alone, p.reach
+                    );
+                    continue;
+                }
+                let _ = writeln!(
+                    s,
+                    "  pass spacing, {what} (ball centres): p5 {:.3}, p50 {:.3}, p95 {:.3}, p99 {:.3}, max {:.3} mm over {:.0} mm of passes on the part; {:.0} mm cut again by another pass, {:.0} mm with no pass within {} mm",
+                    d.p5, d.p50, d.p95, d.p99, d.max, p.length, p.retraced, p.alone, p.reach
+                );
+            }
         }
         let _ = writeln!(
             s,

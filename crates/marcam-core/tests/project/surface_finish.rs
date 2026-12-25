@@ -46,6 +46,7 @@ fn program(moves: Vec<Move>) -> Vec<Toolpath> {
         safe_r: 12.0,
         moves: all,
         reliefs: vec![],
+        passes: Vec::new(),
         origin_comment: None,
         plunge_limit: None,
         ramp_angle: None,
