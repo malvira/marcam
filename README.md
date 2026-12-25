@@ -287,6 +287,13 @@ finishing, deburring, parting), played back:
   land, or all of it, is left. On, with both sides each side starts at the middle of the land's
   highest stretch, half a stepover past it, so the two sides' first passes overlap; with one side,
   at the land's far edge (the land: the wall's top as far as it is no steeper than 45 degrees).
+  **Wrap the blades' end faces** (`wrap_end_faces`, off by default; review item C4) is for the levels round the blades' ends
+  (`edge_wrap`): a blade that ends less than two ball radii and a sample (`sample_mm`) before the part does (a leading
+  edge just behind the hub's front, its face square across the axis) is wrapped too, each level only
+  where the tip stays in the X range and over the part, with the part under it, from the blade's own
+  top (an end face that leans back is wrapped to its tip); and the tool stays
+  upright over the axis all the way round instead of turning to the nearest face. Off, such an end
+  is taken for the part's own end and left out.
 
   How far each point turns is `lean` (in all three, rotary adaptive finishing's steep levels too):
   `per_point` (the default) turns each point on its own; `smooth` chooses the lean along the whole
