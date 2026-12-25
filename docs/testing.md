@@ -549,16 +549,56 @@ flowline and compare the sites on the lands; the report has no region filter, so
 operation were listed by a scratch build and filtered by a script (outward faces above a radius). Mar's
 impeller: 37.8% of 23.6 mm2 over 0.02 mm becomes 0.0% (CHANGELOG, 2026-12-25).
 
-In the app: `web/tests/blade_ends.mjs` makes a part for it (a hub of radius 4 from X -26 to 0, four
+Rotary flowline's wrap of the blades' end faces (`wrap_end_faces`, review item C4):
+`tests/rotary/flowline_wrap_end_faces.rs` (not in `--fast`; under 2 min) on a hub (X -26 to 0) with four upright
+blades whose ends are square across the axis (or leaning), a 2 mm ball 0.25 mm apart, both sides. Each plan's
+G-code is verified, the ball's centre, every 0.02 mm along its feed moves, is held against the part's own
+triangles (no nearer than its radius but for 0.01 mm: round a blade's end the drop checks of `gouge_check`
+take the blade's height beside its end face for a gouge, up to 5 mm here with the wrap off as on, as
+`flowline_sides.rs`'s `plan_ends`), and the plan is simulated (nothing cut into the part, no rapid through
+the stock). It measures what is left on
+the end faces from a ball's radius over the hub to half a millimetre under the tip (a leaning face: to 0.1
+mm under it). Blades ending 1.5 mm
+behind the part's front: unset 0.47 mm on 71% of the faces (offset worked out) and nothing cut there
+(offset 2 mm typed), on 0.008 mm (`an_end_near_the_parts_end_is_wrapped`); blades ending 8 mm before the
+part does, the offset typed (2 mm) and worked out: finished off and on (`an_end_well_inside_is_finished_either_way`);
+an end face leaning back 20 degrees: with the offset worked out the side passes finish it either way, with
+2 mm typed unset 45% keeps up to 1 mm, on 0.007 mm at the most, to the tip (`a_leaning_end_face_is_wrapped`;
+with the levels from the tool's height at the wrap's origin, as first written, 15% kept up to 0.27 mm under
+the tip); blades starting 1.5 mm in front of the part's back end, the chuck's: unset 0.47 mm on 71% (offset
+worked out) and up to 1 mm on 91% (2 mm), on 0.008 mm either way, no tip behind the part
+(`an_end_near_the_chucks_end_is_wrapped`); one way (`cut_direction: one_way`, 2 mm typed): unset nothing
+wrapped there, on 100 levels, each clockwise round the end seen down the tool (the area the ball's centre,
+unrolled, closes is negative, as `flowline_cut_direction.rs` measures it), the faces kept to 0.008 mm, no
+rapid through the stock (`one_way_wraps_the_end_faces_clockwise`);
+blades whose tip rises away from their end (7 mm off the axis at the end, 1.5 mm behind the part's front,
+to 10.3 or 8 at X -18, as a mixed-flow impeller's), measured to 0.1 mm under the end's tip: unset up to
+0.17 mm on 41% (offset worked out) and 0.45 mm on 69% (2 mm typed), on 0.008 mm at the most; with the
+wrap's top taken further back along X where the tip is higher (tried in review), no level reached round the end
+and on kept what unset does (`an_end_whose_tip_rises_behind_it_is_wrapped`);
+blades running 1.5 mm past the hub's front with nothing under them there, one of them to 3 mm: no level
+the option adds goes down past the hub's front where nothing is under the tool (lower than 6 mm off the
+axis; the option still adds the levels with the blade under them there, 472 and 622 moves with the offset
+worked out and typed; without that test of each level, down to 4 mm; `no_level_where_nothing_is_under_the_tool`); even on
+the surface (`pass_spacing: on_surface`, 2 mm typed: unset up to 1 mm on 96%, on 0.008 mm; `on_the_surface_too`);
+a range that ends before the ball is round the face keeps every tip in it, and blades that run to the
+part's end, the range past it, plan what they do with the wrap off (`not_past_the_x_range_or_the_part`);
+unset it is off, the same moves, not written, nothing without the wrap or over the axis, in the registry
+(`unset_it_is_off`). Mar's impeller by `marcam coverage` (as for `tip_lands` above): the X-facing faces at
+X -2 to -1, radius 3 to 6, 70.7% over 0.02 mm after the flowline becomes 8.7% (CHANGELOG, 2026-12-26).
+
+Both in the app: `web/tests/blade_ends.mjs` makes a part for them (a hub of radius 4 from X -26 to 0, four
 upright blades 1.2 mm thick out to 10 mm off the axis, flat on top, from X -18 to -1.5) and its project (the
 2 mm ball's flowline on both blade sides, a 2 mm Y offset typed, X -8 to 0, 0.4 mm apart). The e2e suite's
-8st8 opens it: Blade tip lands in the flowline's form, unticked and not in the project; on, it plans another
-program; off, the first, line for line. Usereye's "flowline tip lands and end faces" opens it through the
-file chooser, finds the checkbox by its label and ticks it by a click on the label: in the project, planned
+8st8 opens it: Blade tip lands and Wrap the blades' end faces in the flowline's form, unticked and not in the
+project; Blade tip lands on plans another program, Wrap the blades' end faces on too another again; both
+off, the first, line for line. Usereye's "flowline tip lands and end faces" opens it through the file
+chooser, finds each checkbox by its label and ticks it by a click on the label: in the project, planned
 again by itself into another program, clean, and the new passes in its G-code, read as the ball's centres
-turned back to the part by A (on the lands, 10.9 mm off the axis or more: none off, 808 on, by `marcam
-run`); unticked, the program it was. Run alone: `node web/tests/usereye.mjs --only "flowline tip lands and
-end faces"`.
+turned back to the part by A (on the lands, 10.9 mm off the axis or more: none off, 808 with Blade tip
+lands; in front of the blades' front ends, X -1.3 to 0.5 within the blade's thickness: none off, 800 with
+the wrap alone and 840 with both, by `marcam run`); both unticked, the program it was. Run alone:
+`node web/tests/usereye.mjs --only "flowline tip lands and end faces"`.
 
 The smooth lean (`lean: smooth`, survey item 3): `strategy/lean.rs`'s unit tests (the shortest path over
 (point, lean): a steady wanted lean followed, a flipping one smoothed within the cap, a blocked lean
