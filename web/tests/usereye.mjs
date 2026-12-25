@@ -2294,12 +2294,18 @@ try {
       ends.od < ends.bar - 0.5 && ends.bar > 9.5 && ends.bar < 10.5, JSON.stringify(ends));
     await click("#vtPlay").catch(() => {});
     // (the stock turned off again, as this section found it before the knurl: the view's toggles
-    // are remembered, and the sections after it start with the stock off)
+    // are remembered, and the sections after it start with the stock off. The playback closed first:
+    // planning and the playback each keep their own toggles, and it was planning's that was turned on;
+    // pressed off in the open playback it stayed on in planning, and the next section's holes and bore
+    // were hidden by the opaque stock round them)
+    await settled();
+    if (await where("#simClose")) await click("#simClose");
     await settled();
     await click(".view-toggles button[title^='Simulated stock']");
     await sleep(300);
-    const stockAfter = await read("JSON.stringify({ pressed: [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed'), stock: window.__marcam.state.machining?.view?.stock })");
-    check("carry-through: the Simulated stock toggle pressed off at the end, off", JSON.parse(stockAfter).pressed === "false", stockAfter);
+    const stockAfter = await read("JSON.stringify({ mode: window.__marcam.viewMode(), kept: JSON.parse(localStorage.getItem('marcam.view.plan') || '{}').stock, pressed: [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed'), stock: window.__marcam.state.machining?.view?.stock })");
+    const offNow = JSON.parse(stockAfter);
+    check("carry-through: the playback closed, the Simulated stock toggle pressed off at the end: off in planning, and remembered so", offNow.mode === "plan" && offNow.pressed === "false" && offNow.kept === false, stockAfter);
     await clean("the cut piece carried on");
   }
   // ---------------------------------------------------------------- the view's paths and setups
@@ -2343,9 +2349,9 @@ try {
       }
       return at.length ? hit / at.length : 0;
     };
-    // (full-31, ubuntu under load, and the flipped-stock thread's runs: these three checks red once,
-    // green run again alone; 1.5 s after the view turned, the paths not yet all drawn there) looked
-    // at again, up to 10 s, until `ok` of what is seen holds
+    // looked at again, up to 10 s, until `ok` of what is seen holds. (These three checks red in the full
+    // runs, green run again alone, full-31 to full-45: not a wait, but the section before leaving the
+    // simulated stock on in planning, which hid the holes and the bore; it turns it off now)
     const coloursSeen = async (tag, ok = (seen) => seen.filter((o) => o.at >= 3).every((o) => o.seen >= 0.5)) => {
       let seen;
       for (const t0 = Date.now(); ; await sleep(1000)) {
