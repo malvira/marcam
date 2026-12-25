@@ -1272,7 +1272,14 @@ fn coverage_reports_the_plate_examples_dome() {
     assert!(f(&dome["last_cut"]["area"]) > 140.0, "{dome}");
     // (passes 0.3 mm apart in Y: the ball's centres that far apart on the crown, further on
     // the slopes)
-    let sp = &dome["pass_spacing"]["spread"];
+    // (a raster has regular passes only: they are all of them)
+    assert_eq!(
+        dome["pass_spacing"]["regular"], dome["pass_spacing"]["all"],
+        "{dome}"
+    );
+    assert!(dome["pass_spacing"]["pencil"].is_null(), "{dome}");
+    assert!(dome["pass_spacing"]["edge_wrap"].is_null(), "{dome}");
+    let sp = &dome["pass_spacing"]["all"]["spread"];
     assert!((f(&sp["p5"]) - 0.3).abs() < 0.005, "{sp}");
     assert!(f(&sp["p50"]) > 0.3 && f(&sp["p50"]) < 0.35, "{sp}");
     let o = bin()
@@ -1286,7 +1293,8 @@ fn coverage_reports_the_plate_examples_dome() {
         "whole part, after every operation",
         "by the way the faces look",
         "op 6 raster3d (T3, ball radius 1.5875 mm), program plate_2_dome",
-        "pass spacing (ball centres): p5 0.300",
+        "pass spacing, regular passes (ball centres): p5 0.300",
+        "pass spacing, all passes (ball centres): p5 0.300",
         "gouged          0.0 mm2 (0.0%)",
     ] {
         assert!(text.contains(want), "{want:?} not in:\n{text}");

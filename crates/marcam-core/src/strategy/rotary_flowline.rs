@@ -1901,6 +1901,10 @@ pub fn rotary_flowline_sides(
             // trailing edges where they are in the X range: the tool over the axis (turned to face
             // them, A and Y together, with `follow_walls`), a level a stepover apart down the blade
             if op.edge_wrap && sign == signs[0] && !crate::budget::over() {
+                // (told from the other passes by a report: the comments come out of the path)
+                out.push(Move::Comment {
+                    text: super::flowline_reach::WRAP_ON.into(),
+                });
                 let w = Side {
                     y: 0.0,
                     ys: &[],
@@ -1980,6 +1984,9 @@ pub fn rotary_flowline_sides(
                         }
                     }
                 }
+                out.push(Move::Comment {
+                    text: super::flowline_reach::WRAP_OFF.into(),
+                });
             }
             let p = p.1;
             out.push(upright(p[0], p[1], safe_r, p[3], None));

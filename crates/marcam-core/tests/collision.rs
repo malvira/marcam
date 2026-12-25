@@ -640,6 +640,7 @@ fn slot(depths: &[f64], plunge: bool) -> marcam::collision::CollisionReport {
         reset_a: false,
         safe_r: 13.0,
         reliefs: Vec::new(),
+        passes: Vec::new(),
         moves,
         origin_comment: None,
         plunge_limit: None,

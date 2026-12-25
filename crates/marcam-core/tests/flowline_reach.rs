@@ -297,6 +297,7 @@ fn bar_path(moves: Vec<Move>) -> marcam::Toolpath {
         reset_a: false,
         safe_r: 32.0,
         reliefs: Vec::new(),
+        passes: Vec::new(),
         moves,
         origin_comment: None,
         plunge_limit: None,
