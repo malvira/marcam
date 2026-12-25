@@ -14,11 +14,14 @@
 //!
 //! - **material left**: one ray down the site's normal from [`LEFT_CAP`] mm above it onto the
 //!   stock. Where it stops above the part is the stock left (a ray that starts in stock reads
-//!   [`LEFT_CAP`]: "that much or more"); where it stops below the part the stock is cut away
-//!   there, a negative left: as deep as the stock's point lies inside the part. *Over
-//!   tolerance*: more than [`Opts::tolerance`] left. *Gouged*: a tool cut more than
-//!   [`Opts::gouge`] below the surface. *No stock*: the stock never covered the site (the part
-//!   reaches out of it), which is neither.
+//!   [`LEFT_CAP`]: "that much or more", so a mean over such sites is a lower bound); where it
+//!   stops below the part, or meets no stock at all though the stock as it came covered the
+//!   site (cut right through), the stock is cut away there, a negative left: as deep as the
+//!   cut goes into the part ([`cut_depth`]). *Over tolerance*: more than [`Opts::tolerance`]
+//!   left. *Gouged*: a tool cut more than [`Opts::gouge`] below the surface, whether the cut
+//!   was meant or not (an engraving, a V-carve and a slot right through the part are all
+//!   cuts below the part's surface as the model has it). *No stock*: the stock as it came
+//!   never covered the site (the part reaches out of it), which is neither.
 //! - **which operation cut it**: the operation of the piece the ray stopped on (the one the
 //!   exact view colours it by, [`crate::exact::COLOUR_DEPTH`]). The sites an operation was the
 //!   last to cut are *its* surface: its own left, scallop and gouge figures are over those.
@@ -33,6 +36,11 @@
 //! move) on the faces it was pointed at, or on the whole part when it has no picks; and, for a
 //! ball tool, the *pass spacing*: the distance from the ball's centre on one pass to its centre
 //! on the pass beside it ([`pass_spacing`]).
+//!
+//! The part must be a closed solid: on an open mesh (an image relief's sheet, a surface) inside
+//! and outside cannot be told apart and every figure would be measured from the wrong side, so
+//! [`report`] refuses it. It also refuses more than [`MAX_SITES`] sites or [`MAX_RAYS`] of the
+//! scallop's rays (a spacing or a step too fine to finish).
 
 use crate::exact::{Piece, Scene, Solid};
 use crate::job::Job;
@@ -55,6 +63,14 @@ pub const RETRACE: f64 = 0.005;
 
 /// A ball that would be this far (mm) inside the part elsewhere still fits (the mesh's facets).
 const FIT_SLACK: f64 = 0.02;
+
+/// The most sites a report measures: a finer [`Opts::spacing`] than fits is refused, with the
+/// spacing that does.
+pub const MAX_SITES: usize = 2_000_000;
+
+/// The most rays along one line of every site's scallop window together (the sites times
+/// `2 * window / step + 1`): a finer [`Opts::step`] than fits is refused, with the step that does.
+pub const MAX_RAYS: f64 = 4e8;
 
 /// How it is measured.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -138,7 +154,7 @@ pub struct Cover {
     /// Cut below the part by more than the gouge tolerance, and the deepest (mm).
     pub gouge: f64,
     pub max_gouge: f64,
-    /// The stock never covered it.
+    /// The stock as it came never covered it.
     pub no_stock: f64,
     /// The scallop over the sites it was measured at (the cut ones), and the area of those with
     /// more than the tolerance.
@@ -179,6 +195,11 @@ pub struct OpCover {
     /// Its number in the plan (from 0, as [`crate::toolpath::Move::Operation`] numbers them),
     /// its program, type and tool.
     pub op: u32,
+    /// Its id and name in the project, where the caller knows them ([`OpInfo`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub program: String,
     pub kind: String,
     pub tool: u32,
@@ -272,17 +293,142 @@ type Stretch = ([f64; 3], [f64; 3], [f64; 3]);
 struct Ray {
     /// The stock left (negative: cut below the part). None: no stock there to start with.
     left: Option<f64>,
-    /// The operation that cut it there (its tag: id + 1; 0: a setup before). None: not cut.
+    /// The operation that cut it there (its tag: id + 1; 0: a setup before). None: not cut, or
+    /// cut right through (no piece of the stock is left along the ray to say which cut it).
     by: Option<u16>,
 }
 
+/// The part's nearest-point index, the sign its winding gives its normals
+/// ([`surface_finish::winding`]) and how far the index looks (mm, at least).
+#[derive(Clone, Copy)]
+struct Part<'a> {
+    near: &'a Near<'a>,
+    sign: f64,
+    reach: f64,
+}
+
+/// How deep a cut goes into the part under the site at `p` (outward normal `n`), the stock gone
+/// along the site's ray as far as `along` mm below it: the length of the ray that is cut away
+/// inside the part, to where the stock is met or to where the ray leaves the part if that comes
+/// first (a cut right through: as deep as the part is thick there).
+///
+/// But a site on a wall just under a top that was cut too low looks along the cut, a long way,
+/// at a cut no deeper than the top's. So each other face of the part that is nearer the
+/// cut-away stretch than the site's own (up to four, by their normals) is asked, at its point
+/// nearest the stretch where the stretch is furthest from it, with one ray down its normal: if
+/// it is cut away there as deep as the stretch lies under it, the cut came in through that
+/// face, and the depth is no more than that face reads. A face that still stands, or is cut
+/// less deep than the stretch lies, says nothing. `own` false: the ray is such a face's own,
+/// which reads its stretch's length.
+fn cut_depth(
+    scene: &Scene,
+    part: &Part,
+    (p, n): SiteAt,
+    along: f64,
+    cutoff: u32,
+    own: bool,
+) -> f64 {
+    // (the least step along the ray: how finely the place the ray leaves the part is found)
+    const H: f64 = 0.005;
+    // (how far inside the part the ray's point at `s` is, and the part's nearest point and
+    // outward normal there. None: outside it)
+    let inside = |s: f64| -> Option<(f64, Option<SiteAt>)> {
+        let x = sub(p, mul(n, s));
+        match part.near.nearest(x) {
+            // (no face within reach: the ray came in through the surface, so deep inside)
+            None => Some((f64::INFINITY, None)),
+            Some((d, q, m)) => {
+                let m = mul(m, part.sign);
+                (d <= 0.5 * H || dot(sub(x, q), m) <= 0.0).then_some((d, Some((q, m))))
+            }
+        }
+    };
+    // (the samples along the ray: where, how far inside, the part's nearest point)
+    let mut seen: Vec<(f64, f64, Option<SiteAt>)> = Vec::new();
+    let (mut s, mut chord) = (along.min(H), along);
+    loop {
+        let Some((d, q)) = inside(s) else {
+            // (it left the part between the last sample and this one: where, by halving)
+            let (mut a, mut b) = (seen.last().map_or(0.0, |x| x.0), s);
+            for _ in 0..10 {
+                let m = 0.5 * (a + b);
+                match inside(m) {
+                    Some((d, q)) => {
+                        seen.push((m, d, q));
+                        a = m;
+                    }
+                    None => b = m,
+                }
+            }
+            chord = 0.5 * (a + b);
+            break;
+        };
+        seen.push((s, d, q));
+        if s >= along {
+            break;
+        }
+        let far = if d.is_finite() { d } else { part.reach };
+        s = (s + (0.1 * far).max(H).max(0.02 * s)).min(along);
+    }
+    if !own {
+        return chord;
+    }
+    // (the other faces: for each, the sample furthest inside it)
+    let mut faces: Vec<(f64, SiteAt)> = Vec::new();
+    for (_, d, at) in &seen {
+        let Some((q, m)) = *at else { continue };
+        let w = sub(q, p);
+        if dot(w, w) < 1e-6 {
+            continue;
+        }
+        match faces.iter_mut().find(|f| dot(f.1 .1, m) > 0.9) {
+            Some(f) if *d > f.0 => *f = (*d, (q, m)),
+            Some(_) => {}
+            None if faces.len() < 4 => faces.push((*d, (q, m))),
+            None => {}
+        }
+    }
+    let mut depth = chord;
+    for (d, at) in faces {
+        if let Some(l) = ray_from(scene, part, at, cutoff, false).left {
+            if -l >= d - 1e-6 && -l > 0.0 {
+                depth = depth.min(-l);
+            }
+        }
+    }
+    depth
+}
+
 /// The stock cut up to `cutoff` over the site at `p` (outward normal `n`).
-fn ray(scene: &Scene, near: &Near, p: [f64; 3], n: [f64; 3], cutoff: u32) -> Ray {
+fn ray(scene: &Scene, part: &Part, p: [f64; 3], n: [f64; 3], cutoff: u32) -> Ray {
+    ray_from(scene, part, (p, n), cutoff, true)
+}
+
+/// [`ray`]; `own` as [`cut_depth`]'s.
+fn ray_from(scene: &Scene, part: &Part, (p, n): SiteAt, cutoff: u32, own: bool) -> Ray {
+    let none = Ray {
+        left: None,
+        by: None,
+    };
     let org = add(p, mul(n, LEFT_CAP));
-    let Some(hit) = scene.cast(org, mul(n, -1.0), cutoff) else {
-        return Ray {
-            left: None,
-            by: None,
+    let down = mul(n, -1.0);
+    let Some(hit) = scene.cast(org, down, cutoff) else {
+        // (no stock along the ray: none ever, or all of it cut away. The stock as it came
+        // tells which: it covered the site if the ray is in it from the site's surface or
+        // above to somewhere below)
+        return match scene.shape.span(org, down) {
+            Some((t0, t1, _)) if t0 <= LEFT_CAP + 1e-6 && t1 > LEFT_CAP + 1e-6 => Ray {
+                left: Some(-cut_depth(
+                    scene,
+                    part,
+                    (p, n),
+                    t1 - LEFT_CAP,
+                    cutoff,
+                    own,
+                )),
+                by: None,
+            },
+            _ => none,
         };
     };
     let by = hit
@@ -293,19 +439,12 @@ fn ray(scene: &Scene, near: &Near, p: [f64; 3], n: [f64; 3], cutoff: u32) -> Ray
     let mut left = LEFT_CAP - hit.t;
     // (the stock's own skin under the part: the part reaches out of the stock there)
     if by.is_none() && left < -1e-6 {
-        return Ray {
-            left: None,
-            by: None,
-        };
+        return none;
     }
-    // (cut away at the site: how deep is how far inside the part the stock's point is, not how
-    // far along the ray. A site on a wall just under a top cut too low looks along the cut, a
-    // long way, at stock that is no deeper in the part than the cut)
+    // (cut away at the site: how deep is how far into the part the cut goes, not how far along
+    // the ray the stock is)
     if left < 0.0 {
-        let x = add(org, mul(n, -hit.t));
-        if let Some((d, _, _)) = near.nearest(x) {
-            left = left.max(-d);
-        }
+        left = -cut_depth(scene, part, (p, n), -left, cutoff, own);
     }
     Ray {
         left: Some(left),
@@ -313,8 +452,8 @@ fn ray(scene: &Scene, near: &Near, p: [f64; 3], n: [f64; 3], cutoff: u32) -> Ray
     }
 }
 
-fn rays(scene: &Scene, near: &Near, sites: &[([f64; 3], [f64; 3])], cutoff: u32) -> Vec<Ray> {
-    let one = |&(p, n): &([f64; 3], [f64; 3])| ray(scene, near, p, n, cutoff);
+fn rays(scene: &Scene, part: &Part, sites: &[([f64; 3], [f64; 3])], cutoff: u32) -> Vec<Ray> {
+    let one = |&(p, n): &([f64; 3], [f64; 3])| ray(scene, part, p, n, cutoff);
     #[cfg(not(target_arch = "wasm32"))]
     {
         use rayon::prelude::*;
@@ -659,6 +798,17 @@ fn pass_spacing_near(
     })
 }
 
+/// `v` rounded up to three figures (a limit to tell: the value itself fits).
+fn round_up(v: f64) -> f64 {
+    if !(v > 0.0 && v.is_finite()) {
+        return v;
+    }
+    let unit = 10f64.powf(v.log10().floor() - 2.0);
+    let r = (v / unit).ceil() * unit;
+    // (no 0.30000000000000004)
+    format!("{r:.12}").parse().unwrap_or(r)
+}
+
 /// An operation's picked faces (`faces`), whichever type it is.
 fn picks(op: &crate::job::Operation) -> Vec<String> {
     serde_json::to_value(op)
@@ -677,6 +827,10 @@ fn picks(op: &crate::job::Operation) -> Vec<String> {
 #[derive(Debug, Clone)]
 pub struct OpInfo {
     pub op: u32,
+    /// Its id and name in the project, where known (a job has neither: [`ops_of`] leaves
+    /// them out).
+    pub id: Option<String>,
+    pub name: Option<String>,
     pub program: String,
     pub kind: String,
     pub tool: u32,
@@ -691,6 +845,8 @@ pub fn ops_of(job: &Job) -> Vec<OpInfo> {
         for op in &prog.operations {
             out.push(OpInfo {
                 op: out.len() as u32,
+                id: None,
+                name: None,
                 program: prog.name.clone(),
                 kind: crate::op_name(op).to_string(),
                 tool: op.tool(),
@@ -704,6 +860,7 @@ pub fn ops_of(job: &Job) -> Vec<OpInfo> {
 /// The report of a job's toolpaths `tps` on its part `mesh`.
 pub fn report(job: &Job, tps: &[Toolpath], mesh: &Mesh, o: &Opts) -> Result<Report, String> {
     crate::phase("coverage report");
+    check(mesh, o)?;
     let scene = Scene::of_job(job, tps)?;
     report_scene_kinds(
         &scene,
@@ -727,6 +884,56 @@ pub fn report_scene(
     report_scene_kinds(scene, mesh, ops, rotary, o, &[])
 }
 
+/// Whether `mesh` can be measured as `o` says: Err with why not (an open mesh; no spacing,
+/// window or step; more sites or rays than [`MAX_SITES`] and [`MAX_RAYS`]). [`report`] asks it
+/// first; a caller may ask it before it plans.
+pub fn check(mesh: &Mesh, o: &Opts) -> Result<(), String> {
+    if !(o.spacing > 0.0 && o.window > 0.0 && o.step > 0.0) {
+        return Err("coverage: spacing, window and step must be over 0".into());
+    }
+    // (an open mesh has no inside: its signed volume, which the normals' sign is read from,
+    // says nothing, and a relief's sheet reads inside out)
+    let check = crate::left3d::check_mesh(mesh);
+    if check.open_edges > 0 {
+        return Err(format!(
+            "coverage: the part's mesh is not a closed solid ({} open edges: an image relief's \
+             sheet or a surface), so its inside cannot be told from its outside and every \
+             figure would be measured from the wrong side. Coverage needs a closed part",
+            check.open_edges
+        ));
+    }
+    let area = surface_finish::area_of(mesh, None);
+    // (as many sites as the area holds, and the scallop's rays at each: refused before any is
+    // made where they are more than can be measured)
+    let count = area / (o.spacing * o.spacing);
+    if !count.is_finite() || count > MAX_SITES as f64 {
+        return Err(format!(
+            "coverage: a site every {} mm is {:.3e} sites on {:.1} mm2 of part, over the {} it \
+             measures at most: the finest spacing for this part is {} mm",
+            o.spacing,
+            count,
+            area,
+            MAX_SITES,
+            round_up((area / MAX_SITES as f64).sqrt())
+        ));
+    }
+    let line = 2.0 * (o.window / o.step).round().max(1.0) + 1.0;
+    if !line.is_finite() || count.max(1.0) * line > MAX_RAYS {
+        return Err(format!(
+            "coverage: a step of {} mm over a {} mm window is {:.3e} rays a line at each of \
+             {:.0} sites, over the {:.0e} it measures at most: the finest step at this \
+             spacing and window is {} mm",
+            o.step,
+            o.window,
+            line,
+            count.max(1.0),
+            MAX_RAYS,
+            round_up(2.0 * o.window / (MAX_RAYS / count.max(1.0) - 1.0).max(1.0))
+        ));
+    }
+    Ok(())
+}
+
 /// [`report_scene`] with the kind of pass of each segment of the scene's playback
 /// ([`pass_kinds_of`]; empty: every pass a regular one), for the pass spacing by kind.
 pub fn report_scene_kinds(
@@ -737,9 +944,7 @@ pub fn report_scene_kinds(
     o: &Opts,
     kinds: &[Option<PassKind>],
 ) -> Result<Report, String> {
-    if !(o.spacing > 0.0 && o.window > 0.0 && o.step > 0.0) {
-        return Err("coverage: spacing, window and step must be over 0".into());
-    }
+    check(mesh, o)?;
     let sign = surface_finish::winding(mesh);
     let area = surface_finish::area_of(mesh, None);
     let sites = surface_finish::sites(mesh, None, o.spacing, sign);
@@ -768,7 +973,13 @@ pub fn report_scene_kinds(
         .copied()
         .chain(fit_r)
         .fold(0.0, f64::max);
-    let near = Near::new(mesh, 1.0, (most + 0.5).max(2.0));
+    let reach = (most + 0.5).max(2.0);
+    let near = Near::new(mesh, 1.0, reach);
+    let part = Part {
+        near: &near,
+        sign,
+        reach,
+    };
     let fin = surface_finish::measure_scene(
         scene,
         u32::MAX,
@@ -781,7 +992,7 @@ pub fn report_scene_kinds(
             step: o.step,
         },
     );
-    let end = rays(scene, &near, &sites, u32::MAX);
+    let end = rays(scene, &part, &sites, u32::MAX);
     let seen: Vec<Seen> = sites
         .iter()
         .zip(&end)
@@ -829,7 +1040,7 @@ pub fn report_scene_kinds(
         };
         let after = match last_seg[k] {
             Some(seg) => {
-                let rs = rays(scene, &near, at, seg.saturating_add(1));
+                let rs = rays(scene, &part, at, seg.saturating_add(1));
                 let fit: Vec<bool> = at
                     .iter()
                     .map(|&(p, n)| ball[k].is_none_or(|r| fits(&near, p, n, r)))
@@ -867,6 +1078,8 @@ pub fn report_scene_kinds(
         };
         operations.push(OpCover {
             op: info.op,
+            id: info.id.clone(),
+            name: info.name.clone(),
             program: info.program.clone(),
             kind: info.kind.clone(),
             tool: info.tool,
@@ -1026,8 +1239,13 @@ mod tests {
     }
 
     fn scene_of(tp: &Toolpath) -> Scene {
+        scene_in(tp, -2.0)
+    }
+
+    /// [`scene_of`] with the block's bottom at `bottom`.
+    fn scene_in(tp: &Toolpath, bottom: f64) -> Scene {
         let near = crate::exact::Near::Box {
-            lo: [0.0, 0.0, -2.0],
+            lo: [0.0, 0.0, bottom],
             hi: [20.0, 12.0, 1.0],
         };
         let (tools, pieces) = crate::exact::pieces(
@@ -1037,7 +1255,7 @@ mod tests {
             crate::exact::TOL,
         );
         Scene::new(
-            crate::exact::Shape::block([0.0, 0.0, -2.0], [20.0, 12.0, 1.0]),
+            crate::exact::Shape::block([0.0, 0.0, bottom], [20.0, 12.0, 1.0]),
             tools,
             pieces,
         )
@@ -1046,6 +1264,8 @@ mod tests {
     fn info(op: u32) -> OpInfo {
         OpInfo {
             op,
+            id: None,
+            name: None,
             program: "t".into(),
             kind: "finish".into(),
             tool: 1,
@@ -1214,6 +1434,130 @@ mod tests {
         assert_eq!(first.after.gouge, 0.0, "{first:?}");
         assert!(second.after.gouge > 40.0, "{second:?}");
         assert!(r.worst_gouge[0][0] > 0.09, "{:?}", r.worst_gouge);
+    }
+
+    /// One pass of the R1.5 ball along Y 6 with its tip 1 mm under the slab, the block ending
+    /// with the slab: a slot right through the part. No stock is left along the rays of the
+    /// sites over it, which is a gouge as deep as the slab is thick (2 mm), not "the stock
+    /// never covered" them: the block as it came did.
+    #[test]
+    fn a_slot_right_through_the_part_is_a_gouge_not_no_stock() {
+        let s = scene_in(&toolpath(raster(0, &[6.0], -3.0)), -2.0);
+        let r = report_scene(&s, &slab(), &[info(0)], false, &opts()).unwrap();
+        let top = class(&r, "top");
+        // (the slot at the top: 3 mm wide over 20 mm, the ball's shank)
+        assert!((top.gouge - 60.0).abs() < 5.0, "{top:?}");
+        assert!((top.max_gouge - 2.0).abs() < 0.01, "{top:?}");
+        assert_eq!(top.no_stock, 0.0, "{top:?}");
+        // (and from under: 2.83 mm wide where the ball's round leaves the slab)
+        let under = class(&r, "under");
+        assert!((under.gouge - 56.6).abs() < 5.0, "{under:?}");
+        assert_eq!(r.whole.no_stock, 0.0, "{:?}", r.whole);
+        assert!((r.whole.max_gouge - 2.0).abs() < 0.01, "{:?}", r.whole);
+        assert!((r.operations[0].after.max_gouge - 2.0).abs() < 0.01);
+        // (over the slot's middle: right through, 2 mm)
+        let mid: Vec<&[f64; 4]> = r
+            .worst_gouge
+            .iter()
+            .filter(|w| w[3] == 0.0 && (w[2] - 6.0).abs() < 1.0)
+            .collect();
+        assert!(!mid.is_empty(), "{:?}", r.worst_gouge);
+        assert!(mid.iter().all(|w| (w[0] - 2.0).abs() < 0.01), "{mid:?}");
+    }
+
+    /// The same pass with its tip at the slab's underside, the block going on 4 mm below: a
+    /// slot 2 mm deep whose floor is level with the part's underside. The sites over it are
+    /// gouged, 2 mm over its middle (the ray leaves the part where it meets the stock), not
+    /// "0 left" because the stock's point is on a face of the part.
+    #[test]
+    fn a_slot_as_deep_as_the_part_is_a_gouge_of_its_depth() {
+        let s = scene_in(&toolpath(raster(0, &[6.0], -2.0)), -6.0);
+        let r = report_scene(&s, &slab(), &[info(0)], false, &opts()).unwrap();
+        let top = class(&r, "top");
+        // (2.83 mm wide at the top: the ball's centre 0.5 mm under it)
+        assert!((top.gouge - 56.6).abs() < 5.0, "{top:?}");
+        assert!((top.max_gouge - 2.0).abs() < 0.01, "{top:?}");
+        assert_eq!(top.no_stock, 0.0, "{top:?}");
+        // (the operation's own: the slot's sites on top, where stock is left under them)
+        let op = &r.operations[0];
+        assert!(
+            (op.last_cut_classes[0].cover.gouge - top.gouge).abs() < 1e-9,
+            "{op:?}"
+        );
+        // (the sites over its middle: 2 mm; further out, as deep as the ball's round is there)
+        for w in &r.worst_gouge {
+            assert!(w[0] > 1.9 && w[0] < 2.001, "{:?}", r.worst_gouge);
+        }
+        let seen = |y: f64| -> f64 {
+            let part = slab();
+            let near = Near::new(&part, 1.0, 2.0);
+            let part = Part {
+                near: &near,
+                sign: 1.0,
+                reach: 2.0,
+            };
+            -ray(&s, &part, [10.0, y, 0.0], [0.0, 0.0, 1.0], u32::MAX)
+                .left
+                .unwrap()
+        };
+        assert!((seen(6.0) - 2.0).abs() < 1e-3, "{}", seen(6.0));
+        // (1 mm off the middle: the ball's surface is 0.5 + sqrt(1.5^2 - 1) under the top)
+        let want = 0.5 + (R * R - 1.0f64).sqrt();
+        assert!((seen(7.0) - want).abs() < 2e-3, "{} {want}", seen(7.0));
+        // (clear of the slot: the block's 1 mm over the part, never cut)
+        assert!((seen(9.0) + LEFT_CAP).abs() < 1e-9, "{}", seen(9.0));
+    }
+
+    /// A top shaved 0.1 mm too low reads 0.1 mm at a site on a wall just under it too, whose
+    /// ray runs along the cut: no deeper than the cut is in the part.
+    #[test]
+    fn a_ray_along_a_shallow_cut_reads_no_deeper_than_the_cut() {
+        let ys: Vec<f64> = (0..=24).map(|k| -1.2 + k as f64 * STEP).collect();
+        let s = scene(raster(0, &ys, -0.1));
+        let part = slab();
+        let near = Near::new(&part, 1.0, 2.0);
+        let part = Part {
+            near: &near,
+            sign: 1.0,
+            reach: 2.0,
+        };
+        // (on the wall at Y 0, 0.05 mm under the top: the ray runs 12 mm through the cut)
+        let r = ray(&s, &part, [10.0, 0.0, -0.05], [0.0, -1.0, 0.0], u32::MAX);
+        let g = -r.left.unwrap();
+        assert!(g > 0.07 && g <= 0.1 + 1e-6, "{r:?}");
+    }
+
+    /// An open mesh (the slab without its underside: a relief's sheet) is refused, and says
+    /// why; so are a spacing and a step too fine to measure, with the ones that fit.
+    #[test]
+    fn an_open_mesh_and_too_many_sites_are_refused() {
+        let s = scene(raster(0, &[6.0], 0.0));
+        let mut open = slab();
+        open.triangles.drain(0..2);
+        let e = report_scene(&s, &open, &[info(0)], false, &opts()).unwrap_err();
+        assert!(e.contains("not a closed solid") && e.contains("open edges"), "{e}");
+        let with = |spacing: f64, step: f64| {
+            let o = Opts {
+                spacing,
+                step,
+                ..Opts::default()
+            };
+            report_scene(&s, &slab(), &[info(0)], false, &o).unwrap_err()
+        };
+        // (the slab is 608 mm2: 2 million sites at 0.0175 mm)
+        let e = with(0.001, 0.02);
+        assert!(e.contains("finest spacing for this part is 0.0175 mm"), "{e}");
+        let e = with(0.5, 1e-9);
+        assert!(e.contains("finest step"), "{e}");
+        assert!(check(&slab(), &Opts::default()).is_ok());
+        assert!(check(
+            &slab(),
+            &Opts {
+                spacing: 0.0175,
+                ..Opts::default()
+            }
+        )
+        .is_ok());
     }
 
     #[test]

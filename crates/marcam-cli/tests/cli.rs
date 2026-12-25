@@ -1292,7 +1292,7 @@ fn coverage_reports_the_plate_examples_dome() {
         "coverage of setup vise1: 1105 sites 0.5 mm apart",
         "whole part, after every operation",
         "by the way the faces look",
-        "op 6 raster3d (T3, ball radius 1.5875 mm), program plate_2_dome",
+        "op 6 [op5, \"Dome\"] raster3d (T3, ball radius 1.5875 mm), program plate_2_dome",
         "pass spacing, regular passes (ball centres): p5 0.300",
         "pass spacing, all passes (ball centres): p5 0.300",
         "gouged          0.0 mm2 (0.0%)",

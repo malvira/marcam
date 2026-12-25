@@ -1967,17 +1967,8 @@ fn cmd_surface_finish(o: &Opts) -> Result<ExitCode, String> {
 /// `coverage`: see [`marcam::coverage`].
 fn cmd_coverage(o: &Opts) -> Result<ExitCode, String> {
     let path = o.one_input()?;
-    let (setup, job, mesh) = job_of_setup(o, path, &read(path)?)?;
-    let tps = plan_with_mesh(&job, mesh.as_ref()).map_err(|e| e.to_string())?;
-    // (a revolved profile's part: revolved, as the exact view's material left does)
-    let mesh = mesh
-        .or_else(|| {
-            job.part
-                .profile
-                .as_ref()
-                .map(|p| marcam::Mesh::revolve(p, 360))
-        })
-        .ok_or("coverage needs the part's mesh")?;
+    let text = read(path)?;
+    let (setup, job, mesh) = job_of_setup(o, path, &text)?;
     let mut opts = marcam::coverage::Opts::default();
     let mut ball = 0.0;
     for (k, v) in [
@@ -1999,9 +1990,39 @@ fn cmd_coverage(o: &Opts) -> Result<ExitCode, String> {
     if ball > 0.0 {
         opts.ball = Some(ball);
     }
+    // (a revolved profile's part: revolved, as the exact view's material left does)
+    let part = match &mesh {
+        Some(m) => m.clone(),
+        None => job
+            .part
+            .profile
+            .as_ref()
+            .map(|p| marcam::Mesh::revolve(p, 360))
+            .ok_or("coverage needs the part's mesh")?,
+    };
+    // (what it cannot measure, said before the planning: an open mesh, a spacing too fine)
+    marcam::coverage::check(&part, &opts)?;
+    let tps = plan_with_mesh(&job, mesh.as_ref()).map_err(|e| e.to_string())?;
     let t = std::time::Instant::now();
-    let r = marcam::coverage::report(&job, &tps, &mesh, &opts)?;
+    let mut r = marcam::coverage::report(&job, &tps, &part, &opts)?;
     let secs = t.elapsed().as_secs_f64();
+    // (the operations' ids and names in the project, where it is one: in the order planned)
+    if let Ok((p, _)) = marcam::project::Project::from_json_any(&text) {
+        if let Some(s) = p.setups.iter().find(|s| s.id == setup) {
+            let ids = p.planned_op_ids(s);
+            if ids.len() == r.operations.len() {
+                for (op, id) in r.operations.iter_mut().zip(ids) {
+                    op.name = s
+                        .operations
+                        .iter()
+                        .find(|o| o.id == id)
+                        .map(|o| o.name.clone())
+                        .filter(|n| !n.is_empty());
+                    op.id = Some(id);
+                }
+            }
+        }
+    }
     if o.has("json") {
         println!(
             "{}",
@@ -2035,13 +2056,19 @@ fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String
             format!("{:.3}", if v.abs() < 0.0005 { 0.0 } else { v })
         }
     };
+    // (a mean over sites of which some are at the rays' start: that or more)
     let left_of = |d: &Dist| {
+        let mean = left(d.mean);
         format!(
-            "max {}, p95 {}, p50 {}, mean {} mm",
+            "max {}, p95 {}, p50 {}, mean {}{mean} mm",
             left(d.max),
             left(d.p95),
             left(d.p50),
-            left(d.mean)
+            if d.max >= r.left_cap - 1e-9 && !mean.starts_with(">=") {
+                ">="
+            } else {
+                ""
+            }
         )
     };
     let scallop_of = |d: &Dist| {
@@ -2080,10 +2107,11 @@ fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String
     );
     let _ = writeln!(
         s,
-        "tolerance {} mm left, gouge {} mm below, uncut over {} mm; left is told apart up to {} mm; ball {}",
+        "tolerance {} mm left, gouge {} mm below, uncut over {} mm; left is told apart up to {} mm (a mean with sites at {} mm or more reads >=: at least that); ball {}",
         o.tolerance,
         o.gouge,
         r.uncut_over,
+        r.left_cap,
         r.left_cap,
         r.ball_radius
             .map_or("none in the job".to_string(), |b| format!("radius {b} mm"))
@@ -2092,7 +2120,7 @@ fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String
     block(&mut s, &r.whole, "  ");
     let _ = writeln!(
         s,
-        "  ball cannot fit {}; the stock never covered {}",
+        "  ball cannot fit {}; the stock as it came never covered {}",
         part(r.whole.cannot_fit, r.whole.area),
         part(r.whole.no_stock, r.whole.area)
     );
@@ -2133,8 +2161,13 @@ fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String
     for op in &r.operations {
         let _ = writeln!(
             s,
-            "\nop {} {} (T{}{}), program {}",
+            "\nop {}{} {} (T{}{}), program {}",
             op.op + 1,
+            match (&op.id, &op.name) {
+                (Some(id), Some(name)) => format!(" [{id}, {name:?}]"),
+                (Some(id), None) => format!(" [{id}]"),
+                _ => String::new(),
+            },
             op.kind,
             op.tool,
             op.ball_radius
@@ -2195,7 +2228,8 @@ fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String
             table(&mut s, &op.last_cut_classes, "    ");
         }
     }
-    let list = |s: &mut String, what: &str, w: &[[f64; 4]]| {
+    // (`capped`: values that stop at the rays' start; a gouge's depth does not)
+    let list = |s: &mut String, what: &str, w: &[[f64; 4]], capped: bool| {
         if w.is_empty() {
             return;
         }
@@ -2204,7 +2238,11 @@ fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String
             let _ = writeln!(
                 s,
                 "  {} mm at X {:.2}, Y {:.2}, Z {:.2}{}",
-                left(v[0]),
+                if capped {
+                    left(v[0])
+                } else {
+                    format!("{:.3}", v[0])
+                },
                 v[1],
                 v[2],
                 v[3],
@@ -2220,8 +2258,9 @@ fn coverage_text(setup: &str, r: &marcam::coverage::Report, secs: f64) -> String
         &mut s,
         "most left on a cut surface where the ball fits",
         &r.worst_left,
+        true,
     );
-    list(&mut s, "deepest gouges", &r.worst_gouge);
+    list(&mut s, "deepest gouges", &r.worst_gouge, false);
     s
 }
 
