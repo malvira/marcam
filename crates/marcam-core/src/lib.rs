@@ -15,6 +15,8 @@ pub mod ywindow;
 pub use check_cache::CheckCache;
 pub mod collision;
 pub mod coverage;
+#[cfg(test)]
+mod c4_probe; // C4-MEASURE-ONLY (never commit)
 pub mod det;
 pub mod dexel;
 pub mod dropcutter;

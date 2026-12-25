@@ -796,6 +796,40 @@ pub fn report_scene_kinds(
         })
         .collect();
     let all: Vec<&Seen> = seen.iter().collect();
+    // C4-MEASURE-ONLY (never commit): every site, for region filters in measurement scripts
+    if let Ok(path) = std::env::var("MARCAM_COVERAGE_SITES") {
+        use std::fmt::Write as _;
+        let mut cols: Vec<Vec<Ray>> = Vec::new();
+        for k in 0..ops.len() {
+            cols.push(match last_seg[k] {
+                Some(seg) => rays(scene, &near, &sites, seg.saturating_add(1)),
+                None => Vec::new(),
+            });
+        }
+        let mut t = String::from("x,y,z,nx,ny,nz,left,by,class,fits,uncut");
+        for k in 0..ops.len() {
+            let _ = write!(t, ",after{}", k + 1);
+        }
+        t.push('\n');
+        let f = |l: Option<f64>| l.map_or("".to_string(), |v| format!("{v:.5}"));
+        for (i, (s, (p, n))) in seen.iter().zip(&sites).enumerate() {
+            let _ = write!(
+                t,
+                "{:.5},{:.5},{:.5},{:.4},{:.4},{:.4},{},{},{},{},{}",
+                p[0], p[1], p[2], n[0], n[1], n[2],
+                f(s.ray.left),
+                s.ray.by.map_or(-1, |b| b as i32),
+                s.class,
+                s.fits as u8,
+                s.uncut as u8
+            );
+            for c in &cols {
+                let _ = write!(t, ",{}", c.get(i).map_or("".to_string(), |r| f(r.left)));
+            }
+            t.push('\n');
+        }
+        let _ = std::fs::write(path, t);
+    }
     let mut regions = None;
     let mut operations = Vec::new();
     for (k, info) in ops.iter().enumerate() {

@@ -3150,6 +3150,15 @@ pub struct RotaryFlowline {
     /// way.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tip_lands: bool,
+    /// (review item C4) With `edge_wrap`: the levels round a blade's end are found where the
+    /// blade stands under a tool over the axis (the wrap's own tool), from its tip down to the
+    /// hub beside it, and an end with less than a tool's width of the part past it is wrapped
+    /// too, each level only where the part is under the tool and the tip in the X range: an end
+    /// cut square across the axis (a leading edge's X-facing face) is finished from tip to hub.
+    /// Off (as before): the levels are looked for where the side's tool, off the axis, saw the
+    /// wall's top, which with a large offset is beside the blade, and such an end is left out.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wrap_end_faces: bool,
     /// Rest finishing (Mar): the number of an earlier finish's bigger ball; the passes cut only
     /// where this tool reaches deeper than it could (fillets, narrow channel floors), up over the
     /// rest. 0: everywhere. Over the axis only.
