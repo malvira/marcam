@@ -598,6 +598,45 @@ fn cleared_path(
     }
 }
 
+/// Where the tool stands for the clearing of `moves` when `start` (X, radius, A) does not say
+/// (the first operation of a program): where the rapids that lead them put it, once they have
+/// said its X and a radius at or over `safe_r`, all of them at that height or not saying one.
+/// Otherwise `start` as it is.
+fn start_after_leading_rapids(
+    moves: &[Move],
+    start: (Option<f64>, Option<f64>, f64),
+    safe_r: f64,
+) -> (Option<f64>, Option<f64>, f64) {
+    if start.0.is_some() && start.1.is_some() {
+        return start;
+    }
+    let (mut x, mut r, mut a) = start;
+    for m in moves {
+        match *m {
+            Move::Rapid {
+                x: nx,
+                r: nr,
+                a: na,
+            } => {
+                if nr.is_some_and(|v| v < safe_r - 1e-6) {
+                    break;
+                }
+                (x, r) = (nx.or(x), nr.or(r));
+                a = na.unwrap_or(a);
+                if x.is_some() && r.is_some() {
+                    return (x, r, a);
+                }
+            }
+            Move::Operation { .. }
+            | Move::ToolChange { .. }
+            | Move::Comment { .. }
+            | Move::Dwell { .. } => {}
+            _ => break,
+        }
+    }
+    start
+}
+
 /// [`cleared_path`] for rotary flowline: the cutting moves left out where the shank or holder
 /// would go into the stock ([`strategy::flowline_reach`]).
 #[allow(clippy::too_many_arguments)]
@@ -616,6 +655,16 @@ fn flowline_shank_clear(
 ) {
     let body = collision::ToolBody::of(tool);
     let plunge_feed = o.plunge_feed;
+    // (review item C3) one way rapids down to the lead-in over each pass's start, and the
+    // clearing is what keeps those rapids out of the stock: it tests the moves from where the
+    // tool stands. A flowline that starts the program has no such place (the tool's X is not
+    // known): its first rapids, at the safe radius, put it over the first pass, and the
+    // clearing takes it from there. (Zigzag's path is cleared as it was.)
+    let start = if o.cut_direction == job::CutDirection::OneWay {
+        start_after_leading_rapids(&b.moves[first..], start, safe_r)
+    } else {
+        start
+    };
     let lead = strategy::flowline_reach::LeadIn {
         general: o.lead_in_mm,
         pencil: o.pencil_lead_in_mm,

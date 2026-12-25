@@ -190,6 +190,11 @@ Steps 3, 5 and 6 wait for Mar.
   among all the passes. The form shows the field from the registry, its two values as "Even by fraction"
   and "Even on the surface"; the user-eye check has its section ("flowline pass spacing") and the e2e
   suite its check (8st4).
+- **Rotary flowline, cut direction** (review item C3, 2026-12-25; on the branch
+  `feature/c3-cut-direction-v3`, not shipped): `cut_direction: one_way`, the wall on the tool's right on every pass with a
+  lift to the safe radius between, where `zigzag` (the default, unchanged) goes back and forth. In the
+  form as Cut direction, Zigzag or One way. One way with the wall on the left is not offered. With
+  `pass_spacing: on_surface` too, each stretch of a pass its way.
 
 ## Next
 
