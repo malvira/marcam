@@ -1264,7 +1264,7 @@ The standard check for any operation that cuts to the part: judge it on the part
   `--sites <file>` also writes each site (its point, the part's normal, the scallop, the least and
   most material left along its lines, uncut, overcut) as JSON: what `web/tests/surface_bake.mjs`
   compares the page's bake with.
-- `web/tests/surface_bake.mjs` (branch `eval/matleft-surface-bake-v3`; real GPU, `MARCAM_E2E_GPU=1`,
+- `web/tests/surface_bake.mjs` (branch `eval/matleft-surface-bake-v4`; real GPU, `MARCAM_E2E_GPU=1`,
   pc-test-lock) measures the surface bake (docs/gpu.md, "Evaluation: Material left and the scallop
   baked on the part's surface"): `--project <file or example>`, Material left on (the time to the
   first picture, to each of the bake's steps and to the whole of it), two orbits of 120 frames (each
@@ -1298,13 +1298,28 @@ The standard check for any operation that cuts to the part: judge it on the part
     while the scallop's sites are measured, the picture first against a batch each in turn
     (`--during first`: never in turn). `--redraw always`: the mesh drawn each frame while it stands
     at rest. Timings only, no limit: the machine's load moves them by a fifth.
+  - `--complete [--verify <n>] [--no-finish]` (either part; fourth version): how long until the baked
+    colours are there, Material left then Surface finish (the first level's and all sites'), with the
+    stock's mesh's grids' times (and the workers' first answers'), the bake's tasks and its batches on
+    the GPU. `--verify 5`: every 5th of the bake's own sites measured again with every ray's operation
+    looked for (`lateColour: false`), which must differ at none. Timings only: the machine's load
+    moves them by half.
+  - with `--patchwork`: `--borders` also takes `first:0.4` (the mesh coloured again from one site in
+    each 0.4 mm alone, as a first level of that spacing is; `first:0`: from all) and a fourth field
+    in a rule, `share/over/lift/bare`; `--why` adds, for each, the pixels grey in the exact picture
+    alone and in the mesh alone by the material left there (`greyWhy`); `--mesh-wait <s>` lets the
+    stock's mesh go on to its finest grid on a busy machine (`__marcam.exactMeshMostMs`: main stops
+    at the first grid when that took over 22 s).
+  - A watch of a toggle ends, exit 88, when the WebGL context is lost (it waited 20 minutes).
   `--res <0.2 to 1>` sets the Material left colour bar's Resolution (through
   `__marcam.exactFinalRes`) and `--cputail 0` turns the CPU hand-off of the last rays off, for either
   check; under the slider the knurl's limit is 0.4, the exact picture being the coarser one.
 - usereye's "the surface bake" (GPU only; said and skipped in software GL): the knob's bake made
   (the stock's mesh's vertices measured), the mesh drawn through an orbit with no frame over 100 ms,
   the exact picture back at rest and the mesh hidden, the two pictures of one view alike, and the same
-  for Surface finish with the legend not waiting meanwhile.
+  for Surface finish with the legend not waiting meanwhile; and (fourth version, written and not yet
+  run: the test lock was held) a first level of the scallop's sites told of before all are measured,
+  the mesh coloured from all of them at the end.
 - In tests: `cargo test -p marcam-core --test surface_finish`: a ball-nose raster over a flat and a
   rotary raster round a cylinder each within 5% of the analytic scallop (`ball_scallop_flat`,
   `ball_scallop_cylinder`), a finished flat beside stock left at 0.3 mm (the step is not a scallop:

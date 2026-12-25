@@ -628,7 +628,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
 The tri-dexel stays for everything else: the reports (material left, gouges, rapids through the
 stock), collisions, rest material and snapshots.
 
-## Evaluation: Material left and the scallop baked on the part's surface (branch `eval/matleft-surface-bake-v3`, not merged)
+## Evaluation: Material left and the scallop baked on the part's surface (branch `eval/matleft-surface-bake-v4`, not merged)
 
 Asked for by Mar's review (2026-12-24, group D): what Material left and Surface finish show is a
 property of the surface, so measure it once per toolpath change and draw it as colour while the view
@@ -658,8 +658,9 @@ what Mar saw" below; its two faults were of one kind, a moving picture that was 
 - **The scallop** (Surface finish on): sites on the part's surface 0.2 mm apart (`subdivide`,
   `cluster`), at each `surface_finish.rs`'s four lines of 101 rays 0.02 mm apart (404 rays a site,
   `RayBaker`: the cast's own program built as `EX_BAKE`) and its `prominence` ported to JavaScript
-  line for line, so the sites' numbers are the CLI's. **One level, the finest, and nothing of it drawn
-  before it is whole**: until then the moving view is main's. Each vertex of the stock's mesh then
+  line for line, so the sites' numbers are the CLI's. **One spacing, the finest; nothing of it drawn
+  before a first part of its sites is whole** (fourth version, below: one site in each 0.3 mm first,
+  then the rest; until the first part is whole the moving view is main's). Each vertex of the stock's mesh then
   takes the sites round it (`paint`): those within 0.3 mm along the site's face and 0.75 mm above or
   under it whose face is turned as the stock is there (within about 72 degrees: never the other side
   of a thin blade), weighted by how near they are: the cut sites' weighted mean; uncut where every
@@ -672,7 +673,7 @@ what Mar saw" below; its two faults were of one kind, a moving picture that was 
   left, 2 the scallop; the legend's ramp and bins in the fragment shader, the ramp's ends live).
   A chunk's new buffers are put on the GPU by a draw into a 1 x 1 target before it is next shown.
 - **Its batches go through the view's own fence** (`ex.gpuDone` / `ex.fenced(..., "bake")`), about
-  30 ms of GPU each. **The picture first** (third version): while the view's picture is not whole the
+  30 ms of GPU each (about 100 ms while the view rests with its picture whole: fourth version). **The picture first** (third version): while the view's picture is not whole the
   bake puts a batch on only when the picture's step has left the GPU free three frames running (as
   while its last rays are on the CPU); all of the GPU once the picture is whole.
 - **Cached by toolpath**: one bake an exact stock, dropped with it (`dropExact`) and made again after a
@@ -923,3 +924,139 @@ with `--res 0.5`, 0.546, 0.544 and 0.474, so the limit of 0.4 under the slider s
 should (the first version: 0.07 to 0.23; nothing in this version changes the mesh or the picture at
 rest); the impeller's finish 74.1% the same bin.
 
+### Fourth version (branch `eval/matleft-surface-bake-v4`, 2026-12-25): the wait before the colours, and the grey at uncut borders
+
+Mar kept the third version as a test build, with two things to reduce: the wait until the baked
+colours are there (on his impeller about 50 s for Material left and 2 to 2.5 min for Surface finish),
+and the grey left at the borders of uncut stock.
+
+**Where the wait goes** (`surface_bake.mjs --complete`, the third version on :8025, chug, RTX 5080,
+view 966 x 640, machine load about 20):
+
+| | knob | impeller |
+| --- | --- | --- |
+| Material left: the mesh in its colours, first / finest grid | 3.5 s / 15.2 s | 15.7 s / 61.0 s |
+| ... of which the stock's mesh being made, 0.4 / 0.2 / 0.1 mm grid | 4.5 / 2.3 / 9.1 s | 16.7 / 10.9 / 34.3 s |
+| ... of which measuring the vertices | 0.3 s | 0.3 s |
+| Surface finish: all sites measured and the mesh coloured | 28.6 s | 162.9 s |
+| ... rays, sheets of 524,288, resumed rounds | 16.1 M, 31, 458 | 13.3 M, 26, 3,634 |
+
+- **Material left's wait is the stock's mesh**, made by the engine's workers (`exact_mesh.rs`), not
+  the bake: measuring a million vertices is a third of a second. The first grid is mostly each worker
+  making its scene of the pieces (about 2 s on the knob, 3 s and more on the impeller), and the first
+  worker's was waited for before the others began theirs.
+- **Surface finish's wait is the GPU casting the sites' rays**: 404 a site, each about as dear as a
+  pixel of the exact picture (1.1 us a ray on the knob, 9 to 12 us on the impeller, whose turning
+  pieces' boxes overlap far more: the work is in the last walk of the pieces' tree, at the ray's end,
+  which finds that nothing holds the point).
+
+**What was changed.**
+
+- **The scallop's first level** (`FINISH_FIRST`, 0.3 mm): the sites are still those of the finest
+  spacing, 0.2 mm, each measured once, but one in each cell of 0.3 mm is measured first (`firstOf`:
+  43% of the impeller's sites, 47% of the knob's), and the mesh is coloured from those alone, blended
+  over their own spacing (`BLEND` of 0.3 mm), while the rest are measured; then it is coloured again
+  from all of them. A chunk coloured from the first level beside one already coloured from all is
+  drawn (each is a whole colouring). `?bakefirst=0` in the address (or `__marcam.surfaceBake =
+  { finishFirst: 0 }`) turns it off: nothing drawn before all sites are measured, as in the third
+  version; `?bakefirst=0.4` takes one site in each 0.4 mm (29% of the impeller's sites).
+- **Why 0.3 and not 0.4**, on the impeller, the mesh coloured again in one page and one view from the
+  same sites (`--patchwork --rounds done --borders first:0.4,first:0.3,first:0`, the finest mesh,
+  `d-shots/v4/imp-q3.log`; with the wall's-foot rule below still in, which moves these by 0.2),
+  against the exact finish picture and against the CLI's 1,005 sites:
+
+  | coloured from | same colour as the exact picture | two or more bins apart | grey in the exact picture alone | at the CLI's sites: same bin / two or more apart / uncut in both, mesh alone, CLI alone |
+  | --- | --- | --- | --- | --- |
+  | all sites (0.2 mm) | 73.8% | 11.2% | 3.3% | 587 of 730 / 31 / 17, 8, 8 |
+  | one in each 0.3 mm | 70.7% | 13.1% | 3.5% | 554 of 728 / 57 / 15, 10, 10 |
+  | one in each 0.4 mm | 67.4% | 15.8% | 3.9% | 531 of 733 / 86 / 6, 5, 19 |
+
+  **The first level is a coarser picture than the last, and is on the screen until the last is
+  whole**: three points fewer pixels of the exact picture's colour and two more two bins apart at
+  0.3 mm; at 0.4 mm twice that, and the uncut at the CLI's sites mostly lost. It is not the patchwork
+  of the first version (43 to 51% the same, 38 to 47% two or more bins apart: one site's value over
+  a whole cell, unblended). Whether a level three points coarser is worth having the colours sooner
+  is Mar's to say: `?bakefirst=0` is the third version's behaviour.
+- **The bake's other work no longer waits for the last site** (`between`): a finer grid of the mesh
+  arriving while the sites are measured has its vertices measured and coloured between two sheets of
+  rays (it waited up to two minutes on the impeller, the moving view main's rays meanwhile).
+- **The operation that cut at a ray's end is looked for only where it is wanted** (`exBakeLate`, in
+  the cast's `EX_BAKE` variant alone; the exact picture's program is not touched): the bake reads a
+  ray's material left, and the operation only decides whether a cut into the part was intended. The
+  look is a second walk of the tree as long as the first; a ray that ends more than the tolerance
+  inside the part is kept as stopped and its look made by the next resumed draw. Every 5th site of
+  the knob (7,948) and every 20th of the impeller (1,652) measured again the old way
+  (`--complete --verify`): no site's scallop, uncut or least and most material left differs.
+- **Batches paced by what the rays cost**: a short first cast (500 of work a ray; it was 4,000, a
+  whole sheet's tiles in one batch of 0.3 to 0.6 s, the rays done in it waiting on the longest), then
+  resumed batches of as many stopped rays and passes as the batch's time allows at what one has
+  cost lately (it was one pass a frame: 140 rounds a sheet on the impeller). While the view rests
+  with its picture whole and the mesh's workers have nothing out, a batch is about 100 ms and the
+  page's own slices (the sites' making, the mesh's colouring) 20 ms: the page then draws about ten
+  frames a second (third version: sixty, with a stall of 0.3 to 0.6 s at each sheet's cast). As soon
+  as the view moves the batches are 30 ms again, the picture first.
+- **The mesh's workers are all asked at once** for a grid's first answer (`exactmesh.js`, `level`),
+  each making its scene meanwhile.
+
+**Tried and dropped.**
+
+- Rays started 0.1 mm above the part, not 0.5: no change (the work is at the ray's end).
+- The lines' middles first (0.3 mm each way) and a line whole only where the short one does not
+  settle it: provably the same numbers, but 98% of the knob's lines needed the whole line (a walk
+  along the passes never ends short of the window), so more rays, not fewer.
+- At a wall's foot (the part's nearest normal 60 degrees or more off the stock's) the exact finish
+  pass measures no scallop and calls a pixel uncut at 0.1 mm left; the mesh doing the same changed
+  0.2% of the part's pixels. Not kept.
+
+**Time to the colours** (`--complete`; v3 and v4 one after the other, 02:52 UTC, load 7 to 12; the
+impeller from separate runs at loads of 20 to 80, other work on the machine and its GPU: its pair
+could not be run on a quiet machine, the plan itself passing the harness's 5 minutes twice):
+
+| | third version | fourth |
+| --- | --- | --- |
+| knob, Material left: first / finest grid | 3.5, 3.0 s / 14.5, 12.6 s | 2.9, 2.8 s / 12.9, 14.2 s |
+| knob, Surface finish: first colours / all sites | 29.2, 28.2 s / the same | 12.4, 12.8 s / 27.0, 37.1 s (with 60 ms batches at rest; 24.4 s with 100 ms, load 22) |
+| impeller, Material left: first / finest grid | 15.7 s / 61.0 s | 11.0, 13.4 s / 62.2, 55.6 s |
+| impeller, Surface finish: first colours / all sites | 162.9, 168.3 s / the same | 44 to 50 s (0.4 mm; 0.3 mm not timed there: 43% of the sites against 29%) / 158.7, 132 s |
+
+- **The colours are there sooner; they are not complete sooner.** Surface finish's first colours
+  come at under half the wait (the knob 12.5 s against 28.7 s). The time to all sites is the GPU's
+  and is within the runs' spread of the third version's (the knob's GPU time 19 to 23 s of its
+  27 to 37 s). Material left's first grid is 0.5 to 5 s sooner; its finest grid is the engine's meshing,
+  unchanged.
+- What would shorten the whole: fewer rays a site (the sites' lines share none: 10,000 rays a mm2
+  where a field of one ray every 0.02 mm would be 2,500, at the cost of numbers no longer the
+  CLI's to the last digit), a tighter tree for turning pieces in `exact.rs` (the exact picture's
+  gain as well), the scene's tree handed to the mesh's workers instead of made again in each, and
+  the bake kept across a replan for the sites no changed piece comes near. None is in this version.
+
+**The grey at uncut borders: what it is.** On the impeller the exact finish picture is grey on 3.3%
+of the part's pixels of this view where the mesh has a colour (2.4% in the third version's view).
+Read pixel by pixel (`--patchwork --why`, `greyWhy`): of 1,256 such pixels, 1,194 (95%) have
+0.1 to 0.3 mm left in the mesh and in the exact picture alike, so the stock's height is not in
+question; 723 are coloured by sites that are measured and cut, 533 lie where no site round them is
+measured (material left's colour). Lowering the share of uncut sites a vertex needs, or deciding by
+the vertex's own height, turns grey-in-the-picture-alone into grey-in-the-mesh-alone one for one
+(the sum 4.7 to 4.9% of the part under seven rules, `imp-q1.log`). **The two measure a different
+thing there**: a rib of rest material in a blade's root fillet is a hill between two valleys to a
+site, whose lines run 1 mm each way over the part and reach both flanks (cut, with a high scallop:
+`surface_finish.rs` says the same), and uncut to the exact picture when one flank is hidden or
+turned away in that view, its line ending there with nothing under 0.1 mm on that side. The
+picture's answer changes with the view; the mesh's cannot. Finer sites would not change it. Not
+tried for lack of a quiet machine: the 533 pixels no site speaks for called uncut where 0.1 mm or
+more is left (`bare` in the border's options, off).
+
+**Kept as they were**: the knob's knurl alike 0.842, 0.826 and 0.732 (third version: the same), with
+`--res 0.5` 0.546, 0.544 and 0.474 (limit 0.4); the impeller's finish 73.6% the same colour as the
+exact picture and 88.7% within one bin, from all sites (the third version's rule and code for it;
+74.1% in that version's own view); the border's rule; the knob's moving picture against the exact
+one (3 of 9,995 pixels over 0.02 mm apart, both versions). **The knob's orbit and settle, the two
+versions one after the other on a machine at load 75 to 120** (03:30 UTC; one run each, so the
+figures are the machine's as much as the code's): orbit p50 / p95 / worst 17.0 / 22.5 / 77 ms, again
+16.9 / 22.4 / 28, with Surface finish 16.8 / 24.9 / 37 in the fourth; 25.6 / 34.2 / 106, 17.5 / 25.1 /
+34 and 22.4 / 40.0 / 66 in the third; back to the exact picture 2.14 and 0.96 s against 1.98 and
+0.86 s. **Not measured again**: the third version's quiet-machine figures (p95 17.5 ms; the settle
+table), and anything of the orbit or the settle on the impeller, whose plan alone passed the
+harness's five minutes under that load. Nothing in this version changes what is drawn while the view
+moves or how the picture is cast at rest, but a batch of 100 ms put on just before the view moves
+delays its first moving frame by that much (third version: up to 0.6 s).

@@ -152,6 +152,11 @@ uniform vec3 exDirtyHi;
 uniform highp sampler2D exBakeOrg;
 uniform highp sampler2D exBakeDir;
 uniform float exBakeReach;
+// (1: the look for the operation that cut at the ray's end, a walk of the tree as long as the one that found the
+// end, only for a ray that ends inside the part by more than the overcut's tolerance: the one thing the bake
+// wants the operation for, whether such a cut was intended. The ray is then kept as one stopped, and its look
+// made by the next resumed draw: see the end of exactCast)
+uniform int exBakeLate;
 #endif
 bool exReused;
 // (the hit point in the stock's own frame, w 1: kept with each sample, so a sample moved into
@@ -1237,6 +1242,9 @@ void exactCast() {
       }
       if (!moved) {
         if (hitPiece < 0) break;
+#if defined(EX_BAKE) && !defined(EX_BAKE_POINT)
+        if (exBakeLate == 1) break;
+#endif
         colourPass = true;
         colourPiece = hitPiece;
         firstSeg = exFetch(exPieces, 4 * hitPiece + 1).w;
@@ -1379,6 +1387,21 @@ void exactCast() {
   // is worked out from as it is drawn, by whichever is shown)
   float leftD = 15.0;
   if (exLeftHere(hitObj)) leftD = exLeftAt(hitObj);
+#if defined(EX_BAKE) && !defined(EX_BAKE_POINT)
+  if (exBakeLate == 1 && colourPiece < 0 && hitPiece >= 0 && leftD < -exOvercut) {
+    // (inside the part: the operation is wanted after all. Kept as a ray stopped at the start of its look for
+    // it, the walk from the tree's root: a resumed draw makes it, as it goes on with any other)
+    exStopped = true;
+    exStateC = vec4(float(hitPiece), exSteps, 4.0 + float(hitPiece), 1.0);
+    exNrmV = vec4(n, t);
+    exPosV = vec4(0.0, 0.0, 0.0, 3.0);
+    exColor = vec3(0.0);
+    exNormalView = vec3(0.0, 0.0, 1.0);
+    exViewPos = vec3(0.0, 0.0, 1.0);
+    exDepth = 1.0;
+    return;
+  }
+#endif
   // (inside the part where an intended feature cut it last, a knurl, an engraving: not an overcut)
   bool overcut = leftD < -exOvercut && texelFetch(exOps, ivec2(int(exOp), 0), 0).a > 0.5;
   if (leftD < 14.5) leftD = overcut ? EX_OVERCUT_TAG : clamp(leftD, 0.0, 14.0);

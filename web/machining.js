@@ -935,7 +935,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     }
     const baking = !!bake && !bake.done && window.__marcam?.planIdle?.() !== false;
     // (kick: the mesh's colours changed, to be drawn: see `quiet` below)
-    const bakeStep = () => bake.step(v.renderer, performance.now(), !!view.finish, { warm: (o) => warmUp(v, o, () => !!o.parent), kick: () => ((m.bakeDrew = true), window.__marcam?.kickView?.()) });
+    // (calm: the view at rest, its picture whole and the stock's mesh not being made, whose workers' answers wait for
+    // the page's thread: a longer batch of the bake's then holds up nothing but the page's own frame)
+    const bakeStep = () => bake.step(v.renderer, performance.now(), !!view.finish, { warm: (o) => warmUp(v, o, () => !!o.parent), kick: () => ((m.bakeDrew = true), window.__marcam?.kickView?.()), calm: () => !!ex.complete && !!m.meshStill && !m.exactMesh?.jobs.size });
     const layers0 = m.layersGen || 0;
     // (the mesh in its place while the view moves: no ray cast, and none behind it)
     // (with the bake's mesh the picture of where the view rests is begun 60 ms after it last moved, not 120: main

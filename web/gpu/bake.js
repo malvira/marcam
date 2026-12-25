@@ -14,8 +14,10 @@
 // EX_BAKE variant: the ray read from two textures), their material left read back and walked as
 // surface_finish.rs's `prominence` does (ported here). Each vertex of the stock's mesh then takes the sites'
 // values round it, weighted by how near they are (never one site's value over a whole cell), those of faces
-// turned another way left out (the other side of a thin blade). Nothing of it is drawn before the finest sites
-// are all measured: until then the view moving is main's (rays).
+// turned another way left out (the other side of a thin blade). Fourth version: the sites of the finest spacing
+// are measured in two parts, one in each cell of FINISH_FIRST mm first, and the mesh is coloured from those (blended
+// over their own, wider spacing) while the rest are measured, then again from all of them. Before the first part
+// is whole the view moving is main's (rays).
 //
 // A sample is a point of the part's surface (its triangles cut up to about `h` mm) and one ray: from
 // START mm above it, along its face's normal, into the stock (the bar less the tools' swept volumes), as
@@ -60,12 +62,26 @@ export const FINISH_STEP = 0.02;
 const HILL_TOL = 0.0002, FLAT_RUN = 5;
 /** The most samples a level may have: a coarser spacing is taken past it. */
 const MOST_SAMPLES = 4e6;
-/** A batch on the GPU: about this long (ms). */
-const BATCH_MS = 30;
-/** A ray's work in a tile's draw, cast and resumed (exWorkMax). */
-const CAST_WORK = 4000, RESUME_WORK = 2000;
-/** The page's own work a tick (ms). */
-const SLICE_MS = 6;
+/** The scallop's first level (fourth version): one site in each cell of this many mm is measured first, and the
+ *  mesh coloured from those (blended over BLEND of THIS spacing), before the rest are measured: about two fifths
+ *  of the rays (0.4: three tenths). They are sites of the finest level itself, measured once. 0: none, nothing
+ *  drawn before all are measured. Why 0.3: docs/gpu.md, "Fourth version". */
+export const FINISH_FIRST = 0.3;
+/** ... as the page's address has it (`?bakefirst=0.4`, `?bakefirst=0`: none), for trying it without the console. */
+const firstAsked = () => {
+  const q = globalThis.location?.search?.match(/[?&]bakefirst=([\d.]+)/)?.[1];
+  return q == null ? null : Number(q);
+};
+/** A batch on the GPU: about this long (ms); and while the view rests with its picture whole (nothing else
+ *  wants the GPU, and a frame is only the page's own). */
+const BATCH_MS = 30, BATCH_CALM_MS = 100;
+/** A ray's work in a tile's draw, cast and resumed (exWorkMax). The cast's is short (fourth version; it was 4000):
+ *  a tile's draw takes as long as its longest rays, the rays done within it waiting on them, and a resumed draw
+ *  is of the rays still stopped only. Measured on the knob's 16 M rays: the GPU's time 23 s with 4000, 18 s
+ *  with 500 (29 s with 32000). */
+const CAST_WORK = 500, RESUME_WORK = 4000;
+/** The page's own work a tick (ms); and while the view rests with its picture whole. */
+const SLICE_MS = 6, SLICE_CALM_MS = 20;
 
 const opts = () => globalThis.__marcam?.surfaceBake;
 /** Whether the bake is on (this branch: on unless `__marcam.surfaceBake === false`). */
@@ -289,6 +305,31 @@ export function* cluster(sub, cell) {
   return { n: m, pos: Float32Array.from(sp), fn: Float32Array.from(sn), map };
 }
 
+/** The sites (`n` of them: points and normals, three floats each) put in the order they are measured in: first one
+ *  of each cell of `cell` mm (the first met there whose normal is within about 25 degrees: as `cluster` gathers
+ *  samples), then the rest. Returns { order, first }: the sites' old indices in the new order, and how many are
+ *  the first level's. */
+export function firstOf(pos, fn, n, cell) {
+  const inv = 1 / cell, table = new Map(), next = new Int32Array(n).fill(-1), reps = [], rest = [];
+  for (let q = 0; q < n; q++) {
+    const ix = Math.floor(pos[3 * q] * inv), iy = Math.floor(pos[3 * q + 1] * inv), iz = Math.floor(pos[3 * q + 2] * inv);
+    const key = Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(iz, 83492791);
+    const head = table.get(key) ?? -1;
+    let found = false;
+    for (let r = head; r >= 0 && !found; r = next[r]) {
+      if (fn[3 * r] * fn[3 * q] + fn[3 * r + 1] * fn[3 * q + 1] + fn[3 * r + 2] * fn[3 * q + 2] < 0.9) continue;
+      found = Math.floor(pos[3 * r] * inv) === ix && Math.floor(pos[3 * r + 1] * inv) === iy && Math.floor(pos[3 * r + 2] * inv) === iz;
+    }
+    if (found) rest.push(q);
+    else {
+      next[q] = head;
+      table.set(key, q);
+      reps.push(q);
+    }
+  }
+  return { order: Uint32Array.from([...reps, ...rest]), first: reps.length };
+}
+
 /** The rays of a sheet cast to their ends on the GPU: see the top of this file. */
 class RayBaker {
   constructor(THREE, ex) {
@@ -304,7 +345,7 @@ class RayBaker {
     this.dir = new Float32Array(SW * SH * 4);
     this.orgTex = tex(this.org);
     this.dirTex = tex(this.dir);
-    this.uniforms = { ...ex.uniforms, exBakeOrg: { value: this.orgTex }, exBakeDir: { value: this.dirTex }, exBakeReach: { value: REACH } };
+    this.uniforms = { ...ex.uniforms, exBakeOrg: { value: this.orgTex }, exBakeDir: { value: this.dirTex }, exBakeReach: { value: REACH }, exBakeLate: { value: 1 } };
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: this.uniforms,
@@ -376,7 +417,7 @@ void main() {
     this.countRt.texture.minFilter = this.countRt.texture.magFilter = THREE.NearestFilter;
     this.countBuf = new Float32Array((SW / TILE) * (SH / TILE) * 4);
     this.tiles = 4; // a cast batch's
-    this.fit = 4; // a resumed batch's tile draws
+    this.rate = 0; // a resumed ray's pass, ms
     this.work = 1; // the rays' work scaled (1/16 to 1)
     this.stats = { draws: 0, batches: 0, longestMs: 0, rounds: 0 };
   }
@@ -405,15 +446,20 @@ void main() {
 
   /** A batch put on the GPU (`ms`: how long the last one of this sheet took, null: not known). True: the
    *  sheet is done, nothing put on. */
-  tick(renderer, ms) {
+  tick(renderer, ms, aim = BATCH_MS) {
     const { ex, rt, src } = this, u = ex.uniforms, cols = SW / TILE;
     if (ms != null) {
       this.stats.longestMs = Math.max(this.stats.longestMs, ms);
-      const adapt = (n) => (ms > 2 * BATCH_MS ? Math.max(1, n >> 1) : ms < 0.7 * BATCH_MS ? Math.min(32, n * 2) : n);
+      // (a batch far over is cut down by as much at once, not halved a batch at a time: each such is a frame held)
+      const adapt = (n, most) => (ms > 1.5 * aim ? Math.max(1, Math.min(n >> 1, Math.floor((n * aim) / ms))) : ms < 0.7 * aim ? Math.min(most, n * 2) : n);
       if (this.kind === "cast") {
-        if (ms > 4 * BATCH_MS && this.tiles === 1) this.work = Math.max(1 / 16, this.work / 2);
-        this.tiles = adapt(this.tiles);
-      } else if (this.kind === "resume") this.fit = adapt(this.fit);
+        if (ms > 4 * aim && this.tiles === 1) this.work = Math.max(1 / 16, this.work / 2);
+        this.tiles = adapt(this.tiles, 32);
+      } else if (this.kind === "resume" && this.sent > 0) {
+        // (what a stopped ray's resumed draw costs, as it has gone lately: ms a ray a pass)
+        const r = ms / this.sent;
+        this.rate = this.rate ? 0.5 * (this.rate + r) : r;
+      }
     }
     const pr = renderer.getRenderTarget(), auto = renderer.autoClear;
     const cc = renderer.getClearColor(this.cc || (this.cc = new this.THREE.Color())), ca = renderer.getClearAlpha();
@@ -430,6 +476,8 @@ void main() {
     u.exGridOn.value = ex.grid && !globalThis.__marcam?.exactNoGrid && opts()?.grid !== false ? 1 : 0;
     u.exIdentity.value = 0;
     u.exCut.value = this.cut;
+    // (`__marcam.surfaceBake = { lateColour: false }`, for the tests: every ray's operation looked for, as before)
+    this.uniforms.exBakeLate.value = opts()?.lateColour === false ? 0 : 1;
     const tile = (k) => [(k % cols) * TILE, Math.floor(k / cols) * TILE, TILE, TILE];
     const draw = (list) => {
       rt.scissorTest = true;
@@ -483,12 +531,30 @@ void main() {
     u.exResumeState.value = src.texture[0];
     u.exResumeNrm.value = src.texture[2];
     u.exResumePos.value = src.texture[1];
-    // (more than fit: on from where the last batch ended; all fitting: passes over them)
+    // (as many of the stopped rays as the batch's time allows at what one has cost lately: on from the tile where
+    // the last batch ended; all of them: as many passes over them as fit, the done marked between. Fourth version:
+    // a pass a frame it left the GPU idle most of each frame while a sheet's last rays were resumed, 140 rounds a
+    // sheet on the impeller. Not yet known what one costs: four tiles, once)
     const from = live.findIndex((k) => k > (this.lastTile ?? -1));
     const order = from > 0 ? [...live.slice(from), ...live.slice(0, from)] : live;
-    const todo = order.slice(0, this.fit);
+    const most = this.rate ? aim / this.rate : 0;
+    let todo = order, passes = 1, rays = left;
+    if (!this.rate) todo = order.slice(0, 4);
+    else if (left > most) {
+      todo = [];
+      rays = 0;
+      for (const k of order) {
+        if (todo.length && rays + this.countBuf[4 * k] > most) break;
+        todo.push(k);
+        rays += this.countBuf[4 * k];
+      }
+    } else passes = Math.max(1, Math.min(64, Math.floor(most / left)));
+    if (todo !== order) {
+      rays = 0;
+      for (const k of todo) rays += this.countBuf[4 * k];
+    }
     this.lastTile = todo[todo.length - 1];
-    const passes = live.length <= this.fit ? Math.max(1, Math.min(16, Math.floor(this.fit / live.length))) : 1;
+    this.sent = rays * passes;
     for (let p = 0; p < passes; p++) {
       if (p > 0) this.copyMark(renderer);
       draw(todo);
@@ -569,7 +635,10 @@ export class SurfaceBake {
     if (!ch.length || (finish && !this.sites)) return false;
     for (const c of ch) {
       const g = c.geometry;
-      if (!g.attributes.aLeft || (finish && g.userData.finOf !== this.sites.id)) return false;
+      // (the scallop: coloured from the sites as they were told last or before, the first level's or all of them: each is
+      // a whole colouring, and a chunk of the one beside a chunk of the other, while the mesh is coloured again, is
+      // drawn. `finOf` 0 or none: never coloured)
+      if (!g.attributes.aLeft || (finish && !(g.userData.finOf > 0))) return false;
     }
     return true;
   }
@@ -588,7 +657,7 @@ export class SurfaceBake {
 
   /** Whether all that is wanted of it, of the mesh as it is now, is made. */
   get done() {
-    return !this.task && !this.extra && !this.pending("far").length && (!this.wantFinish || (!this.finTodo.length && !this.pending("paint").length));
+    return !this.task && !this.held && !this.extra && !this.pending("far").length && (!this.wantFinish || (!this.finTodo.length && !this.pending("paint").length));
   }
 
   /** ... and the mesh itself has its finest level (for the tests' timings). */
@@ -606,8 +675,14 @@ export class SurfaceBake {
       return t;
     }
     if (this.pending("far").length) return { kind: "far", h: this.xm.h };
-    if (this.wantFinish && this.finTodo.length) return this.finTodo.shift();
+    // (the mesh coloured from the sites there are before more are measured: `between`)
     if (this.wantFinish && this.pending("paint").length) return { kind: "paint", h: this.xm.h };
+    if (this.held) {
+      const t = this.held;
+      this.held = null;
+      return t;
+    }
+    if (this.wantFinish && this.finTodo.length) return this.finTodo.shift();
     return null;
   }
 
@@ -636,8 +711,9 @@ export class SurfaceBake {
     if (this.building) return true;
     const t = (this.task ||= this.begin(this.nextTask()));
     if (!t) return false;
+    const calm = !!hooks.calm?.() && opts()?.calm !== false;
     if (t.gen) {
-      const until = performance.now() + SLICE_MS;
+      const until = performance.now() + (calm ? SLICE_CALM_MS : SLICE_MS);
       const c0 = performance.now();
       for (;;) {
         const r = t.gen.next();
@@ -656,19 +732,35 @@ export class SurfaceBake {
       this.finish(t, hooks);
       return true;
     }
-    if (!ex.gpuDone(renderer, now)) return true;
-    const ms = this.mine ? ex.bakeMs : null;
-    this.mine = false;
+    const pf = (t.prof ||= { waits: 0, cast: 0, castMs: 0, resume: 0, resumeMs: 0 });
+    if (!ex.gpuDone(renderer, now)) {
+      pf.waits++;
+      return true;
+    }
+    // (its time not known to the view's fence, not polled for 100 ms: the batch itself held the page's frame that
+    // long, as a cast of a whole sheet's tiles did, 0.3 to 0.6 s each: counted from when it was put on)
+    let ms = this.mine ? ex.bakeMs : null;
+    if (this.mine && ms == null && this.sentAt != null) ms = Math.max(1, performance.now() - this.sentAt - 17);
     const b = this.baker;
+    if (this.mine) {
+      if (b.kind === "cast") pf.castMs += ms ?? 0;
+      else pf.resumeMs += ms ?? 0;
+      if (b.kind === "cast") pf.cast++;
+      else pf.resume++;
+    }
+    this.mine = false;
     if (!t.sheet) {
-      const n = t.point ? t.rays : Math.min(t.per * Math.floor((SW * SH) / t.per), t.rays - t.from);
+      let n = t.point ? t.rays : Math.min(t.per * Math.floor((SW * SH) / t.per), t.rays - t.from);
+      // (a sheet ends where the first level's sites do)
+      if (t.first && t.from < t.first * t.per) n = Math.min(n, t.first * t.per - t.from);
       const c0 = performance.now();
       t.fill(b.org, b.dir, t.from, n);
       t.cpuMs += performance.now() - c0;
       b.start(n, !!t.point);
       t.sheet = n;
     }
-    if (b.tick(renderer, ms)) {
+    const done = b.tick(renderer, ms, calm ? BATCH_CALM_MS : BATCH_MS);
+    if (done) {
       const c0 = performance.now();
       const res = b.read(renderer);
       t.readMs += performance.now() - c0;
@@ -678,10 +770,12 @@ export class SurfaceBake {
       t.from += t.sheet;
       t.sheet = 0;
       if (t.from >= t.rays) this.finish(t, hooks);
+      else this.between(t, hooks);
       return true;
     }
     ex.fenced(renderer, now, "bake");
     this.mine = true;
+    this.sentAt = performance.now();
     return true;
   }
 
@@ -692,9 +786,66 @@ export class SurfaceBake {
     return new Promise((resolve) => (this.extra = { kind: "finish", h: 0, custom: { pos, fn, n: pos.length / 3, index: new Uint32Array(0), area: 0 }, resolve }));
   }
 
-  /** A task begun. */
+  /** Between two sheets of the scallop's sites. The first level's sites all measured: told of (`tell`), for the mesh
+   *  to be coloured from them. And the task set aside for whatever else waits, which the moving view is drawn from
+   *  meanwhile: a finer mesh's vertices to measure, the mesh to colour (third version: these waited for the last
+   *  site, two minutes on the impeller). */
+  between(t, hooks) {
+    if (t.kind !== "finish" || t.custom) return;
+    if (t.first && !t.told && t.from >= t.first * t.per) {
+      t.told = true;
+      this.tell(t, t.first, t.firstH);
+      this.log.push({ kind: "first", h: t.firstH, samples: t.first, verts: 0, rays: t.from, ms: Math.round(performance.now() - t.at), cpuMs: Math.round(t.cpuMs), readMs: Math.round(t.readMs), sinceStart: Math.round(performance.now() - this.t0) });
+      hooks.kick?.();
+    }
+    if (this.extra || this.pending("far").length || this.pending("paint").length) {
+      this.held = t;
+      this.task = null;
+    }
+  }
+
+  /** The scallop's sites as measured so far, the first `n` of the task's (all of them, or the first level's, `h` mm
+   *  apart), by cell, a cell the blend's reach: a vertex looks in the 27 round it. */
+  tell(t, n, h) {
+    this.table({ pos: t.sitePos, fn: t.siteFn, F: t.F, LH: t.LH, d: t.d, kind: t.kind8, all: t.samples }, n, h, null);
+  }
+
+  /** `this.sites` made of `src`'s arrays: its first `n` sites, or those in `list`, `h` mm apart. */
+  table(src, n, h, list) {
+    const { pos } = src, inv = 1 / (BLEND * h), N = src.all;
+    let size = 1024;
+    while (size < 2 * n) size *= 2;
+    const head = new Int32Array(size).fill(-1), next = new Int32Array(N), cell = new Int32Array(3 * N);
+    for (let i = 0; i < n; i++) {
+      const q = list ? list[i] : i;
+      const cx = (cell[3 * q] = Math.floor(pos[3 * q] * inv)), cy = (cell[3 * q + 1] = Math.floor(pos[3 * q + 1] * inv)), cz = (cell[3 * q + 2] = Math.floor(pos[3 * q + 2] * inv));
+      const k = (Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ Math.imul(cz, 83492791)) & (size - 1);
+      next[q] = head[k];
+      head[k] = q;
+    }
+    this.sites = { ...src, id: (this.sites?.id || 0) + 1, h, n, head, next, cell };
+  }
+
+  /** For the tests, once all the sites are measured: the mesh coloured again from one site in each cell of `cell` mm
+   *  alone, as a first level of that spacing is (0: from all of them, as it is at the end). */
+  again(cell) {
+    const S = this.sites;
+    if (!S || this.task || this.held) return false;
+    this.full ||= { h: S.h, n: S.all };
+    if (!(cell > 0)) this.table(S, this.full.n, this.full.h, null);
+    else {
+      const { order, first } = firstOf(S.pos, S.fn, S.all, cell);
+      this.table(S, first, cell, order);
+    }
+    for (const c of this.chunks()) c.geometry.userData.finOf = 0;
+    return this.sites.n;
+  }
+
+  /** A task begun (one set aside by `between`: gone on with). */
   begin(t) {
     if (!t) return null;
+    if (t.begun) return t;
+    t.begun = true;
     Object.assign(t, { at: performance.now(), cpuMs: 0, readMs: 0, from: 0, sheet: 0 });
     const { tris, sign } = this.part;
     const sites = function* (tr, sg, h, cell) {
@@ -815,6 +966,8 @@ export class SurfaceBake {
           // (not measured: material left's colour; the cut sites' scallop kept all the same, for the triangle that
           // crosses to a measured corner, or a 0 here would run its scallop down to the smoothest bin on the way)
           if (wm > 0 && rule !== "v2") f[v] = hs / wm;
+          // (`bare`, for the tests: stock no site speaks for, uncut where 0.1 mm or more of it is left)
+          if (B.bare && rule !== "v2" && d[v] >= FINISH_UNCUT) gg[2 * v] = gg[2 * v + 1] = 255;
           continue;
         }
         gg[2 * v + 1] = 255;
@@ -838,11 +991,27 @@ export class SurfaceBake {
 
   /** The scallop's sites made: their rays, and what is taken from them. */
   sampled(t, { sub, cl }) {
-    t.sub = sub;
-    t.map = cl.map;
     t.verts = sub.n;
     // (from here on the sites: one ray, or one scallop's lines of them, each)
-    const N = cl.n, { pos, fn } = cl;
+    const N = cl.n;
+    let { pos, fn } = cl;
+    // (the first level's sites first: FINISH_FIRST. Not where they would be most of them, nor for the tests' own sites)
+    const firstH = t.custom ? 0 : (opts()?.finishFirst ?? firstAsked() ?? FINISH_FIRST);
+    if (firstH > t.h && N <= MOST_SAMPLES) {
+      const { order, first } = firstOf(pos, fn, N, firstH);
+      if (first < 0.6 * N) {
+        const p2 = new Float32Array(3 * N), n2 = new Float32Array(3 * N);
+        for (let i = 0; i < N; i++)
+          for (let c = 0; c < 3; c++) {
+            p2[3 * i + c] = pos[3 * order[i] + c];
+            n2[3 * i + c] = fn[3 * order[i] + c];
+          }
+        pos = p2;
+        fn = n2;
+        t.first = first;
+        t.firstH = firstH;
+      }
+    }
     t.sitePos = pos;
     t.siteFn = fn;
     if (N > MOST_SAMPLES || N === 0) {
@@ -969,7 +1138,7 @@ export class SurfaceBake {
   /** A task done. */
   finish(t, hooks) {
     this.task = null;
-    const entry = { kind: t.kind, h: t.h, samples: t.samples || 0, verts: t.verts || 0, rays: t.rays || 0, ms: Math.round(performance.now() - t.at), cpuMs: Math.round(t.cpuMs), readMs: Math.round(t.readMs), sinceStart: Math.round(performance.now() - this.t0), skipped: t.skip ? t.skipped || "nothing" : undefined };
+    const entry = { kind: t.kind, h: t.h, samples: t.samples || 0, verts: t.verts || 0, rays: t.rays || 0, ms: Math.round(performance.now() - t.at), cpuMs: Math.round(t.cpuMs), readMs: Math.round(t.readMs), prof: t.prof && { ...t.prof, castMs: Math.round(t.prof.castMs), resumeMs: Math.round(t.prof.resumeMs) }, sinceStart: Math.round(performance.now() - this.t0), skipped: t.skip ? t.skipped || "nothing" : undefined };
     this.log.push(entry);
     if (t.kind === "far" || t.kind === "paint") {
       entry.chunks = t.made.length;
@@ -984,18 +1153,7 @@ export class SurfaceBake {
       return;
     }
     if (t.skip) return;
-    // (the sites by cell, a cell the blend's reach: a vertex looks in the 27 round it)
-    const N = t.samples, pos = t.sitePos, inv = 1 / (BLEND * t.h);
-    let size = 1024;
-    while (size < 2 * N) size *= 2;
-    const head = new Int32Array(size).fill(-1), next = new Int32Array(N), cell = new Int32Array(3 * N);
-    for (let q = 0; q < N; q++) {
-      const cx = (cell[3 * q] = Math.floor(pos[3 * q] * inv)), cy = (cell[3 * q + 1] = Math.floor(pos[3 * q + 1] * inv)), cz = (cell[3 * q + 2] = Math.floor(pos[3 * q + 2] * inv));
-      const k = (Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ Math.imul(cz, 83492791)) & (size - 1);
-      next[q] = head[k];
-      head[k] = q;
-    }
-    this.sites = { id: (this.sites?.id || 0) + 1, h: t.h, n: N, pos, fn: t.siteFn, F: t.F, LH: t.LH, d: t.d, kind: t.kind8, head, next, cell };
+    this.tell(t, t.samples, t.h);
     hooks.kick?.();
   }
 
