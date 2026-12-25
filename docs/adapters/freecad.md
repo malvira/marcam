@@ -14,7 +14,9 @@ to install, and no change to FreeCAD.
   `out_dir` it also writes `<name>.nc`, `<name>.marcam.toml` and the body as `<name>.stl`,
   and `marcam run <name>.marcam.toml` reproduces the G-code exactly.
 - `marcam_plan.FCMacro`: a FreeCAD macro that plans the selected body. It asks for the
-  operation and the output folder, and prints the summary in the report view.
+  operation and the output folder, and prints the summary in the report view. It lists the
+  operations that plan from the body alone: not `custom` and `import_nc`, which need a
+  program, nor `trace`, which needs edges to follow (a script gives them to `plan`).
 - The inputs and defaults are the engine's (`marcam::body`), so they are the same as the
   SolidCraft plugin's:
 
@@ -63,7 +65,8 @@ They check that:
   G-code byte-identical to `marcam run` on the written project;
 - a body modelled along Z gives the same stock and G-code as along X;
 - bad inputs name the field;
-- the macro plans the selection and refuses an empty one.
+- the macro plans the selection, refuses an empty one, and does not list the operations it
+  could not plan.
 
 Not yet tested inside a real FreeCAD (`FreeCADCmd`): that needs FreeCAD installed. The only
 FreeCAD calls the adapter makes are `Shape.tessellate`, `Gui.Selection.getSelection`,

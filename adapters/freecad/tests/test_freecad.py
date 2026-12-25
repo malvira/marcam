@@ -146,6 +146,20 @@ def test_the_macro():
     macro.__file__ = loader.path
     loader.exec_module(macro)
     assert "rotary_parallel" in macro.OPERATIONS and "rotary_turning" not in macro.OPERATIONS
+    # (an operation that needs what the dialog does not ask for, a program or edges, is not listed)
+    for op, why in [("custom", "no G-code"), ("import_nc", "no G-code"), ("trace", "pick the edges")]:
+        try:
+            fc.plan(obj, op)
+        except ValueError as e:
+            assert why in str(e), f"{op}: {e}"
+        else:
+            raise AssertionError(f"{op}: planned with all defaults, so the macro can list it")
+        assert op not in macro.OPERATIONS, f"the macro lists {op}, which it cannot plan"
+    # (a script still plans one, giving it its program)
+    with tempfile.TemporaryDirectory() as tmp:
+        res = macro.run("custom", tmp, gcode="G0 X10 Y0 Z20\nG1 Z12 F300\nG1 X20\nG0 Z20\n")
+        assert "X20" in res["programs"][0]["gcode"], res["programs"][0]["gcode"]
+    messages.clear()
     with tempfile.TemporaryDirectory() as tmp:
         res = macro.run("helical_knurl", tmp)
         assert os.path.exists(os.path.join(tmp, "knob_helical_knurl.nc"))

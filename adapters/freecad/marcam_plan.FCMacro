@@ -17,7 +17,11 @@ sys.path.insert(0, HERE)
 import marcam
 import marcam_freecad as fc
 
-OPERATIONS = [t["kind"] for t in marcam.call("op_types") if t["geometry"] != ["profile"]]
+# What the dialog lists: the operations that plan from the body alone, all defaults. Not those that need
+# what it does not ask for: a program (custom, import_nc) or the edges to follow (trace). A script's
+# `run` still takes them by name, given that input and the output folder (no dialog then).
+NEED_MORE = ("custom", "import_nc", "trace")
+OPERATIONS = [t["kind"] for t in marcam.call("op_types") if t["geometry"] != ["profile"] and t["kind"] not in NEED_MORE]
 
 
 def run(operation=None, out_dir=None, **inputs):
