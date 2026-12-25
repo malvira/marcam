@@ -872,6 +872,80 @@ fn the_blade_edges_are_wrapped() {
     }
 }
 
+/// The pencil passes and the edge-wrap levels are told from the regular passes in the toolpath's
+/// own data (`passes`: a report reads it, `marcam coverage`'s pass spacing by kind), and the
+/// comments the planner marks them with are not in the path: each option adds its own moves,
+/// those and no others of its kind. A comment put in after planning does not move them.
+#[test]
+fn the_pencil_and_wrap_moves_are_told_apart() {
+    use marcam::toolpath::{pass_kinds, PassKind};
+    let mesh = bladed(0.0);
+    let with = |pencil: bool, wrap: bool| {
+        let extra = json!({"sides": "both", "x_range": [-19.9, -6.1], "stepover_mm": 0.5,
+            "fillet_pencil": pencil, "edge_wrap": wrap});
+        let tps = marcam::plan_with_mesh(&job(extra, "ball"), Some(&mesh)).unwrap();
+        for m in &tps[0].moves {
+            assert!(
+                !matches!(m, Move::Comment { text } if text.starts_with("marcam:")),
+                "{m:?}"
+            );
+        }
+        tps
+    };
+    let count =
+        |tp: &Toolpath, k: PassKind| pass_kinds(tp).iter().filter(|x| **x == Some(k)).count();
+    let none = with(false, false);
+    assert!(none[0].passes.is_empty());
+    let n = none[0].moves.len();
+    for (pencil, wrap) in [(true, false), (false, true), (true, true)] {
+        let tps = with(pencil, wrap);
+        let tp = &tps[0];
+        let (p, w) = (
+            count(tp, PassKind::FilletPencil),
+            count(tp, PassKind::EdgeWrap),
+        );
+        eprintln!(
+            "pencil {pencil}, wrap {wrap}: {p} and {w} of {} moves",
+            tp.moves.len()
+        );
+        assert_eq!(p > 0, pencil, "{:?}", tp.passes);
+        assert_eq!(w > 0, wrap, "{:?}", tp.passes);
+        // (the moves of neither kind are the regular passes', as many as without the options)
+        assert_eq!(tp.moves.len() - p - w, n, "{:?}", tp.passes);
+        // (the kinds' moves cut)
+        let kinds = pass_kinds(tp);
+        for k in [PassKind::FilletPencil, PassKind::EdgeWrap] {
+            let fed = tp
+                .moves
+                .iter()
+                .zip(&kinds)
+                .filter(|(m, x)| **x == Some(k) && matches!(m, Move::Pose { feed: Some(_), .. }))
+                .count();
+            assert_eq!(
+                fed > 0,
+                if k == PassKind::FilletPencil {
+                    pencil
+                } else {
+                    wrap
+                }
+            );
+        }
+        // (kept through a project file, and where a comment is put in after)
+        let back: Toolpath = serde_json::from_str(&serde_json::to_string(tp).unwrap()).unwrap();
+        assert_eq!(back.passes, tp.passes);
+        let mut noted = tp.clone();
+        noted.moves.insert(
+            2,
+            Move::Comment {
+                text: "a note".into(),
+            },
+        );
+        let mut want = kinds.clone();
+        want.insert(2, None);
+        assert_eq!(pass_kinds(&noted), want);
+    }
+}
+
 /// (Mar's #17) where a blade ends with the part (the hub's end, X 0), past it is the bar's stock, not
 /// air: no wrap round it; nor where the X range cuts a blade off: the same moves on and off.
 #[test]

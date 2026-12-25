@@ -80,6 +80,7 @@ fn toolpath(b: Builder) -> Toolpath {
         reset_a: false,
         safe_r: 3.0,
         reliefs: Vec::new(),
+        passes: Vec::new(),
         moves: b.moves,
         origin_comment: None,
         plunge_limit: None,

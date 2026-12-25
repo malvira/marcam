@@ -752,7 +752,14 @@ mesh at hand there) are still along Z.
   down each site's normal for the material left, the piece it stops on for the operation that cut the
   site, a cutoff at each operation's last segment for what was left after it), Surface finish's scallop
   and uncut test at the same sites, and `left3d`'s nearest-point index for a gouge's depth and for whether
-  a ball fits. Each operation's pass spacing is read off the scene's pieces (the ball's centres). It is a
+  a ball fits. Each operation's pass spacing is read off the scene's pieces (the ball's centres), for
+  its regular passes, its fillet pencil passes and its edge-wrap levels apart and for all of them:
+  which moves are which is in the toolpath (`Toolpath::passes`, a list of `PassSpan`: the operation's
+  number, the kind, and the moves from and to, counted after the operation's marker with comments and
+  stops left out, so that the notes put in after planning do not move them). Rotary flowline writes
+  them where it takes out the comments it marks those passes with (`flowline_reach::take_markers`, in
+  `flowline_shank_clear`); the moves, and so the G-code, are the same with or without them, and
+  nothing but the report reads them. It is a
   check of its own: planning, the post and the other checks never call it, and it is not in the wasm's API.
   What it measures and how to read it: [testing.md](testing.md#coverage-report).
 - **Surface finish** (`surface_finish.rs`, Mar 2026-12-17): the scallop the toolpaths leave,
