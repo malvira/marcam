@@ -759,7 +759,15 @@ mesh at hand there) are still along Z.
   (`open_gap`: the edges one facet uses that no other facet covers, in groups of ends within `CRACK`, each
   gap its own area: no inside to measure from), one whose facets do not all face one way (`turned`: over `TURNED_SHARE` of it turned
   against the rest) and more sites or rays than `MAX_SITES` and `MAX_RAYS`
-  (`coverage::check`, asked before planning). Each operation's pass spacing is read off the scene's pieces (the ball's centres). It is a
+  (`coverage::check`, asked before planning). Each operation's pass spacing is read off the scene's pieces (the ball's centres), for
+  its regular passes, its fillet pencil passes and its edge-wrap levels apart and for all of them:
+  which moves are which is in the toolpath (`Toolpath::passes`, a list of `PassSpan`: the operation's
+  number, the kind, and the moves from and to, counted after the operation's marker with comments and
+  stops left out, so that the notes put in after planning do not move them). Rotary flowline writes
+  them where it takes out the comments it marks those passes with (`flowline_reach::take_markers`, in
+  `flowline_shank_clear`); the moves, and so the G-code, are the same with or without them, and
+  nothing but the report reads them. The list is not written into a toolpath's JSON (`marcam toolpath`'s
+  output and the engine's JSON to the app are what they were); it is read where a JSON gives it. It is a
   check of its own: planning, the post and the other checks never call it, and it is not in the wasm's API.
   What it measures and how to read it: [testing.md](testing.md#coverage-report).
 - **Surface finish** (`surface_finish.rs`, Mar 2026-12-17): the scallop the toolpaths leave,

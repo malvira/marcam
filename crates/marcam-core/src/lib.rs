@@ -617,7 +617,9 @@ fn flowline_shank_clear(
                 cutter: &Cutter,
                 mk: &dyn Fn(Vec<Move>) -> Toolpath| {
         let tested = tested_body(body);
-        let (moves, rep) = strategy::flowline_reach::keep_shank_clear_with(
+        // (the comments that mark its pencil passes and edge-wrap levels stay in, here and in
+        // the cache: taken out below, where they say which moves those are)
+        let (moves, rep) = strategy::flowline_reach::keep_shank_clear_marked(
             moves,
             start,
             stock,
@@ -636,20 +638,25 @@ fn flowline_shank_clear(
     cleared_path(
         job, prior, b, first, start, number, "cleared", &work, cache, raw_key,
     );
-    // (the comments that mark the pencil passes are the flowline's own: where the clearing did
-    // not run, or not through them, they are taken out here)
+    // (the comments that mark the pencil passes and the edge-wrap levels are the flowline's own:
+    // they are taken out here, and say which of its moves those passes are)
     if b.moves[first..]
         .iter()
         .any(strategy::flowline_reach::is_marker)
     {
-        let kept: Vec<Move> = b.moves[first..]
-            .iter()
-            .filter(|m| !strategy::flowline_reach::is_marker(m))
-            .cloned()
-            .collect();
-        b.moves.truncate(first);
+        // (its moves start with its marker: its number)
+        let id = match b.moves.get(first) {
+            Some(Move::Operation { id, .. }) => Some(*id),
+            _ => None,
+        };
+        let (kept, spans) =
+            strategy::flowline_reach::take_markers(&b.moves[first + 1..], id.unwrap_or(0));
+        b.moves.truncate(first + 1);
         b.tell(None, false);
         b.moves.extend(kept);
+        if id.is_some() {
+            b.passes.extend(spans);
+        }
     }
 }
 
@@ -1092,6 +1099,7 @@ fn bar_toolpath(job: &Job, moves: &[Move]) -> Toolpath {
         reset_a: false,
         safe_r: job.safe_r(),
         reliefs: Vec::new(),
+        passes: Vec::new(),
         moves: moves.to_vec(),
         origin_comment: None,
         plunge_limit: None,
@@ -5519,6 +5527,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         reset_a: prog.reset_a,
         safe_r,
         reliefs: std::mem::take(&mut b.reliefs),
+        passes: std::mem::take(&mut b.passes),
         moves: b.moves,
         post: job.post.clone().map(|p| job::PostOptions {
             origin: zero,
