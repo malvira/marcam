@@ -2500,7 +2500,7 @@ try {
   // its lines read (what it can't read listed), its path on the screen, then simulated
   if (want("a custom toolpath")) {
     const nc = join(mkdtempSync(join(tmpdir(), "marcam-custom-")), "custom_slot.nc");
-    const py = spawnSync(process.env.PYTHON || "python", [join(dirname(fileURLToPath(import.meta.url)), "fixtures", "custom_slot.py"), nc], { encoding: "utf8" });
+    const py = spawnSync(process.env.PYTHON || (process.platform === "win32" ? "python" : "python3"), [join(dirname(fileURLToPath(import.meta.url)), "fixtures", "custom_slot.py"), nc], { encoding: "utf8" });
     if (py.status !== 0) throw new Error(`the custom toolpath's Python fixture: ${py.stderr || py.error}`);
     await S("Page.navigate", { url });
     await appUp();

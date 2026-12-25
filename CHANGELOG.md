@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: usereye's "a custom toolpath" runs its Python fixture with python3 off Windows (2026-12-25)
+
+- The section makes its .nc with a small Python script and ran it as `python` (or `$PYTHON`). chug has only `python3`, as most Linux systems do, so the section failed there with "spawnSync python ENOENT" in the full run of 0099c037. It now runs `python3` off Windows, as the test harness already does for its web server; `$PYTHON` still names another. The app is unchanged
+
 ### Test fix: scad_eye waits for a half typed value's mark, not 0.9 s (2026-12-25)
 
 - "A half typed value: marked, nothing run, the part as it was" typed `abc` into a variable's field and read the field 0.9 s later. The app reads a field 400 ms after the last key; measured on chug, the mark came 0.49 s after the last key on a quiet machine and 0.6 to 2.3 s after it with every thread busy (six runs; the page stalled for 1 to 4.7 s at a time), so on a busy machine the fixed wait could end before the mark: the check failed twice in the full run of 0099c037 and passed four times alone. It now waits for the mark (15 s at most), then 0.6 s more, and asserts what it did, the field marked and the part as it was, and also that OpenSCAD's line is quiet (no render begun); a failure now says which of the three it was, what the field holds and where the typing went (one of six runs of the new check under that load still failed, the field unmarked, for a reason not yet known). The app is unchanged
