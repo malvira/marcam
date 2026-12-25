@@ -23,6 +23,7 @@ mod finish_slider;
 mod flowline_budget;
 mod flowline_reach;
 mod flowline_sides;
+mod flowline_wrap_y_offset;
 mod indexed;
 mod indexed_rough;
 mod knurl_front;
