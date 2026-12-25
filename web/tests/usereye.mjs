@@ -11283,10 +11283,10 @@ try {
   // ---------------------------------------------------------------- flowline tip lands and end faces
   // (review item C4) a hub with four blades, flat on top, ending 1.5 mm behind its front
   // (web/tests/blade_ends.mjs), its rotary flowline on both blade sides with a 2 mm Y offset typed,
-  // opened from a file: Blade tip lands found in its form by its label, off at first and not
-  // written in the project. Turned on by a click on its label: in the project, planned again by
-  // itself into another program, clean, and its new passes in the G-code (over the lands). Off
-  // again: the program it was
+  // opened from a file: Blade tip lands and Wrap the blades' end faces found in its form by their
+  // labels, off at first and not written in the project. Each turned on by a click on its label:
+  // in the project, planned again by itself into another program, clean, and its new passes in
+  // the G-code (over the lands; round the blades' front ends). Both off again: the program it was
   if (want("flowline tip lands and end faces")) {
     const file = join(mkdtempSync(join(tmpdir(), "marcam-c4-")), "blade_ends.marcam.json");
     writeFileSync(file, JSON.stringify(bladeEndsProject()));
@@ -11335,15 +11335,16 @@ try {
       await waitFor(async () => (await program()).hash !== from, "planned again", 300000 * SLACK).catch(() => {});
       await planned();
     };
-    const TIP = "Blade tip lands";
-    const t0 = await field(TIP);
+    const TIP = "Blade tip lands", WRAP = "Wrap the blades' end faces";
+    const [t0, w0] = [await field(TIP), await field(WRAP)];
     const o0 = await op();
     const g0 = await program();
     const c0 = await cleanPlan();
     await shot("flowline_c4_off");
-    check("flowline tip lands and end faces: Blade tip lands in rotary flowline's form, unticked", t0.shown && t0.name === "tip_lands" && !t0.checked, JSON.stringify({ t0 }));
-    check("flowline tip lands and end faces: off, it is not in the project; the operation planned, clean, no pass over the lands",
-      !!o0 && !("tip_lands" in o0) && g0.lines > 100 && c0 === "clean" && g0.lands === 0, JSON.stringify({ g0, c0 }));
+    check("flowline tip lands and end faces: Blade tip lands and Wrap the blades' end faces in rotary flowline's form, unticked",
+      t0.shown && t0.name === "tip_lands" && !t0.checked && w0.shown && w0.name === "wrap_end_faces" && !w0.checked, JSON.stringify({ t0, w0 }));
+    check("flowline tip lands and end faces: off, neither is in the project; the operation planned, clean, no pass over the lands or round the blades' front ends",
+      !!o0 && !("tip_lands" in o0) && !("wrap_end_faces" in o0) && g0.lines > 100 && c0 === "clean" && g0.lands === 0 && g0.ends === 0, JSON.stringify({ g0, c0 }));
     await toggle(TIP, "tip_lands", true);
     await replanned(g0.hash);
     const t1 = await field(TIP);
@@ -11352,12 +11353,21 @@ try {
     await shot("flowline_c4_tip_lands");
     check("flowline tip lands and end faces: Blade tip lands ticked: in the project, planned again by itself into another program, clean, passes over the lands",
       (await op())?.tip_lands === true && t1.checked && g1.hash !== g0.hash && c1 === "clean" && g1.lands > 100, JSON.stringify({ t1, g1, c1 }));
+    await toggle(WRAP, "wrap_end_faces", true);
+    await replanned(g1.hash);
+    const w2 = await field(WRAP);
+    const g2 = await program();
+    const c2 = await cleanPlan();
+    await shot("flowline_c4_end_faces");
+    check("flowline tip lands and end faces: Wrap the blades' end faces ticked too: in the project, planned again by itself into another program, clean, passes round the blades' front ends",
+      (await op())?.wrap_end_faces === true && w2.checked && g2.hash !== g1.hash && c2 === "clean" && g2.lands >= g1.lands && g2.ends > 100, JSON.stringify({ w2, g2, c2 }));
     await toggle(TIP, "tip_lands", false);
+    await toggle(WRAP, "wrap_end_faces", false);
     await waitFor(async () => (await program()).hash === g0.hash, "planned again", 300000 * SLACK).catch(() => {});
     await planned();
     const g3 = await program();
     const o3 = await op();
-    check("flowline tip lands and end faces: unticked: the program it was at first, not in the project", g3.lines === g0.lines && g3.hash === g0.hash && !("tip_lands" in o3), JSON.stringify({ g0, g3 }));
+    check("flowline tip lands and end faces: both unticked: the program it was at first, neither in the project", g3.lines === g0.lines && g3.hash === g0.hash && !("tip_lands" in o3) && !("wrap_end_faces" in o3), JSON.stringify({ g0, g3 }));
     await clean("flowline tip lands and end faces");
   }
   if (want("field passes on picked faces")) {
