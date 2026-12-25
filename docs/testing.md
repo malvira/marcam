@@ -563,6 +563,33 @@ Rotary deburring of picked faces (its picks were dropped as rotary wall finishin
 A rotary pocket on picked faces (dropped the same way): `tests/rotary_pocket_picked.rs`, one channel's hub floor painted and picked on the same hub: only that channel is cleared (5,013 cuts), none in the other two (before: 7,963, 6,791 and 7,348 cuts across all three); in the fast gate (under a second).
 Rotary wall finishing under a blade leaning over its channel (Mar's impeller, the upper wall): `tests/rotary_wall_leaning.rs`, a hub with twisted blades with a lip over one side; along both walls the tip stays within 0.045 mm of its level (before: up the lip and down again), and no gouge.
 
+Rotary flowline's cut direction (`cut_direction`, review item C3): `tests/flowline_cut_direction.rs` (not in
+`--fast`; about 40 s) on a hub with four blades leaning 8 degrees, a 2 mm ball 0.4 mm apart, each plan's
+G-code verified, gouge-checked and simulated with no rapid through the stock or grazing it (round the blades'
+ends, where those checks take the blade's height for a graze, the ball's centre against the part's triangles
+instead, as `flowline_sides.rs`'s `plan_ends`). It reads the plan itself: each stretch of feed moves between
+two rapids, how far it goes towards +X and -X, and the length it cuts with a blade's side face nearest the
+ball and to the tool's right or left as it goes (seen down the tool). Zigzag: 8 stretches (4 channels,
+2 sides), each there and back, the wall on the right for 0.48 of the walls' length; one way: 192
+stretches, each the whole X range one way (the A+ side's towards -X, the A- side's towards +X), the wall
+on the right for all of it, every rapid that goes anywhere at the safe radius
+(`one_way_has_the_wall_on_the_right_and_links_at_the_safe_radius`); with the walls faced, the pencil pass
+(by the foot and the rolling ball) and the passes round the blades' ends, each of those levels clockwise
+seen down the tool (`one_way_with_everything_on`); one blade's sides picked (`one_way_on_picked_faces`);
+over the axis on the bar as it comes (nothing roughed), between the walls and from wall top to wall top,
+with and without the hub picked, every cut towards -X and a way in for every pass, by rapid down to just
+over the stock and not fed from the safe radius (`one_way_over_the_axis`); a rest finish with a 1 mm ball
+after it likewise (`one_way_rest_finish_over_the_axis`); unset it is `zigzag`, the same moves, not written in the project, and the
+registry offers both (`unset_it_is_zigzag`). usereye's "cut direction on twisted blades" opens
+`tests/fixtures/twisted_blades/lean_before_after.marcam`, finds Cut direction in the first flowline's form
+(Zigzag, One way), clicks One way (planned again, clean, 236 stretches each one way along X, 713 rapids
+for 29) and Zigzag again (the G-code it had at first). By `marcam coverage` on a part: copy the project, add
+`cut_direction = "one_way"` to the flowline, run both and compare the operation's own block: the passes
+are the same, so are the figures (that fixture's first flowline alone: uncut 212.8 and 212.5 mm2, scallop
+p95 0.4048 both; Mar's impeller's 2 mm flowline: every figure of the surface the same, the pass spacing line not: 6997 mm
+of passes on the part zigzag, 7245 one way); `marcam run` gives
+the time, which is what changes.
+
 Rotary wall finishing on a picked wall (Mar: "It doesn't look like wall stays on the picked surfaces"; the operation had no `faces`, so the picks were dropped): `tests/rotary_wall_picked.rs`, one side of one fin of `picked_strip/mod.rs`'s hub picked, over the axis and facing the walls: every cut point touches that side alone, none the other fins, the hub or the side's edges (before: 30,570 of 36,639 points over the axis on the rest), no gouge; in the fast gate (3 s).
 Rotary flowline's shank kept out of the stock the roughing left (a 2 mm ball with 3 mm of flutes on a four-blade hub after a rotary parallel leaving 0.3 mm, on blade sides and over the axis: the holder and shank check finds nothing; nothing is left out with long flutes; a warning says what was; the passes kept are a share of those with long flutes; a rapid after moves left out comes straight down; a 6 mm ball's rapid is tested as far as it reaches; the cleared path is cached for the moves before it and equals a plan from scratch after every edit; a rapid down that takes stock at a pass's start is left out with or without a move left out for the shank, and the pass comes in from above at the plunge feed, no feed move ending in the air, with a comment between the rapid and the plunge too; the lead-in: not set it is the old 0.5 mm way in exactly, a shorter one comes down closer and feeds less with the real ball's rapid taking no stock, the pencil's and the general one apart): `tests/flowline_reach.rs`; on the impeller's roots the pencil's lead-in not set (the old plan, line for line) and a shorter one set (same left on the roots, no rapid through the stock, not longer): `tests/op_parts_survey8.rs`. Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
