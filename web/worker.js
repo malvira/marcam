@@ -10,6 +10,7 @@
 import { load } from "./pkg/marcam.js";
 import { waitForAll } from "./aheadpool.js";
 import { creasedNormals } from "./shading.js";
+import { CastTurns } from "./gpu/exacttail.js";
 
 // (where a long call is: told to the page as it goes, for its diagnostics)
 let current = null;
@@ -154,6 +155,8 @@ function prepare(cmd, result, transfer, args = []) {
 
 // (the engine trapped: its memory is as the panic left it, and nothing more is asked of it)
 let trapped = false;
+// (the CPU hand-off's calls queued ahead here: one no longer wanted is not cast, see exacttail.js)
+const casts = new CastTurns();
 self.onmessage = async (ev) => {
   const { id, cmd, args, busyMs } = ev.data;
   if (trapped) return;
@@ -161,6 +164,15 @@ self.onmessage = async (ev) => {
     const cam = await ready;
     // (a call that was waiting for the engine to load when another trapped it)
     if (trapped) return;
+    if (cmd === "castStop") {
+      casts.stop(args[0]);
+      return void self.postMessage({ id, ok: true, result: {}, ms: 0 });
+    }
+    if (cmd === "exactCast" && args[0]?.job) {
+      const wanted = await casts.turn(args[0].job);
+      if (trapped) return;
+      if (!wanted) return void self.postMessage({ id, ok: true, result: { stopped: true }, ms: 0 });
+    }
     box = ev.data.box || null;
     // (a test's knob: this worker held as a long plan holds it, see testPlanBusyMs in app.js)
     if (busyMs) for (const end = performance.now() + busyMs; performance.now() < end; );

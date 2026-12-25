@@ -2184,7 +2184,7 @@ void main() {
       // was begun with: its points are the stock's, moved on to this view once it is whole)
       if (!(this.job?.keep && sizeSame && this.job.cut <= cut)) {
         // (its rays on the workers, if any, are not wanted: the mesh wants the workers now)
-        if (this.tailAb) this.tailAb.stop = true;
+        this.tail?.stop(this.tailAb);
         this.job = null;
         this.castPose = null;
       }
@@ -2253,7 +2253,7 @@ void main() {
     // the view still
     if (this.job && this.job.vals !== this.vals && this.prev && now - this.changedAt >= 120) {
       // (begun for a view gone by, and the view at rest with something shown: cast for this one)
-      if (this.tailAb) this.tailAb.stop = true;
+      this.tail?.stop(this.tailAb);
       this.job = null;
       this.castPose = null;
     }
@@ -2553,7 +2553,8 @@ void main() {
       if (!r.tiles.length) {
         // (whole before the CPU's answers came: they are not wanted any more)
         if (r.tailAb && !r.tailEnd) {
-          r.tailAb.stop = r.tailEnd = true;
+          this.tail.stop(r.tailAb);
+          r.tailEnd = true;
           tlog({ error: "the GPU was first", waitedMs: Math.round(performance.now() - r.tailAt) });
         }
         return true;
@@ -2570,7 +2571,7 @@ void main() {
           // (no chunk back by `early`, the workers busy with the mesh, or the whole not by the limit: the cast is stopped)
           const waited = performance.now() - r.tailAt;
           if (!r.tailRes && !r.tailErr && (waited > r.tailLimit || (r.tailEarly && !r.tailAb.done && waited > r.tailEarly))) {
-            r.tailAb.stop = true;
+            ctl.stop(r.tailAb);
             r.tailErr = new Error(r.tailAb.done ? "timed out" : "workers busy");
           }
           if (r.tailRes) {
@@ -2596,7 +2597,7 @@ void main() {
             r.tailLimit = tail.timeout;
             r.tailEarly = tail.early;
             // (a cast still out for a job dropped since, as the view moved on: stopped, its workers are wanted here)
-            if (this.tailAb) this.tailAb.stop = true;
+            ctl.stop(this.tailAb);
             this.tailAb = r.tailAb = {};
             ctl.cast(px, jb.cut, tail, r.snap, r.tailAb).then((res) => (r.tailRes = { px, ...res }), (e) => (r.tailErr = e));
           }
@@ -3761,6 +3762,7 @@ void main() {
     // (the finish pass's material not while its program is still being compiled: three polls it, and a
     // material disposed meanwhile has no program to ask, a page error out of its timer)
     this.gone = true;
+    this.tail?.stop(this.tailAb);
     const fp = this.finishPass;
     if (fp) {
       const drop = () => {

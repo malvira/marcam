@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Material left's CPU hand-off no longer leaves its workers idle half the time (2026-12-25)
+
+- Since the GPU's rounds go on while the workers cast the last rays (the fix below), each answer waited about 21 ms for the page's main thread before that worker was sent its next 6 rays, and a turn took about 0.5 s longer to settle than before it. The rays now go out 12 at a time, with the next 12 already queued in each worker: on an impeller of 148,000 pieces (RTX 3080 Ti, a turn of 0.2 rad) the settle is 4.2 s, was 4.7 s (6.4 s with the hand-off off). After an orbit the settle is as it was, and the picture still never waits for the workers. A cast given up has its queued rays dropped in the workers before they begin, and the mesh's work goes ahead of them. Off as before with `?cputail=0`
+
 ### Fix: rotary flowline's way in no longer rapids through the skin of stock at the bar's front face (2026-12-25)
 
 - A rotary flowline pass that ends a ball's radius and a little short of the bar's front (a channel that runs out with the part, the part with the bar) leaves a skin of stock at the front face: 0.12 mm thick on Mar's impeller finished on a bar not roughed. The step that keeps the shank clear and makes the ways in (`strategy/flowline_reach.rs`) tests a rapid down on the holder and shank check's stock grid, cells 0.3 mm along X that are cut where the tool covers their centre and hold nothing where their centre is past the bar's end: it read that skin as cut, and a way in beside it came down by rapid (to 6 mm over the start) with the ball's side through it. The finer check after the plan found it ("RAPIDS THROUGH THE STOCK: 5", one a blade, at the re-entry of the fillet pencil pass at the channel's +X end) and `marcam run` exited 1

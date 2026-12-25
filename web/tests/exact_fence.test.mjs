@@ -10,7 +10,7 @@ const check = (name, ok, detail = "") => {
 };
 
 /** A view of 600 rows, `cost(row)` ms each on the GPU; the camera turning while `turns(frame)`. */
-function run(cost, frames, turns) {
+function run(cost, frames, turns, prep) {
   let now = 1000, busyUntil = 0;
   const log = { outstanding: 0, most: 0, draws: [], shown: [], begun: 0, waited: 0 };
   const gl = {
@@ -47,6 +47,7 @@ function run(cost, frames, turns) {
   });
   ex.vals = [0, 1, 1];
   ex.fixed = "800,600,2";
+  prep?.(ex);
   const real = performance.now;
   performance.now = () => now;
   let still = 0;
@@ -83,5 +84,47 @@ check("rows far dearer in one place: one batch, the worst under three tenths of 
 r = run(() => 0.3, 400, (f) => f < 60);
 const begun = r.begun;
 check("come to rest: the last frame is of where it stopped, then none more", !r.ex.mv && !r.ex.moveAgain && r.most === 1 && begun < 90, JSON.stringify({ begun, shown: r.shown.length }));
+// the rays on the CPU (exacttail.js) stopped wherever their job is given up
+const casting = (ex) => {
+  ex.job = { vals: "another view's", cut: 10 };
+  ex.changedAt = 0;
+  ex.tailAb = {};
+  ex.tail = { stop: (ab) => (ex.stops = (ex.stops || 0) + (ab === ex.tailAb)) };
+};
+r = run(() => 0.005, 1, turning, casting);
+check("the view moved: its rays on the workers stopped", r.ex.stops === 1 && !r.ex.job, `${r.ex.stops}`);
+r = run(() => 0.005, 1, () => false, casting);
+check("a job for a view gone by given up: its rays on the workers stopped", r.ex.stops === 1 && !r.ex.job, `${r.ex.stops}`);
+{
+  const ex = Object.create(ExactStock.prototype);
+  casting(ex);
+  const any = { dispose() {}, removeFromParent() {} };
+  Object.assign(ex, { quad: { geometry: any }, quadMat: any, finishFree() {} });
+  // (what it lets go after that is not made up here)
+  try { ex.dispose(); } catch {}
+  check("the stock gone: its rays on the workers stopped", ex.stops === 1, `${ex.stops}`);
+}
+/** One look of the resume rounds, `tiles` with rays left, the hand-off as `r` says: which casts it stopped. */
+const look = (tiles, r) => {
+  globalThis.__marcam = { exactCpuTail: true };
+  const old = {}, stopped = [], gl = { getQueryParameter: () => true, deleteQuery() {} };
+  const jb = { rect: [0, 0, 128, 128], cut: 1, resume: { phase: "check", rounds: 5, tailAt: performance.now(), tailLimit: 3000, tailEarly: 400, ...r } };
+  const ex = Object.assign(Object.create(ExactStock.prototype), {
+    uniforms: {}, bgCam: {}, rq: tiles.map((k) => [k, {}]), rqJob: jb, tailAb: r.tailAb || old, tailEngine: () => {},
+    tail: { warm() {}, stop: (ab) => stopped.push(ab), take: () => [[0, 0]], cast: () => new Promise(() => {}) },
+  });
+  // (the draws after the look are not made up here)
+  try { ex.resumeStep({ getContext: () => gl }, {}, jb, 128, 1, 1); } catch {}
+  return { stopped, old };
+};
+const mine = { done: 3 }, none = {};
+check("the GPU whole first: the cast stopped", look([], { tailAb: mine }).stopped[0] === mine);
+check("a cast over its limit: stopped", look([0], { tailAb: mine, tailAt: performance.now() - 3100 }).stopped[0] === mine);
+check("no chunk back in time, the workers busy: stopped", look([0], { tailAb: none, tailAt: performance.now() - 500 }).stopped[0] === none);
+check("a cast within its limit: left alone", look([0], { tailAb: mine, tailAt: performance.now() - 500 }).stopped.length === 0);
+{
+  const l = look([0], { snap: {} });
+  check("a cast begun: the one before it stopped", l.stopped.length === 1 && l.stopped[0] === l.old);
+}
 console.log(bad ? `${bad} FAILED` : "ALL PASS");
 process.exit(bad ? 1 : 0);

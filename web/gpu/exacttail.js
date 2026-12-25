@@ -9,8 +9,12 @@
 // to the part, the colour, the depth: the GPU's own, never the CPU's). A ray the CPU finds leaving the
 // bar is written as nothing (w 0), as the GPU writes one.
 //
-//   globalThis.__marcam.exactCpuTail = false | true | { early: 400, hedge: 150, after: 1, max: 1200, workers: min(8, cores / 2), chunk: 6, timeout: 3000 }
+//   globalThis.__marcam.exactCpuTail = false | true | { early: 400, hedge: 150, after: 1, max: 1200, workers: min(8, cores / 2), chunk: 12, ahead: 2, timeout: 3000 }
 //
+// Each worker has `ahead` chunks out, one being cast and the next queued in the worker: with one, it sat idle after each
+// until the page's main thread, busy with the GPU's rounds, took its answer and sent the next (about 21 ms a chunk of 20 ms
+// of work). A cast stopped (or done) has its queued chunks dropped in the worker before they begin (`castStop`,
+// `CastTurns`), and a call of the mesh's that has come meanwhile goes before the next chunk.
 // The workers are the mesh's (`mesh0` ...: one pool, one budget; a worker answers one call at a time, so a cast
 // waits for the mesh chunk it is behind). The GPU's rounds go on while they cast, so the picture never waits for
 // them: the answers are written, for the rays still stopped, at the first round's start after they come; a cast not
@@ -28,7 +32,7 @@ export const tailOpts = () => {
   // (by itself only with 4 workers or more, 8 threads: measured with 4 and 8; fewer could take longer than the GPU's own rounds)
   const o = globalThis.__marcam?.exactCpuTail ?? (!(q === "0" || q === "off" || q === "false") && poolSize() >= 4);
   // (3 s at most for the CPU: its cast takes about half a second; the pure GPU's whole settle is about 6 s on a heavy part)
-  return o ? { after: 1, max: 1200, workers: poolSize(), chunk: 6, timeout: 3000, warmTimeout: 15000, early: 400, ...(o === true ? {} : o) } : null;
+  return o ? { after: 1, max: 1200, workers: poolSize(), chunk: 12, ahead: 2, timeout: 3000, warmTimeout: 15000, early: 400, ...(o === true ? {} : o) } : null;
 };
 
 /** The pixels of `rt`'s second target (the points) in `rects` ([x, y, w, h] each) whose w says stopped. */
@@ -82,6 +86,32 @@ function put(gl, tex, x, y, v) {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(v));
 }
 
+/** (in the worker, worker.js) The turns of the casts queued there: each begins in a task of its own, after the messages that
+ *  came while the one before ran, so that a stop, or a call of the mesh's, is not held behind them. */
+export class CastTurns {
+  constructor() {
+    this.stopped = 0;
+    this.last = Promise.resolve();
+  }
+
+  /** The casts up to number `job` are not wanted any more. */
+  stop(job) {
+    this.stopped = Math.max(this.stopped, job);
+  }
+
+  /** A call of cast `job`: resolves at its turn, with whether it is still wanted. What it does then, it does at once (no
+   *  await), so the next one's turn is asked for only after it. */
+  turn(job) {
+    const { port1, port2 } = (this.hop ||= new MessageChannel());
+    const task = () => new Promise((go) => {
+      port1.onmessage = go;
+      port2.postMessage(0);
+    });
+    return (this.last = this.last.then(task).then(() => job > this.stopped));
+  }
+}
+
+let casts = 0;
 export class CpuTail {
   constructor(ex, engineOn) {
     this.ex = ex;
@@ -119,6 +149,14 @@ export class CpuTail {
     return this.warming;
   }
 
+  /** The cast of `ab` (as given to `cast`) not wanted any more: no chunk of it is sent, and those queued in the workers are
+   *  dropped there. */
+  stop(ab) {
+    if (!ab || ab.stop) return;
+    ab.stop = true;
+    ab.drop?.();
+  }
+
   /** Whether to hand over now (rays stopped at the start of a round, their tiles `rects`): the pixels, or null. */
   take(renderer, rt, rects, opts, snap) {
     // (the workers not given the scene yet: the GPU's rounds go on, never waited for it)
@@ -138,12 +176,17 @@ export class CpuTail {
     const hits = new Array(pixels.length);
     // (chunks: 0 waiting, 1 on a worker, 2 answered. A worker the mesh holds keeps its chunk until the mesh job is
     // done: a worker with nothing left does such a chunk too, so one that answers first counts, the rest dropped)
-    const n = Math.ceil(pixels.length / opts.chunk);
-    const st = new Array(n).fill(0), since = new Array(n).fill(0), tries = new Array(n).fill(0);
+    // (few rays: fewer a chunk, so that every worker has some)
+    const size = Math.min(opts.chunk, Math.ceil(pixels.length / (opts.workers * opts.ahead)));
+    const n = Math.ceil(pixels.length / size);
+    const st = new Array(n).fill(0), since = new Array(n).fill(0), tries = new Array(n).fill(0), by = new Array(n).fill(-1);
     let left = n, failed = null;
     // (no loop outlives the wait for it: a worker that died never answers, and its chunk, tried twice, is never free again)
     const dead = t1 + (opts.timeout ?? 15000) + 1000;
     const per = [];
+    // (the calls out to each worker; those left as the cast ends are dropped in it before they begin)
+    const job = ++casts, out = new Array(opts.workers).fill(0);
+    ab.drop = () => out.forEach((k, i) => k && this.engineOn(`mesh${i}`, "castStop", job).catch(() => {}));
     await new Promise((resolve, reject) => {
       const work = async (i) => {
         let ms = 0, cnt = 0;
@@ -151,7 +194,7 @@ export class CpuTail {
           let c = st.indexOf(0);
           if (c < 0) {
             const now = performance.now();
-            c = st.findIndex((x, k) => x === 1 && tries[k] < 2 && now - since[k] > (opts.hedge ?? 150));
+            c = st.findIndex((x, k) => x === 1 && by[k] !== i && tries[k] < 2 && now - since[k] > (opts.hedge ?? 150));
             if (c < 0) {
               await new Promise((z) => setTimeout(z, 10));
               continue;
@@ -159,17 +202,24 @@ export class CpuTail {
           }
           st[c] = 1;
           tries[c]++;
+          by[c] = i;
+          out[i]++;
           since[c] = performance.now();
-          const from = c * opts.chunk, to = Math.min(pixels.length, from + opts.chunk);
+          const from = c * size, to = Math.min(pixels.length, from + size);
           let r;
           try {
-            r = await this.ask(`mesh${i}`, { cut, rays: rays.slice(6 * from, 6 * to) });
+            r = await this.ask(`mesh${i}`, { job, cut, rays: rays.slice(6 * from, 6 * to) });
           } catch (e) {
             r = { error: String(e) };
           }
+          out[i]--;
+          if (ab.stop || failed) break;
+          // (the worker is at its next chunk only now: the time that one waited behind this is not held against it)
+          for (let k = 0; k < n; k++) if (st[k] === 1 && by[k] === i) since[k] = performance.now();
           if (st[c] === 2) continue;
           if (r.error || !r.hits) {
             failed = failed || new Error(r.error || "no answer");
+            ab.drop();
             reject(failed);
             return;
           }
@@ -179,11 +229,14 @@ export class CpuTail {
           cnt += to - from;
           ab.done = (ab.done || 0) + 1;
           for (let k = from; k < to; k++) hits[k] = Array.from(r.hits.slice(8 * (k - from), 8 * (k - from) + 8));
-          if (!left) resolve();
+          if (!left) {
+            ab.drop();
+            resolve();
+          }
         }
         per.push([cnt, Math.round(ms)]);
       };
-      for (let i = 0; i < opts.workers; i++) work(i);
+      for (let a = 0; a < opts.ahead; a++) for (let i = 0; i < opts.workers; i++) work(i);
     });
     return { hits, tb, castMs: performance.now() - t1, prepMs: t1 - t0, per: per.slice() };
   }

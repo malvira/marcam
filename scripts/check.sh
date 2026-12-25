@@ -131,6 +131,7 @@ if [ "$1" = "--fast" ]; then
   step "the person's tool libraries, to every command that reads the project's tools" node web/tests/libraries.test.mjs
   step "surface picking" node web/tests/surfacepick.test.mjs
   step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
+  step "the CPU hand-off: chunks queued in the workers, stopped, the mesh first" node web/tests/castqueue.test.mjs
   step "the GPUs shared with an llm-server" node web/tests/llm_share.test.mjs
   step "the full run's stall watch" node web/tests/stallwatch.test.mjs
   step "scrub fields: steps and typed values" node web/tests/scrub.test.mjs
@@ -205,6 +206,7 @@ step "projects" $RETRY web/tests/project.test.mjs
 step "the person's tool libraries, to every command that reads the project's tools" $RETRY web/tests/libraries.test.mjs
 step "surface picking" $RETRY web/tests/surfacepick.test.mjs
 step "exact stock: one batch on the GPU at a time" $RETRY web/tests/exact_fence.test.mjs
+step "the CPU hand-off: chunks queued in the workers, stopped, the mesh first" $RETRY web/tests/castqueue.test.mjs
 step "the GPUs shared with an llm-server" $RETRY web/tests/llm_share.test.mjs
 step "the full run's stall watch" $RETRY web/tests/stallwatch.test.mjs
 step "scrub fields: steps and typed values" $RETRY web/tests/scrub.test.mjs
