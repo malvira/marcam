@@ -98,6 +98,52 @@ pub enum Move {
     },
 }
 
+/// What a stretch of an operation's moves is, where it is not its regular passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PassKind {
+    /// Rotary flowline's pass along a wall's foot (`fillet_pencil`).
+    FilletPencil,
+    /// Rotary flowline's levels round a blade's end (`edge_wrap`).
+    EdgeWrap,
+}
+
+/// A stretch of one operation's moves that is of a kind of its own: the operation's number
+/// ([`Move::Operation`]'s `id`) and the moves `from` up to (not with) `to`, counted from 0 after
+/// its marker, comments and stops not counted (those are put in after it is planned: feed
+/// notes, tool swaps). The moves are the same with or without it, and so is the G-code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PassSpan {
+    pub op: u32,
+    pub kind: PassKind,
+    pub from: u32,
+    pub to: u32,
+}
+
+/// Each move's kind by [`Toolpath::passes`] (None: a regular move), one for each of `tp.moves`.
+pub fn pass_kinds(tp: &Toolpath) -> Vec<Option<PassKind>> {
+    let mut out = vec![None; tp.moves.len()];
+    if tp.passes.is_empty() {
+        return out;
+    }
+    let (mut op, mut n) = (None, 0u32);
+    for (i, m) in tp.moves.iter().enumerate() {
+        match m {
+            Move::Operation { id, .. } => (op, n) = (Some(*id), 0),
+            Move::Comment { .. } | Move::Stop { .. } => {}
+            _ => {
+                out[i] = tp
+                    .passes
+                    .iter()
+                    .find(|s| Some(s.op) == op && (s.from..s.to).contains(&n))
+                    .map(|s| s.kind);
+                n += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Toolpath of one program (one output file).
 impl Move {
     /// Whether every number in it is finite (a NaN or an infinity is a strategy's error).
@@ -169,6 +215,12 @@ pub struct Toolpath {
     /// reports what they cut below the part apart from gouges.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reliefs: Vec<[f64; 5]>,
+    /// Its passes of a kind of their own (see [`PassSpan`]): a report tells them from an
+    /// operation's regular passes ([`crate::coverage`]). Posts and simulations do not read it.
+    /// Not written out: a toolpath's JSON (`marcam toolpath`, the app's engine) is what it was
+    /// without it. Read where it is given.
+    #[serde(default, skip_serializing)]
+    pub passes: Vec<PassSpan>,
     /// Replaces the machine's origin comment (3-axis programs state their own zero).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_comment: Option<String>,
@@ -270,6 +322,8 @@ pub struct Builder {
     /// lap, [x, y] where it reaches, the tool's radius. They cut past the part's walls into its
     /// sharp corners as asked: the gouge checks report them apart.
     pub reliefs: Vec<[f64; 5]>,
+    /// The passes of a kind of their own planned so far ([`Toolpath::passes`]).
+    pub passes: Vec<PassSpan>,
 }
 
 impl Default for Builder {
@@ -293,6 +347,7 @@ impl Builder {
             hold: false,
             linked: false,
             reliefs: Vec::new(),
+            passes: Vec::new(),
         }
     }
 
