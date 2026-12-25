@@ -247,7 +247,15 @@ finishing, deburring, parting), played back:
   down the blade (`edge_wrap`, on by default). The lead-in (`lead_in_mm`, 0.5 mm: how far over where a pass
   starts, or comes back onto the stock, the tool stops rapiding and feeds in at the plunge feed; a rapid down
   to it stays that far clear of the stock) has its own for the pencil pass (`pencil_lead_in_mm`, 0.5 mm,
-  which overrides it there); both from 0.2 to 10 mm. Its `y_range` ([from, to], empty: no limit) is
+  which overrides it there); both from 0.2 to 10 mm. `pass_spacing` says how its passes on blade
+  sides are spaced where the way down a wall and over the floor is longer at one X than at another,
+  or the blades run askew of X: `by_fraction` (the default, as before) cuts every pass at every X,
+  each at its share of the way there, so the passes are closer together where that way is shorter
+  and across a twisted blade; `on_surface` keeps each pass the stepover from the one before it (the
+  ball's centre, square to the pass), the passes that do not fit stopping where the channel narrows
+  (the last that fits halfway to the end, no nearer than half a stepover), the second side's going
+  up to the first side's last pass, and a stretch that cuts only what was cut left out: fewer
+  passes, the scallop the stepover asks for. Its `y_range` ([from, to], empty: no limit) is
   the Y the tool's centre line may be at: each side's Y and the turns facing the walls are kept
   in it, a side out of its reach is left out, and any stretch still outside is left out with the
   tool lifted over it (`ywindow.rs`); over the axis it must take Y 0 in. In the app it is two

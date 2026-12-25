@@ -21,6 +21,7 @@ mod finish;
 mod finish_migration;
 mod finish_slider;
 mod flowline_budget;
+mod flowline_pass_spacing;
 mod flowline_reach;
 mod flowline_sides;
 mod indexed;
