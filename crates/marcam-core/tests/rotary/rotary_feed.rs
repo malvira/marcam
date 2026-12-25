@@ -50,6 +50,7 @@ fn program(y_offset: f64) -> Toolpath {
         reset_a: true,
         safe_r: 25.0,
         reliefs: Vec::new(),
+        passes: Vec::new(),
         moves: b.moves,
         origin_comment: None,
         plunge_limit: None,

@@ -49,6 +49,7 @@
 use crate::exact::{Piece, Scene, Solid};
 use crate::job::Job;
 use crate::left3d::Near;
+use crate::toolpath::PassKind;
 use crate::{surface_finish, Mesh, Toolpath};
 use serde::Serialize;
 
@@ -248,8 +249,24 @@ pub struct OpCover {
     pub last_cut: Cover,
     pub last_cut_classes: Vec<ClassCover>,
     pub after: After,
-    /// The distance between neighbouring passes' ball centres ([`pass_spacing`]).
-    pub pass_spacing: Option<Spacing>,
+    /// The distance between neighbouring passes' ball centres ([`pass_spacing`]), by the kind
+    /// of pass.
+    pub pass_spacing: Option<PassSpacing>,
+}
+
+/// An operation's pass spacing by the kind of pass: each kind measured among its own passes
+/// only (a regular pass's neighbour is a regular pass), and all of them together.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct PassSpacing {
+    /// Its regular passes: all but those below. None: it has none on the part.
+    pub regular: Option<Spacing>,
+    /// Rotary flowline's fillet pencil passes ([`PassKind::FilletPencil`]). None: none.
+    pub pencil: Option<Spacing>,
+    /// Rotary flowline's edge-wrap levels ([`PassKind::EdgeWrap`]). None: none.
+    pub edge_wrap: Option<Spacing>,
+    /// Every pass, whatever its kind: a pencil pass beside a regular one counts as its
+    /// neighbour.
+    pub all: Spacing,
 }
 
 /// An operation's pass spacing.
@@ -505,14 +522,78 @@ fn centres(scene: &Scene, pc: &Piece, r: f64) -> ([f64; 3], [f64; 3]) {
 /// again ([`RETRACE`]: counted apart). None: not a ball, or nothing of it on the part.
 pub fn pass_spacing(scene: &Scene, part: &Mesh, tag: u16) -> Option<Spacing> {
     let near = Near::new(part, 1.0, 2.0);
-    pass_spacing_near(scene, &near, tag)
+    pass_spacing_near(scene, &near, tag, &|_| true)
 }
 
-fn pass_spacing_near(scene: &Scene, near: &Near, tag: u16) -> Option<Spacing> {
+/// The kind of pass a piece is part of, by `kinds` (one for each segment of the playback, as
+/// [`pass_kinds_of`] has them; a piece with none there is a regular one's).
+fn kind_of(scene: &Scene, kinds: &[Option<PassKind>], pc: &Piece) -> Option<PassKind> {
+    pc.seg
+        .checked_sub(scene.base)
+        .and_then(|k| kinds.get(k as usize).copied())
+        .flatten()
+}
+
+/// [`pass_spacing`] by the kind of pass: `kinds` says which each piece is ([`kind_of`]).
+fn pass_spacing_kinds(
+    scene: &Scene,
+    near: &Near,
+    tag: u16,
+    kinds: &[Option<PassKind>],
+) -> Option<PassSpacing> {
+    let all = pass_spacing_near(scene, near, tag, &|_| true)?;
+    let of = |k: Option<PassKind>| {
+        pass_spacing_near(scene, near, tag, &|pc| kind_of(scene, kinds, pc) == k)
+    };
+    // (an operation with regular passes only: they are all of them)
+    let plain = !scene
+        .pieces
+        .iter()
+        .any(|pc| pc.op == tag && kind_of(scene, kinds, pc).is_some());
+    Some(PassSpacing {
+        regular: if plain { Some(all) } else { of(None) },
+        pencil: (!plain).then(|| of(Some(PassKind::FilletPencil))).flatten(),
+        edge_wrap: (!plain).then(|| of(Some(PassKind::EdgeWrap))).flatten(),
+        all,
+    })
+}
+
+/// The kind of pass of each segment of `tps`'s playback (the segments [`Scene::of_job`] cuts
+/// its pieces from), by [`Toolpath::passes`].
+pub fn pass_kinds_of(job: &Job, tps: &[Toolpath]) -> Vec<Option<PassKind>> {
+    if tps.iter().all(|tp| tp.passes.is_empty()) {
+        return Vec::new();
+    }
+    let segs = if job.stock_box.is_some() {
+        crate::sim3::segments3(tps)
+    } else {
+        crate::sim::segments(tps)
+    };
+    kinds_of_segments(tps, &segs)
+}
+
+fn kinds_of_segments(tps: &[Toolpath], segs: &[crate::sim::Segment]) -> Vec<Option<PassKind>> {
+    let by_move: Vec<Vec<Option<PassKind>>> = tps.iter().map(crate::toolpath::pass_kinds).collect();
+    segs.iter()
+        .map(|s| {
+            by_move
+                .get(s.program as usize)
+                .and_then(|m| m.get(s.move_index).copied())
+                .flatten()
+        })
+        .collect()
+}
+
+fn pass_spacing_near(
+    scene: &Scene,
+    near: &Near,
+    tag: u16,
+    want: &dyn Fn(&Piece) -> bool,
+) -> Option<Spacing> {
     const DS: f64 = 0.1;
     let mut r = 0.0f64;
     let mut segs: Vec<Stretch> = Vec::new();
-    for pc in scene.pieces.iter().filter(|pc| pc.op == tag) {
+    for pc in scene.pieces.iter().filter(|pc| pc.op == tag && want(pc)) {
         let Some(br) = scene.tools.get(pc.tool as usize).and_then(ball_of) else {
             continue;
         };
@@ -704,7 +785,26 @@ pub fn report(job: &Job, tps: &[Toolpath], mesh: &Mesh, o: &Opts) -> Result<Repo
     crate::phase("coverage report");
     check(mesh, o)?;
     let scene = Scene::of_job(job, tps)?;
-    report_scene(&scene, mesh, &ops_of(job), job.stock_box.is_none(), o)
+    report_scene_kinds(
+        &scene,
+        mesh,
+        &ops_of(job),
+        job.stock_box.is_none(),
+        o,
+        &pass_kinds_of(job, tps),
+    )
+}
+
+/// [`report`] on a stock already built: `ops` its operations (pieces tagged `op + 1`), `rotary`
+/// whether the part turns about X (which way its faces are classed).
+pub fn report_scene(
+    scene: &Scene,
+    mesh: &Mesh,
+    ops: &[OpInfo],
+    rotary: bool,
+    o: &Opts,
+) -> Result<Report, String> {
+    report_scene_kinds(scene, mesh, ops, rotary, o, &[])
 }
 
 /// An edge by its ends' keys (in microns), the lesser first.
@@ -1133,14 +1233,15 @@ pub fn check_notes(mesh: &Mesh, o: &Opts) -> Result<Vec<String>, String> {
     Ok(notes)
 }
 
-/// [`report`] on a stock already built: `ops` its operations (pieces tagged `op + 1`), `rotary`
-/// whether the part turns about X (which way its faces are classed).
-pub fn report_scene(
+/// [`report_scene`] with the kind of pass of each segment of the scene's playback
+/// ([`pass_kinds_of`]; empty: every pass a regular one), for the pass spacing by kind.
+pub fn report_scene_kinds(
     scene: &Scene,
     mesh: &Mesh,
     ops: &[OpInfo],
     rotary: bool,
     o: &Opts,
+    kinds: &[Option<PassKind>],
 ) -> Result<Report, String> {
     let mut notes = vec![GOUGE_NOTE.to_string()];
     notes.extend(check_notes(mesh, o)?);
@@ -1273,7 +1374,7 @@ pub fn report_scene(
             last_cut: cover(&mine, site_area, o),
             last_cut_classes: by_class(&mine, rotary, site_area, o),
             after,
-            pass_spacing: ball[k].and_then(|_| pass_spacing_near(scene, &near, tag)),
+            pass_spacing: ball[k].and_then(|_| pass_spacing_kinds(scene, &near, tag, kinds)),
         });
     }
     let worst = |f: &dyn Fn(&Seen) -> Option<f64>| {
@@ -1540,6 +1641,7 @@ mod tests {
             safe_r: 12.0,
             moves,
             reliefs: vec![],
+            passes: Vec::new(),
             origin_comment: None,
             plunge_limit: None,
             ramp_angle: None,
@@ -1614,11 +1716,90 @@ mod tests {
             "{op:?}"
         );
         let sp = op.pass_spacing.unwrap();
+        // (no pass of another kind: the regular passes are all of them)
+        assert_eq!(sp.regular, Some(sp.all), "{sp:?}");
+        assert_eq!((sp.pencil, sp.edge_wrap), (None, None), "{sp:?}");
+        let sp = sp.all;
         assert!((sp.spread.p5 - STEP).abs() < 1e-6, "{sp:?}");
         assert!((sp.spread.p95 - STEP).abs() < 1e-6, "{sp:?}");
         assert_eq!((sp.alone, sp.retraced), (0.0, 0.0), "{sp:?}");
         // (the slab's closed: nothing let by, only what is not measured)
         assert_eq!(r.notes, vec![GOUGE_NOTE.to_string()]);
+    }
+
+    /// A pass of another kind (a fillet pencil's, by the toolpath's `passes`) midway between two
+    /// of the raster's: the regular passes read their own stepover, as without it; all the
+    /// passes together read the half stepover beside it; and the pencil pass, the only one of
+    /// its kind, has none beside it. A comment put into the moves after does not move it.
+    #[test]
+    fn pass_spacing_is_told_by_the_kind_of_pass() {
+        use crate::toolpath::PassSpan;
+        let ys: Vec<f64> = (0..=24).map(|k| -1.2 + k as f64 * STEP).collect();
+        let mut moves = raster(0, &ys, 0.0);
+        // (the moves after the operation's marker, which the span counts from)
+        let from = (moves.len() - 2) as u32;
+        let mid = ys[5] + 0.5 * STEP;
+        moves.push(Move::Rapid3 {
+            x: None,
+            y: None,
+            z: Some(5.0),
+        });
+        moves.push(Move::Rapid3 {
+            x: Some(-3.0),
+            y: Some(mid),
+            z: None,
+        });
+        for x in [-3.0, 23.0] {
+            moves.push(Move::Line3 {
+                x,
+                y: mid,
+                z: 0.0,
+                axis: [0.0, 0.0, 1.0],
+                feed: 300.0,
+            });
+        }
+        let mut tp = toolpath(moves);
+        tp.passes.push(PassSpan {
+            op: 0,
+            kind: PassKind::FilletPencil,
+            from,
+            to: from + 4,
+        });
+        tp.moves.insert(
+            4,
+            Move::Comment {
+                text: "a note".into(),
+            },
+        );
+        let s = scene_of(&tp);
+        let kinds = kinds_of_segments(
+            std::slice::from_ref(&tp),
+            &crate::sim3::segments3(std::slice::from_ref(&tp)),
+        );
+        let r = report_scene_kinds(&s, &slab(), &[info(0)], false, &opts(), &kinds).unwrap();
+        let sp = r.operations[0].pass_spacing.unwrap();
+        let regular = sp.regular.unwrap();
+        assert!((regular.spread.p5 - STEP).abs() < 1e-6, "{regular:?}");
+        assert!((regular.spread.max - STEP).abs() < 1e-6, "{regular:?}");
+        assert_eq!(regular.alone, 0.0, "{regular:?}");
+        assert!((sp.all.spread.p5 - 0.5 * STEP).abs() < 1e-6, "{sp:?}");
+        assert!((sp.all.spread.max - STEP).abs() < 1e-6, "{sp:?}");
+        let pencil = sp.pencil.unwrap();
+        assert_eq!(pencil.spread.count, 0, "{pencil:?}");
+        assert!(
+            pencil.length > 19.0 && (pencil.alone - pencil.length).abs() < 1e-9,
+            "{pencil:?}"
+        );
+        assert!(
+            (sp.all.length - regular.length - pencil.length).abs() < 1e-6,
+            "{sp:?}"
+        );
+        assert_eq!(sp.edge_wrap, None);
+        // (told nothing of the kinds: every pass a regular one)
+        let plain = report_scene(&s, &slab(), &[info(0)], false, &opts()).unwrap();
+        let plain = plain.operations[0].pass_spacing.unwrap();
+        assert_eq!(plain.regular, Some(sp.all));
+        assert_eq!(plain.all, sp.all);
     }
 
     /// Half the top cut 0.1 mm too deep and the other half not at all: the deep half reads
