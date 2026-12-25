@@ -213,6 +213,7 @@ const PAGE = `(() => {
       if (bk?.failed) ev.bakeFailed = bk.failed;
       const bakeEnd = window.__marcam.surfaceBake === false || (!!bk && (!!bk.failed || ((bk.whole ?? bk.done) && (!fin || bk.wantFinish))));
       if (ev.exactWhole != null && bakeEnd && t - t0 > 500) break;
+      if (B.lost != null) { ev.lost = true; break; }
       if (t - t0 > 1200000) { ev.timedOut = true; break; }
     }
     ev.first = Math.min(ev.bakeShown ?? Infinity, ev.exactShown ?? Infinity);
@@ -254,8 +255,8 @@ const PAGE = `(() => {
     tgt.texture.minFilter = tgt.texture.magFilter = THREE.NearestFilter;
     const mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3,
       vertexShader: "in float aD; in vec4 aK; in float aF; in vec2 aG; out float vD; out vec3 vK; out vec3 vF; void main() { vD = aD; vK = aK.xyz; vF = vec3(aF, aG); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-      fragmentShader: "in float vD; in vec3 vK; in vec3 vF; uniform int uFin; layout(location = 0) out highp vec4 o; void main() { if (vK.x > 0.5) discard; o = uFin == 1 ? vec4(vF.x, vF.y > 0.5 ? 1.0 : 0.0, vF.z > 0.5 ? 1.0 : 0.0, 1.0) : vec4(vD, vK.y > 0.5 ? 1.0 : 0.0, vK.z > 0.5 ? 1.0 : 0.0, 1.0); }",
-      uniforms: { uFin: { value: fin ? 1 : 0 } } });
+      fragmentShader: "in float vD; in vec3 vK; in vec3 vF; uniform int uFin; layout(location = 0) out highp vec4 o; void main() { if (vK.x > 0.5) discard; o = uFin == 2 ? vec4(vD, vF.y > 0.5 ? 1.0 : 0.0, vF.z > 0.5 ? 1.0 : 0.0, 1.0) : uFin == 1 ? vec4(vF.x, vF.y > 0.5 ? 1.0 : 0.0, vF.z > 0.5 ? 1.0 : 0.0, 1.0) : vec4(vD, vK.y > 0.5 ? 1.0 : 0.0, vK.z > 0.5 ? 1.0 : 0.0, 1.0); }",
+      uniforms: { uFin: { value: fin === 2 ? 2 : fin ? 1 : 0 } } });
     // (the stock's mesh with the bake's values; the first version's: its own meshes on the part's surface)
     const old = !!bk.leftMesh || !!bk.finMesh;
     if (!old) { mat.vertexShader = "in float aLeft; in vec2 aLK; in float aF; in vec2 aG; out float vD; out vec3 vK; out vec3 vF; void main() { vD = aLeft; vK = vec3(0.0, aLK); vF = vec3(aF, aG); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }"; }
@@ -327,6 +328,26 @@ const PAGE = `(() => {
       diffs.push(Math.abs(e - bp[4 * i]));
     }
     return { ...c, diff: stats(diffs) };
+  };
+  // where the exact finish picture is grey (uncut) and the mesh coloured, and the other way about: the pixels by
+  // the mesh's own material left there (mm, by its upper end), and by the exact picture's own
+  B.greyWhy = () => {
+    const ex = M().exact, f = ex.fin;
+    if (!f || f.cur < 0) return { error: "no finish picture" };
+    const rt = f.rts[f.cur], w = rt.width, h = rt.height, pr = ex.prev.rt;
+    const ep = readTarget(rt, 0), bp = drawBake(2, w, h), xp = pr.width === w && pr.height === h ? readTarget(pr, 1) : null;
+    const ends = [0.05, 0.1, 0.15, 0.2, 0.3, 0.45, 99], hist = () => ends.map(() => 0), put = (a, x) => { a[ends.findIndex((e) => x <= e)]++; };
+    const c = { exactUncut: 0, exactCut: 0, lost: { n: 0, meshCut: 0, meshUnmeasured: 0, meshLeft: hist(), exactLeft: hist() }, only: { n: 0, meshLeft: hist(), exactLeft: hist() }, both: 0 };
+    for (let i = 0; i < w * h; i++) {
+      const e = ep[4 * i + 3], b = bp[4 * i + 3] > 0.5;
+      if (!b) continue;
+      const eu = e >= 999, em = e >= 0 && !eu, bmz = bp[4 * i + 2] > 0.5, bu = bmz && bp[4 * i + 1] > 0.5, xl = xp ? dOf(xp[4 * i + 3])[1] : -1;
+      if (eu) c.exactUncut++; else if (em) c.exactCut++;
+      if (eu && bu) c.both++;
+      else if (eu) { c.lost.n++; if (bmz) c.lost.meshCut++; else c.lost.meshUnmeasured++; put(c.lost.meshLeft, bp[4 * i]); if (xp) put(c.lost.exactLeft, xl); }
+      else if (bu && em) { c.only.n++; put(c.only.meshLeft, bp[4 * i]); if (xp) put(c.only.exactLeft, xl); }
+    }
+    return { ends, ...c };
   };
   // sites given (surface-finish --sites): measured by the bake's rays
   B.sites = async (sites) => {
@@ -502,6 +523,33 @@ const PAGE = `(() => {
     }
     return c;
   };
+  // (--verify: every so many of the bake's own sites measured again under other options of the bake, against
+  // what the bake has for them: how many differ at all, and the greatest difference, mm)
+  B.verify = async (stride, flags) => {
+    const bk = M().bake, S = bk.sites, idx = [];
+    for (let i = 0; i < S.n; i += stride) idx.push(i);
+    const pos = new Float32Array(3 * idx.length), fn = new Float32Array(3 * idx.length);
+    idx.forEach((q, i) => { for (let c = 0; c < 3; c++) { pos[3 * i + c] = S.pos[3 * q + c]; fn[3 * i + c] = S.fn[3 * q + c]; } });
+    const was = window.__marcam.surfaceBake;
+    window.__marcam.surfaceBake = flags;
+    const t0 = performance.now(), p = bk.measure(pos, fn);
+    window.__marcam.kickView?.();
+    const r = await p;
+    window.__marcam.surfaceBake = was;
+    const c = { sites: idx.length, ms: Math.round(performance.now() - t0), differ: 0, lhDiffer: 0, uncutDiffer: 0, seenDiffer: 0, worst: 0, worstLH: 0, uncut: 0, overcutSites: 0 };
+    idx.forEach((q, i) => {
+      const dh = Math.abs(r.F[3 * i] - S.F[3 * q]);
+      if (r.F[3 * i + 1] !== S.F[3 * q + 1]) c.uncutDiffer++;
+      if (r.F[3 * i + 2] !== S.F[3 * q + 2]) c.seenDiffer++;
+      if (S.F[3 * q + 1] > 0.5) c.uncut++;
+      if (S.LH[2 * q] < -0.02) c.overcutSites++;
+      const dl = Math.max(Math.abs((r.LH[2 * i] || 0) - (S.LH[2 * q] || 0)), Math.abs((r.LH[2 * i + 1] || 0) - (S.LH[2 * q + 1] || 0)));
+      if (dh > 0) c.differ++;
+      if (dl > 0) c.lhDiffer++;
+      c.worst = Math.max(c.worst, dh); c.worstLH = Math.max(c.worstLH, dl);
+    });
+    return c;
+  };
   B.gl = () => { const v = window.__marcam.state.three, gl = v.renderer.getContext(), e = gl.getExtension("WEBGL_debug_renderer_info"); return { renderer: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : "", lost: gl.isContextLost(), geometries: v.renderer.info.memory.geometries, textures: v.renderer.info.memory.textures }; };
   return true;
 })()`;
@@ -511,6 +559,7 @@ try {
   if (arg("--cputail", "") === "0") await js("window.__marcam.exactCpuTail = false; true");
   R.res = Number(arg("--res", "1"));
   R.cputail = await js("(() => { const q = location.search.match(/[?&]cputail=(\\w+)/)?.[1]; return window.__marcam.exactCpuTail ?? !(q === '0' || q === 'off' || q === 'false'); })()");
+  if (arg("--mesh-wait", "")) await js(`window.__marcam.exactMeshMostMs = ${1000 * Number(arg("--mesh-wait"))}; true`);
   if (has("--off")) await js("window.__marcam.surfaceBake = false; true");
   else if (flags) await js(`window.__marcam.surfaceBake = ${flags}; true`);
   await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
@@ -586,12 +635,32 @@ try {
   const shotAgain = async (n) => png(readFileSync(join(out, `${name}-${n}.png`)));
 
   // Material left on
-  R.left = await call("window.__bk.watch('left', 'left')");
+  // (a watch ended by the WebGL context lost: said so, exit 88)
+  const watch = async (toggle, want) => { const r = await call(`window.__bk.watch('${toggle}', '${want}')`); if (r.ev.lost) throw new Error(`the WebGL context was lost while ${want} was watched`); return r; };
+  R.left = await watch("left", "left");
   say(`material left: first picture ${R.left.ev.first} ms (${R.left.ev.firstWas}); exact whole ${R.left.ev.exactWhole} ms; bake first level ${R.left.ev.bakeFirstLevel}, done ${R.left.ev.bakeDone} ms`);
   for (const l of R.left.log || []) say(`  ${l.kind} ${l.h} mm: ${l.samples} samples (${l.verts} vertices), ${l.rays} rays, ${l.ms} ms (cpu ${l.cpuMs}, read ${l.readMs}), at ${l.sinceStart} ms${l.skipped ? " SKIPPED: " + l.skipped : ""}`);
   await sleep(500);
   await shot("left-exact");
-  if (has("--knurl")) {
+  if (has("--complete")) {
+    // (how long until the baked colours are complete, Material left then Surface finish, and where the time went:
+    // the stock's mesh's levels (the engine's workers), the bake's tasks, the GPU's batches)
+    const C = (R.complete = { left: R.left.ev.bakeDone, leftFirst: R.left.ev.bakeFirstLevel });
+    C.mesh = await js("(window.__marcam.state.machining.exactMesh?.log || []).map((l) => ({ h: l.h, ms: Math.round(l.ms), chunks: l.chunks, triangles: l.triangles, vertices: l.vertices, askMs: Math.round(l.askMs ?? -1) }))");
+    for (const l of C.mesh) say(`  the stock's mesh ${l.h} mm: ${l.ms} ms (the workers' first answers ${l.askMs}), ${l.chunks} chunks, ${l.triangles} triangles`);
+    if (!has("--no-finish")) {
+      R.finish = await watch("finish", "finish");
+      C.finish = R.finish.ev.bakeDone;
+      say(`surface finish: bake done ${R.finish.ev.bakeDone} ms; frames ${JSON.stringify(R.finish.frames)}`);
+      for (const l of (R.finish.log || []).filter((l) => l.kind !== "far")) say(`  ${l.kind} ${l.h} mm: ${l.samples} sites, ${l.rays} rays, ${l.ms} ms (cpu ${l.cpuMs}, read ${l.readMs}${l.linesAgain != null ? ", lines cast whole " + l.linesAgain : ""}${l.prof ? ", " + JSON.stringify(l.prof) : ""}), at ${l.sinceStart} ms${l.skipped ? " SKIPPED: " + l.skipped : ""}`);
+      say(`  baker ${JSON.stringify(R.finish.baker)}`);
+    }
+    if (arg("--verify", "") && !has("--no-finish")) {
+      C.verify = await call(`window.__bk.verify(${Number(arg("--verify"))}, ${arg("--verify-flags", "{ lateColour: false, calm: false }")})`);
+      say(`  verify (${arg("--verify-flags", "{ lateColour: false, calm: false }")}): ${JSON.stringify(C.verify)}`);
+    }
+    say(`COMPLETE: Material left ${C.left} ms (first level ${C.leftFirst}), Surface finish ${C.finish ?? "-"} ms`);
+  } else if (has("--knurl")) {
     // (the knob: the knurl's grooves, cut into the part by intent, in the view moving and at rest)
     await call("window.__bk.triad(false)");
     await call("window.__bk.steps(20, 0.03)");
@@ -629,7 +698,7 @@ try {
       await restLeft();
     }
     if (!has("--no-finish")) {
-      R.finish = await call("window.__bk.watch('finish', 'finish')");
+      R.finish = await watch("finish", "finish");
       say(`surface finish: bake's first ${R.finish.ev.bakeFirstFinish}, done ${R.finish.ev.bakeDone} ms`);
       K.finish = await three("knurl-finish", true);
       K.finCells = has("--off") ? null : await call("window.__bk.finCells(0.8)");
@@ -644,7 +713,11 @@ try {
     const doneNow = () => js("(() => { const b = window.__marcam.state.machining.bake; return window.__marcam.surfaceBake === false || (!!b && (!!b.failed || ((b.whole ?? b.done) && b.wantFinish))); })()");
     // (--rounds done: only the picture of the bake done)
     for (const at of arg("--rounds", "") === "done" ? ["done"] : [5, 40, 120, "done"]) {
-      if (at === "done") await waitFor(doneNow, "the bake done", 900000);
+      if (at === "done") {
+        await waitFor(doneNow, "the bake done", 900000);
+        P.doneS ??= Math.round((Date.now() - t0) / 1000);
+        say(`the bake done ${P.doneS} s after Surface finish was turned on: ${JSON.stringify((await js("window.__marcam.state.machining.bake?.log || []")).filter((l) => l.kind !== "far").map((l) => [l.kind, l.h, l.samples, l.ms, l.sinceStart]))}`);
+      }
       else while (Date.now() - t0 < at * 1000) await sleep(200);
       const r = await three(`fin-${at}`, true, 20);
       if (sitesFile && !has("--off")) {
@@ -668,15 +741,18 @@ try {
       const tag = "fin-done", mask = await stockMask(), restShot = await shotAgain(`${tag}-rest`);
       for (const b of arg("--borders").split(",")) {
         // ("v2", or share/over/lift, as 0.5/0.1/0)
-        const [sh, ov, li] = b.split("/"), val = b === "v2" ? '"v2"' : JSON.stringify({ share: +sh, over: +ov, lift: li === "1" });
-        await js(`(() => { const m = window.__marcam.state.machining; window.__marcam.surfaceBake = { border: ${val} }; for (const c of m.exactMesh.group.children) c.geometry.userData.finOf = 0; window.__marcam.kickView(); return true; })()`);
+        const [sh, ov, li, wa, ba] = b.split("/"), val = b === "v2" ? '"v2"' : JSON.stringify({ share: +sh, over: +ov, lift: li === "1", wall: wa !== "0", bare: ba === "1" });
+        // ("first:0.4": the mesh coloured from one site in each 0.4 mm alone, as the first level is; "first:0": from all)
+        if (b.startsWith("first:")) say(`  sites ${await js(`(() => { const m = window.__marcam.state.machining; window.__marcam.surfaceBake = undefined; const n = m.bake.again(${+b.slice(6)}); window.__marcam.kickView(); return n; })()`)}`);
+        else await js(`(() => { const m = window.__marcam.state.machining; window.__marcam.surfaceBake = { border: ${val} }; for (const c of m.exactMesh.group.children) c.geometry.userData.finOf = 0; window.__marcam.kickView(); return true; })()`);
         await sleep(300);
         await waitFor(doneNow, "the mesh coloured again", 120000);
         await js("window.__marcam.surfaceBakeHold = true; window.__marcam.kickView(); true");
         await waitFor(() => js("!!window.__marcam.state.machining.meshShown"), "the moving view's picture held", 20000).catch(() => {});
         await sleep(700);
-        const heldShot = await shot(`border-${b.replace(/\//g, "_")}-held`);
-        const o = { bins: finAlike(restShot, heldShot, rect, mask), cli: sitesFile ? await call("window.__bk.cliShown(window.__sites)") : null };
+        const heldShot = await shot(`border-${b.replace(/[\/:]/g, "_")}-held`);
+        const o = { bins: finAlike(restShot, heldShot, rect, mask), cli: sitesFile ? await call("window.__bk.cliShown(window.__sites)") : null, why: has("--why") ? await call("window.__bk.greyWhy()") : undefined };
+        if (o.why) say(`  grey, why: ${JSON.stringify(o.why)}`);
         await js("window.__marcam.surfaceBakeHold = false; window.__marcam.kickView(); true");
         await restFin();
         P.borders[b] = o;
@@ -748,7 +824,7 @@ try {
   }
 
   if (!has("--no-finish")) {
-    R.finish = await call("window.__bk.watch('finish', 'finish')");
+    R.finish = await watch("finish", "finish");
     say(`surface finish: first picture ${R.finish.ev.first} ms (${R.finish.ev.firstWas}); exact whole ${R.finish.ev.exactWhole} ms; bake's first ${R.finish.ev.bakeFirstFinish}, done ${R.finish.ev.bakeDone} ms`);
     for (const l of (R.finish.log || []).filter((l) => l.kind === "finish")) say(`  finish ${l.h} mm: ${l.samples} sites, ${l.rays} rays, ${l.ms} ms (cpu ${l.cpuMs}, read ${l.readMs}), at ${l.sinceStart} ms${l.skipped ? " SKIPPED: " + l.skipped : ""}`);
     await sleep(500);
