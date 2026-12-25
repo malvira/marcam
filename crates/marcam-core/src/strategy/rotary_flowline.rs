@@ -1239,6 +1239,35 @@ impl Side<'_> {
         out
     }
 
+    /// (review item C4, `wrap_end_faces`) The blade whose wall this side's tool, off the axis,
+    /// has its top at `o` (X, A: the channel's edge), as `w`, the tool over the axis, has it
+    /// under it: the point inside it (X, A: the middle of its highest stretch, looked for up to
+    /// half of `half`, half the channel's width in degrees, either way from where this side's
+    /// ball has its centre round the axis), its tip's height there, and the lowest the part is
+    /// within `half` of it either way (the hub beside it). None: nothing stands there.
+    fn blade_over_axis(&self, w: &Side, o: [f64; 2], half: f64) -> Option<([f64; 2], f64, f64)> {
+        let r = self.dc.cutter().radius();
+        let x = o[0];
+        let z = self.cl(x, o[1]) - self.op.leave_radial;
+        let a0 = o[1] + self.y_at(x).atan2(z + r).to_degrees();
+        let m = ((0.5 * half.abs().min(90.0)) / SEARCH_DEG).ceil().max(1.0) as i64;
+        let zs: Vec<f64> = (-m..=m)
+            .map(|k| w.cl(x, a0 + k as f64 * SEARCH_DEG))
+            .collect();
+        let peak = zs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let first = zs.iter().position(|&z| z >= peak - LAND_LEVEL)?;
+        let mut last = first;
+        while last + 1 < zs.len() && zs[last + 1] >= peak - LAND_LEVEL {
+            last += 1;
+        }
+        let a = a0 + (0.5 * (first + last) as f64 - m as f64) * SEARCH_DEG;
+        let n = (half.abs().min(180.0) / (2.0 * SEARCH_DEG)).ceil().max(1.0) as i64;
+        let bottom = (-n..=n)
+            .map(|k| w.cl(x, a + k as f64 * 2.0 * SEARCH_DEG))
+            .fold(f64::INFINITY, f64::min);
+        (peak > bottom).then_some(([x, a], peak, bottom))
+    }
+
     /// (Mar's #17) Round a blade's end at the tip height `z`: from `o` (X, A: inside the blade) out
     /// along rays a half turn apart, `dir` the way the end faces along X, the first point each
     /// ray is clear of the part (the tip there). The rays a ball's radius apart at most: the part
@@ -1994,6 +2023,7 @@ pub fn rotary_flowline_sides(
                     ..side
                 };
                 let reach = 4.0 * ball + 6.0;
+                let part_x = mesh.bounds().map_or([x0, x1], |(lo, hi)| [lo[0], hi[0]]);
                 let n = ((std::f64::consts::PI * (ball + 1.0) / op.sample_mm).ceil() as usize)
                     .clamp(16, 90);
                 let last = c.xs.len() - 1;
@@ -2014,18 +2044,33 @@ pub fn rotary_flowline_sides(
                     };
                     let i = if dir > 0.0 { last - j } else { j };
                     let o = [c.xs[i], if sign > 0.0 { c.hi[i] } else { c.lo[i] }];
-                    let top = w.cl(o[0], o[1]);
                     let mid = 0.5 * (c.lo[i] + c.hi[i]);
-                    // (down to the channel's floor there)
-                    let bottom = w.cl(o[0], mid);
                     let beyond = x_e + dir * (2.0 * ball + op.sample_mm);
-                    // (the blade goes on past it: not its end; or nothing past it, the part's own
-                    // end: the bar's stock is there, not air)
-                    if w.above(beyond, o[1], top - op.stepover_mm)
-                        || w.cl(beyond, mid) - op.leave_radial <= floor + w.tol
-                    {
-                        continue;
-                    }
+                    // (review item C4, `wrap_end_faces`) the blade as a tool over the axis has it
+                    // under it, from its tip down to the hub beside it; an end with the part going
+                    // on past it less than a tool's width is wrapped too, each level only where
+                    // the part is under the tool and the tip in the X range
+                    let (o, top, bottom) = if op.wrap_end_faces {
+                        let Some(found) = side.blade_over_axis(&w, o, mid - c.lo[i]) else {
+                            continue;
+                        };
+                        if w.above(beyond, found.0[1], found.1 - op.stepover_mm) {
+                            continue;
+                        }
+                        found
+                    } else {
+                        let top = w.cl(o[0], o[1]);
+                        // (down to the channel's floor there)
+                        let bottom = w.cl(o[0], mid);
+                        // (the blade goes on past it: not its end; or nothing past it, the part's
+                        // own end: the bar's stock is there, not air)
+                        if w.above(beyond, o[1], top - op.stepover_mm)
+                            || w.cl(beyond, mid) - op.leave_radial <= floor + w.tol
+                        {
+                            continue;
+                        }
+                        (o, top, bottom)
+                    };
                     if top - bottom < op.stepover_mm {
                         continue;
                     }
@@ -2044,12 +2089,27 @@ pub fn rotary_flowline_sides(
                         let Some(mut pts) = w.wrap_level(o, dir, z, n, reach) else {
                             continue;
                         };
+                        // (the tip in the X range and over the part's own length: past its end
+                        // is the bar's stock, or the chuck)
+                        if op.wrap_end_faces
+                            && pts.iter().any(|q| {
+                                q[0] < x0.max(part_x[0]) - 1e-9
+                                    || q[0] > x1.min(part_x[1]) + 1e-9
+                                    || w.cl(q[0], q[2]) - op.leave_radial <= floor + w.tol
+                            })
+                        {
+                            continue;
+                        }
                         if k % 2 == 1 {
                             pts.reverse();
                         }
                         for q in &mut pts {
                             q[2] += turn;
                         }
+                        // (`wrap_end_faces`: upright over the axis all the way round. The faces
+                        // round a thin, leaning blade's end are near one another, and a tool
+                        // turned to the nearest at each point swings from one to the other)
+                        let fc = if op.wrap_end_faces { None } else { fc };
                         let (q4s, _) = w.facings(fc, &pts);
                         for (&q, &q4) in pts.iter().zip(&q4s) {
                             if !down {

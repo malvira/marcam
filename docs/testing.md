@@ -543,6 +543,23 @@ by a scratch build and filtered by a script (outward faces above a radius). Mar'
 23.6 mm2 over 0.02 mm becomes 0.0%; the twisted blades with a 2 mm offset typed: 93.4% of 102.8 mm2
 becomes 0.0% (CHANGELOG, 2026-12-25).
 
+Rotary flowline's wrap of the blades' end faces (`wrap_end_faces`, review item C4):
+`tests/flowline_wrap_end_faces.rs` (not in `--fast`; about 2 min) on a hub (X -26 to 0) with four upright
+blades whose ends are square across the axis, a 2 mm ball 0.25 mm apart, both sides. Each plan's G-code is
+verified and the ball's centre, every 0.02 mm along its feed moves, is held against the part's own
+triangles (no nearer than its radius but for 0.01 mm: round a blade's end the drop checks take the blade's
+height beside its end face for a gouge, as `flowline_sides.rs`'s `plan_ends`). It measures what is left on
+the end faces from a ball's radius over the hub to half a millimetre under the tip. Blades ending 1.5 mm
+behind the part's front: unset 0.47 mm on 71% of the faces (offset worked out) and nothing cut there
+(offset 2 mm typed), on 0.008 mm (`an_end_near_the_parts_end_is_wrapped`); blades ending 8 mm before the
+part does, a 2 mm offset: unset no wrap level in the path (`Toolpath::passes`), on four, 0.008 mm, and with
+the offset worked out finished either way (`a_typed_offset_finds_the_blade`); a range that ends before
+the ball is round the face keeps every tip in it, and blades that run to the part's end, the range past
+it, plan what they do with the wrap off (`not_past_the_x_range_or_the_part`); unset it is off, the same
+moves, not written, nothing without the wrap or over the axis, in the registry (`unset_it_is_off`).
+Mar's impeller by `marcam coverage`: the X-facing faces at X -2 to -1, radius 3 to 6, 70.9% over 0.02 mm
+after the flowline becomes 8.7% (CHANGELOG, 2026-12-25).
+
 The smooth lean (`lean: smooth`, survey item 3): `strategy/lean.rs`'s unit tests (the shortest path over
 (point, lean): a steady wanted lean followed, a flipping one smoothed within the cap, a blocked lean
 gone round, a split where nothing smooth goes on, the lean measured off the radius) and

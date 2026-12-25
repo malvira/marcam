@@ -266,6 +266,14 @@ finishing, deburring, parting), played back:
   land, or all of it, is left. On, with both sides each side starts at the middle of the land's
   highest stretch, half a stepover past it, so the two sides' first passes overlap; with one side,
   at the land's far edge (the land: the wall's top as far as it is no steeper than 45 degrees).
+  `wrap_end_faces` (off by default; review item C4) is for the passes round the blades' ends
+  (`edge_wrap`): the levels are found where the blade stands under a tool over the axis, the wrap's
+  own, from the blade's tip down to the hub beside it, the tool upright all the way round; and an
+  end with less than a tool's width of the part past it is wrapped too, each level only where the
+  tip is in the X range and over the part's own length. An end cut square across the axis (a
+  leading edge's X-facing face) is then finished from tip to hub. Off, the levels are looked for
+  where the side's tool, off the axis, saw the wall's top (with a typed Y offset of a ball's
+  diameter that is beside the blade: no level is cut), and such an end is left out.
 
   How far each point turns is `lean` (in all three, rotary adaptive finishing's steep levels too):
   `per_point` (the default) turns each point on its own; `smooth` chooses the lean along the whole
