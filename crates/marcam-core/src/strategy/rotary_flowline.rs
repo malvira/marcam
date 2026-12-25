@@ -12,7 +12,9 @@ use super::rotary_finish::{boundary, on_faces_only, refine};
 use super::rotary_wall::{descent_feed, upright, MAX_DA};
 use crate::det::Det;
 use crate::dropcutter::{DropCutter, OffsetDrop};
-use crate::job::{FilletFind, FlowSides, FlowSpan, Lean, PassSpacing, RotaryFlowline, SideY};
+use crate::job::{
+    CutDirection, FilletFind, FlowSides, FlowSpan, Lean, PassSpacing, RotaryFlowline, SideY,
+};
 use crate::left3d::Near;
 use crate::toolpath::{Builder, Move};
 
@@ -359,6 +361,20 @@ pub fn rotary_flowline(
     let left = std::cell::Cell::new(None::<P>);
     let near = LINK_NEAR.max(4.0 * op.stepover_mm);
     let cl_up = |x: f64, a: f64| cl(x, a) + LINK_LIFT;
+    // (review item C3) one way: every pass towards -X, the side the passes step to (up in A,
+    // towards +Y under the tool) on the tool's right
+    let one_way = op.cut_direction == CutDirection::OneWay;
+    // one way, a way in for every pass: by rapid down to the lead-in over where it starts, then
+    // at the plunge feed, as the blade sides' ways in are. The rapid down is the clearing pass's
+    // to test (`flowline_reach`): where the stock as cut so far stands in its way it is left
+    // out, and the tool comes down by rapid only to the lead-in over that stock (at the start of
+    // a program, from where the first rapids put the tool: `start_after_leading_rapids`).
+    // (Zigzag's few ways in are fed from the safe radius, as before.)
+    let lead_down = |b: &mut Builder, r: f64| {
+        if one_way && r + op.lead_in_mm < safe_r - 1e-6 {
+            b.rapid_r(r + op.lead_in_mm);
+        }
+    };
     let go = |b: &mut Builder, x: f64, a: f64| {
         if sel.is_none() && rest.is_none() {
             cut(b, x, a);
@@ -401,6 +417,7 @@ pub fn rotary_flowline(
                     _ => {
                         b.rapid_r(safe_r);
                         b.rapid(Some(e.0), None, Some(e.1));
+                        lead_down(b, cl(e.0, e.1));
                     }
                 }
                 b.plunge(cl(e.0, e.1), op.plunge_feed);
@@ -426,7 +443,7 @@ pub fn rotary_flowline(
             .fold(0.0, f64::max)
     };
     // (on every core: the passes asked ahead, each from where the one before should end)
-    let ahead = if sel.is_none() && rest.is_none() {
+    let ahead = if sel.is_none() && rest.is_none() && !one_way {
         passes_ahead(
             &chans,
             b.a,
@@ -456,13 +473,16 @@ pub fn rotary_flowline(
             if sel.is_none() && rest.is_none() {
                 b.rapid_r(safe_r);
             }
-            let a0 = at(0, vs[0]);
+            // (where the first pass starts: one way, at the channel's +X end)
+            let i0 = if one_way { c.xs.len() - 1 } else { 0 };
+            let a0 = at(i0, vs[0]);
             // (A as near the last as the turn allows)
             let a0 = a0 + ((b.a - a0) / 360.0).round() * 360.0;
-            let turn = a0 - at(0, vs[0]);
+            let turn = a0 - at(i0, vs[0]);
             if sel.is_none() && rest.is_none() {
-                b.rapid(Some(c.xs[0]), None, Some(a0));
-                b.plunge(cl(c.xs[0], a0), op.plunge_feed);
+                b.rapid(Some(c.xs[i0]), None, Some(a0));
+                lead_down(b, cl(c.xs[i0], a0));
+                b.plunge(cl(c.xs[i0], a0), op.plunge_feed);
             } else {
                 up.set(true);
                 was.set(None);
@@ -472,13 +492,30 @@ pub fn rotary_flowline(
                     break;
                 }
                 crate::phase_step("passes", ci * vs.len() + k, chans.len() * vs.len());
-                let idx: Vec<usize> = if k % 2 == 0 {
+                let idx: Vec<usize> = if !one_way && k % 2 == 0 {
                     (0..c.xs.len()).collect()
                 } else {
                     (0..c.xs.len()).rev().collect()
                 };
                 for (j, &i) in idx.iter().enumerate() {
                     let (x, a) = (c.xs[i], at(i, v) + turn);
+                    if j == 0 && k > 0 && one_way {
+                        // up to the safe radius, back over this pass's start and in again
+                        if sel.is_none() && rest.is_none() {
+                            b.rapid_r(safe_r);
+                            b.rapid(Some(x), None, Some(a));
+                            lead_down(b, cl(x, a));
+                            b.plunge(cl(x, a), op.plunge_feed);
+                        } else {
+                            if !up.get() || left.take().is_some() {
+                                b.rapid_r(safe_r);
+                            }
+                            up.set(true);
+                            was.set(None);
+                            go(b, x, a);
+                        }
+                        continue;
+                    }
                     if j == 0 && k > 0 {
                         // across to this pass at the channel's end, on the floor
                         let pa = was.get().map_or(b.a, |p| p.1);
@@ -1721,6 +1758,10 @@ pub fn rotary_flowline_sides(
             op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
         ),
     };
+    // (review item C3) one way: the wall on the tool's right on every pass. The
+    // A+ side's wall is up in A from its passes, towards +Y under the tool: its passes go
+    // towards -X; the A- side's towards +X
+    let one_way = op.cut_direction == CutDirection::OneWay;
     let na = (360.0 / SEARCH_DEG).round() as usize;
     let dxs = (x1 - x0) / m as f64;
     let ix_of = |x: f64| (((x - x0) / dxs.max(1e-12)).round().max(0.0) as usize).min(xs.len() - 1);
@@ -1887,7 +1928,11 @@ pub fn rotary_flowline_sides(
             let n = if surface { layout.len() - 1 } else { n };
             // (the last point cut at each X, with `turn`)
             let mut cut: Vec<Option<[f64; 3]>> = vec![None; if surface { c.xs.len() } else { 0 }];
-            let start = side.on(c.xs[0], &profs[0], 0.0);
+            // (pass `k` towards -X: one way on the A+ side, else every other one. Even on the
+            // surface, one way, each of a pass's stretches goes that way too)
+            let back = |k: usize| if one_way { sign > 0.0 } else { k % 2 == 1 };
+            let i0 = if back(0) { c.xs.len() - 1 } else { 0 };
+            let start = side.on(c.xs[i0], &profs[i0], 0.0);
             let a0 = match at {
                 Some((p, py)) => {
                     out.push(upright(p[0], py, safe_r, p[2], None));
@@ -1973,11 +2018,19 @@ pub fn rotary_flowline_sides(
                     } else {
                         vec![(0..c.xs.len()).collect()]
                     };
-                    if k % 2 == 1 {
+                    if back(k) {
                         runs.reverse();
                         for idx in &mut runs {
                             idx.reverse();
                         }
+                    }
+                    // (one way: up from the last pass's end, this one's start come onto anew)
+                    if one_way {
+                        if let Some((_, p)) = down.take() {
+                            out.push(upright(p[0], p[1], safe_r, p[3], None));
+                            at = Some(([p[0], p[2], p[3]], p[1]));
+                        }
+                        last = None;
                     }
                     for idx in runs {
                         let qs: Vec<[f64; 3]> = idx.iter().map(|&i| point(i, k)).collect();
@@ -2054,11 +2107,18 @@ pub fn rotary_flowline_sides(
                     && op.fillet_find == FilletFind::RollingBall
                     && !crate::budget::over()
                 {
-                    let idx: Vec<usize> = if n.is_multiple_of(2) {
+                    let idx: Vec<usize> = if back(n + 1) {
                         (0..c.xs.len()).rev().collect()
                     } else {
                         (0..c.xs.len()).collect()
                     };
+                    // (one way: up from the last pass's end, in at the pencil pass's start)
+                    if one_way {
+                        if let Some((_, p)) = down.take() {
+                            out.push(upright(p[0], p[1], safe_r, p[3], None));
+                            at = Some(([p[0], p[2], p[3]], p[1]));
+                        }
+                    }
                     // (even on the surface the passes may have ended anywhere along the channel:
                     // up, if the pencil pass starts far from there)
                     if let (true, Some((q, p))) = (surface, down) {
@@ -2110,7 +2170,7 @@ pub fn rotary_flowline_sides(
             let s3 = [start[0], start[1], a0];
             // (the first pass's points, posed together: its first point is the start)
             let pass = |k: usize| -> Vec<[f64; 3]> {
-                let idx: Vec<usize> = if k.is_multiple_of(2) {
+                let idx: Vec<usize> = if !back(k) {
                     (0..c.xs.len()).collect()
                 } else {
                     (0..c.xs.len()).rev().collect()
@@ -2142,23 +2202,49 @@ pub fn rotary_flowline_sides(
             out.push(upright(s4[0], s4[1], s4[2] + op.lead_in_mm, s4[3], None));
             out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
             let mut p: Pt = (s3, s4);
-            // (whether the passes end at the channel's last X: the pencil pass starts there)
+            // up to the safe radius from where the tool is, over `q4` and in by the lead-in `lead`
+            let relink = |out: &mut Vec<Move>, from: Pose4, q4: Pose4, lead: f64| {
+                out.push(upright(from[0], from[1], safe_r, from[3], None));
+                out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
+                out.push(upright(q4[0], q4[1], q4[2] + lead, q4[3], None));
+                out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+            };
+            // (whether the passes end at the channel's last X: the pencil pass starts there and
+            // goes towards -X. One way: whether the passes go towards -X)
             let mut ended_back = n.is_multiple_of(2);
             // (review item C2) even on the surface: each pass's stretches, the nearer end of the
             // nearest first; on from where the tool is along the surface where that is near
-            // ([`SURFACE_HOP`]), else up and down again
-            let mut here = 0usize;
+            // ([`SURFACE_HOP`]), else up and down again. One way (review item C3): each pass's
+            // stretches in turn the pass's way along X, each cut that way; the first up from the
+            // last pass and in again, the others gone on to along the surface where near, as
+            // above (they start ahead of where the tool is), else up and in again
+            let mut here = i0;
             for (k, places) in layout.iter().enumerate() {
                 if crate::budget::over() {
                     break;
                 }
                 crate::phase_step("passes", ci * (n + 1) + k, chans.len() * (n + 1));
                 let mut runs = surface_runs(places);
+                // (one way: no stretch of this pass cut yet, after the first pass)
+                let mut fresh = one_way && k > 0;
                 while !runs.is_empty() {
-                    let far = |r: &(usize, usize)| r.0.abs_diff(here).min(r.1.abs_diff(here));
-                    let j = (0..runs.len()).min_by_key(|&j| far(&runs[j])).unwrap_or(0);
-                    let (i0, i1) = runs.remove(j);
-                    let idx: Vec<usize> = if i0.abs_diff(here) <= i1.abs_diff(here) {
+                    let (i0, i1, forward) = if one_way {
+                        // (the pass's way along X: the furthest back stretch first)
+                        let j = if back(k) {
+                            (0..runs.len()).max_by_key(|&j| runs[j].1)
+                        } else {
+                            (0..runs.len()).min_by_key(|&j| runs[j].0)
+                        }
+                        .unwrap_or(0);
+                        let (i0, i1) = runs.remove(j);
+                        (i0, i1, !back(k))
+                    } else {
+                        let far = |r: &(usize, usize)| r.0.abs_diff(here).min(r.1.abs_diff(here));
+                        let j = (0..runs.len()).min_by_key(|&j| far(&runs[j])).unwrap_or(0);
+                        let (i0, i1) = runs.remove(j);
+                        (i0, i1, i0.abs_diff(here) <= i1.abs_diff(here))
+                    };
+                    let idx: Vec<usize> = if forward {
                         (i0..=i1).collect()
                     } else {
                         (i0..=i1).rev().collect()
@@ -2186,12 +2272,8 @@ pub fn rotary_flowline_sides(
                     // on to it along the surface, between passes cut already)
                     let hop = (c.xs[idx[0]] - c.xs[here]).abs();
                     for (j, (&q, &q4)) in qs.iter().zip(&q4s).enumerate() {
-                        if j == 0 && hop > SURFACE_HOP * apart {
-                            let r = p.1;
-                            out.push(upright(r[0], r[1], safe_r, r[3], None));
-                            out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
-                            out.push(upright(q4[0], q4[1], q4[2] + op.lead_in_mm, q4[3], None));
-                            out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+                        if j == 0 && (fresh || hop > SURFACE_HOP * apart) {
+                            relink(&mut out, p.1, q4, op.lead_in_mm);
                         } else {
                             side.follow(fc, &mut out, p, (q, q4));
                         }
@@ -2199,15 +2281,20 @@ pub fn rotary_flowline_sides(
                         p = (q, q4);
                         cut[idx[j]] = Some(q);
                     }
+                    fresh = false;
                     here = idx[idx.len() - 1];
                 }
             }
             // (even on the surface the last stretch may end anywhere along the channel (the
             // second side has no last pass where the first side's is): the pencil pass starts
-            // at the channel's nearer end, and is gone to along the surface only from near by)
+            // at the channel's nearer end, and is gone to along the surface only from near by.
+            // One way: it goes the passes' way, in again from the safe radius)
             let last_x = c.xs.len() - 1;
             if surface {
                 ended_back = c.xs[here] - c.xs[0] > c.xs[last_x] - c.xs[here];
+            }
+            if one_way {
+                ended_back = back(n + 1);
             }
             let far_off =
                 |p: &Pt, q: [f64; 3]| surface && (q[0] - p.0[0]).abs() > SURFACE_HOP * apart;
@@ -2224,8 +2311,12 @@ pub fn rotary_flowline_sides(
                         (qs, q4s)
                     }
                 };
-                for (&q, &q4) in qs.iter().zip(&q4s) {
-                    side.follow(fc, &mut out, p, (q, q4));
+                for (j, (&q, &q4)) in qs.iter().zip(&q4s).enumerate() {
+                    if one_way && k > 0 && j == 0 {
+                        relink(&mut out, p.1, q4, op.lead_in_mm);
+                    } else {
+                        side.follow(fc, &mut out, p, (q, q4));
+                    }
                     lowest = lowest.min(q4[1].hypot(q4[2]));
                     p = (q, q4);
                 }
@@ -2248,7 +2339,8 @@ pub fn rotary_flowline_sides(
                 } else {
                     (0..c.xs.len()).collect()
                 };
-                let mut lifted = false;
+                // (one way: up from the last pass's end, in at the pencil pass's start)
+                let mut lifted = one_way;
                 // (its first point: see `far_off`)
                 let mut begun = false;
                 for q in rolling(&side, &c.xs, &profs, &idx, ball) {
@@ -2259,17 +2351,7 @@ pub fn rotary_flowline_sides(
                     q[2] += turn;
                     let q4 = side.facing(fc, q);
                     if lifted || (!begun && far_off(&p, q)) {
-                        let r = p.1;
-                        out.push(upright(r[0], r[1], safe_r, r[3], None));
-                        out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
-                        out.push(upright(
-                            q4[0],
-                            q4[1],
-                            q4[2] + op.pencil_lead_in_mm,
-                            q4[3],
-                            None,
-                        ));
-                        out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+                        relink(&mut out, p.1, q4, op.pencil_lead_in_mm);
                         lifted = false;
                     } else {
                         side.follow(fc, &mut out, p, (q, q4));
@@ -2294,18 +2376,8 @@ pub fn rotary_flowline_sides(
                     .collect();
                 let (q4s, _) = side.facings(fc, &qs);
                 for (j, (&q, &q4)) in qs.iter().zip(&q4s).enumerate() {
-                    if j == 0 && far_off(&p, q) {
-                        let r = p.1;
-                        out.push(upright(r[0], r[1], safe_r, r[3], None));
-                        out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
-                        out.push(upright(
-                            q4[0],
-                            q4[1],
-                            q4[2] + op.pencil_lead_in_mm,
-                            q4[3],
-                            None,
-                        ));
-                        out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+                    if j == 0 && (one_way || far_off(&p, q)) {
+                        relink(&mut out, p.1, q4, op.pencil_lead_in_mm);
                     } else {
                         side.follow(fc, &mut out, p, (q, q4));
                     }
@@ -2396,8 +2468,15 @@ pub fn rotary_flowline_sides(
                         let Some(mut pts) = w.wrap_level(o, dir, z, n, reach) else {
                             continue;
                         };
-                        if k % 2 == 1 {
+                        // (one way: every level clockwise round the blade's end seen down the
+                        // tool, the blade on its right: the levels run up in A, towards +Y, round
+                        // the end at `dir`; each from the safe radius)
+                        let turned = if one_way { dir > 0.0 } else { k % 2 == 1 };
+                        if turned {
                             pts.reverse();
+                        }
+                        if one_way {
+                            down = false;
                         }
                         for q in &mut pts {
                             q[2] += turn;
