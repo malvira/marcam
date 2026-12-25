@@ -12,7 +12,7 @@ use super::rotary_finish::{boundary, on_faces_only, refine};
 use super::rotary_wall::{descent_feed, upright, MAX_DA};
 use crate::det::Det;
 use crate::dropcutter::{DropCutter, OffsetDrop};
-use crate::job::{FilletFind, FlowSides, FlowSpan, Lean, RotaryFlowline, SideY};
+use crate::job::{FilletFind, FlowSides, FlowSpan, Lean, PassSpacing, RotaryFlowline, SideY};
 use crate::left3d::Near;
 use crate::toolpath::{Builder, Move};
 
@@ -1281,12 +1281,228 @@ fn rolling(
     out
 }
 
+/// (review item C2, `pass_spacing: on_surface`) The passes of one side of a channel, each a
+/// constant distance `d` from the one before it: for each pass, at each X of `xs`, its share of
+/// the way along that X's profile (`profs`), or None where the pass is not.
+///
+/// The distance is the ball centre's, in space, square to the pass: a pass that runs askew of
+/// X (a twisted blade's) is `d` from its neighbour, where sharing out each X's profile (by
+/// fraction) puts them `d` apart along the profile and nearer together across the pass.
+///
+/// Pass 0 is the wall's top and the last one the profiles' ends, both at every X. Between
+/// them each pass is the line `d` from the front of what is cut so far (at each X the last pass
+/// there), wherever the pass after it fits as well (the profile's end is two such steps away or
+/// more). Where one step fits but not two it is halfway to the profile's end, between `d / 2`
+/// and `d` from both; where less than one fits it is not there, nor where it would be at one X
+/// alone. So a pass moves along X without a jump (halfway is the whole step just where the next
+/// pass starts), no two passes are nearer than `d / 2`, and none is further than `d` from the
+/// next (but across a single X left out).
+///
+/// With `ends` (the second of two sides, [`surface_meet`]) a profile ends where they say, at the
+/// other side's last pass, and this side has no last pass of its own at that X.
+fn surface_layout(
+    side: &Side,
+    xs: &[f64],
+    profs: &[Vec<(f64, f64, f64)>],
+    ball: f64,
+    d: f64,
+    ends: &[Option<f64>],
+) -> Vec<Vec<Option<f64>>> {
+    let m = xs.len();
+    let end = |i: usize| ends.get(i).copied().flatten();
+    let lens: Vec<f64> = (0..m)
+        .map(|i| end(i).unwrap_or(profs[i][profs[i].len() - 1].2))
+        .collect();
+    let longest = lens.iter().fold(0.0f64, |a, &b| a.max(b));
+    // (a pass's place as a share of the whole profile)
+    let whole = |i: usize| profs[i][profs[i].len() - 1].2.max(1e-9);
+    let centre = |i: usize, s: f64| profile_centre(side, xs[i], &profs[i], s, ball);
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // (the distance from `c` to the line from `a` to `b`: within it, or `past` its ends too)
+    let to_line = |c: [f64; 3], a: [f64; 3], b: [f64; 3], past: (bool, bool)| -> f64 {
+        let (ab, ac) = (sub(b, a), sub(c, a));
+        let l2 = dot(ab, ab);
+        let mut t = if l2 > 1e-18 { dot(ac, ab) / l2 } else { 0.0 };
+        if !past.0 {
+            t = t.max(0.0);
+        }
+        if !past.1 {
+            t = t.min(1.0);
+        }
+        let e = [ac[0] - ab[0] * t, ac[1] - ab[1] * t, ac[2] - ab[2] * t];
+        dot(e, e).sqrt()
+    };
+    let dx = xs
+        .windows(2)
+        .fold(f64::INFINITY, |a, w| a.min((w[1] - w[0]).abs()))
+        .max(1e-6);
+    // (the nearest point of the front is within `d` along X)
+    let reach = ((d / dx).ceil() as usize).min(m) + 2;
+    let mut front = vec![0.0f64; m];
+    let mut out: Vec<Vec<Option<f64>>> = vec![vec![Some(0.0); m]];
+    // (a pass is `d` along its profile from the one before, or more: no more than this many)
+    let most = 2 * ((longest / d).ceil() as usize) + 16;
+    for _ in 0..most {
+        let line: Vec<[f64; 3]> = (0..m).map(|i| centre(i, front[i])).collect();
+        // (the front goes on straight past the channel's ends: a pass askew of X keeps its
+        // distance up to them)
+        let dist = |i: usize, c: [f64; 3]| -> f64 {
+            if m < 2 {
+                let e = sub(c, line[0]);
+                return dot(e, e).sqrt();
+            }
+            let (lo, hi) = (i.saturating_sub(reach), (i + reach).min(m - 1));
+            (lo..hi).fold(f64::INFINITY, |best, j| {
+                best.min(to_line(c, line[j], line[j + 1], (j == 0, j + 2 == m)))
+            })
+        };
+        let mut pass: Vec<Option<f64>> = vec![None; m];
+        let mut next = front.clone();
+        for i in 0..m {
+            let rest = lens[i] - front[i];
+            if rest <= 1e-9 || dist(i, centre(i, lens[i])) <= d * (1.0 + 1e-6) {
+                continue;
+            }
+            // (the step along this profile that is `d` from the front)
+            let (mut s0, mut s1) = (front[i], front[i]);
+            while s1 < lens[i] {
+                s1 = (s1 + 0.25 * d).min(lens[i]);
+                if dist(i, centre(i, s1)) >= d {
+                    break;
+                }
+                s0 = s1;
+            }
+            for _ in 0..24 {
+                let mid = 0.5 * (s0 + s1);
+                if dist(i, centre(i, mid)) >= d {
+                    s1 = mid;
+                } else {
+                    s0 = mid;
+                }
+            }
+            let step = (s1 - front[i]).max(1e-9);
+            let s = if rest >= 2.0 * step {
+                front[i] + step
+            } else {
+                front[i] + 0.5 * rest
+            };
+            next[i] = s;
+            pass[i] = Some((s / whole(i)).min(1.0));
+        }
+        // (one point is not a pass: the tool would come down and go up again)
+        for (i0, i1) in surface_runs(&pass) {
+            if i0 == i1 && m > 1 {
+                pass[i0] = None;
+                next[i0] = front[i0];
+            }
+        }
+        if pass.iter().all(|p| p.is_none()) {
+            break;
+        }
+        out.push(pass);
+        front = next;
+    }
+    out.push((0..m).map(|i| end(i).is_none().then_some(1.0)).collect());
+    out
+}
+
+/// The ball's centre in the part's frame, `s` along the profile `prof` of the X `x` (the tip's
+/// points with the length to each, [`Side::profile`]).
+fn profile_centre(side: &Side, x: f64, prof: &[(f64, f64, f64)], s: f64, ball: f64) -> [f64; 3] {
+    let k = prof.partition_point(|p| p.2 < s).clamp(1, prof.len() - 1);
+    let (p, q) = (prof[k - 1], prof[k]);
+    let t = if q.2 - p.2 > 1e-12 {
+        ((s - p.2) / (q.2 - p.2)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (a, z) = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t + ball);
+    let (sn, cs) = a.to_radians().dsin_cos();
+    let y = side.y_at(x);
+    [x, cs * y + sn * z, cs * z - sn * y]
+}
+
+/// (`pass_spacing: on_surface`, both sides) Where this side's profiles reach the other side's
+/// last pass, the length along each: `other(i)` is the ball's centres of the other side's last
+/// passes at the X of index `i`. The two sides' last passes are each half a stepover past the
+/// floor's middle, a stepover apart: the other's is that far before this profile's end, and the
+/// ball rests in the same place there whichever side the tool is off the axis on. This side's
+/// passes then stop short of it as they would of their own last pass, and that one, and those
+/// beside it that the other side has cut already, are not cut again. None at an X: no last pass
+/// of the other side is found on the profile there (the sides' channels differ, or the other's
+/// last pass is past this profile's end); the side keeps its own.
+fn surface_meet<'a>(
+    side: &Side,
+    xs: &[f64],
+    profs: &[Vec<(f64, f64, f64)>],
+    ball: f64,
+    d: f64,
+    other: &dyn Fn(usize) -> &'a [[f64; 3]],
+) -> Vec<Option<f64>> {
+    let far = |a: [f64; 3], b: [f64; 3]| (a[1] - b[1]).hypot(a[2] - b[2]);
+    (0..xs.len())
+        .map(|i| {
+            let len = profs[i][profs[i].len() - 1].2;
+            let end = profile_centre(side, xs[i], &profs[i], len, ball);
+            // (the other side's nearest: its channel here)
+            let q = *other(i)
+                .iter()
+                .min_by(|a, b| far(**a, end).total_cmp(&far(**b, end)))?;
+            if far(q, end) > 2.5 * d {
+                return None;
+            }
+            // (where on this profile, within three stepovers of its end)
+            let at = |k: usize| (len - 3.0 * d * k as f64 / 192.0).max(0.0);
+            let gap = |k: usize| far(profile_centre(side, xs[i], &profs[i], at(k), ball), q);
+            let k = (0..=192).min_by(|&a, &b| gap(a).total_cmp(&gap(b)))?;
+            (gap(k) < 0.1 * d).then(|| at(k))
+        })
+        .collect()
+}
+
+/// The stretches of X (first and last index) where a pass of [`surface_layout`] is.
+fn surface_runs(pass: &[Option<f64>]) -> Vec<(usize, usize)> {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for (i, v) in pass.iter().enumerate() {
+        if v.is_none() {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(r) if r.1 + 1 == i => r.1 = i,
+            _ => runs.push((i, i)),
+        }
+    }
+    runs
+}
+
+/// A stretch of a pass cuts what the passes before it cut (`pass_spacing: on_surface` drops
+/// it): every one of its points (X, tip Z, A) within this share of the pass distance of the
+/// last point cut at its X.
+const SAME_STRIP: f64 = 0.05;
+
+/// (`pass_spacing: on_surface`) A stretch of a pass that starts this many stepovers along X, at
+/// the most, from where the one before it ended is gone on to along the surface; further, the
+/// tool lifts and comes down again.
+const SURFACE_HOP: f64 = 4.0;
+
+fn same_strip(qs: &[[f64; 3]], idx: &[usize], cut: &[Option<[f64; 3]>], ball: f64, d: f64) -> bool {
+    qs.iter().zip(idx).all(|(q, &i)| {
+        cut[i].is_some_and(|p| {
+            let rho = (0.5 * (p[1] + q[1]) + ball).abs();
+            (q[1] - p[1]).hypot(rho * (q[2] - p[2]).to_radians()) < SAME_STRIP * d
+        })
+    })
+}
+
 /// The flowline passes on the channels' walls, one side or both, the tool upright off the axis
 /// in Y: a wall leaning over its channel (Mar's impeller: one side of each blade) is hidden from
 /// a tool over the axis. Each pass keeps its share of the way along the wall and the floor's
 /// half below it, at every X: the passes a stepover apart along the surface, not round the axis
-/// (which leaves terraces on a steep wall). With `sel` (the picked faces alone) only where the ball
-/// touches them, up between. Returns the lowest tip radius used.
+/// (which leaves terraces on a steep wall). With `pass_spacing: on_surface` each pass is a stepover
+/// from the one before it instead, only at the X where it fits ([`surface_layout`]). With `sel`
+/// (the picked faces alone) only where the ball touches them, up between. Returns the lowest tip
+/// radius used.
 pub fn rotary_flowline_sides(
     b: &mut Builder,
     mesh: &crate::mesh::Mesh,
@@ -1590,6 +1806,11 @@ pub fn rotary_flowline_sides(
                 .collect()
         })
         .collect();
+    // (review item C2, even on the surface) the first side's last passes, the ball's centres at
+    // each X: the second side's passes go up to them. Not with a Y or an A range: a stretch of
+    // the first side's last pass may be left out there.
+    let mut lasts: Vec<Vec<[f64; 3]>> = vec![Vec::new(); xs.len()];
+    let whole = op.y_range.is_none() && (op.a_range[1] - op.a_range[0]).abs() >= 360.0 - 1e-9;
     for (si, (&sign, (_, chans))) in signs.iter().zip(&scans).enumerate() {
         // (then all the sides' passes, 280 to PLAN_END, each its share)
         let share = (PLAN_END - SURFACE_END) / sides;
@@ -1609,6 +1830,32 @@ pub fn rotary_flowline_sides(
                 .collect();
             let longest = profs.iter().fold(0.0f64, |m, p| m.max(p[p.len() - 1].2));
             let n = ((longest / op.stepover_mm).ceil() as usize).max(1);
+            // (review item C2) even on the surface: the passes this far apart along every
+            // profile, each only at the X where it fits
+            let surface = op.pass_spacing == PassSpacing::OnSurface;
+            let apart = op.stepover_mm;
+            // (the second side: up to the first side's last pass, where the two meet)
+            let ends = if surface && si == 1 && sides == 2 && picked.is_none() && whole {
+                surface_meet(&side, &c.xs, &profs, ball, apart, &|i| {
+                    lasts[ix_of(c.xs[i])].as_slice()
+                })
+            } else {
+                Vec::new()
+            };
+            let layout = if surface {
+                surface_layout(&side, &c.xs, &profs, ball, apart, &ends)
+            } else {
+                Vec::new()
+            };
+            if surface && si == 0 {
+                for (i, prof) in profs.iter().enumerate() {
+                    let len = prof[prof.len() - 1].2;
+                    lasts[ix_of(c.xs[i])].push(profile_centre(&side, c.xs[i], prof, len, ball));
+                }
+            }
+            let n = if surface { layout.len() - 1 } else { n };
+            // (the last point cut at each X, with `turn`)
+            let mut cut: Vec<Option<[f64; 3]>> = vec![None; if surface { c.xs.len() } else { 0 }];
             let start = side.on(c.xs[0], &profs[0], 0.0);
             let a0 = match at {
                 Some((p, py)) => {
@@ -1630,7 +1877,11 @@ pub fn rotary_flowline_sides(
                 // the profile, to just clear of the wall, where the pass still cuts what is up
                 // to it (the picks' own edge lifts it as before)
                 let point = |i: usize, k: usize| -> [f64; 3] {
-                    let v = k as f64 / n as f64;
+                    let v = if surface {
+                        layout[k][i].unwrap_or(1.0)
+                    } else {
+                        k as f64 / n as f64
+                    };
                     let mut q = side.on(c.xs[i], &profs[i], v);
                     q[2] += turn;
                     let (y, lr) = (side.y_at(q[0]), op.leave_radial);
@@ -1675,49 +1926,93 @@ pub fn rotary_flowline_sides(
                 let mut last: Option<([f64; 3], Pose4)> = None;
                 // (where it is down: the point at the side's Y, and as it faces the wall)
                 let mut down: Option<([f64; 3], Pose4)> = None;
+                // (even on the surface: the X index the last stretch ended at)
+                let mut here: Option<usize> = None;
                 for k in 0..=n {
                     if crate::budget::over() {
                         break;
                     }
                     crate::phase_step("passes", ci * (n + 1) + k, chans.len() * (n + 1));
-                    let mut idx: Vec<usize> = (0..c.xs.len()).collect();
+                    // (even on the surface: the pass's stretches, each where it fits)
+                    let mut runs: Vec<Vec<usize>> = if surface {
+                        surface_runs(layout.get(k).map_or(&[], |p| p.as_slice()))
+                            .into_iter()
+                            .map(|(i0, i1)| (i0..=i1).collect())
+                            .collect()
+                    } else {
+                        vec![(0..c.xs.len()).collect()]
+                    };
                     if k % 2 == 1 {
-                        idx.reverse();
+                        runs.reverse();
+                        for idx in &mut runs {
+                            idx.reverse();
+                        }
                     }
-                    let qs: Vec<[f64; 3]> = idx.iter().map(|&i| point(i, k)).collect();
-                    let (q4s, _) = side.facings(fc, &qs);
-                    for (&q, &q4) in qs.iter().zip(&q4s) {
-                        let prev = last.replace((q, q4));
-                        match (down, on(q)) {
-                            (Some(p), true) => {
-                                side.follow(fc, &mut out, p, (q, q4));
-                                lowest = lowest.min(q4[1].hypot(q4[2]));
-                                down = Some((q, q4));
+                    for idx in runs {
+                        let qs: Vec<[f64; 3]> = idx.iter().map(|&i| point(i, k)).collect();
+                        if surface {
+                            if same_strip(&qs, &idx, &cut, ball, apart) {
+                                continue;
                             }
-                            (None, false) => {}
-                            (Some(p), false) => {
-                                let e = edge(p.0, q, true);
-                                let e4 = side.facing_at(fc, e, p, (q, q4));
-                                side.follow(fc, &mut out, p, (e, e4));
-                                out.push(upright(e4[0], e4[1], safe_r, e4[3], None));
-                                at = Some(([e4[0], e4[2], e4[3]], e4[1]));
-                                down = None;
-                            }
-                            (None, true) => {
-                                let e = prev.map_or(q, |p| edge(p.0, q, false));
-                                let e4 = match prev {
-                                    Some(pp) => side.facing_at(fc, e, pp, (q, q4)),
-                                    None => side.facing(fc, e),
-                                };
-                                if let Some((p, py)) = at {
-                                    out.push(upright(p[0], py, safe_r, p[2], None));
+                            // (not on from where the tool is: up, and down again at its start)
+                            if here != Some(idx[0]) {
+                                if let Some((_, p)) = down.take() {
+                                    out.push(upright(p[0], p[1], safe_r, p[3], None));
+                                    at = Some(([p[0], p[2], p[3]], p[1]));
                                 }
-                                out.push(upright(e4[0], e4[1], safe_r, e4[3], None));
-                                out.push(upright(e4[0], e4[1], e4[2] + op.lead_in_mm, e4[3], None));
-                                out.push(upright(e4[0], e4[1], e4[2], e4[3], Some(op.plunge_feed)));
-                                side.follow(fc, &mut out, (e, e4), (q, q4));
-                                lowest = lowest.min(e4[1].hypot(e4[2])).min(q4[1].hypot(q4[2]));
-                                down = Some((q, q4));
+                                last = None;
+                            }
+                            for (&i, &q) in idx.iter().zip(&qs) {
+                                cut[i] = Some(q);
+                            }
+                            here = idx.last().copied();
+                        }
+                        let (q4s, _) = side.facings(fc, &qs);
+                        for (&q, &q4) in qs.iter().zip(&q4s) {
+                            let prev = last.replace((q, q4));
+                            match (down, on(q)) {
+                                (Some(p), true) => {
+                                    side.follow(fc, &mut out, p, (q, q4));
+                                    lowest = lowest.min(q4[1].hypot(q4[2]));
+                                    down = Some((q, q4));
+                                }
+                                (None, false) => {}
+                                (Some(p), false) => {
+                                    let e = edge(p.0, q, true);
+                                    let e4 = side.facing_at(fc, e, p, (q, q4));
+                                    side.follow(fc, &mut out, p, (e, e4));
+                                    out.push(upright(e4[0], e4[1], safe_r, e4[3], None));
+                                    at = Some(([e4[0], e4[2], e4[3]], e4[1]));
+                                    down = None;
+                                }
+                                (None, true) => {
+                                    let e = prev.map_or(q, |p| edge(p.0, q, false));
+                                    let e4 = match prev {
+                                        Some(pp) => side.facing_at(fc, e, pp, (q, q4)),
+                                        None => side.facing(fc, e),
+                                    };
+                                    if let Some((p, py)) = at {
+                                        out.push(upright(p[0], py, safe_r, p[2], None));
+                                    }
+                                    out.push(upright(e4[0], e4[1], safe_r, e4[3], None));
+                                    out.push(upright(
+                                        e4[0],
+                                        e4[1],
+                                        e4[2] + op.lead_in_mm,
+                                        e4[3],
+                                        None,
+                                    ));
+                                    out.push(upright(
+                                        e4[0],
+                                        e4[1],
+                                        e4[2],
+                                        e4[3],
+                                        Some(op.plunge_feed),
+                                    ));
+                                    side.follow(fc, &mut out, (e, e4), (q, q4));
+                                    lowest = lowest.min(e4[1].hypot(e4[2])).min(q4[1].hypot(q4[2]));
+                                    down = Some((q, q4));
+                                }
                             }
                         }
                     }
@@ -1807,8 +2102,69 @@ pub fn rotary_flowline_sides(
             out.push(upright(s4[0], s4[1], s4[2] + op.lead_in_mm, s4[3], None));
             out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
             let mut p: Pt = (s3, s4);
-            for k in 0..=n {
+            // (whether the passes end at the channel's last X: the pencil pass starts there)
+            let mut ended_back = n.is_multiple_of(2);
+            // (review item C2) even on the surface: each pass's stretches, the nearer end of the
+            // nearest first; on from where the tool is along the surface where that is near
+            // ([`SURFACE_HOP`]), else up and down again
+            let mut here = 0usize;
+            for (k, places) in layout.iter().enumerate() {
                 if crate::budget::over() {
+                    break;
+                }
+                crate::phase_step("passes", ci * (n + 1) + k, chans.len() * (n + 1));
+                let mut runs = surface_runs(places);
+                while !runs.is_empty() {
+                    let far = |r: &(usize, usize)| r.0.abs_diff(here).min(r.1.abs_diff(here));
+                    let j = (0..runs.len()).min_by_key(|&j| far(&runs[j])).unwrap_or(0);
+                    let (i0, i1) = runs.remove(j);
+                    let idx: Vec<usize> = if i0.abs_diff(here) <= i1.abs_diff(here) {
+                        (i0..=i1).collect()
+                    } else {
+                        (i0..=i1).rev().collect()
+                    };
+                    let (qs, q4s) = match first.take() {
+                        Some(f) if k == 0 => f,
+                        _ => {
+                            let qs: Vec<[f64; 3]> = idx
+                                .iter()
+                                .map(|&i| {
+                                    let v = places[i].unwrap_or(1.0);
+                                    let mut q = side.on(c.xs[i], &profs[i], v);
+                                    q[2] += turn;
+                                    q
+                                })
+                                .collect();
+                            if same_strip(&qs, &idx, &cut, ball, apart) {
+                                continue;
+                            }
+                            let (q4s, _) = side.facings(fc, &qs);
+                            (qs, q4s)
+                        }
+                    };
+                    // (a stretch that starts within a few stepovers along X of where the tool is:
+                    // on to it along the surface, between passes cut already)
+                    let hop = (c.xs[idx[0]] - c.xs[here]).abs();
+                    for (j, (&q, &q4)) in qs.iter().zip(&q4s).enumerate() {
+                        if j == 0 && hop > SURFACE_HOP * apart {
+                            let r = p.1;
+                            out.push(upright(r[0], r[1], safe_r, r[3], None));
+                            out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
+                            out.push(upright(q4[0], q4[1], q4[2] + op.lead_in_mm, q4[3], None));
+                            out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+                        } else {
+                            side.follow(fc, &mut out, p, (q, q4));
+                        }
+                        lowest = lowest.min(q4[1].hypot(q4[2]));
+                        p = (q, q4);
+                        cut[idx[j]] = Some(q);
+                    }
+                    here = idx[idx.len() - 1];
+                    ended_back = here != 0;
+                }
+            }
+            for k in 0..=n {
+                if surface || crate::budget::over() {
                     break;
                 }
                 crate::phase_step("passes", ci * (n + 1) + k, chans.len() * (n + 1));
@@ -1839,7 +2195,7 @@ pub fn rotary_flowline_sides(
                 && op.fillet_find == FilletFind::RollingBall
                 && !crate::budget::over()
             {
-                let idx: Vec<usize> = if n.is_multiple_of(2) {
+                let idx: Vec<usize> = if ended_back {
                     (0..c.xs.len()).rev().collect()
                 } else {
                     (0..c.xs.len()).collect()
@@ -1872,7 +2228,7 @@ pub fn rotary_flowline_sides(
                     p = (q, q4);
                 }
             } else if op.fillet_pencil && !crate::budget::over() {
-                let idx: Vec<usize> = if n.is_multiple_of(2) {
+                let idx: Vec<usize> = if ended_back {
                     (0..c.xs.len()).rev().collect()
                 } else {
                     (0..c.xs.len()).collect()

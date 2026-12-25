@@ -3110,6 +3110,10 @@ pub struct RotaryFlowline {
     /// How the fillet pencil pass finds the wall's foot at each X ([`FilletFind`]).
     #[serde(default, skip_serializing_if = "is_default_fillet_find")]
     pub fillet_find: FilletFind,
+    /// For `sides`: how the passes are spaced across a channel that changes width along X
+    /// ([`PassSpacing`]).
+    #[serde(default, skip_serializing_if = "is_default_pass_spacing")]
+    pub pass_spacing: PassSpacing,
     /// (2026-12-19) The lead-in: how far above where a pass starts (or comes back onto the stock)
     /// the tool stops rapiding and comes in at the plunge feed (mm), and how far clear of the
     /// stock a rapid down to it must stay (the ball that much wider). 0.5: as before. Less: a
@@ -3465,6 +3469,29 @@ fn is_default_pencil_lead_in(v: &f64) -> bool {
 }
 fn is_default_fillet_find(f: &FilletFind) -> bool {
     *f == FilletFind::Foot
+}
+
+/// How rotary flowline spaces its passes on blade sides (review item C2).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PassSpacing {
+    /// Even by fraction (as before): as many passes as the longest way down a wall and over the
+    /// floor needs, every one of them at every X, pass k at k/n of the way there. Where that way
+    /// is shorter the passes are closer together, and across a blade that runs askew of X they
+    /// are closer than along the way.
+    #[default]
+    ByFraction,
+    /// Even on the surface: each pass the stepover from the one before it (the ball's centre,
+    /// square to the pass), from the wall's top. Where the way is shorter the passes that do not
+    /// fit stop, and start again where it is longer; the last one that fits is halfway between
+    /// the pass before it and the last (no nearer than half a stepover). With both sides the
+    /// second side's passes go up to the first side's last pass, which is not cut twice, and a
+    /// stretch that only cuts what was cut already is left out.
+    OnSurface,
+}
+
+fn is_default_pass_spacing(p: &PassSpacing) -> bool {
+    *p == PassSpacing::ByFraction
 }
 
 fn default_deburr_depth() -> f64 {
