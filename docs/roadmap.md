@@ -182,6 +182,10 @@ Steps 3, 5 and 6 wait for Mar.
 - **Rotary flowline, blade tip lands** (review item C4, 2026-12-25; on the branch
   `feature/c4-flowline-coverage-v3`, not shipped): `tip_lands`, the blade sides' passes go on over the
   land on top of each blade. Off by default, programs unchanged.
+- **Rotary flowline, the blades' end faces** (review item C4, 2026-12-25; on the branch
+  `feature/c4-flowline-coverage-v3`, not shipped): `wrap_end_faces`, the wrap round a blade's end also
+  where the part ends less than two ball radii and a sample past it, the tool upright. Off by default, programs
+  unchanged.
 - **Surface finish view** (Mar, 2026-12-17): the expected finish from the actual toolpaths, a view
   toggle beside Material left with its legend, and `marcam surface-finish`. Next (Mar): the impeller
   finished with each rotary finish, compared on it, and the generators refined.
