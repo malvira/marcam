@@ -25,6 +25,7 @@ mod flowline_cut_direction;
 mod flowline_pass_spacing;
 mod flowline_reach;
 mod flowline_sides;
+mod flowline_tip_lands;
 mod flowline_wrap_y_offset;
 mod indexed;
 mod indexed_rough;

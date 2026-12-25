@@ -28,6 +28,7 @@ import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "
 import { finishedPartStl } from "./finished_part.mjs";
 import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
+import { bladeEndsProject } from "./blade_ends.mjs";
 
 softwareGl();
 
@@ -371,6 +372,8 @@ const SECTION_S = {
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30], "names with markup": [30, 45], "the app with every other server blocked": [15, 25],
   "rotary adaptive finish across its slider at 0": [0, 0], "rotary adaptive finish across its slider at 0.4": [0, 0],
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
+  "flowline tip lands and end faces": [40, 50],
+  "cut direction on twisted blades": [65, 80],
   "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
   "an overcut in fuchsia": [0, 0],
@@ -11276,6 +11279,86 @@ try {
     const back = await cuts();
     check("cut direction: Zigzag clicked again: the G-code it had at first, to the line", back.hash === zig.hash && back.lines === zig.lines && back.one === 0, JSON.stringify({ back, zig }));
     await clean("cut direction on twisted blades");
+  }
+  // ---------------------------------------------------------------- flowline tip lands and end faces
+  // (review item C4) a hub with four blades, flat on top, ending 1.5 mm behind its front
+  // (web/tests/blade_ends.mjs), its rotary flowline on both blade sides with a 2 mm Y offset typed,
+  // opened from a file: Blade tip lands found in its form by its label, off at first and not
+  // written in the project. Turned on by a click on its label: in the project, planned again by
+  // itself into another program, clean, and its new passes in the G-code (over the lands). Off
+  // again: the program it was
+  if (want("flowline tip lands and end faces")) {
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-c4-")), "blade_ends.marcam.json");
+    writeFileSync(file, JSON.stringify(bladeEndsProject()));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    const ID = "op1";
+    const op = () => read(`JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === ${JSON.stringify(ID)}) || null`);
+    // (its program as written: how many lines, a hash of them, and its feed moves' ball centres
+    // (the tool upright: Z + 1 over its tip), turned back by A to the part, on the lands (10.9 mm
+    // off the axis or more: the tool's tip on a land 10 off it) and in front of the blades' front
+    // ends (X -1.3 to 0.5, within the blade's 0.6 mm half thickness of its middle plane, 5.5 to
+    // 10.5 mm off the axis): the new passes. The G-code's X is the part's)
+    const program = () => read(`(() => { const p = (window.__marcam.state.result?.programs || []).find((p) => p.name === "flowline"); const g = p?.gcode || ''; let h = 2166136261; for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g.charCodeAt(i), 16777619) >>> 0; const at = { X: 0, Y: 0, Z: 0, A: 0 }; let mode = 0, lands = 0, ends = 0; for (const l of g.split(String.fromCharCode(10))) { const c = l.replace(/\\(.*?\\)|;.*/g, '').toUpperCase(); const gm = c.match(/G0*([0-3])(?![0-9])/); if (gm) mode = +gm[1]; let moved = false; for (const m of c.matchAll(/([XYZA])(-?[0-9.]+)/g)) { at[m[1]] = +m[2]; moved = true; } if (!moved || mode === 0) continue; const a = at.A * Math.PI / 180, y = at.Y, z = at.Z + 1; const [yy, zz] = [y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)]; const r = Math.hypot(yy, zz), t = Math.atan2(zz, yy); const off = Math.min(Math.abs(Math.sin(t)), Math.abs(Math.cos(t))) * r; if (r >= 10.9) lands++; if (at.X >= -1.3 && at.X <= 0.5 && off < 0.6 && r > 5.5 && r < 10.5) ends++; } return { lines: g ? g.split(String.fromCharCode(10)).length : 0, hash: h, lands, ends }; })()`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read(`document.body.dataset.state !== 'busy' && document.querySelector('#tree .tree-op[data-op=${ID}] .op-state')?.dataset.state === 'planned'`), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    if (await read(`document.querySelector('#tree .tree-op[data-op=${ID}] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op=${ID}] .op-state`);
+    await planned();
+    const cleanPlan = async () => {
+      await click("#tabs button", "^flowline").catch(() => {});
+      await sleep(800);
+      const lines = await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`);
+      return lines.filter((l) => /^Verifier/.test(l)).length > 0 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) ? "clean" : lines.join(" | ");
+    };
+    await click(`#tree .tree-op[data-op=${ID}] .tree-label`);
+    await settled();
+    // (each option by the label a person reads: the checkbox in it)
+    const field = (text) => read(`(() => { const vis = ${VISIBLE}; const lab = [...document.querySelectorAll('#opForm label')].find((l) => l.textContent.trim() === ${JSON.stringify(text)}); const e = lab?.querySelector('input[type=checkbox]'); lab?.scrollIntoView({ block: 'center' }); return { shown: !!e && vis(lab), name: e?.name, checked: !!e?.checked }; })()`);
+    const toggle = async (text, name, on) => {
+      await field(text);
+      await click("#opForm label", `^${text.replace(/'/g, ".")}$`);
+      await waitFor(async () => !!(await op())?.[name] === on, `${name} ${on}`, 20000).catch(() => {});
+    };
+    const replanned = async (from) => {
+      await waitFor(async () => (await program()).hash !== from, "planned again", 300000 * SLACK).catch(() => {});
+      await planned();
+    };
+    const TIP = "Blade tip lands";
+    const t0 = await field(TIP);
+    const o0 = await op();
+    const g0 = await program();
+    const c0 = await cleanPlan();
+    await shot("flowline_c4_off");
+    check("flowline tip lands and end faces: Blade tip lands in rotary flowline's form, unticked", t0.shown && t0.name === "tip_lands" && !t0.checked, JSON.stringify({ t0 }));
+    check("flowline tip lands and end faces: off, it is not in the project; the operation planned, clean, no pass over the lands",
+      !!o0 && !("tip_lands" in o0) && g0.lines > 100 && c0 === "clean" && g0.lands === 0, JSON.stringify({ g0, c0 }));
+    await toggle(TIP, "tip_lands", true);
+    await replanned(g0.hash);
+    const t1 = await field(TIP);
+    const g1 = await program();
+    const c1 = await cleanPlan();
+    await shot("flowline_c4_tip_lands");
+    check("flowline tip lands and end faces: Blade tip lands ticked: in the project, planned again by itself into another program, clean, passes over the lands",
+      (await op())?.tip_lands === true && t1.checked && g1.hash !== g0.hash && c1 === "clean" && g1.lands > 100, JSON.stringify({ t1, g1, c1 }));
+    await toggle(TIP, "tip_lands", false);
+    await waitFor(async () => (await program()).hash === g0.hash, "planned again", 300000 * SLACK).catch(() => {});
+    await planned();
+    const g3 = await program();
+    const o3 = await op();
+    check("flowline tip lands and end faces: unticked: the program it was at first, not in the project", g3.lines === g0.lines && g3.hash === g0.hash && !("tip_lands" in o3), JSON.stringify({ g0, g3 }));
+    await clean("flowline tip lands and end faces");
   }
   if (want("field passes on picked faces")) {
     // (survey items 5 and 6) a patch of the twisted blades picked for a rotary flowline; Passes
