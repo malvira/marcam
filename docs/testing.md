@@ -1469,8 +1469,8 @@ Mar's parts are run the same way from the local fixtures folder; their numbers a
   after or not (`pass_spacing_is_told_by_the_kind_of_pass`); the face classes; the ball's fit.
 - `flowline_sides.rs`'s `the_pencil_and_wrap_moves_are_told_apart` (not in the fast gate): rotary
   flowline with the fillet pencil, the edge wrap, or both has those moves and no others in
-  `Toolpath::passes`, the moves of neither kind as many as with both off, and none of the planner's marker
-  comments left in the path.
+  `Toolpath::passes`, the moves of neither kind as many as with both off, none of the planner's marker
+  comments left in the path, and no `passes` in the toolpath's JSON (read back where a JSON has it).
 - `cargo test -p marcam-cli --test cli coverage` (in the fast gate, about 3 s):
   `coverage_reports_the_plate_examples_dome` runs the command on the plate example, `--json` and text.
 

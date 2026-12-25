@@ -759,7 +759,8 @@ mesh at hand there) are still along Z.
   stops left out, so that the notes put in after planning do not move them). Rotary flowline writes
   them where it takes out the comments it marks those passes with (`flowline_reach::take_markers`, in
   `flowline_shank_clear`); the moves, and so the G-code, are the same with or without them, and
-  nothing but the report reads them. It is a
+  nothing but the report reads them. The list is not written into a toolpath's JSON (`marcam toolpath`'s
+  output and the engine's JSON to the app are what they were); it is read where a JSON gives it. It is a
   check of its own: planning, the post and the other checks never call it, and it is not in the wasm's API.
   What it measures and how to read it: [testing.md](testing.md#coverage-report).
 - **Surface finish** (`surface_finish.rs`, Mar 2026-12-17): the scallop the toolpaths leave,

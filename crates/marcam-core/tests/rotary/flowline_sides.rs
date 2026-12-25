@@ -930,8 +930,14 @@ fn the_pencil_and_wrap_moves_are_told_apart() {
                 }
             );
         }
-        // (kept through a project file, and where a comment is put in after)
-        let back: Toolpath = serde_json::from_str(&serde_json::to_string(tp).unwrap()).unwrap();
+        // (not written into the toolpath's JSON, which is what it was without them; read
+        // where they are given; and kept where a comment is put in after)
+        let mut written = serde_json::to_value(tp).unwrap();
+        assert!(written.get("passes").is_none(), "{:?}", tp.passes);
+        let back: Toolpath = serde_json::from_value(written.clone()).unwrap();
+        assert!(back.passes.is_empty());
+        written["passes"] = serde_json::to_value(&tp.passes).unwrap();
+        let back: Toolpath = serde_json::from_value(written).unwrap();
         assert_eq!(back.passes, tp.passes);
         let mut noted = tp.clone();
         noted.moves.insert(

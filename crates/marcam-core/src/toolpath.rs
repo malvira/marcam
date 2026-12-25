@@ -217,7 +217,9 @@ pub struct Toolpath {
     pub reliefs: Vec<[f64; 5]>,
     /// Its passes of a kind of their own (see [`PassSpan`]): a report tells them from an
     /// operation's regular passes ([`crate::coverage`]). Posts and simulations do not read it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Not written out: a toolpath's JSON (`marcam toolpath`, the app's engine) is what it was
+    /// without it. Read where it is given.
+    #[serde(default, skip_serializing)]
     pub passes: Vec<PassSpan>,
     /// Replaces the machine's origin comment (3-axis programs state their own zero).
     #[serde(default, skip_serializing_if = "Option::is_none")]
