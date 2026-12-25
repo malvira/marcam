@@ -22,7 +22,7 @@
 //! down the column over a point the pass reached (on the picks, clear of the walls beside).
 
 use super::flowline_reach::{
-    deepest, enter, grazes, stock_top, target, widened, Ctx, Pos, CUT_STEP, RAPID_MARGIN,
+    deepest, enter, grazes, stock_top, target, widened, Ctx, Pos, Skins, CUT_STEP, RAPID_MARGIN,
 };
 use crate::collision::ToolBody;
 use crate::dropcutter::Cutter;
@@ -149,7 +149,7 @@ pub fn link_pieces(
             if gap <= GAP_MAX {
                 done = hop(
                     &cx,
-                    (stock, &mut scratch, &fat),
+                    (stock, &mut scratch, &fat, &mut Skins::none()),
                     (bar, body, part),
                     (p, goal),
                     (feed, r_out),
@@ -164,7 +164,7 @@ pub fn link_pieces(
             let mut r = crate::strategy::flowline_reach::Reach::default();
             if enter(
                 &cx,
-                (stock, &mut scratch, &fat),
+                (stock, &mut scratch, &fat, &mut Skins::none()),
                 (bar, body, safe_r),
                 (goal, RAPID_MARGIN),
                 (&mut out, &mut actual, &mut r),

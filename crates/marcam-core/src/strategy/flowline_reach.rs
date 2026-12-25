@@ -404,6 +404,8 @@ fn clear_inner(
     // (the rapid's test, on a copy of the stock kept in step with it by the columns the test
     // touches)
     let mut scratch = stock.clone();
+    // (and the stock at the bar's end faces, which the map cannot hold)
+    let mut skins = Skins::of(stock, bar);
     let fats = (widened(cutter, lead.general), widened(cutter, lead.pencil));
     let fat_of = |k: usize| if pencil[k] { &fats.1 } else { &fats.0 };
     let mut out: Vec<Move> = Vec::with_capacity(moves.len() + 64);
@@ -448,7 +450,7 @@ fn clear_inner(
                 note(&mut rep, c, d);
                 // (up where it stands, then across at the safe radius to where the move ends:
                 // the path's state after it is what it was planned to be)
-                lift(&cx, stock, &mut out, &mut actual, up);
+                lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
                 out.push(go(pose, to, None));
                 actual = Some(to);
                 continue;
@@ -462,6 +464,7 @@ fn clear_inner(
             }
             if let Some(s) = seg {
                 sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+                skins.cut(&s, cutter);
             }
             actual = Some(to);
             continue;
@@ -480,7 +483,7 @@ fn clear_inner(
                 rep.dropped += 1;
                 rep.changed = true;
                 note(&mut rep, c, d);
-                lift(&cx, stock, &mut out, &mut actual, up);
+                lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
                 continue;
             }
             // (a plunge straight down from the end of a rapid left out: the way in is made to
@@ -499,7 +502,7 @@ fn clear_inner(
                 let goal = if straight_down { to } else { p };
                 if !enter(
                     &cx,
-                    (stock, &mut scratch, fat_of(k)),
+                    (stock, &mut scratch, fat_of(k), &mut skins),
                     (bar, body, safe_r),
                     (goal, lead_of(k)),
                     (&mut out, &mut actual, &mut rep),
@@ -514,6 +517,7 @@ fn clear_inner(
             }
             if let Some(s) = seg {
                 sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+                skins.cut(&s, cutter);
             }
             out.push(m.clone());
             actual = Some(to);
@@ -538,7 +542,7 @@ fn clear_inner(
         if let Some((c, d)) = hit {
             rep.changed = true;
             note(&mut rep, c, d);
-            lift(&cx, stock, &mut out, &mut actual, up);
+            lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
             left_out_end = Some(to);
             continue;
         }
@@ -547,16 +551,17 @@ fn clear_inner(
         // left out, and the cut after it comes in the way a cut after moves left out does)
         if seg
             .as_ref()
-            .is_some_and(|s| grazes(&mut scratch, stock, s, fat_of(k)))
+            .is_some_and(|s| grazes(&mut scratch, stock, s, fat_of(k)) || skins.hit(s, fat_of(k)))
         {
             rep.changed = true;
-            lift(&cx, stock, &mut out, &mut actual, up);
+            lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
             left_out_end = Some(to);
             continue;
         }
         out.push(m.clone());
         if let Some(s) = seg {
             sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+            skins.cut(&s, cutter);
         }
         actual = Some(to);
     }
@@ -601,6 +606,84 @@ pub fn warnings(rep: &Reach, body: &ToolBody, number: u32) -> Vec<String> {
         ));
     }
     warns
+}
+
+/// How thick the stock at a bar's end face is that [`Skins`] keeps (mm): about what a rapid may
+/// go into before it counts as through the stock ([`crate::sim::RAPID_DEPTH`]).
+const SKIN: f64 = 0.06;
+
+/// The stock at the bar's two end faces, [`SKIN`] thick, for the rapids' test: what the stock
+/// map cannot hold. A cell of the map is cut where the tool covers its centre, so stock thinner
+/// than half a cell is gone from it; and the bar's last cell holds nothing where its centre is
+/// past the bar's end. A pass that ends a ball's radius and a little from the bar's front (a
+/// channel that ends with the part, the part with the bar) leaves a skin of stock at the front
+/// face, 0.06 mm thick on Mar's impeller, that the map reads as cut: a way in beside it came
+/// down by rapid with the ball's side through that skin ("RAPIDS THROUGH THE STOCK", from the
+/// finer check). Each face's skin is a map of one row, its centre half a [`SKIN`] inside the
+/// face: it starts as the map has the bar's last row there, is cut by every move the stock is
+/// cut by (only by a tool that comes within half a [`SKIN`] of the face), and a rapid is tested
+/// against it as against the stock.
+pub(super) struct Skins(Vec<RadialMap>);
+
+impl Skins {
+    /// No end faces: nothing kept, nothing tested (a stock with no bar of its own).
+    pub(super) fn none() -> Skins {
+        Skins(Vec::new())
+    }
+
+    /// The end faces of the bar from `bar.1` to `bar.2` along X, as `stock` has its last rows.
+    fn of(stock: &RadialMap, bar: (f64, f64, f64)) -> Skins {
+        let g = stock.grid;
+        let (lo, hi) = (bar.1.min(bar.2), bar.1.max(bar.2));
+        if hi - lo < 4.0 * SKIN {
+            return Skins::none();
+        }
+        let rows: Vec<usize> = (0..g.nx)
+            .filter(|&i| g.x(i) >= lo && g.x(i) <= hi)
+            .collect();
+        let (Some(&first), Some(&last)) = (rows.first(), rows.last()) else {
+            return Skins::none();
+        };
+        Skins(
+            [(lo, first), (hi - SKIN, last)]
+                .into_iter()
+                .map(|(x0, row)| {
+                    let grid = sim::Grid {
+                        x0,
+                        dx: SKIN,
+                        nx: 1,
+                        na: g.na,
+                    };
+                    let mut m = RadialMap::filled(grid, stock.top);
+                    m.r.copy_from_slice(&stock.r[row * g.na..(row + 1) * g.na]);
+                    m
+                })
+                .collect(),
+        )
+    }
+
+    /// The skins cut by the move `seg`, as the stock is.
+    fn cut(&mut self, seg: &Segment, cutter: &Cutter) {
+        for m in &mut self.0 {
+            sim::apply_segment(m, seg, Some(cutter), CUT_STEP);
+        }
+    }
+
+    /// Whether the rapid `seg` takes a skin with the ball `fat` (as [`grazes`] the stock).
+    pub(super) fn hit(&self, seg: &Segment, fat: &Cutter) -> bool {
+        self.0.iter().any(|m| {
+            let mut m = m.clone();
+            sim::apply_segment(&mut m, seg, Some(fat), CUT_STEP).rapid_hit
+        })
+    }
+
+    /// The highest a skin stands under the tool at `goal` (as [`stock_top`]).
+    fn top(&self, goal: Pos, radius: f64) -> f64 {
+        self.0
+            .iter()
+            .map(|m| stock_top(m, goal, radius))
+            .fold(0.0, f64::max)
+    }
 }
 
 /// Whether `moves` (from `start`, the tool's X, radius and A if known) has a rapid down to below
@@ -720,7 +803,7 @@ pub(super) fn stock_top(stock: &RadialMap, goal: Pos, radius: f64) -> f64 {
 /// drop results must add a check against the part.
 pub(super) fn enter(
     cx: &Ctx<'_>,
-    (stock, scratch, fat): (&mut RadialMap, &mut RadialMap, &Cutter),
+    (stock, scratch, fat, skins): (&mut RadialMap, &mut RadialMap, &Cutter, &mut Skins),
     (bar, body, safe_r): ((f64, f64, f64), &ToolBody, f64),
     (goal, lead): (Pos, f64),
     (out, actual, rep): (&mut Vec<Move>, &mut Option<Pos>, &mut Reach),
@@ -729,7 +812,7 @@ pub(super) fn enter(
         t: [p.t[0], p.t[1], safe_r],
         a: p.a,
     };
-    lift(cx, stock, out, actual, up);
+    lift(cx, stock, skins, out, actual, up);
     rep.changed = true;
     let over = |z: f64| Pos {
         t: [goal.t[0], goal.t[1], z],
@@ -743,7 +826,13 @@ pub(super) fn enter(
         .chain(HOVER.iter().copied().filter(|&h| h > lead + 1e-9))
         .map(|h| goal.t[2] + h)
         .collect();
-    hovers.push(stock_top(stock, goal, fat.radius()) + 0.25);
+    let over_stock = stock_top(stock, goal, fat.radius());
+    hovers.push(over_stock + 0.25);
+    // (and one just over the skin at a bar's end face there, where it stands higher)
+    let over_skin = skins.top(goal, fat.radius());
+    if over_skin > over_stock + 1e-6 {
+        hovers.push(over_skin + 0.25);
+    }
     hovers.retain(|&z| z > goal.t[2] + 1e-6 && z < top.t[2] - 1e-6);
     hovers.sort_by(f64::total_cmp);
     hovers.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
@@ -757,7 +846,7 @@ pub(super) fn enter(
             if deepest(stock, bar, body, &r).is_some() {
                 continue;
             }
-            if grazes(scratch, stock, &r, fat) {
+            if grazes(scratch, stock, &r, fat) || skins.hit(&r, fat) {
                 continue;
             }
             Some(r)
@@ -776,9 +865,11 @@ pub(super) fn enter(
         if let Some(r) = rapid {
             out.push(go(cx.pose, h, None));
             sim::apply_segment(stock, &r, Some(cx.cutter), CUT_STEP);
+            skins.cut(&r, cx.cutter);
         }
         out.push(go(cx.pose, goal, Some(cx.plunge_feed)));
         sim::apply_segment(stock, &dive, Some(cx.cutter), CUT_STEP);
+        skins.cut(&dive, cx.cutter);
         *actual = Some(goal);
         return true;
     }
@@ -793,6 +884,7 @@ pub(super) fn enter(
 fn lift(
     cx: &Ctx<'_>,
     stock: &mut RadialMap,
+    skins: &mut Skins,
     out: &mut Vec<Move>,
     actual: &mut Option<Pos>,
     up: impl Fn(Pos) -> Pos,
@@ -802,9 +894,10 @@ fn lift(
     };
     let goal = up(at);
     let m = go(cx.pose, goal, None);
-    let hit = cx
-        .seg(at, &m)
-        .is_some_and(|s| sim::apply_segment(stock, &s, Some(cx.cutter), CUT_STEP).rapid_hit);
+    let hit = cx.seg(at, &m).is_some_and(|s| {
+        skins.cut(&s, cx.cutter);
+        sim::apply_segment(stock, &s, Some(cx.cutter), CUT_STEP).rapid_hit
+    });
     if hit {
         let z = (at.t[2] + cx.flutes).min(goal.t[2]);
         let mid = Pos {

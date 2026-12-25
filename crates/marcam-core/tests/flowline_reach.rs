@@ -877,3 +877,118 @@ fn a_shorter_lead_in_feeds_less_and_a_rapid_never_takes_stock() {
     assert!(fed_gen < 0.2 * fed_long, "{fed_gen}");
     assert!(!rapid_takes_stock(&gen), "{gen:?}");
 }
+
+// (2026-12-25) The skin of stock at the bar's front face.
+
+/// A bar 10 mm in radius, its front at X 0, and passes 4 mm deep along X that end 1.15 mm from
+/// the front: the 2 mm ball reaches X -0.15 and leaves a skin of stock 0.15 mm thick at the
+/// front face, the bar's full radius high. The stock map (cells 0.3 mm along X, cut where the
+/// tool covers their centre, the bar's last cell's centre past its front) has none of it. A
+/// pass after them starts at X -1, the ball reaching the front: its entry rapid, down to
+/// 0.5 mm over the floor the passes left, went through that skin with the ball's side (Mar's
+/// impeller finished on a bar not roughed, the flowline's pencil pass at the channel's end:
+/// "RAPIDS THROUGH THE STOCK: 5"). No rapid goes below the skin's top now: the tool comes down
+/// over it by rapid and from there at the plunge feed, and the pass is cut.
+#[test]
+fn a_rapid_down_beside_the_bars_front_stays_over_the_skin_left_there() {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Stock, Tool, ToolShape};
+    use marcam::sim::{Grid, RadialMap};
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    let mut map = RadialMap::of_stock(
+        Grid::new(-13.0, 2.0, 0.3, 180),
+        &Stock {
+            radius: 10.0,
+            length: 12.0,
+            section: None,
+        },
+    );
+    let tool = Tool {
+        flute_length: Some(18.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let rapid = |x: Option<f64>, r: Option<f64>, a: f64| Move::Rapid { x, r, a: Some(a) };
+    let cut = |x: f64, r: f64, a: f64| Move::Cut {
+        x,
+        r,
+        a,
+        feed: 300.0,
+        plunge_cap: 60.0,
+    };
+    // the passes: X -4 to -1.15 at radius 6, every 4 degrees from 0 to 20
+    let mut moves = vec![rapid(Some(-4.0), Some(32.0), 0.0), cut(-4.0, 6.0, 0.0)];
+    for k in 0..6 {
+        let a = 4.0 * k as f64;
+        let (from, to) = if k % 2 == 0 {
+            (-4.0, -1.15)
+        } else {
+            (-1.15, -4.0)
+        };
+        moves.push(cut(from, 6.0, a));
+        moves.push(cut(to, 6.0, a));
+    }
+    moves.push(rapid(None, Some(32.0), 20.0));
+    // the pass at X -1, in the middle of them: by rapid to 0.5 mm over the floor, then down
+    let entry = moves.len();
+    moves.extend([
+        rapid(Some(-1.0), None, 10.0),
+        rapid(None, Some(6.5), 10.0),
+        cut(-1.0, 6.0, 10.0),
+        cut(-1.0, 6.0, 12.0),
+        rapid(None, Some(32.0), 12.0),
+    ]);
+    let (out, rep) = keep_shank_clear(
+        &moves,
+        Some((-4.0, 32.0, 0.0)),
+        &mut map,
+        (10.0, -12.0, 0.0),
+        2,
+        &Cutter::Ball { radius: 1.0 },
+        &body,
+        32.0,
+        60.0,
+        &bar_path,
+    );
+    // (nothing left out: the flutes are long, and there is a way in)
+    assert_eq!((rep.dropped, rep.no_way_in), (0, 0), "{rep:?}");
+    // the tool's radius after each move, and whether the move is a rapid
+    let mut r_now = 32.0;
+    let mut x_now = -4.0;
+    let mut low: Vec<(f64, f64)> = Vec::new();
+    let mut cuts_at_front = 0;
+    for m in &out {
+        match m {
+            Move::Rapid { x, r, .. } => {
+                x_now = x.unwrap_or(x_now);
+                r_now = r.unwrap_or(r_now);
+                // (a rapid with the ball within reach of the front face, below the bar's top)
+                if x_now > -1.1 && r_now < 10.0 {
+                    low.push((x_now, r_now));
+                }
+            }
+            Move::Cut { x, r, .. } => {
+                (x_now, r_now) = (*x, *r);
+                if x_now > -1.1 && r_now < 6.0 + 1e-9 {
+                    cuts_at_front += 1;
+                }
+            }
+            Move::Plunge { r, .. } => {
+                r_now = *r;
+                if x_now > -1.1 && r_now < 6.0 + 1e-9 {
+                    cuts_at_front += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        low.is_empty(),
+        "rapids through the skin at the front face: {low:?} (the entry: {:?})",
+        &moves[entry..]
+    );
+    // (the pass itself is cut: down to the floor at X -1, and round to A 12)
+    assert!(cuts_at_front >= 2, "{out:?}");
+    assert!(rep.changed, "{rep:?}");
+}

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: rotary flowline's way in no longer rapids through the skin of stock at the bar's front face (2026-12-25)
+
+- A rotary flowline pass that ends a ball's radius and a little from the bar's front (a channel that ends with the part, the part with the bar) leaves a skin of stock at the front face, thinner than the pass is short of it: 0.06 mm on Mar's impeller finished on a bar not roughed. The step that keeps the shank clear and makes the ways in (`strategy/flowline_reach.rs`) tests a rapid down on the holder and shank check's stock grid, cells 0.3 mm along X that are cut where the tool covers their centre and hold nothing where their centre is past the bar's end: it read that skin as cut, and a way in beside it came down by rapid with the ball's side through it. The finer check after the plan found it: "RAPIDS THROUGH THE STOCK: 5", one a blade, at the entry of the pencil pass at the channel's end
+- The skin at each end face of the bar is now kept apart from the grid (a row 0.06 mm thick, started as the grid has the bar's last row there and cut by the same moves, so only by a tool that comes within 0.03 mm of the face), and a rapid down is tested against it as against the stock: where it would take it the tool comes down by rapid to just over the skin and from there at the plunge feed
+- Tests: `tests/flowline_reach.rs`, `a_rapid_down_beside_the_bars_front_stays_over_the_skin_left_there` (passes 1.15 mm short of the front, then one a ball's radius from it: no rapid below the bar's top there, the pass cut). Docs: architecture.md, testing.md. Files: `crates/marcam-core/src/strategy/flowline_reach.rs` (`Skins`), `finish_links.rs`
+
 ### Test fix: e2e's "Only and the selection" in the view looks at the selected operation's own program (2026-12-24)
 
 - The check added with v12.4.3 (Only the selected with the playback closed) selected the knob's op2 and counted the view's lines kept, but the view without a playback draws one program, its tab, and the knob's first program (the radial profile) holds op1 only: with op2 selected and Only on, all 21680 of its cuts are folded and none kept, which is right. The check read that as a failure (`in the view -21682`). It now asks both: on the first program everything folds and nothing is kept; on op2's own program (the knurl) op2's 14400 cuts are kept and op3's 242 folded; with Only off again every line is back; then the first tab again. Test only; the app is unchanged (checked on `:8000`, v12.4.11, with the knob: the same numbers)
