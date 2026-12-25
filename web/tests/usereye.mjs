@@ -468,6 +468,10 @@ const appUp = async () => {
   console.log(`      (the app not up in 2 min: ${page}; console: ${JSON.stringify(said)}; targets: ${JSON.stringify(targets)})`);
   throw new Error("timed out waiting for the app (false)");
 };
+/** The app's address as a person has it: without the tests' knob that plans a new operation at
+ *  once (`testNewOpsRun`, harness.mjs), the rest of its query kept (`testNoSW`: no service worker
+ *  between the test and the app). */
+const appAsIs = (u) => u.replace(/([?&])testNewOpsRun=1(&|$)/, (_, lead, rest) => (rest ? lead : ""));
 const fails = [];
 let step = 0;
 const shot = async (name) => {
@@ -13149,7 +13153,7 @@ try {
   // typed: nothing planned; resumed: one plan. Then the wheel itself clicked while an edit is
   // planned: paused.
   if (want("operations paused")) {
-    const asIs = url.replace(/[?&]testNewOpsRun=1/, "").replace(/\?$/, "");
+    const asIs = appAsIs(url);
     await S("Page.navigate", { url: asIs });
     await appUp();
     await sleep(1000);
@@ -16491,7 +16495,7 @@ try {
     // shown planned again, nor planned again by the engine; the copy (a new operation) paused,
     // as Add operation's are (planned at once, its path, the same as the original's, was drawn
     // over the original's as it came: the original seemed planned again)
-    const asIs = url.replace(/[?&]testNewOpsRun=1/, "").replace(/\?$/, "");
+    const asIs = appAsIs(url);
     await S("Page.navigate", { url: asIs });
     await appUp();
     await sleep(1000);

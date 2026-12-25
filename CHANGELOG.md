@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: usereye's "operations paused" and "a copy plans nothing" open the app as it is again (2026-12-25)
+
+- These two sections open the app without the tests' knob that plans a new operation at once (`testNewOpsRun`). They took it out of the address by cutting the word and its `?`; since the installable app (2026-12-24) the address has a second word, `testNoSW`, and the cut left `/web/&testNoSW=1`, a page that is not there: both sections failed with "timed out waiting for the app" in the full suite (the fast gate and `--only` runs of other sections do not reach them). The address is now made by `appAsIs`, which takes out that one word and keeps the rest. The app is unchanged
+
 ### Test fix: e2e's "Only and the selection" in the view looks at the selected operation's own program (2026-12-24)
 
 - The check added with v12.4.3 (Only the selected with the playback closed) selected the knob's op2 and counted the view's lines kept, but the view without a playback draws one program, its tab, and the knob's first program (the radial profile) holds op1 only: with op2 selected and Only on, all 21680 of its cuts are folded and none kept, which is right. The check read that as a failure (`in the view -21682`). It now asks both: on the first program everything folds and nothing is kept; on op2's own program (the knurl) op2's 14400 cuts are kept and op3's 242 folded; with Only off again every line is back; then the first tab again. Test only; the app is unchanged (checked on `:8000`, v12.4.11, with the knob: the same numbers)
