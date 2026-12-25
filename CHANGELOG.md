@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Tests: GitHub's STEP import job builds SolidCraft less optimised for its tests (2026-12-25)
+
+- The job took 70 min in full-44 and 82 in full-45, with a limit of 90. Until full-30 it read a build cache saved on main and took 7 to 8. That cache was gone a week after the full runs moved to tags (GitHub gives a tag's cache to that tag only), so from full-31 it built everything from nothing, about 20 min, and SolidCraft's design crates (from full-37) more than doubled the packages. `scripts/check-step.sh` now builds the crates from outside this repository at `opt-level` 1, without debug information, for `cargo test -p marcam-step`; marcam's own stay at 3. On 4 of chug's CPUs that build takes 616 s instead of 994 s, and the same tests 29 s instead of 24 s. The browser's modules are built as before. The full run's jobs no longer save caches on a tag, where no other run could read them; one run by hand on main saves them for every tag after it.
+
 ### Fix: Material left's CPU hand-off no longer leaves its workers idle half the time (2026-12-25)
 
 - Since the GPU's rounds go on while the workers cast the last rays (the fix below), each answer waited about 21 ms for the page's main thread before that worker was sent its next 6 rays, and a turn took about 0.5 s longer to settle than before it. The rays now go out 12 at a time, with the next 12 already queued in each worker: on an impeller of 148,000 pieces (RTX 3080 Ti, a turn of 0.2 rad) the settle is 4.2 s, was 4.7 s (6.4 s with the hand-off off). After an orbit the settle is as it was, and the picture still never waits for the workers. A cast given up has its queued rays dropped in the workers before they begin, and the mesh's work goes ahead of them. Off as before with `?cputail=0`

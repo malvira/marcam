@@ -81,6 +81,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: build
+          save-if: ${{ github.ref_type == 'branch' }} # (as the STEP job's, below)
       - name: the engine (WebAssembly) and the release command line
         shell: bash
         run: |
@@ -137,6 +138,7 @@ jobs:
         with:
           # (one cache for the engine-<k> jobs: the dependencies are the same)
           key: engine
+          save-if: ${{ github.ref_type == 'branch' }} # (as the STEP job's, below)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -230,6 +232,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: step
+          # (not saved on a full-<n> tag: GitHub gives a tag's cache to that tag only, so no other run could read
+          # it, and it is 4 GB of the 10 the repository has. Every tag can read one saved on main: this workflow
+          # run by hand on main (Actions, CI, Run workflow) saves it, again when Cargo.lock or the toolchain changes)
+          save-if: ${{ github.ref_type == 'branch' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -7,7 +7,8 @@
 set -e
 cd "$(dirname "$0")/.."
 # (the time before each command, so that a log that ends in a cancelled job says which one it was in: the job went from 8 to 90 minutes
-# on GitHub between 12-13 and 12-22 and does not on chug)
+# on GitHub between 12-13 and 12-22: to about 20 when main's build cache was gone and each run built everything from nothing, then to 70
+# and more with SolidCraft's design crates. chug has them built)
 stamp() { echo "=== $(date -u +%H:%M:%S) $*"; }
 stamp "cargo clippy -p marcam-step --all-targets -- -D warnings"
 cargo clippy -p marcam-step --all-targets -- -D warnings
@@ -15,8 +16,10 @@ stamp "cargo clippy -p marcam-step --no-default-features --lib --target wasm32-u
 cargo clippy -p marcam-step --no-default-features --lib --target wasm32-unknown-unknown -- -D warnings
 stamp "cargo clippy -p marcam-step --no-default-features --features solidcraft --lib --target wasm32-unknown-unknown -- -D warnings"
 cargo clippy -p marcam-step --no-default-features --features solidcraft --lib --target wasm32-unknown-unknown -- -D warnings
+# (the crates from outside, SolidCraft's most of all, at opt-level 1 for these tests, marcam's own at 3 as ever: where nothing is built
+# yet, as on GitHub, this build is most of the job; on 4 CPUs of chug, 2026-12-25: 616 s against 994 s, and the tests 29 s against 24)
 stamp "cargo test -p marcam-step"
-cargo test -p marcam-step
+cargo test -p marcam-step --config 'profile.test.package."*".opt-level=1' --config 'profile.test.package."*".debug=false'
 
 stamp "sh scripts/build-wasm.sh"
 sh scripts/build-wasm.sh
