@@ -22,6 +22,7 @@ mod finish_migration;
 mod finish_slider;
 mod flowline_budget;
 mod flowline_cut_direction;
+mod flowline_end_face_touch;
 mod flowline_pass_spacing;
 mod flowline_reach;
 mod flowline_sides;
