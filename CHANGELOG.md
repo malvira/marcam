@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Docs: the README pictures retaken where the app looks different now (2026-12-26)
+
+- With *Only the selected operation's toolpath* on and the playback closed the view now draws the selected operation's toolpath alone (v12.4.3): `app-3axis.png`, `facing-handles.png`, `flowline-blade-sides.png` and `range-handles.png` showed every operation's. Material left's colour bar has a Resolution slider (v12.3.0): `impeller-3d-stock.png` showed the bar without it. Retaken with `scripts/media.mjs` (software GL, as before); the other pictures still match and are unchanged. `matleft-overcut.png` (GPU only, `--exact`) also shows the bar without the slider and is still to be retaken when the GPU has about 1 GB free
+
 ### Fix: rotary flowline's edge wrap finds the blade with a typed Y offset (2026-12-25)
 
 - On blade sides with Wrap the blade edges on (the default), the levels round a blade's end are cut with the tool over the axis, but the blade was looked for at the channel's edge in A as that side's tool, off the axis in Y, has it under it. With a typed Y offset of a ball's diameter or more (2 mm and up with a 2 mm ball) that A is beside the blade for the tool over the axis: the blade's top there was taken for the floor and no level was cut, so blades ending inside the part were not wrapped at all. The channel's edge and middle are now turned to where that side's ball had its centre round the axis (`atan(y / (z + r))` past the A it is under, as the sides' shared middle already does), so the tool over the axis stands where the side's tool stood, on the blade. Any side off the axis (an offset typed or worked out) is turned so; with the tool over the axis (Y 0) nothing changes. Found by review item C4; an end with less than two ball radii and a sample of the part past it is still left out, as before
