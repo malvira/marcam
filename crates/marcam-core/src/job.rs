@@ -3147,6 +3147,16 @@ pub struct RotaryFlowline {
     /// The tip never goes below this radius (mm, >= 0).
     #[serde(default)]
     pub min_radius: f64,
+    /// (review item C4) For `sides`: the passes go on over the blades' tips, the land on top of
+    /// each wall. Off (as before): a side's passes start at the middle of the wall's top as its
+    /// tool, off the axis, sees it (halfway between the two channels' edges), which on a tall or
+    /// leaning blade is not the middle of the land, so a strip of it is left. On: with both
+    /// sides each side's passes start at the middle of the land's highest stretch and half a
+    /// stepover past it (the two sides' first passes overlap), with one side at the land's far
+    /// edge; the land is the top of the wall as far as it is no steeper than 45 degrees either
+    /// way.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tip_lands: bool,
     /// Rest finishing (Mar): the number of an earlier finish's bigger ball; the passes cut only
     /// where this tool reaches deeper than it could (fillets, narrow channel floors), up over the
     /// rest. 0: everywhere. Over the axis only.

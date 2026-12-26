@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { get as nodeHttpGet } from "node:http";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
+import { bladeEndsProject } from "./blade_ends.mjs";
 // (see harness.newOpsRun: operations added planned at once)
 const newOpsRun = (u) => (/[?&]testNewOpsRun\b/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "testNewOpsRun=1&testNoSW=1");
 
@@ -3315,6 +3316,43 @@ try {
         && xPending.pending && !!xPending.d && xPending.before === 0 && xPending.picks.join() === "false" && !xClean.d && xClean.picks.join() === "false",
       JSON.stringify({ xCancel, xGo, xPending, xClean }));
     await js(`const s = document.getElementById('simStock'); s.checked = ${simWas}; s.dispatchEvent(new Event('change')); true`);
+    await settle();
+  }
+
+  // 8st8. (review item C4) rotary flowline on blade sides (web/tests/blade_ends.mjs: a hub with
+  // four blades, flat on top, ending 1.5 mm behind its front; both sides, a 2 mm Y offset typed):
+  // Blade tip lands in its form, off at first and not written in the project; on, it plans
+  // another program, and off again the one it was, line for line
+  {
+    const file = JSON.stringify(bladeEndsProject());
+    await js(`await window.__marcam.project.openText(${JSON.stringify(file)}, "blade_ends.marcam.json").then(() => true)`);
+    await settle();
+    const program = () => js(`(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode).join('|'); let h = 2166136261; for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g.charCodeAt(i), 16777619) >>> 0; return { lines: g ? g.split(String.fromCharCode(10)).length : 0, hash: h }; })()`);
+    const op = () => js("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op1') || null");
+    const plan = async (what) => { await clickGenerate(); await waitDone(what, 240000); return program(); };
+    const g0 = await plan("the flowline planned with Blade tip lands off");
+    await js("document.querySelector('#tree .tree-op[data-op=\"op1\"] [data-act=\"select\"]').click(); true");
+    await waitFor(() => js(`${SEL}?.id === 'op1' && !!document.getElementById('opForm')?.elements.tip_lands`), "the flowline's form", 60000);
+    const field = (name) => js(`(() => { const e = document.getElementById('opForm').elements.${name}; return { label: e.closest('label')?.textContent.trim() || '', type: e.type, checked: e.checked }; })()`);
+    const set = async (name, on) => {
+      await js(`(() => { const e = document.getElementById('opForm').elements.${name}; e.checked = ${on}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await waitFor(async () => !!(await op())?.[name] === on, `${name} ${on}`, 20000);
+    };
+    const t0 = await field("tip_lands");
+    const o0 = await op();
+    check("rotary flowline on blade sides: Blade tip lands in its form, off at first and not written in the project",
+      t0.label === "Blade tip lands" && t0.type === "checkbox" && !t0.checked && !("tip_lands" in o0) && g0.lines > 100,
+      JSON.stringify({ t0, g0 }));
+    await set("tip_lands", true);
+    const g1 = await plan("the flowline planned with Blade tip lands");
+    await shot("17i_flowline_tip_lands_end_faces");
+    await set("tip_lands", false);
+    const g3 = await plan("the flowline planned with Blade tip lands off again");
+    const o3 = await op();
+    check("rotary flowline: Blade tip lands on plans another program; off the one it was, line for line, not in the project",
+      g1.hash !== g0.hash && g1.lines > g0.lines && g3.lines === g0.lines && g3.hash === g0.hash && !o3.tip_lands,
+      JSON.stringify({ g0, g1, g3 }));
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
     await settle();
   }
 
