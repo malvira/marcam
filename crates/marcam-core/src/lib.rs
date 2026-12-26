@@ -481,12 +481,14 @@ fn rest_heightmap(
 }
 
 /// What clears a path of the stock: its moves, where the tool stands (X, radius, A), the stock
-/// (the bar as the operations before left it), the bar, the tool's cutter and a toolpath maker;
-/// the moves, whether anything changed, and what the plan warns of.
+/// (the bar as the operations before left it, and the bar as it came with those moves), the
+/// bar, the tool's cutter and a toolpath maker; the moves, whether anything changed, and what
+/// the plan warns of.
 type Clearing<'a> = dyn Fn(
         &[Move],
         Option<(f64, f64, f64)>,
         &mut sim::RadialMap,
+        &strategy::flowline_reach::Before,
         (f64, f64, f64),
         &Cutter,
         &dyn Fn(Vec<Move>) -> Toolpath,
@@ -553,11 +555,19 @@ fn cleared_path(
         }
     }
     step_span(Some((800, 830)));
-    let mut stock = check_stock(job, prior, &b.moves[..first], grid);
+    let (mut stock, made) = check_stock(job, prior, &b.moves[..first], grid);
     let bar = (job.stock.radius, -len, 0.0);
     let mk = |moves: Vec<Move>| bar_toolpath(job, &moves);
     let start = start.0.zip(start.1).map(|(x, r)| (x, r, start.2));
-    let (moves, changed, warns) = work(&b.moves[first..], start, &mut stock, bar, &cutter, &mk);
+    let (moves, changed, warns) = work(
+        &b.moves[first..],
+        start,
+        &mut stock,
+        &made,
+        bar,
+        &cutter,
+        &mk,
+    );
     step_span(None);
     if changed {
         // (the page, told the moves again from the first of them: it follows what stands)
@@ -612,6 +622,7 @@ fn flowline_shank_clear(
     let work = |moves: &[Move],
                 start: Option<(f64, f64, f64)>,
                 stock: &mut sim::RadialMap,
+                made: &strategy::flowline_reach::Before,
                 bar: (f64, f64, f64),
                 cutter: &Cutter,
                 mk: &dyn Fn(Vec<Move>) -> Toolpath| {
@@ -627,6 +638,7 @@ fn flowline_shank_clear(
             safe_r,
             plunge_feed,
             lead,
+            Some(made),
             mk,
         );
         let warns = strategy::flowline_reach::warnings(&rep, &body, number);
@@ -695,6 +707,7 @@ fn finish_links(
     let work = |moves: &[Move],
                 start: Option<(f64, f64, f64)>,
                 stock: &mut sim::RadialMap,
+                _: &strategy::flowline_reach::Before,
                 bar: (f64, f64, f64),
                 cutter: &Cutter,
                 mk: &dyn Fn(Vec<Move>) -> Toolpath| {
@@ -724,9 +737,16 @@ fn finish_links(
 }
 
 /// The bar as the moves before left it, cut as the holder and shank check cuts it: every move
-/// (rapids too) stamped 0.4 mm apart, the tool offset in Y where the moves have it.
-fn check_stock(job: &Job, prior: &[Vec<Move>], before: &[Move], grid: sim::Grid) -> sim::RadialMap {
+/// (rapids too) stamped 0.4 mm apart, the tool offset in Y where the moves have it; and the bar
+/// as it came with those moves, for the finer test of a way in's rapids.
+fn check_stock(
+    job: &Job,
+    prior: &[Vec<Move>],
+    before: &[Move],
+    grid: sim::Grid,
+) -> (sim::RadialMap, strategy::flowline_reach::Before) {
     let mut st = sim::RadialMap::of_job(grid, job);
+    let came = st.clone();
     let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
     let moves = if moves.iter().any(|m| matches!(m, Move::YOffset { .. })) {
         post::offset_poses(&moves, None)
@@ -744,7 +764,14 @@ fn check_stock(job: &Job, prior: &[Vec<Move>], before: &[Move], grid: sim::Grid)
         phase_step("shank reach", i, n);
         sim::apply_banded(&mut st, ss, cc, 0.4, threads);
     }
-    st
+    (
+        st,
+        strategy::flowline_reach::Before {
+            stock: came,
+            segs,
+            cutters,
+        },
+    )
 }
 
 /// The most stock the operations before the `n`th (counted across the job's programs, from 0)

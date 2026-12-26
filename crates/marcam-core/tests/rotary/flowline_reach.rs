@@ -809,6 +809,7 @@ fn way_in(lead: Option<(f64, f64)>, pencil: bool) -> (Vec<Move>, f64) {
             32.0,
             60.0,
             LeadIn { general, pencil },
+            None,
             &bar_path,
         ),
     };
@@ -990,5 +991,232 @@ fn a_rapid_down_beside_the_bars_front_stays_over_the_skin_left_there() {
     );
     // (the pass itself is cut: down to the floor at X -1, and round to A 12)
     assert!(cuts_at_front >= 2, "{out:?}");
+    assert!(rep.changed, "{rep:?}");
+}
+
+// (2026-12-25) Stock narrower than a cell of the stock map, between cuts.
+
+/// The tool's X and radius after each of `out`'s moves (from X `x0`, radius `r0`, A `a0`), with
+/// the rapids that end below `under` where `near(x, a)`.
+fn low_rapids(
+    out: &[Move],
+    (x0, r0, a0): (f64, f64, f64),
+    under: f64,
+    near: &dyn Fn(f64, f64) -> bool,
+) -> Vec<(f64, f64, f64)> {
+    let (mut x_now, mut r_now, mut a_now) = (x0, r0, a0);
+    let mut low = Vec::new();
+    for m in out {
+        match m {
+            Move::Rapid { x, r, a } => {
+                x_now = x.unwrap_or(x_now);
+                r_now = r.unwrap_or(r_now);
+                a_now = a.unwrap_or(a_now);
+                if r_now < under && near(x_now, a_now) {
+                    low.push((x_now, r_now, a_now));
+                }
+            }
+            Move::Cut { x, r, a, .. } => (x_now, r_now, a_now) = (*x, *r, *a),
+            Move::Plunge { r, .. } => r_now = *r,
+            _ => {}
+        }
+    }
+    low
+}
+
+/// The skin of stock at the bar's front face left by an operation before the flowline (passes
+/// 1.15 mm short of the front, as in the test above): the stock map's last row is cut, and the
+/// skin, a row of its own started from that row, started cut. The flowline after it comes in a
+/// ball's radius from the front: its rapid down to 0.5 mm over its start went through the skin.
+/// Given the bar as it came and the moves before (`Before`), the way in is tested on the stock
+/// those moves leave at a finer grain: no rapid goes below the bar's top there.
+#[test]
+fn a_rapid_down_beside_the_skin_an_earlier_operation_left_stays_over_it() {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Stock, Tool, ToolShape};
+    use marcam::sim::{Grid, RadialMap};
+    use marcam::strategy::flowline_reach::{keep_shank_clear_with, Before, LeadIn};
+    let bar = RadialMap::of_stock(
+        Grid::new(-13.0, 2.0, 0.3, 180),
+        &Stock {
+            radius: 10.0,
+            length: 12.0,
+            section: None,
+        },
+    );
+    let tool = Tool {
+        flute_length: Some(18.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let cutter = Cutter::Ball { radius: 1.0 };
+    let cut = |x: f64, r: f64, a: f64| Move::Cut {
+        x,
+        r,
+        a,
+        feed: 300.0,
+        plunge_cap: 60.0,
+    };
+    // the operation before: X -4 to -1.15 at radius 6, every 4 degrees from 0 to 20
+    let mut prior = vec![
+        Move::ToolChange { tool: 2, rpm: 0 },
+        Move::Rapid {
+            x: Some(-4.0),
+            r: Some(32.0),
+            a: Some(0.0),
+        },
+        cut(-4.0, 6.0, 0.0),
+    ];
+    for k in 0..6 {
+        let a = 4.0 * k as f64;
+        let (from, to) = if k % 2 == 0 {
+            (-4.0, -1.15)
+        } else {
+            (-1.15, -4.0)
+        };
+        prior.push(cut(from, 6.0, a));
+        prior.push(cut(to, 6.0, a));
+    }
+    prior.push(Move::Rapid {
+        x: None,
+        r: Some(32.0),
+        a: Some(20.0),
+    });
+    let (mut map, before) = Before::cut(bar, &[bar_path(prior)], &|_| Some(cutter));
+    // the flowline: in at X -1, A 10, by rapid to 0.5 mm over its start
+    let moves = vec![
+        Move::Rapid {
+            x: Some(-1.0),
+            r: Some(32.0),
+            a: Some(10.0),
+        },
+        Move::Rapid {
+            x: None,
+            r: Some(6.5),
+            a: Some(10.0),
+        },
+        cut(-1.0, 6.0, 10.0),
+        cut(-1.0, 6.0, 12.0),
+        Move::Rapid {
+            x: None,
+            r: Some(32.0),
+            a: Some(12.0),
+        },
+    ];
+    let (out, rep) = keep_shank_clear_with(
+        &moves,
+        Some((-4.0, 32.0, 20.0)),
+        &mut map,
+        (10.0, -12.0, 0.0),
+        2,
+        &cutter,
+        &body,
+        32.0,
+        60.0,
+        LeadIn::default(),
+        Some(&before),
+        &bar_path,
+    );
+    assert_eq!((rep.dropped, rep.no_way_in), (0, 0), "{rep:?}");
+    let low = low_rapids(&out, (-4.0, 32.0, 20.0), 10.0, &|x, _| x > -1.1);
+    assert!(
+        low.is_empty(),
+        "rapids through the skin the operation before left: {low:?} ({out:?})"
+    );
+    // (the pass is cut: down to its start and round to A 12)
+    assert!(
+        out.iter().any(
+            |m| matches!(m, Move::Cut { x, r, a, .. } if *x == -1.0 && *r == 6.0 && *a == 12.0)
+        ),
+        "{out:?}"
+    );
+    assert!(rep.changed, "{rep:?}");
+}
+
+/// The sliver between two cuts the flowline's own passes made (as rotary flowline cutting one
+/// way leaves them beside the holes its passes' plunges make at the end they all start from): a
+/// 2 mm ball plunged 4 mm into a bar 10 mm in radius and along X, at A 0 and at A 12, whose
+/// slots are 2.09 mm apart at the bar's top. Between them stands a sliver 0.09 mm wide and
+/// 0.43 mm high; the stock map (columns 2 degrees apart, cut where the tool covers their
+/// centre) has its columns either side of it in the slots and reads it as cut. A pass after them
+/// at A 6, between the slots, came down by rapid to 0.5 mm over its start through it (rotary flowline over the axis,
+/// cutting one way: 29 of 180 ways in went 0.12 mm into such slivers, found by an independent
+/// check). Its rapid stops over it now.
+#[test]
+fn a_rapid_down_between_the_cuts_of_passes_before_stays_over_the_sliver_between_them() {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Stock, Tool, ToolShape};
+    use marcam::sim::{Grid, RadialMap};
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    let mut map = RadialMap::of_stock(
+        Grid::new(-13.0, 2.0, 0.3, 180),
+        &Stock {
+            radius: 10.0,
+            length: 12.0,
+            section: None,
+        },
+    );
+    let tool = Tool {
+        flute_length: Some(18.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let rapid = |x: Option<f64>, r: Option<f64>, a: f64| Move::Rapid { x, r, a: Some(a) };
+    let plunge = |r: f64| Move::Plunge { r, feed: 60.0 };
+    let cut = |x: f64, r: f64, a: f64| Move::Cut {
+        x,
+        r,
+        a,
+        feed: 300.0,
+        plunge_cap: 60.0,
+    };
+    // each pass: by rapid to just over the bar (or 0.5 mm over its start), down at the plunge
+    // feed, along X to X -8, and up: a slot 2 mm wide
+    let pass = |x: f64, over: f64, a: f64| {
+        vec![
+            rapid(Some(x), Some(32.0), a),
+            rapid(None, Some(over), a),
+            plunge(6.0),
+            cut(-8.0, 6.0, a),
+            rapid(None, Some(32.0), a),
+        ]
+    };
+    let mut moves = pass(-2.0, 11.0, 0.0);
+    moves.extend(pass(-2.0, 11.0, 12.0));
+    let third = moves.len();
+    moves.extend(pass(-5.0, 6.5, 6.0));
+    let (out, rep) = keep_shank_clear(
+        &moves,
+        Some((-2.0, 32.0, 0.0)),
+        &mut map,
+        (10.0, -12.0, 0.0),
+        2,
+        &Cutter::Ball { radius: 1.0 },
+        &body,
+        32.0,
+        60.0,
+        &bar_path,
+    );
+    assert_eq!((rep.dropped, rep.no_way_in), (0, 0), "{rep:?}");
+    // (the first two passes as planned)
+    assert_eq!(out[..third], moves[..third], "{out:?}");
+    // (no rapid of the third below the sliver's top, 10 mm)
+    let low = low_rapids(&out[third..], (-8.0, 32.0, 12.0), 10.0, &|_, a| {
+        (a - 6.0).abs() < 1e-9
+    });
+    assert!(
+        low.is_empty(),
+        "rapids through the sliver between the slots: {low:?} ({:?})",
+        &out[third..]
+    );
+    // (its pass is cut, from its start at the plunge feed)
+    assert!(
+        out[third..].iter().any(
+            |m| matches!(m, Move::Cut { x, r, a, .. } if *x == -8.0 && *r == 6.0 && *a == 6.0)
+        ),
+        "{out:?}"
+    );
     assert!(rep.changed, "{rep:?}");
 }

@@ -16,6 +16,7 @@ mod field_finish;
 pub mod finish_links;
 mod flank_chamfer;
 pub mod flowline_reach;
+mod flowline_slivers;
 mod helical_knurl;
 mod lean;
 mod order;
