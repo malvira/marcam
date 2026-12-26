@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Docs: the README pictures retaken where the app looks different now (2026-12-26)
+
+- With *Only the selected operation's toolpath* on and the playback closed the view now draws the selected operation's toolpath alone (v12.4.3): `app-3axis.png`, `facing-handles.png`, `flowline-blade-sides.png` and `range-handles.png` showed every operation's. Material left's colour bar has a Resolution slider (v12.3.0): `impeller-3d-stock.png` showed the bar without it. Retaken with `scripts/media.mjs` (software GL, as before); the other pictures still match and are unchanged. `matleft-overcut.png` (GPU only, `--exact`) also shows the bar without the slider and is still to be retaken when the GPU has about 1 GB free
+
 ### Fix: rotary flowline's way in no longer rapids through slivers of stock narrower than the stock grid's cells (2026-12-26)
 
 - The step that keeps the shank clear and makes the ways in (`strategy/flowline_reach.rs`) tests a rapid down on the holder and shank check's stock grid, 0.3 mm along X by 2 degrees, whose cells are cut where the tool covers their centre. Stock narrower than a cell between two cuts read as cut: a sliver between the cuts or plunge holes of earlier passes, or the skin an earlier operation left at the bar's front face (the fix before this one kept only the skin the flowline itself leaves there). A way in beside it came down by rapid with the ball's side through it. marcam's own checks passed; an independent check of the G-code found them: on twisted blades (sector, both sides, angles 20 to 200) 1 of 61 rapids down went 0.22 mm into uncut stock with the default zigzag, and over the axis cutting one way (C3's cut direction, not on main) 29 of 180 went 0.12 mm into it
