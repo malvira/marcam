@@ -1826,3 +1826,13 @@ What the fast suite's checks were added for, moved here from the fast suite's li
   `cargo test -p marcam-wasm --lib a_block_simulation_names_its_rapids_through_the_stock` (a G0 across a
   block at Z-3; a G0 straight down is planned as a rapid to 0.5 mm over the block and a feed, so it
   is not one).
+  Its NC exports (groove_only, clean_only): the e2e suite's 8st7 and
+  usereye's "a download with a rapid into the stock": Download .nc (and in e2e File > Download .nc)
+  shows the dialog "Rapids through the stock" naming "Groove (op1): 1 rapid(s) through the stock",
+  not Clean pass, with Continue and Cancel, Cancel focused; Cancel (and in usereye Escape) saves
+  nothing, Continue saves the program as it is; groove_only's ⤓ asks the same, clean_only's saves
+  at once; near_miss simulated saves with nothing asked; in e2e Download pressed as Replan all
+  starts waits for the plan and saves with nothing asked (the simulation before dropped, the new
+  one not landed), and an export's file chosen anew (the File System Access API's chooser stood in
+  for, as headless cancels it) is asked about before its chooser, also with an update pending:
+  Cancel opens no chooser, Continue opens it after, clean_only opens it at once.

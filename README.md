@@ -647,6 +647,9 @@ it only over HTTPS: `scripts/serve.py --cert FILE --key FILE` serves over TLS
   touched are planned again in the background, the others kept (the engine's plan cache).
   The results stay on screen until the new ones come; Download .nc waits for them. Tools >
   Replan all plans everything now.
+- **A rapid through the stock** found by the simulation: Download .nc, and an NC export's write,
+  name each operation with its rapids through the stock and ask, Continue (saves it as it is) or
+  Cancel (saves nothing). Nothing is asked before the simulation of the results lands.
 - **Results** (one tab per program): the line count, the verifier, machine limits, the
   estimated time, the holder/shank check, the gouge check, the simulated stock's numbers and
   warnings (each foldable, each entry with a place jumping the playback there), the G-code

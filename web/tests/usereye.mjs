@@ -363,7 +363,7 @@ const SECTION_S = {
   "a flat pocket on a bar, indexed": [41, 44], "a tool's reach on the stock as cut": [41, 0],
   "sharp with an operation selected": [40, 83], "under an overhang": [40, 44],
   "rotary deburr (4-axis simultaneous)": [39, 49], "rotary wall finishing (4-axis simultaneous)": [38, 51],
-  "a custom toolpath": [38, 46], "a rapid into the stock counted": [40, 50], "import nc": [38, 46], "a custom program's unsupported G code": [15, 20], "tree rows: the whole row": [38, 45],
+  "a custom toolpath": [38, 46], "a rapid into the stock counted": [40, 50], "a download with a rapid into the stock": [50, 60], "import nc": [38, 46], "a custom program's unsupported G code": [15, 20], "tree rows: the whole row": [38, 45],
   "Makera's tools in the library": [37, 42], "the playback in 3D": [33, 65],
   "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
@@ -4594,6 +4594,60 @@ try {
     const status0 = await read("document.getElementById('status').textContent");
     check("a clean pocket, simulated: no rapid through the stock, the status line \"0 issue(s)\"", /0 rapid\(s\) through stock/.test(line0 || "") && /, 0 issue\(s\);/.test(status0), JSON.stringify({ line0, status0 }));
     await clean("a rapid into the stock counted");
+  }
+  // ---------------------------------------------------------------- a download with a rapid into the stock
+  // (Mar, 2026-12-26: "Warn, but allow the download") tests/fixtures/rapid_into_stock.marcam.toml
+  // opened and simulated (Simulated stock pressed): Download .nc pressed, the app's dialog names
+  // Groove (op1) and its 1 rapid through the stock (not Clean pass), Continue and Cancel, Cancel
+  // focused; Cancel saves nothing, Escape too, Continue saves the file; its NC export groove_only's
+  // ⤓ asks the same (here downloads: the page has no file chooser), clean_only's saves at once; a
+  // clean pocket (near_miss) simulated: Download .nc saves with nothing asked
+  if (want("a download with a rapid into the stock")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-rapids-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    try {
+      const dialog = () => read(`(() => { const vis = ${VISIBLE}; const d = document.getElementById('rapidsDialog'); if (!d || !d.open || !vis(d.querySelector('h3'))) return null; return { title: d.querySelector('h3').textContent, text: d.innerText.replace(/\\s+/g, ' ').trim(), items: [...d.querySelectorAll('li')].map((l) => l.textContent.trim()), buttons: [...d.querySelectorAll('button')].filter((b) => vis(b)).map((b) => b.textContent.trim()), focused: document.activeElement?.textContent.trim() || '', cls: d.className }; })()`);
+      /** A press of `css` (then `answer` in the dialog, if one comes): what was asked, and the .nc
+       *  files saved. */
+      const press = async (css, answer, shotName) => {
+        for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+        await click(css);
+        const d = await waitFor(dialog, "the rapids dialog", answer ? 20000 : 4000).catch(() => null);
+        if (d && shotName) await shot(shotName);
+        if (d && answer === "Escape") {
+          await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+          await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        } else if (d && answer) await click("#rapidsDialog button", `^${answer}$`);
+        await sleep(2500);
+        const files = readdirSync(dl).filter((f) => f.endsWith(".nc"));
+        return { d, files, text: files[0] ? readFileSync(join(dl, files[0]), "utf8") : "" };
+      };
+      await openProjectFile("rapid_into_stock.marcam.toml");
+      const line = await simulatedLine();
+      const cancel = await press("#download", "Cancel", "rapids_dialog");
+      check("a download with a rapid into the stock: Download .nc shows the app's dialog, \"Rapids through the stock\", naming Groove (op1) and its 1 rapid through the stock (not Clean pass), with Continue and Cancel, Cancel focused",
+        /1 rapid\(s\) through stock/.test(line || "") && !!cancel.d && /tool-dialog/.test(cancel.d.cls) && cancel.d.title === "Rapids through the stock" && cancel.d.items.join("|") === "Groove (op1): 1 rapid(s) through the stock" && /groove\.nc/.test(cancel.d.text) && cancel.d.buttons.join() === "Continue,Cancel" && cancel.d.focused === "Cancel",
+        JSON.stringify({ line, d: cancel.d }));
+      check("a download with a rapid into the stock: Cancel saves nothing, the dialog gone", !cancel.files.length && !(await dialog()), JSON.stringify(cancel.files));
+      const esc = await press("#download", "Escape");
+      check("a download with a rapid into the stock: Escape is Cancel: nothing saved, the dialog gone", !!esc.d && !esc.files.length && !(await dialog()), JSON.stringify({ d: !!esc.d, files: esc.files }));
+      const go = await press("#download", "Continue");
+      check("a download with a rapid into the stock: Continue saves groove.nc, its rapid into the bar in it", !!go.d && go.files.join() === "groove.nc" && /^G0 Z6\b/m.test(go.text) && !(await dialog()), JSON.stringify({ files: go.files, lines: go.text.split("\n").length }));
+      const exp = await press("#treeExports .tree-exp[data-export=groove_only] [data-act=writeexp]", "Cancel");
+      const expGo = await press("#treeExports .tree-exp[data-export=groove_only] [data-act=writeexp]", "Continue");
+      const expClean = await press("#treeExports .tree-exp[data-export=clean_only] [data-act=writeexp]", null);
+      check("a download with a rapid into the stock: the NC export groove_only's ⤓ asks the same (Cancel: nothing, Continue: groove_only.nc); clean_only's saves at once",
+        !!exp.d && exp.d.items.join("|") === "Groove (op1): 1 rapid(s) through the stock" && !exp.files.length && !!expGo.d && expGo.files.join() === "groove_only.nc" && !expClean.d && expClean.files.join() === "clean_only.nc",
+        JSON.stringify({ exp: [exp.d?.items, exp.files], expGo: [!!expGo.d, expGo.files], expClean: [!!expClean.d, expClean.files] }));
+      await openProjectFile("near_miss.marcam.toml");
+      const line0 = await simulatedLine();
+      const clean0 = await press("#download", null);
+      check("a download with a rapid into the stock: a clean pocket simulated, Download .nc saves at once, nothing asked", /0 rapid\(s\) through stock/.test(line0 || "") && !clean0.d && clean0.files.length === 1, JSON.stringify({ line0, files: clean0.files }));
+      await clean("a download with a rapid into the stock");
+    } finally {
+      await B("Browser.setDownloadBehavior", { behavior: "default" }).catch(() => {});
+      rmSync(dl, { recursive: true, force: true });
+    }
   }
   // ---------------------------------------------------------------- a tool's reach on the stock as cut
   // (Mar: "your checks on effective tool length are too aggressive": a ball's flutes against the

@@ -1025,6 +1025,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         pick,
         whenSettled: () => window.__marcam.whenSettled(),
         current: () => exportResult(t.doc.setups.find((x) => x.id === sid) || s, name),
+        // (Mar, 2026-12-26) a rapid through the stock in its operations, found by the simulation
+        // of the results shown: asked, Continue or Cancel (when: see writeExport)
+        confirm: () => {
+          const r = window.__marcam.state.result;
+          const ops = (t.doc.setups.find((x) => x.id === sid) || s).exports?.find((x) => x.name === name)?.operations || [];
+          if (!r || (r.setupId ?? null) !== sid || !window.__marcam.rapidsOf) return true;
+          return window.__marcam.confirmRapids(`${name}.nc`, window.__marcam.rapidsOf(null, new Set(ops)));
+        },
       });
       if (!done) return;
       // the fingerprint written: in sync until the toolpaths change

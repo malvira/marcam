@@ -1,6 +1,7 @@
 # A rapid into the stock (web/tests/usereye.mjs, e2e.mjs): two custom toolpaths on a bar of radius
 # 12.5. "Groove" goes down to Z6 at rapid (G0), into the bar; "Clean pass" comes down at feed and
-# its rapids stay above the bar. The simulation finds one rapid through the stock, in Groove.
+# its rapids stay above the bar. The simulation finds one rapid through the stock, in Groove. Its
+# NC exports: groove_only (Groove) and clean_only (Clean pass).
 schema_version = "0.2"
 name = "rapid into the stock"
 models = []
@@ -70,3 +71,12 @@ name = "groove"
 title = "groove"
 reset_a = false
 operations = ["op1", "op2"]
+
+# NC exports: Groove's, with its rapid into the stock; Clean pass's, without one
+[[setups.exports]]
+name = "groove_only"
+operations = ["op1"]
+
+[[setups.exports]]
+name = "clean_only"
+operations = ["op2"]

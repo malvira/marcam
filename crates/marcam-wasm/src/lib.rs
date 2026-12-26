@@ -955,10 +955,29 @@ pub mod api {
                     None => json!(check_error.as_ref().map(|e| json!({"error": e}))),
                 };
                 let (points, total, thinned, starts) = polyline(tp, max_points, job.stock_box.is_some());
-                // each operation's first point in `points` (by planning index and project id)
+                // each operation's first point in `points` (by planning index and project id),
+                // and its first move in the program with the tool changes among its moves (the
+                // simulation's move numbers, its hidden operations' moves left out but for
+                // those: a rapid into the stock said by its operation)
+                let mut op_moves: Vec<(usize, usize)> = Vec::new();
+                for (k, m) in tp.moves.iter().enumerate() {
+                    match m {
+                        marcam::Move::Operation { .. } => op_moves.push((k, 0)),
+                        marcam::Move::ToolChange { .. } => {
+                            if let Some(o) = op_moves.last_mut() {
+                                o.1 += 1;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 let op_starts: Vec<Value> = starts
                     .iter()
-                    .map(|(i, k)| json!({"index": i, "id": op_ids.as_ref().and_then(|v| v.get(*i as usize)).cloned(), "start": k}))
+                    .enumerate()
+                    .map(|(n, (i, k))| {
+                        let (mv, tc) = op_moves.get(n).copied().unzip();
+                        json!({"index": i, "id": op_ids.as_ref().and_then(|v| v.get(*i as usize)).cloned(), "start": k, "move": mv, "tool_changes": tc})
+                    })
                     .collect();
                 json!({
                     "name": tp.name,

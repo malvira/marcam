@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added: a warning before saving a .nc with a rapid through the stock (Mar, 2026-12-26: "Warn, but allow the download")
+
+- Download .nc (the button and File > Download .nc) and an NC export's write (its ⤓ in the tree, Write and Save as... in its details) now ask first when the simulation of the results shown found a rapid through the stock in what is saved: a dialog in the app's own look ("Rapids through the stock") names each operation with its number of rapids through the stock, with Continue (saves it exactly as before) and Cancel (saves nothing; focused, and Escape is Cancel). Only rapids through the stock ask; with none, nothing is asked. An export counts only its own operations' rapids, as the simulation of the whole programs found them
+- When an export's file is chosen anew (its first write, or Save as..., where the browser lets the page choose it), the question comes before the file chooser, with the results shown even while they update: Chrome empties the chosen file as its chooser closes, so Cancel after it would have left an empty file. Continue opens the chooser. A file chosen before, or a download, is asked about once the toolpaths are current
+- Before the simulation of the results lands nothing is asked, as before: Download .nc waits for the toolpaths to update (not for the simulation) and saves; the simulation of results before an edit is dropped with them, never used
+- The plan's `toolpath.ops` entries (WASM `plan_and_post`) carry each operation's first move in its program and its tool changes (`move`, `tool_changes`), so a rapid the simulation finds (by move) is said by its operation, also with operations hidden from the simulation
+- Tests: `tests/fixtures/rapid_into_stock.marcam.toml` has two NC exports (groove_only, clean_only). The e2e suite's 8st7 and usereye's "a download with a rapid into the stock" (the dialog's words and Cancel's focus, Cancel and Escape save nothing, Continue saves the file, the exports' ⤓, a clean pocket saved with nothing asked; e2e also File > Download .nc, Download pressed as Replan all starts, and an export's file chosen anew: asked before its chooser, also with an update pending). Files: `web/app.js` (`rapidsOf`, `confirmRapids`), `web/exports.js`, `web/tree.js`, `crates/marcam-wasm/src/lib.rs`
+
 ### Fix: a block's simulation names its rapids through the stock by move (2026-12-26)
 
 - On a 3-axis setup (box stock) the CPU simulation in the app (`simulate`, `simulate_xyz` in `crates/marcam-wasm/src/lib.rs`) gave the number of rapids through the stock but not which moves: the warnings and errors bar's "N rapid(s) through the stock" (a list of the moves, each a link into the playback) and the status line's count never showed them there, and the summary's line alone said it. It now gives `rapid_moves` and `graze_moves` (the first 200 of each) as the 4th axis's simulation does
