@@ -280,6 +280,14 @@ finishing, deburring, parting), played back:
   hub, each pass coming in from beyond the part's free end; where the wall twists under the tool's diameter it is kept clear, leaving that much
   (with a warning past 0.025 mm), and `leave_radial` is the stock left on the walls.
 
+  On blade sides, `rotary_flowline`'s **Blade tip lands** (`tip_lands`, off by default; review item C4) takes the passes on
+  over the blades' tips, the land on top of each wall. Off, a side's passes start at the middle of
+  the wall's top as the tool off the axis sees it (halfway between the two channels' edges), which
+  with a typed Y offset, or on a tall or leaning blade, is not on the land's middle: a strip of the
+  land, or all of it, is left. On, with both sides each side starts at the middle of the land's
+  highest stretch, half a stepover past it, so the two sides' first passes overlap; with one side,
+  at the land's far edge (the land: the wall's top as far as it is no steeper than 45 degrees).
+
   How far each point turns is `lean` (in all three, rotary adaptive finishing's steep levels too):
   `per_point` (the default) turns each point on its own; `smooth` chooses the lean along the whole
   pass at once, near the wall's and changing as little as it can, A's turn capped, so the tool does
