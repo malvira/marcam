@@ -28,6 +28,7 @@ import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "
 import { finishedPartStl } from "./finished_part.mjs";
 import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
+import { squareBarProject } from "./square_bar.mjs";
 
 softwareGl();
 
@@ -371,6 +372,7 @@ const SECTION_S = {
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30], "names with markup": [30, 45], "the app with every other server blocked": [15, 25],
   "rotary adaptive finish across its slider at 0": [0, 0], "rotary adaptive finish across its slider at 0.4": [0, 0],
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
+  "two-sided tolerance round a square bar": [25, 35],
   "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
   "an overcut in fuchsia": [0, 0],
@@ -11276,6 +11278,77 @@ try {
     const back = await cuts();
     check("cut direction: Zigzag clicked again: the G-code it had at first, to the line", back.hash === zig.hash && back.lines === zig.lines && back.one === 0, JSON.stringify({ back, zig }));
     await clean("cut direction on twisted blades");
+  }
+  // ---------------------------------------------------------------- two-sided tolerance round a square bar
+  // (review item C5) a square bar 10 mm across (web/tests/square_bar.mjs), a rotary parallel in rings
+  // round it, its points 10 degrees apart, opened from a file: Two-sided tolerance found in its form
+  // by its label, off at first and not written in the project. Ticked by a click on its label: in
+  // the project, planned again by itself into another, longer program (the moves that stood off the
+  // flats split), clean. Unticked: the program it was
+  if (want("two-sided tolerance round a square bar")) {
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-c5-")), "square_bar.marcam.json");
+    writeFileSync(file, JSON.stringify(squareBarProject()));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    const ID = "op1";
+    const op = () => read(`JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === ${JSON.stringify(ID)}) || null`);
+    const program = () => read(`(() => { const p = (window.__marcam.state.result?.programs || []).find((p) => p.name === "rings"); const g = p?.gcode || ''; let h = 2166136261; for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g.charCodeAt(i), 16777619) >>> 0; return { lines: g ? g.split(String.fromCharCode(10)).length : 0, hash: h }; })()`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read(`document.body.dataset.state !== 'busy' && document.querySelector('#tree .tree-op[data-op=${ID}] .op-state')?.dataset.state === 'planned'`), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    if (await read(`document.querySelector('#tree .tree-op[data-op=${ID}] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op=${ID}] .op-state`);
+    await planned();
+    const cleanPlan = async () => {
+      await click("#tabs button", "^[Rr]ings").catch(() => {});
+      await sleep(800);
+      const lines = await read(`${RESULT_TEXT}.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))`);
+      return lines.filter((l) => /^Verifier/.test(l)).length > 0 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) ? "clean" : lines.join(" | ");
+    };
+    await click(`#tree .tree-op[data-op=${ID}] .tree-label`);
+    await settled();
+    // (the option by the label a person reads: the checkbox in it)
+    const field = (text) => read(`(() => { const vis = ${VISIBLE}; const lab = [...document.querySelectorAll('#opForm label')].find((l) => l.textContent.trim() === ${JSON.stringify(text)}); const e = lab?.querySelector('input[type=checkbox]'); lab?.scrollIntoView({ block: 'center' }); return { shown: !!e && vis(lab), name: e?.name, checked: !!e?.checked }; })()`);
+    const toggle = async (text, name, on) => {
+      await field(text);
+      await click("#opForm label", `^${text.replace(/'/g, ".")}$`);
+      await waitFor(async () => !!(await op())?.[name] === on, `${name} ${on}`, 20000).catch(() => {});
+    };
+    const TWO = "Two-sided tolerance";
+    const t0 = await field(TWO);
+    const o0 = await op();
+    const g0 = await program();
+    const c0 = await cleanPlan();
+    await shot("rotary_parallel_c5_off");
+    check("two-sided tolerance: Two-sided tolerance in rotary parallel's form, unticked", t0.shown && t0.name === "two_sided_tolerance" && !t0.checked, JSON.stringify({ t0 }));
+    check("two-sided tolerance: off, it is not in the project; the operation planned, clean",
+      !!o0 && !("two_sided_tolerance" in o0) && g0.lines > 100 && c0 === "clean", JSON.stringify({ g0, c0 }));
+    await toggle(TWO, "two_sided_tolerance", true);
+    await waitFor(async () => (await program()).hash !== g0.hash, "planned again", 300000 * SLACK).catch(() => {});
+    await planned();
+    const t1 = await field(TWO);
+    const g1 = await program();
+    const c1 = await cleanPlan();
+    await shot("rotary_parallel_c5_two_sided");
+    check("two-sided tolerance: ticked: in the project, planned again by itself into another, longer program, clean",
+      (await op())?.two_sided_tolerance === true && t1.checked && g1.hash !== g0.hash && g1.lines > g0.lines + 100 && c1 === "clean", JSON.stringify({ t1, g0, g1, c1 }));
+    await toggle(TWO, "two_sided_tolerance", false);
+    await waitFor(async () => (await program()).hash === g0.hash, "planned again", 300000 * SLACK).catch(() => {});
+    await planned();
+    const g3 = await program();
+    const o3 = await op();
+    check("two-sided tolerance: unticked: the program it was at first, not in the project", g3.lines === g0.lines && g3.hash === g0.hash && !("two_sided_tolerance" in o3), JSON.stringify({ g0, g3 }));
+    await clean("two-sided tolerance round a square bar");
   }
   if (want("field passes on picked faces")) {
     // (survey items 5 and 6) a patch of the twisted blades picked for a rotary flowline; Passes

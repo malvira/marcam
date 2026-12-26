@@ -217,7 +217,11 @@ finishing, deburring, parting), played back:
   answers with Rotary parallel's.)
 
   Straight moves are split wherever the surface rises more than `tolerance` (default
-  0.005 mm) above them. At a vertical wall the tool climbs before it crosses. `spiral` adds
+  0.005 mm) above them. With **Two-sided tolerance** (`two_sided_tolerance`, off by default;
+  review item C5; on `rotary_flowline` too) they are also split where the surface falls more
+  than `tolerance` away under them, where the move stands off the part and would leave up to
+  its whole chord error (round a flat, across a groove, a coarse `sample_deg` or `sample_mm`).
+  At a vertical wall the tool climbs before it crosses. `spiral` adds
   one full turn at the foot of each wall (`clean_walls`, on by default), because a helix only
   reaches a wall's foot at one angle per turn. If the job has
   no `part.mesh`, `rotary_parallel` uses `part.profile`, revolved into a 720-facet mesh.

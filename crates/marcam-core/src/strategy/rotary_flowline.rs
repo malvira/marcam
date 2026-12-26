@@ -8,7 +8,7 @@
 //! rasters along X).
 
 use super::facing::{Facing, Pose4, Pt};
-use super::rotary_finish::{boundary, on_faces_only, refine};
+use super::rotary_finish::{boundary, on_faces_only, refine, Chord};
 use super::rotary_wall::{descent_feed, upright, MAX_DA};
 use crate::det::Det;
 use crate::dropcutter::{DropCutter, OffsetDrop};
@@ -265,7 +265,10 @@ pub fn rotary_flowline(
         return Ok(f64::INFINITY);
     }
     let first = b.moves.len();
-    let tol = op.tolerance.max(1e-4);
+    let tol = Chord {
+        tol: op.tolerance.max(1e-4),
+        two_sided: op.two_sided_tolerance,
+    };
     let feeds = (op.feed, op.plunge_feed);
     let cut = |b: &mut Builder, x: f64, a: f64| {
         let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(cl(x, a)), b.a];
@@ -955,6 +958,10 @@ struct Side<'a> {
     ys: &'a [(f64, f64)],
     inward: f64,
     tol: f64,
+    /// (review item C5, `two_sided_tolerance`) A feed move with both ends on the part (within
+    /// `tol`) is also split where the part falls away more than `tol` under it, and a point
+    /// between two such points of a pass's is put on the part either way, not only up onto it.
+    two_sided: bool,
     feeds: (f64, f64, f64),
 }
 
@@ -992,17 +999,24 @@ impl Side<'_> {
         Some(a + self.inward * good)
     }
 
-    /// `t` of the way from `p` to `q` (X, tip Z, A), up on the part where it rises above that.
+    /// Whether the tip at `p` (X, tip Z, A) is on the part, not more than `tol` over it.
+    fn on_part(&self, p: [f64; 3]) -> bool {
+        p[1] - self.cl(p[0], p[2]) <= self.tol
+    }
+
+    /// `t` of the way from `p` to `q` (X, tip Z, A), up on the part where it rises above that
+    /// (with `two_sided` and both on the part, on the part either way).
     fn between(&self, p: [f64; 3], q: [f64; 3], t: f64) -> [f64; 3] {
         let mut m = [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
-        if self.above(m[0], m[2], m[1]) {
+        if (self.two_sided && self.on_part(p) && self.on_part(q)) || self.above(m[0], m[2], m[1]) {
             m[1] = self.cl(m[0], m[2]);
         }
         m
     }
 
     /// A feed move from `p0` to `p1` (X, tip Z, A), split where the part rises above it: there,
-    /// back from the wall at the same height, else up.
+    /// back from the wall at the same height, else up; with `two_sided` also where the part falls
+    /// away more than `tol` under it: there down onto it.
     fn feed(&self, out: &mut Vec<Move>, p0: [f64; 3], p1: [f64; 3], depth: u32) {
         let at = |t: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * t);
         // (a short move is furthest off the part in its middle)
@@ -1012,10 +1026,25 @@ impl Side<'_> {
             let p = at(t);
             self.above(p[0], p[2], p[1] + self.tol)
         });
-        if (rises && depth < 12) || (p1[2] - p0[2]).abs() > MAX_DA {
+        // (not a move too short to be off by a curve: see Chord)
+        let len = (p1[0] - p0[0])
+            .hypot(p1[1] - p0[1])
+            .hypot((p1[2] - p0[2]).to_radians() * p0[1].max(p1[1]));
+        let falls = self.two_sided
+            && !rises
+            && len > super::rotary_finish::Chord::SHORTEST * self.tol
+            && self.on_part(p0)
+            && self.on_part(p1)
+            && checks.iter().any(|&t| {
+                let p = at(t);
+                self.cl(p[0], p[2]) < p[1] - self.tol
+            });
+        if ((rises || falls) && depth < 12) || (p1[2] - p0[2]).abs() > MAX_DA {
             let mut m = at(0.5);
             let z = self.cl(m[0], m[2]);
-            if z > m[1] {
+            if falls && z < m[1] {
+                m[1] = z;
+            } else if z > m[1] {
                 let most = (BACK_OFF / self.y_at(m[0]).hypot(m[1]).max(0.5)).to_degrees();
                 // (past the depth a rise is split to, back from the wall only to an A between
                 // the ends: one at or past an end split the move into itself, a turn still too
@@ -1752,6 +1781,7 @@ pub fn rotary_flowline_sides(
         ys: &yprofs[i],
         inward: -signs[i],
         tol: op.tolerance.max(1e-4),
+        two_sided: op.two_sided_tolerance,
         feeds: (
             op.feed,
             op.plunge_feed,

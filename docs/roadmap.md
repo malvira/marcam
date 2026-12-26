@@ -195,6 +195,12 @@ Steps 3, 5 and 6 wait for Mar.
   form as Cut direction, Zigzag or One way. One way with the wall on the left is not offered. With
   `pass_spacing: on_surface` too, each stretch of a pass its way. The user-eye check has its section
   ("cut direction on twisted blades") and the e2e suite its check (8st5).
+- **The tolerance both ways** (review item C5, 2026-12-26; a measured branch, not shipped): `two_sided_tolerance` on
+  rotary parallel and rotary flowline splits a move between two points on the surface also where the surface
+  falls more than `tolerance` under it, off by default. In the form as Two-sided tolerance. The user-eye check
+  has its section ("two-sided tolerance round a square bar") and the e2e suite its check (8st9). Open: where
+  the tip's height is torn (a blade's end face) the shortest move it splits, four tolerances, still adds short
+  moves (op_impeller's flowline 15 to 21 min).
 
 ## Next
 

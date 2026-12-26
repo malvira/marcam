@@ -2999,6 +2999,12 @@ pub struct RotaryFinish {
     /// they stay within it.
     #[serde(default = "default_tolerance")]
     pub tolerance: f64,
+    /// (review item C5) The tolerance both ways: a straight move is also split where the surface
+    /// falls away below it by more than `tolerance` (the move stands off the part there and leaves
+    /// that much). Off (as before): split only where the surface rises above the move by more
+    /// than `tolerance` (a gouge), a move over a surface that falls away under it left as it is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub two_sided_tolerance: bool,
     /// The tip never goes below this radius (mm, >= 0).
     #[serde(default)]
     pub min_radius: f64,
@@ -3144,6 +3150,12 @@ pub struct RotaryFlowline {
     /// Largest allowed dip of a straight move below the surface (mm).
     #[serde(default = "default_tolerance")]
     pub tolerance: f64,
+    /// (review item C5) The tolerance both ways: a straight move is also split where the surface
+    /// falls away below it by more than `tolerance` (the move stands off the part there and leaves
+    /// that much). Off (as before): split only where the surface rises above the move by more
+    /// than `tolerance` (a gouge), a move over a surface that falls away under it left as it is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub two_sided_tolerance: bool,
     /// The tip never goes below this radius (mm, >= 0).
     #[serde(default)]
     pub min_radius: f64,

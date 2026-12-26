@@ -7,7 +7,7 @@
 //! ([`super::rotary_flowline::channels_at`]), both faces of every blade, top down.
 
 use super::facing::{Facing, Pose4, Pt};
-use super::rotary_finish::{boundary, on_faces_only, refine};
+use super::rotary_finish::{boundary, on_faces_only, refine, Chord};
 use super::rotary_flowline::{channels_at, SideClear, SEARCH_DEG};
 use crate::dropcutter::DropCutter;
 use crate::job::RotaryWall;
@@ -149,7 +149,7 @@ pub fn rotary_wall(
                 cut_any.set(true);
             }
             let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(zf(x, a)), b.a];
-            refine(b, &zf, p0, [x, zf(x, a), a], tol, 0, feeds);
+            refine(b, &zf, p0, [x, zf(x, a), a], Chord::below(tol), 0, feeds);
         };
         let edge = |p: P, q: P, p_on: bool| {
             let len = (q.0 - p.0).abs() + level.max(0.5) * (q.1 - p.1).to_radians().abs();
@@ -193,7 +193,7 @@ pub fn rotary_wall(
                                 &zf_up,
                                 [l.0, b.r.unwrap_or(zf_up(l.0, l.1)), l.1],
                                 [e.0, zf_up(e.0, e.1), e.1],
-                                tol,
+                                Chord::below(tol),
                                 0,
                                 feeds,
                             );

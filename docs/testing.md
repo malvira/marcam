@@ -531,6 +531,24 @@ wrapped" (`tests/fixtures/short_fin_hub.py`: the finned hub's fins ending 6 mm s
 and usereye's "wall finishing facing the walls" (its G-code no more than 3 times the upright tool's lines); rotary adaptive finishing's steep levels:
 `adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls". The rolling ball on the op test part `op_impeller`: `tests/survey/op_parts_survey8.rs` runs its flowline on both blade sides over X -8..-4 with the pencil at the foot and by the rolling ball, unpicked and with the sides near the roots picked (all clean; the rolling ball jumps no more and leaves no more on the sharp roots, less where picked, in bands).
 
+The tolerance both ways (`two_sided_tolerance`, review item C5): `tests/rotary/two_sided_tolerance.rs` (about
+1 s) measures how far each plan's feed moves between two points on the part stand off it (points 1/16 apart
+along each move, straight in X, Y, the tip's height and A as the machine goes, against the ball's tip dropped
+on the part there), each plan verified and gouge-checked. Rotary parallel's rings round a square bar 10 mm
+across, 10 degrees apart: unset 0.055 mm at most (144 moves over 0.01), on 0.004 (none); its lines along X
+across a V groove 2 mm apart: unset 0.100, on 0.001; a rotary flowline over the axis (`refine`) across the
+groove: unset 0.016, on 0.007; on blade sides with the walls not faced (`Side::feed`): unset 0.066, on 0.007.
+op_impeller's flowline over the axis (`not_split_without_end_on_a_torn_surface`, about 15 s): clean, and with
+the option fewer than twice the moves (split to the depth limit where the tip's height is torn at the blades'
+end faces it had 16 times). Unset and false plan the same moves, false is not written, and the registry has it off on both operations
+(`unset_it_is_off`). In the app: `web/tests/square_bar.mjs` makes the square bar and its project (the 2 mm
+ball's rotary parallel in rings 2 mm apart, 10 degrees between points, no smoothing). The e2e suite's 8st9 (8st7 and 8st8 are the download warning's and C4's)
+opens it: Two-sided tolerance in the form, unticked and not in the project; on, another, longer program; off,
+the first, line for line. Usereye's "two-sided tolerance round a square bar" opens it through the file
+chooser and ticks the checkbox by a click on its label: in the project, planned again by itself into a
+longer program, clean; unticked, the program it was. Run alone: `node web/tests/usereye.mjs --only
+"two-sided tolerance round a square bar"`.
+
 The smooth lean (`lean: smooth`, survey item 3): `strategy/lean.rs`'s unit tests (the shortest path over
 (point, lean): a steady wanted lean followed, a flipping one smoothed within the cap, a blocked lean
 gone round, a split where nothing smooth goes on, the lean measured off the radius) and
