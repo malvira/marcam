@@ -1042,6 +1042,8 @@ never clamped. Arrows at the ends, the arrow keys and the wheel nudge one fine s
 once the pointer was moved onto the field and has rested there 300 ms, or it has the focus (otherwise the
 pane scrolls). A field scrolled under a still pointer, or still under it after a scroll, was not pointed
 at: the pointer has to move first (3 px after a scroll with the wheel). Rested, it may shake up to 3 px.
+A plain number box (`type=number`, no scrub field) never changes with the wheel, clicked into or not: `onBoxWheel`
+makes it read-only while the browser takes the turn, so the pane scrolls and what is typed stays.
 A field at its default is grey italic; an empty Auto field says Auto. Not scrub fields: tools,
 choices, checkboxes, positions and coordinates (`x`, `x_start`, `x_end`, `top`, `floor`,
 `index_a`, the ranges, the typed geometry under Advanced), the finish slider, lists and driven

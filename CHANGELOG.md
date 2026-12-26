@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fix: the wheel no longer changes a plain number box that is clicked into (2026-12-26)
+
+- (Mar: "yes stop it") A number box that is not a scrub field (a setup's origin, the setup dialog's turns and offsets, the simulation's cell sizes, the feeds tables, the finish test's sizes) was stepped by the browser at each turn of the wheel over it once it was clicked into: 0.25 became 0.24, an origin of 0.5 became -0.5, and the pane did not scroll. The wheel now scrolls the pane there and the value, the focus and the caret stay. Typing, the arrow keys and the box's own arrows work as before; scrub fields too
+- Test: usereye's "the wheel over plain number boxes". Files: `web/scrub.js` (`onBoxWheel`: one handler for every such box, the ones drawn later too)
+
 ### Fix: a variable's field stays marked red while what is typed in it cannot be taken (2026-12-26)
 
 - "abc" typed for an OpenSCAD part's number is marked red and nothing is run. When the panel was drawn again meanwhile (the render of the variable before it landing, a toolpath planned) the field kept the text and lost the mark, so a value the part was not made with looked taken. The mark now stays with the text

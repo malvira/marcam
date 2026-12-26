@@ -267,6 +267,26 @@ function scrolled(ev) {
   scrolledAt = [ev.clientX, ev.clientY];
   hoverEl = null;
 }
+// A plain number box (type=number, not a scrub field): the browser steps the one typed in at each turn of the
+// wheel over it. (Mar: "yes stop it") Read-only while the browser takes the turn, so it scrolls the page
+// instead; what is typed, the focus and the caret stay. (preventDefault would stop the scrolling too, and
+// leaving the box would set what is half typed.) Typing on ends it at once.
+let wheelBox = null;
+let wheelTimer = 0;
+function freeBox() {
+  clearTimeout(wheelTimer);
+  if (wheelBox) wheelBox.readOnly = false;
+  wheelBox = null;
+}
+function onBoxWheel(ev) {
+  const el = ev.target;
+  if (!(el instanceof HTMLInputElement) || el.type !== "number" || el !== document.activeElement) return;
+  if (el.readOnly && el !== wheelBox) return;
+  freeBox();
+  wheelBox = el;
+  el.readOnly = true;
+  wheelTimer = setTimeout(freeBox, 0);
+}
 // (the field gone from under the pointer: the pane scrolled by its bar or the keys)
 function onOut(ev) {
   if (ev.target === hoverEl) hoverEl = null;
@@ -529,6 +549,8 @@ export function startScrub() {
   addEventListener("pointermove", onMove, true);
   addEventListener("pointerout", onOut, true);
   addEventListener("wheel", scrolled, { passive: true });
+  addEventListener("wheel", onBoxWheel, { passive: true, capture: true });
+  for (const type of ["keydown", "pointerdown", "paste"]) addEventListener(type, freeBox, true);
   addEventListener("pointerup", onUp, true);
   addEventListener("pointercancel", onUp, true);
   addEventListener("keydown", onKey, true);

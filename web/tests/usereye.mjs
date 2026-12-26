@@ -14781,6 +14781,73 @@ try {
     }
     await clean("scrub fields");
   }
+  // ---------------------------------------------------------------- the wheel over plain number boxes
+  // (Mar: "yes stop it") a number box that is no scrub field, clicked into: the browser stepped its value at each
+  // turn of the wheel over it. Now the pane scrolls and the value, the focus and the caret stay; typing on and the
+  // arrow keys work. In a setup's Origin, the simulation grid's cell and a tool's feeds table
+  if (want("the wheel over plain number boxes")) {
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    // (a low window, so the panes have somewhere to scroll)
+    await S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 420, deviceScaleFactor: 1, mobile: false });
+    const grid = await read("document.getElementById('simRes').value");
+    // (as a keyboard sends them: with no key code the caret does not move)
+    const arrow = async (k, code) => {
+      for (const t of ["keyDown", "keyUp"]) await S("Input.dispatchKeyEvent", { type: t, key: k, code: k, windowsVirtualKeyCode: code });
+    };
+    const inBox = async (name, css) => {
+      const at = await waitFor(() => read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector(${JSON.stringify(css)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); if (!vis(e)) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width * 0.5, y: r.top + r.height / 2, type: e.type, scrub: e.dataset.scrub != null }; })()`), name, 30000);
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      // "1.5" typed, the caret put after the 1
+      await key("a", 2);
+      await S("Input.insertText", { text: "1.5" });
+      await arrow("Home", 36);
+      await arrow("ArrowRight", 39);
+      const now = () => read(`(() => { const e = document.querySelector(${JSON.stringify(css)}); return { value: e.value, focused: document.activeElement === e, locked: e.readOnly, top: Math.round(e.getBoundingClientRect().top) }; })()`);
+      const turns = [];
+      let last = await now(), moved = 0;
+      // (up as well: a pane may be at its end one way; each turn over the box where it then is)
+      for (const deltaY of [60, -60, -60]) {
+        const from = last.top;
+        await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: last.top + 8, deltaX: 0, deltaY });
+        // (once it moved, or 1.5 s: a pane at its end that way does not; then a moment, for it to come to rest)
+        await waitFor(async () => (await now()).top !== from, "the pane moved", 1500).catch(() => {});
+        await sleep(300);
+        last = await now();
+        moved = Math.max(moved, Math.abs(last.top - from));
+        turns.push(last.value);
+      }
+      check(`the wheel over a plain number box, clicked into (${name}): the value stays, the pane scrolls`, at.type === "number" && !at.scrub && turns.every((v) => v === "1.5") && moved >= 20, JSON.stringify({ ...at, turns, moved }));
+      await S("Input.insertText", { text: "0" });
+      const typed = await now();
+      check(`${name}: still typed in where the caret was, after the wheel`, typed.value === "10.5" && typed.focused && !typed.locked, JSON.stringify(typed));
+      const step = await read(`(+document.querySelector(${JSON.stringify(css)}).step || 1)`);
+      await arrow("ArrowUp", 38);
+      const up = await now();
+      check(`${name}: the arrow key still steps it`, Math.abs(+up.value - 10.5) > 0 && Math.abs(+up.value - 10.5) <= step + 1e-9, JSON.stringify({ step, ...up }));
+    };
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await inBox("a setup's origin", "#sdOrigin");
+    await read("(document.activeElement?.blur(), true)");
+    await settled();
+    await read("(() => { const s = document.getElementById('simRes'); s.value = 'custom'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await inBox("the simulation's cell", "#simCell");
+    await read(`(() => { document.activeElement?.blur(); const c = document.getElementById('simCell'); c.value = '0.25'; c.dispatchEvent(new Event('change', { bubbles: true })); const s = document.getElementById('simRes'); s.value = ${JSON.stringify(grid)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await settled();
+    await click("#tree [data-act=library]");
+    await read("(() => { document.getElementById('libraryPanel').open = true; const l = document.getElementById('library'); l.value = 'my-tools'; l.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read("!!document.querySelector('#toolTable button[data-edit]')"), "the tools", 30000);
+    await read("(document.querySelector('#toolTable button[data-edit]').click(), true)");
+    await waitFor(() => read("!!document.getElementById('tfCutAdd')?.offsetWidth"), "the tool's form", 30000);
+    await read("(document.getElementById('tfCutAdd').click(), true)");
+    await inBox("a feed in a tool's table", "#tfCutTable tr.cut-row:last-child .cut-feed");
+    await S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await clean("the wheel over plain number boxes");
+  }
   // ---------------------------------------------------------------- view modes
   // (Mar, 2026-12-11) planning and the simulation each keep their own view toggles: planning the
   // part with its toolpaths, the simulation the simulated stock with no toolpaths; switching brings

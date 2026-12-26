@@ -1127,7 +1127,8 @@ Rules:
   (press and release without moving) does, with the caret where it was clicked. Typing works as
   before once it has the focus. A drag on it changes it with no events until the release. The
   section "scrub fields" drives one by its name on the screen. Its step maths and typed values are
-  unit-tested in `web/tests/scrub.test.mjs` (in the fast gate). `--dark` and `--light` run the
+  unit-tested in `web/tests/scrub.test.mjs` (in the fast gate). Plain number boxes under the wheel: the
+  section "the wheel over plain number boxes". `--dark` and `--light` run the
   page with the system set to dark or light (neither: as the machine is set).
 - The view's two sets of toggles (planning and the simulation): the user-eye section "view
   modes" starts from a fresh browser on the plate and reads the toggles' pressed state as a person
