@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: the gouge check no longer reads a ball touching a blade's end face as cutting into it (2026-12-26)
+
+- The gouge check of turned poses (the tool off the axis: rotary flowline on blade sides, wall finishing that follows the walls) dropped the tool straight down at each pose and read how far it was under that height. A ball exactly one radius off a face square to it (a blade's end face) only touches the face, but straight down it stands on the face's top, so a pass's end that comes round the end's edge and runs on down the face read as a gouge: op_impeller's flowline with both sides 0.19 mm into the part by fraction and 0.25 mm on the surface (X -1.00, A 42.5), and 2.5 mm on a test hub with the X range past the blades' ends. The poses' exact distance to the part's triangles is the ball's radius, and the simulated stock (ultra) and `marcam left3d --faces` find nothing: the passes did not cut the part, the check was wrong.
+- A pose below the drop-cutter's height now reads the smaller of that and the distance sideways (along the bar or across it) to where the tool clears the part, as the check of the cuts over the axis has since 2026-12-12. A pose moved 0.05 mm into the face reads 0.05 mm.
+- The check only: no toolpath or G-code changes. `marcam run` on op_impeller's flowline with both sides now says 0.0001 mm, by fraction and on the surface.
+- Tests: `tests/rotary/flowline_end_face_touch.rs` (it failed before: 0.19 mm), and `flowline_pass_spacing.rs`'s `a_level_channel_keeps_its_passes_past_the_blades_ends` now holds the check under 0.01 mm. Files: `crates/marcam-core/src/lib.rs`
+
 ### Fix: rotary flowline's way in no longer rapids through slivers of stock narrower than the stock grid's cells (2026-12-26)
 
 - The step that keeps the shank clear and makes the ways in (`strategy/flowline_reach.rs`) tests a rapid down on the holder and shank check's stock grid, 0.3 mm along X by 2 degrees, whose cells are cut where the tool covers their centre. Stock narrower than a cell between two cuts read as cut: a sliver between the cuts or plunge holes of earlier passes, or the skin an earlier operation left at the bar's front face (the fix before this one kept only the skin the flowline itself leaves there). A way in beside it came down by rapid with the ball's side through it. marcam's own checks passed; an independent check of the G-code found them: on twisted blades (sector, both sides, angles 20 to 200) 1 of 61 rapids down went 0.22 mm into uncut stock with the default zigzag, and over the axis cutting one way (C3's cut direction, not on main) 29 of 180 went 0.12 mm into it

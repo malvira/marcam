@@ -378,15 +378,15 @@ fn a_level_channel_keeps_its_passes_past_the_blades_ends() {
     for &n in &after[3..] {
         assert!(4 * n >= 3 * mid, "{after:?}");
     }
-    // nothing cut into the part, as simulated. The gouge check says 2.5 mm at the blades'
-    // end faces with this X range, by fraction as well (as before this option): here only
-    // that on the surface is no deeper than by fraction
+    // nothing cut into the part, as simulated, nor as the gouge check says (until 2026-12-26 it
+    // read 2.5 mm at the blades' end faces with this X range, the ball only touching them:
+    // `flowline_end_face_touch.rs`)
     assert!(
         sim_after < 0.02 && sim_before < 0.02,
         "{sim_before} {sim_after}"
     );
     assert!(
-        gouge_after <= gouge_before.max(0.01) + 0.1,
+        gouge_after < 0.01 && gouge_before < 0.01,
         "{gouge_before} {gouge_after}"
     );
 }
