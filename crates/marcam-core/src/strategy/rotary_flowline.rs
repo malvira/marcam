@@ -823,11 +823,14 @@ const LEVEL: f64 = 0.05;
 /// The nearest together a wall's points are looked for (degrees).
 const STEEP_DEG: f64 = 0.05;
 
-/// (`wrap_end_faces`) The blade's middle plane round a wrap's origin: looked for this many steps
-/// of [`WRAP_PEAK_DEG`] either way of it.
+/// (`wrap_end_faces`, and a side off the axis) The blade's middle plane round a wrap's origin:
+/// looked for this many steps of [`WRAP_PEAK_DEG`] either way of it.
 const WRAP_PEAK_STEPS: i32 = 48;
 /// See [`WRAP_PEAK_STEPS`] (degrees).
 const WRAP_PEAK_DEG: f64 = 0.25;
+/// The blade's middle plane round a wrap's origin: where the highest is at the search's end, the
+/// search widened that way, [`WRAP_PEAK_STEPS`] at a time up to this many steps from the origin.
+const WRAP_PEAK_MOST: i32 = 4 * WRAP_PEAK_STEPS;
 
 /// (`tip_lands`) A land's highest points: within this of the highest (mm).
 const LAND_LEVEL: f64 = 0.01;
@@ -2612,26 +2615,41 @@ pub fn rotary_flowline_sides(
                     {
                         continue;
                     }
-                    // (`wrap_end_faces`: the levels from the blade's own top. The origin's A, as
-                    // this side's tool saw the channel's edge, can be off the blade's middle plane
-                    // (a Y offset typed), and an end face that leans back stands higher there than
-                    // over the origin: the origin moved round its A to the blade's highest point,
-                    // the middle of what is as high (a level land's middle). Not back along X: a
-                    // blade whose top rises away from its end would take the levels from up there,
-                    // over the end's height, and none of them would reach round the end)
-                    let (o, top) = if op.wrap_end_faces {
-                        let zs: Vec<f64> = (-WRAP_PEAK_STEPS..=WRAP_PEAK_STEPS)
-                            .map(|s| w.cl(o[0], o[1] + s as f64 * WRAP_PEAK_DEG))
-                            .collect();
-                        let hi = zs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                        let at =
-                            |k: usize| o[1] + (k as i32 - WRAP_PEAK_STEPS) as f64 * WRAP_PEAK_DEG;
-                        let k = zs.iter().position(|&z| z >= hi - w.tol).unwrap_or(0);
-                        let mut l = k;
-                        while l + 1 < zs.len() && zs[l + 1] >= hi - w.tol {
-                            l += 1;
+                    // (`wrap_end_faces`, and any side off the axis: the levels from the blade's
+                    // own top. The origin's A, as this side's tool saw the channel's edge, can be
+                    // off the blade's middle plane: with a Y offset (typed or worked out) the edge
+                    // is the middle of where that tool meets the blade's two sides, turned by its
+                    // ball's angle over the wall's top, which is the blade's middle only near the
+                    // axis (an offset of 4 mm on a 2 mm ball: 10 degrees off it, the levels from
+                    // 2 mm under its tip). And an end face that leans back stands higher there
+                    // than over the origin. So the origin moved round its A to the blade's
+                    // highest point, the middle of what is as high (a level land's middle). Not
+                    // back along X: a blade whose top rises away from its end would take the
+                    // levels from up there, over the end's height, and none of them would reach
+                    // round the end. Over the axis, with it off: the channel's edge, as before)
+                    let (o, top) = if op.wrap_end_faces || side.y_at(c.xs[i]) != 0.0 {
+                        let at = |s: i32| o[1] + s as f64 * WRAP_PEAK_DEG;
+                        let (mut s0, mut s1) = (-WRAP_PEAK_STEPS, WRAP_PEAK_STEPS);
+                        loop {
+                            let zs: Vec<f64> = (s0..=s1).map(|s| w.cl(o[0], at(s))).collect();
+                            let hi = zs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                            let k = zs.iter().position(|&z| z >= hi - w.tol).unwrap_or(0);
+                            let mut l = k;
+                            while l + 1 < zs.len() && zs[l + 1] >= hi - w.tol {
+                                l += 1;
+                            }
+                            // (the highest at the search's end: the blade's top is further
+                            // round, the search widened that way)
+                            if k == 0 && s0 > -WRAP_PEAK_MOST {
+                                s0 -= WRAP_PEAK_STEPS;
+                            } else if l + 1 == zs.len() && s1 < WRAP_PEAK_MOST {
+                                s1 += WRAP_PEAK_STEPS;
+                            } else {
+                                let k = s0 + k as i32;
+                                let l = s0 + l as i32;
+                                break ([o[0], 0.5 * (at(k) + at(l))], hi.max(top));
+                            }
                         }
-                        ([o[0], 0.5 * (at(k) + at(l))], hi.max(top))
                     } else {
                         (o, top)
                     };

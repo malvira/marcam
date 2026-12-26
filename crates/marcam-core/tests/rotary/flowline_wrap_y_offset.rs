@@ -2,7 +2,9 @@
 //! offset: the levels are cut with the tool over the axis but were looked for at the channel's
 //! edge as the side's tool, off the axis, saw it, beside the blade with an offset of a ball's
 //! diameter or so, and no level was cut. The blade is now looked for where that side's ball had
-//! its centre round the axis, under the wrap's own tool.
+//! its centre round the axis, under the wrap's own tool, and the levels start from the blade's
+//! own top round there (with 4 mm and more the turned edge was still 10 degrees off the blade's
+//! middle, and the levels started 2 mm under its tip).
 
 use marcam::{Job, Mesh, Move, Toolpath};
 use serde_json::{json, Value};
@@ -145,10 +147,10 @@ fn plan(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
     tps
 }
 
-/// What the ball leaves on the blades' end faces at `x` (they look along +X): the most, and the
-/// share with more than 0.02 mm, over points 0.2 mm apart across each face and 0.25 mm up it,
-/// from a ball's radius over the hub to half a millimetre under the tip.
-fn left_on_end_faces(tps: &[Toolpath], x: f64) -> (f64, f64) {
+/// What the ball leaves on the blades' end faces at `x`, looking along X the way `dir` says: the
+/// most, and the share with more than 0.02 mm, over points 0.2 mm apart across each face and 0.25
+/// mm up it, from a ball's radius over the hub to half a millimetre under the tip.
+fn left_on_end_faces(tps: &[Toolpath], x: f64, dir: f64) -> (f64, f64) {
     let cs: Vec<[f64; 3]> = swept_centres(tps)
         .into_iter()
         .filter(|c| (c[0] - x).abs() < 1.5)
@@ -164,7 +166,7 @@ fn left_on_end_faces(tps: &[Toolpath], x: f64) -> (f64, f64) {
                     .iter()
                     .filter_map(|p| {
                         let d = [0, 1, 2].map(|i| p[i] - q[i]);
-                        let along = d[0];
+                        let along = dir * d[0];
                         let off2 = d[1] * d[1] + d[2] * d[2];
                         (off2 < 1.0 && along > 0.0).then(|| (along - (1.0 - off2).sqrt()).max(0.0))
                     })
@@ -189,7 +191,7 @@ fn a_typed_y_offset_wraps_the_blade_ends() {
     let mesh = blades_over(-18.0, -8.0);
     for y in [2.0, 3.0] {
         let tps = plan(json!({"y_offset": y, "x_range": [-15.0, -5.0]}), &mesh);
-        let left = left_on_end_faces(&tps, -8.0);
+        let left = left_on_end_faces(&tps, -8.0, 1.0);
         eprintln!("offset {y}: left on the end faces {left:?}");
         assert!(left.0 < 0.02 && left.1 == 0.0, "offset {y}: {left:?}");
     }
@@ -200,6 +202,76 @@ fn a_typed_y_offset_wraps_the_blade_ends() {
 fn the_offset_worked_out_as_before() {
     let mesh = blades_over(-18.0, -8.0);
     let tps = plan(json!({"x_range": [-15.0, -5.0]}), &mesh);
-    let left = left_on_end_faces(&tps, -8.0);
+    let left = left_on_end_faces(&tps, -8.0, 1.0);
     assert!(left.0 < 0.02 && left.1 == 0.0, "{left:?}");
 }
+
+/// The posted G-code's FNV-1a hash (64 bits) and its line count.
+fn gcode_hash(tps: &[Toolpath]) -> (u64, usize) {
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut lines = 0;
+    for tp in tps {
+        let g = marcam::post(tp, &profile.post);
+        lines += g.lines().count();
+        for b in g.bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    (h, lines)
+}
+
+/// Offsets of 4 and 6 mm, each side (Y + and -), round the ends of the blades that look along +X
+/// (and along -X at 4 mm): the levels from the blades' own tops, their end faces finished (the
+/// most left under 0.02 mm, none of it over), no gouge, the G-code verified. Before (v13.2.1) the
+/// turned edge was 10 degrees off the blade's middle and the levels started at a radius of 7.8
+/// (offset 4) or 7.4 (offset 6) under a tip at 10: up to 0.085 and 0.092 mm left, on 7 to 13% of
+/// the faces. Over the axis (the offset worked out, 0 on these upright blades) the G-code is the
+/// same to the byte as before.
+#[test]
+fn large_offsets_wrap_from_the_blade_tops() {
+    // (the ends that look along -X at 4 mm only: at 6 mm the minus side's own passes over the
+    // bare hub in front of them come down faster than the plunge feed, as before this fix, and
+    // the G-code check refuses them)
+    for (x0, x1, x, dir, ys) in [
+        (-18.0, -8.0, -8.0, 1.0, &[4.0, 6.0][..]),
+        (-12.0, -2.0, -12.0, -1.0, &[4.0][..]),
+    ] {
+        let mesh = blades_over(x0, x1);
+        for sides in ["plus", "minus"] {
+            for &y in ys {
+                let tps = plan(
+                    json!({"y_offset": y, "sides": sides, "x_range": [-15.0, -5.0]}),
+                    &mesh,
+                );
+                let left = left_on_end_faces(&tps, x, dir);
+                eprintln!("end {dir:+}, {sides}, offset {y}: left on the end faces {left:?}");
+                assert!(
+                    left.0 < 0.02 && left.1 == 0.0,
+                    "end {dir:+}, {sides}, offset {y}: {left:?}"
+                );
+            }
+        }
+    }
+    // (over the axis: as before the fix, to the byte)
+    let mesh = blades_over(-18.0, -8.0);
+    let mut got = Vec::new();
+    for sides in ["plus", "minus"] {
+        let tps = plan(json!({"sides": sides, "x_range": [-15.0, -5.0]}), &mesh);
+        got.push(gcode_hash(&tps));
+    }
+    eprintln!(
+        "over the axis: {:?}",
+        got.iter()
+            .map(|(h, n)| format!("{h:#x}, {n} lines"))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(got, OVER_THE_AXIS);
+}
+
+/// [`large_offsets_wrap_from_the_blade_tops`]'s G-code over the axis (sides plus, minus): its hash
+/// and line count, as v13.2.1 wrote it.
+const OVER_THE_AXIS: [(u64, usize); 2] = [
+    (0x5a28_b72e_124d_eb12, 61_215),
+    (0xf9cf_d134_9922_b5cf, 80_780),
+];
