@@ -1221,3 +1221,385 @@ fn a_rapid_down_between_the_cuts_of_passes_before_stays_over_the_sliver_between_
     );
     assert!(rep.changed, "{rep:?}");
 }
+
+/// Short pieces the moves left out leave side by side are cut in one go (roadmap, review item C4:
+/// Mar's impeller-13 with Wrap the blades' end faces had 20 pieces of one move each, 0.03 mm round
+/// the axis after a 4 mm plunge at F60, 4 a blade side by side on the hub's floor, each with its
+/// own way in). A wall of stock 25 mm from the axis (X -5 to -3.5) beside a hole down to radius 3:
+/// the passes across the wall are left out for the shank (18 mm of flutes), and the turn at the
+/// passes' end in the hole (half a degree, 0.03 mm) comes on its own, twice. Half a degree apart
+/// (0.03 mm), the second is cut on from the first, at the feed, with no way in of its own; 10
+/// degrees apart (0.5 mm), each keeps its own. Nothing is left out that was not.
+#[test]
+fn short_pieces_side_by_side_share_a_way_in() {
+    use marcam::collision::ToolBody;
+    use marcam::dropcutter::Cutter;
+    use marcam::job::{Tool, ToolShape};
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    // (a shank a little wider than the ball, its holder over the wall)
+    let tool = Tool {
+        flute_length: Some(18.0),
+        shank_diameter: Some(2.6),
+        stickout: Some(30.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    };
+    let body = ToolBody::of(&tool);
+    let cut = |x: f64, a: f64| Move::Cut {
+        x,
+        r: 3.0,
+        a,
+        feed: 300.0,
+        plunge_cap: 60.0,
+    };
+    // (two zigzag passes along X, each turning in the hole: the second's turn from A `b`)
+    let plan = |b: f64| {
+        let mut map = stepped(3.0);
+        let g = map.grid;
+        for i in 0..g.nx {
+            if (-5.0..=-3.5).contains(&g.x(i)) {
+                for j in 0..g.na {
+                    map.r[i * g.na + j] = 25.0;
+                }
+            }
+        }
+        let moves = vec![
+            Move::Rapid {
+                x: Some(-12.0),
+                r: Some(32.0),
+                a: Some(0.0),
+            },
+            Move::Plunge { r: 3.0, feed: 60.0 },
+            cut(-11.0, 0.0),
+            cut(-2.0, 0.0),
+            cut(-2.0, 0.5),
+            cut(-11.0, 0.5),
+            cut(-12.0, 0.5),
+            cut(-12.0, b),
+            cut(-11.0, b),
+            cut(-2.0, b),
+            cut(-2.0, b + 0.5),
+            cut(-11.0, b + 0.5),
+            cut(-12.0, b + 0.5),
+            Move::Rapid {
+                x: None,
+                r: Some(32.0),
+                a: None,
+            },
+        ];
+        keep_shank_clear(
+            &moves,
+            Some((-12.0, 32.0, 0.0)),
+            &mut map,
+            (30.0, -12.0, 0.0),
+            2,
+            &Cutter::Ball { radius: 1.0 },
+            &body,
+            32.0,
+            60.0,
+            &bar_path,
+        )
+    };
+    // (where the tool comes down below the safe radius)
+    let downs = |out: &[Move]| {
+        let mut x = -12.0;
+        let mut at = Vec::new();
+        for m in out {
+            match *m {
+                Move::Rapid { x: nx, r, .. } => {
+                    x = nx.unwrap_or(x);
+                    if r.is_some_and(|r| r < 31.0) {
+                        at.push(x);
+                    }
+                }
+                Move::Cut { x: nx, .. } => x = nx,
+                _ => {}
+            }
+        }
+        at
+    };
+    let at = |out: &[Move], x0: f64, a0: f64| {
+        out.iter()
+            .position(|m| matches!(m, Move::Cut { x, a, .. } if *x == x0 && *a == a0))
+    };
+    // (half a degree apart: one way in down into the hole, the second turn cut on from the first,
+    // the link between them at the feed, and the passes after as they were)
+    let (out, rep) = plan(1.0);
+    assert_eq!(
+        (rep.dropped, rep.no_way_in, rep.merged),
+        (4, 0, 1),
+        "{rep:?}"
+    );
+    let hole: Vec<f64> = downs(&out).into_iter().filter(|&x| x > -5.0).collect();
+    assert_eq!(hole, [-2.0], "{out:?}");
+    let (first, link, second) = (
+        at(&out, -2.0, 0.5),
+        at(&out, -2.0, 1.0),
+        at(&out, -2.0, 1.5),
+    );
+    assert!(
+        matches!((first, link, second), (Some(f), Some(l), Some(s)) if l == f + 1 && s == l + 1),
+        "{out:?}"
+    );
+    for a in [0.5, 1.0, 1.5] {
+        assert!(at(&out, -12.0, a).is_some(), "{out:?}");
+    }
+    // (10 degrees apart, 0.5 mm: each its own way in, as before)
+    let (out, rep) = plan(10.0);
+    assert_eq!(
+        (rep.dropped, rep.no_way_in, rep.merged),
+        (4, 0, 0),
+        "{rep:?}"
+    );
+    let hole: Vec<f64> = downs(&out).into_iter().filter(|&x| x > -5.0).collect();
+    assert_eq!(hole, [-2.0, -2.0], "{out:?}");
+}
+
+/// The stock down to radius 3, but for the bands `(from X, to X, radius)` all round the axis.
+fn banded(bands: &[(f64, f64, f32)]) -> marcam::sim::RadialMap {
+    let mut map = stepped(3.0);
+    let g = map.grid;
+    for i in 0..g.nx {
+        let x = g.x(i);
+        if let Some(&(_, _, r)) = bands.iter().find(|b| (b.0..=b.1).contains(&x)) {
+            for j in 0..g.na {
+                map.r[i * g.na + j] = r;
+            }
+        }
+    }
+    map
+}
+
+/// The stock beside a wall the shank cannot pass (X -5 to -3.5, 25 mm from the axis), the rest
+/// down to radius 3.
+fn walled() -> marcam::sim::RadialMap {
+    banded(&[(-5.0, -3.5, 25.0)])
+}
+
+/// A zigzag pass at radius 3 from X -12 across the wall to X `x_in` at A `a` (left out there), a
+/// turn in the hole to `end` (a piece of its own), and back across the wall (left out) to X -12;
+/// or, `retract_after_turn`, up from the turn by its own retract.
+fn turn_pass(x_in: f64, a: f64, end: (f64, f64), retract_after_turn: bool) -> Vec<Move> {
+    let cut = |x: f64, a: f64| Move::Cut {
+        x,
+        r: 3.0,
+        a,
+        feed: 300.0,
+        plunge_cap: 60.0,
+    };
+    let up = Move::Rapid {
+        x: None,
+        r: Some(32.0),
+        a: None,
+    };
+    let mut v = vec![
+        Move::Rapid {
+            x: Some(-12.0),
+            r: Some(32.0),
+            a: Some(a),
+        },
+        Move::Plunge { r: 3.0, feed: 60.0 },
+        cut(-11.0, a),
+        cut(x_in, a),
+        cut(end.0, end.1),
+    ];
+    if retract_after_turn {
+        v.push(up);
+        return v;
+    }
+    v.extend([cut(-11.0, end.1), cut(-12.0, end.1), up]);
+    v
+}
+
+/// The ball at radius 1 with 18 mm of flutes, a shank `shank` mm across, its holder over the walls.
+fn walled_tool(shank: f64) -> marcam::collision::ToolBody {
+    use marcam::job::{Tool, ToolShape};
+    marcam::collision::ToolBody::of(&Tool {
+        flute_length: Some(18.0),
+        shank_diameter: Some(shank),
+        stickout: Some(30.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    })
+}
+
+/// Where each move takes the tool (X, radius, A), from (X -12, 32, A 0).
+fn walk(out: &[Move]) -> Vec<(f64, f64, f64)> {
+    let (mut x, mut r, mut a) = (-12.0, 32.0, 0.0);
+    out.iter()
+        .map(|m| {
+            match *m {
+                Move::Rapid {
+                    x: nx,
+                    r: nr,
+                    a: na,
+                } => (x, r, a) = (nx.unwrap_or(x), nr.unwrap_or(r), na.unwrap_or(a)),
+                Move::Plunge { r: nr, .. } => r = nr,
+                Move::Cut {
+                    x: nx,
+                    r: nr,
+                    a: na,
+                    ..
+                } => (x, r, a) = (nx, nr, na),
+                _ => {}
+            }
+            (x, r, a)
+        })
+        .collect()
+}
+
+/// Where the tool comes down below the safe radius by rapid in the hole (X past the wall).
+fn downs_in_hole(out: &[Move]) -> usize {
+    out.iter()
+        .zip(walk(out))
+        .filter(|(m, p)| matches!(m, Move::Rapid { .. }) && p.1 < 31.0 && p.0 > -5.0)
+        .count()
+}
+
+/// After short pieces are cut on from a piece whose pass then goes up by its own retract (the
+/// turn the last move before it), the tool goes up where the chain ends, straight up: before
+/// (review of 3dd74c03) the retract, planned from the head's end, was made as a rapid from the
+/// chain's end slanting round the axis to the head's A, and the stock map had it straight up
+/// there. The stock map the clearing leaves is the one the moves it writes cut.
+#[test]
+fn after_short_pieces_cut_on_the_tool_goes_straight_up() {
+    use marcam::dropcutter::Cutter;
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    let body = walled_tool(2.6);
+    let cutter = Cutter::Ball { radius: 1.0 };
+    let mut moves = turn_pass(-2.0, 0.0, (-2.0, 0.5), true);
+    moves.extend(turn_pass(-2.0, 1.0, (-2.0, 1.5), false));
+    let mut map = walled();
+    let (out, rep) = keep_shank_clear(
+        &moves,
+        Some((-12.0, 32.0, 0.0)),
+        &mut map,
+        (30.0, -12.0, 0.0),
+        2,
+        &cutter,
+        &body,
+        32.0,
+        60.0,
+        &bar_path,
+    );
+    assert_eq!(rep.merged, 1, "{rep:?} {out:?}");
+    assert_eq!(downs_in_hole(&out), 1, "{out:?}");
+    // (every rapid from below the safe radius goes straight up)
+    let at = walk(&out);
+    for (i, m) in out.iter().enumerate().skip(1) {
+        let (p, q) = (at[i - 1], at[i]);
+        if matches!(m, Move::Rapid { .. }) && p.1 < 31.0 && q.1 > p.1 + 1e-9 {
+            assert!(
+                (q.0 - p.0).abs() < 1e-9 && (q.2 - p.2).abs() < 1e-9,
+                "move {i}, {m:?}, from {p:?} to {q:?}: {out:?}"
+            );
+        }
+    }
+    // (the stock map as the moves written cut it)
+    let mut again = walled();
+    let mut all = vec![
+        Move::ToolChange { tool: 2, rpm: 0 },
+        Move::Rapid {
+            x: Some(-12.0),
+            r: Some(32.0),
+            a: Some(0.0),
+        },
+    ];
+    all.extend(out.iter().cloned());
+    for s in marcam::sim::segments(&[bar_path(all)]) {
+        marcam::sim::apply_segment(&mut again, &s, Some(&cutter), 0.4);
+    }
+    let worst = map
+        .r
+        .iter()
+        .zip(&again.r)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        worst < 1e-4,
+        "the stock map is {worst} mm off the moves written"
+    );
+}
+
+/// A short piece that would put the shank into the stock where it would be cut on is cut where it
+/// was. A wall the shank cannot pass (X -6.5 to -5, 25 mm from the axis), a shoulder 7 mm from the
+/// axis at X -3.9 to -3.5 (the ways in to the turns at X -2.5 stop over it: plunges of 4.25 mm),
+/// and a ring of stock 25 mm from the axis at X -0.7 to 0, cut down to 10 mm by a pass round the
+/// axis that comes between the pieces. The last piece goes 0.5 mm along X towards the ring, its
+/// shank (3.2 mm) over it at its end: clear after the ring's pass, not before it. Three pieces side
+/// by side, the ring's pass before the third: the chain breaks at the third, and in the round
+/// after the second alone is cut on from the first (one way in for both, and the third its own).
+/// Two, the ring's pass between them: the chain breaks at once and the first round stands (each
+/// its own way in).
+#[test]
+fn a_short_piece_the_shank_cannot_reach_sooner_keeps_its_place() {
+    use marcam::dropcutter::Cutter;
+    use marcam::strategy::flowline_reach::keep_shank_clear;
+    let body = walled_tool(3.2);
+    let ring = [
+        Move::Rapid {
+            x: Some(-0.4),
+            r: Some(32.0),
+            a: Some(0.0),
+        },
+        Move::Plunge {
+            r: 10.0,
+            feed: 60.0,
+        },
+        Move::Cut {
+            x: -0.4,
+            r: 10.0,
+            a: 360.0,
+            feed: 300.0,
+            plunge_cap: 60.0,
+        },
+        Move::Rapid {
+            x: None,
+            r: Some(32.0),
+            a: None,
+        },
+    ];
+    let plan = |moves: &[Move]| {
+        let mut map = banded(&[(-6.5, -5.0, 25.0), (-3.9, -3.5, 7.0), (-0.7, 0.0, 25.0)]);
+        keep_shank_clear(
+            moves,
+            Some((-12.0, 32.0, 0.0)),
+            &mut map,
+            (30.0, -12.0, 0.0),
+            2,
+            &Cutter::Ball { radius: 1.0 },
+            &body,
+            32.0,
+            60.0,
+            &bar_path,
+        )
+    };
+    let has = |out: &[Move], x0: f64, a0: f64| {
+        out.iter()
+            .any(|m| matches!(m, Move::Cut { x, a, .. } if *x == x0 && *a == a0))
+    };
+    // (three: the first two as one, the third where it was)
+    let mut moves = turn_pass(-2.5, 0.0, (-2.5, 0.5), false);
+    moves.extend(turn_pass(-2.5, 1.0, (-2.5, 1.5), false));
+    moves.extend(ring.iter().cloned());
+    moves.extend(turn_pass(-2.5, 2.0, (-2.0, 2.0), false));
+    let (out, rep) = plan(&moves);
+    assert_eq!((rep.no_way_in, rep.merged), (0, 1), "{rep:?} {out:?}");
+    assert_eq!(downs_in_hole(&out), 2, "{out:?}");
+    assert!(has(&out, -2.5, 1.5) && has(&out, -2.0, 2.0), "{out:?}");
+    let ring_at = out
+        .iter()
+        .position(|m| matches!(m, Move::Cut { r, .. } if *r == 10.0))
+        .expect("the ring's pass");
+    let third = out
+        .iter()
+        .position(|m| matches!(m, Move::Cut { x, .. } if *x == -2.0))
+        .unwrap();
+    assert!(third > ring_at, "{out:?}");
+    // (two: none cut on, as the first round made them)
+    let mut moves = turn_pass(-2.5, 0.0, (-2.5, 0.5), false);
+    moves.extend(ring.iter().cloned());
+    moves.extend(turn_pass(-2.5, 1.0, (-2.0, 1.0), false));
+    let (out, rep) = plan(&moves);
+    assert_eq!((rep.no_way_in, rep.merged), (0, 0), "{rep:?} {out:?}");
+    assert_eq!(downs_in_hole(&out), 2, "{out:?}");
+    assert!(has(&out, -2.5, 0.5) && has(&out, -2.0, 1.0), "{out:?}");
+}

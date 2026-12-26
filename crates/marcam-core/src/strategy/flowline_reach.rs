@@ -13,6 +13,7 @@ use crate::det::Det;
 use crate::dropcutter::Cutter;
 use crate::sim::{self, RadialMap, Segment};
 use crate::toolpath::{Move, PassKind, PassSpan, Toolpath};
+use std::collections::HashSet;
 
 /// Tool positions checked along a move are at most this far apart (mm).
 const CHECK: f64 = 0.25;
@@ -104,12 +105,132 @@ pub struct Reach {
     pub dropped: usize,
     /// Cutting moves left out for want of a way down to their start that is clear of it.
     pub no_way_in: usize,
+    /// Ways in saved: short pieces cut on from the one before them (see [`SHORT_SHARE`]).
+    pub merged: usize,
     /// Anything of the path changed (moves left out, a way in, an absolute move for a partial one).
     pub changed: bool,
     /// The deepest the shank would have gone into the stock (mm).
     pub shank: f64,
     /// The deepest the holder would have gone into it (mm).
     pub holder: f64,
+}
+
+/// A piece the moves left out make (a way in of its own, and the cuts after it until the tool
+/// goes up again or a move is left out) is short where those cuts together are shorter than this
+/// share of the way in's plunge (at the plunge feed) and than the ball's radius: it takes longer
+/// to come down to than to cut. A short piece that starts within [`MERGE_GAP`] of where a short
+/// piece before it ends is cut on from there, at the feed, and needs no way in of its own (Mar's
+/// impeller-13 with Wrap the blades' end faces: the 1 mm ball's flowline had 20 pieces of one move
+/// each, 0.03 mm round the axis after a 4 mm plunge at F60, 4 a blade side by side on the hub's
+/// floor). A short piece is never left out: its plunge is what finishes the part under it.
+pub const SHORT_SHARE: f64 = 0.25;
+/// How near (a share of the ball's radius) a short piece starts to where the one it is cut on from
+/// ends, as `travel` measures it (the tip's way along X, Y and Z and round the axis at its radius;
+/// not the exact distance between two poses turned to face a wall on blade sides). The link is a
+/// straight feed move between two tool positions of the path, each where the planned path had it;
+/// where the part curves between them with a radius `R`, it goes into it no more than about
+/// `d * d / (8 * R)` for a link `d` long (0.0001 mm for the 0.05 mm of a 1 mm ball over a hub of
+/// radius 2.6), as the passes' own moves between their points do.
+pub const MERGE_GAP: f64 = 0.1;
+/// Rounds of the moves at most after the first, each with the short pieces cut on from the ones
+/// before them; one whose shank would meet the stock where it now comes is cut where it was.
+const MERGE_ROUNDS: usize = 3;
+
+/// A piece of the path made by a way in (see [`SHORT_SHARE`]): the moves it is made of (their
+/// index; the first the one the way in was made for), its plunge, its cuts' length (mm), where
+/// the way in brought the tool and where the piece ends, and whether the way in came down to the
+/// end of its first move (a plunge straight down).
+struct Piece {
+    moves: Vec<usize>,
+    dive: f64,
+    cut: f64,
+    start: Pos,
+    end: Pos,
+    first_down: bool,
+}
+
+impl Piece {
+    fn is_short(&self, radius: f64) -> bool {
+        self.cut < SHORT_SHARE * self.dive && self.cut < radius
+    }
+}
+
+/// The short pieces cut on from others: by the last move of the piece each chain starts from, the
+/// pieces cut on from it in turn (their index in the first round's pieces); and their moves, not
+/// made where they were.
+#[derive(Default)]
+struct Merges {
+    after: std::collections::BTreeMap<usize, Vec<usize>>,
+    moved: HashSet<usize>,
+}
+
+impl Merges {
+    /// The chains of short pieces in `pieces` (in the order of the path): each short piece
+    /// joins the first chain ending within [`MERGE_GAP`] of its start, else starts one.
+    ///
+    /// Only within one stretch between the comments that mark the pencil passes and the
+    /// edge-wrap levels (`span`: each move's stretch), so that no move cut on crosses one; and a
+    /// piece that is only its way in (a plunge straight down, no cut after it) starts none: its
+    /// head would never be made as a cut, and the chain would always break.
+    fn of(pieces: &[Piece], radius: f64, span: &[usize]) -> Merges {
+        let gap = MERGE_GAP * radius;
+        let mut chains: Vec<(usize, Vec<usize>, Pos, usize)> = Vec::new();
+        for (i, p) in pieces.iter().enumerate() {
+            if !p.is_short(radius) {
+                continue;
+            }
+            let sp = span[p.moves[0]];
+            match chains
+                .iter_mut()
+                .find(|c| c.3 == sp && travel(c.2, p.start) <= gap)
+            {
+                Some(c) => {
+                    c.1.push(i);
+                    c.2 = p.end;
+                }
+                None if p.first_down && p.moves.len() == 1 => {}
+                None => chains.push((i, Vec::new(), p.end, sp)),
+            }
+        }
+        let mut m = Merges::default();
+        for (head, rest, _, _) in chains {
+            if let (false, Some(&last)) = (rest.is_empty(), pieces[head].moves.last()) {
+                m.after.insert(last, rest);
+            }
+        }
+        m.find_moved(pieces);
+        m
+    }
+
+    /// `moved` again from `after`.
+    fn find_moved(&mut self, pieces: &[Piece]) {
+        self.moved = self
+            .after
+            .values()
+            .flatten()
+            .flat_map(|&i| pieces[i].moves.iter().copied())
+            .collect();
+    }
+}
+
+/// The feed of a cutting move, if it has one, and its plunge cap.
+fn feed_of(m: &Move) -> Option<(f64, f64)> {
+    match *m {
+        Move::Cut {
+            feed, plunge_cap, ..
+        } => Some((feed, plunge_cap)),
+        Move::Pose { feed, .. } => feed.map(|f| (f, f)),
+        _ => None,
+    }
+}
+
+/// How far the tip goes over the part from `p` to `q`: along X, Y and Z, and round the axis at
+/// its radius.
+fn travel(p: Pos, q: Pos) -> f64 {
+    let r = 0.5 * (p.t[1].hypot(p.t[2]) + q.t[1].hypot(q.t[2]));
+    let arc = r * (q.a - p.a).to_radians();
+    let d2: f64 = (0..3).map(|i| (q.t[i] - p.t[i]).powi(2)).sum();
+    (d2 + arc * arc).sqrt()
 }
 
 /// A tool tip, machine X, Y, Z, and the rotary axis's A (degrees).
@@ -461,7 +582,6 @@ fn clear_inner(
         mk,
     };
     let at = start.map(|(x, r, a)| Pos { t: [x, 0.0, r], a });
-    let mut rep = Reach::default();
     // (the whole path as segments, once: the moves that make one, by index)
     let skip = 1 + usize::from(at.is_some());
     let mut all = vec![Move::ToolChange { tool, rpm: 0 }];
@@ -504,7 +624,7 @@ fn clear_inner(
             .collect()
     };
     // (in batches, so that the plan's progress is told between them)
-    let mut flagged: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut flagged: HashSet<usize> = HashSet::new();
     crate::step_span(Some((830, 900)));
     let batch = (todo.len() / 20).max(512);
     for (bi, chunk) in todo.chunks(batch).enumerate() {
@@ -526,174 +646,343 @@ fn clear_inner(
     }
     // (a path with no move flagged and no rapid down is as it was)
     if flagged.is_empty() && !has_low_rapid(moves, start, safe_r) {
-        return (moves.to_vec(), rep);
+        return (moves.to_vec(), Reach::default());
     }
     // (the rapid's test, on a copy of the stock kept in step with it by the columns the test
     // touches)
-    let mut scratch = stock.clone();
     // (and the stock the map cannot hold: at the bar's end faces, and between cuts; made from
     // the stock as it is before the moves, kept apart)
     let start_map = stock.clone();
-    let mut skins = Skins::of(&start_map, bar, before);
     let fats = (widened(cutter, lead.general), widened(cutter, lead.pencil));
     let fat_of = |k: usize| if pencil[k] { &fats.1 } else { &fats.0 };
-    let mut out: Vec<Move> = Vec::with_capacity(moves.len() + 64);
-    // (where the tool stands as the path made so far has it)
-    let mut actual = at;
-    // (the end of a rapid down just left out, for the move straight down from it)
-    let mut left_out_end: Option<Pos> = None;
     let up = |p: Pos| Pos {
         t: [p.t[0], p.t[1], safe_r],
         a: p.a,
     };
-    crate::step_span(Some((900, 1000)));
-    for (k, m) in moves.iter().enumerate() {
-        crate::phase_step("shank reach", k, moves.len());
-        let after_left_out = left_out_end.take();
-        let Some((to, from, cuts)) = kinds[k] else {
-            // (a move with no position: a comment, a dwell, ... the rapid left out stands)
-            left_out_end = after_left_out;
-            out.push(m.clone());
-            continue;
-        };
-        let Some(p) = from else {
-            out.push(m.clone());
-            actual = Some(to);
-            continue;
-        };
-        let here = actual.is_some_and(|at| at.same(&p));
-        let high = to.t[2] >= safe_r - 1e-6;
-        let low_rapid = !cuts && !high;
-        if !cuts && high && here {
-            // (a rapid as planned, from where it was planned from)
-            out.push(m.clone());
-            actual = Some(to);
-            continue;
-        }
-        // (a high rapid from where the tool is not: the move it makes from there, tested)
-        if !cuts && high {
-            let seg = cx.seg(actual.unwrap_or(p), m);
-            let hit = seg.as_ref().and_then(|s| deepest(stock, bar, body, s));
-            if let Some((c, d)) = hit {
-                rep.changed = true;
-                note(&mut rep, c, d);
-                // (up where it stands, then across at the safe radius to where the move ends:
-                // the path's state after it is what it was planned to be)
-                lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
-                out.push(go(pose, to, None));
+    // (one round of the moves, `stock` as it was before them, the short pieces in `merges` cut on
+    // from the ones before them; the pieces it made, each a way in of its own; and the chains
+    // broken, where a piece cut on would put the shank in the stock: the chain's head (as
+    // `merges.after` has it) and how many of its pieces were cut on)
+    type Round = (Vec<Move>, Reach, Vec<Piece>, Vec<(usize, usize)>);
+    // (the progress is told in the first round only: the rounds after it would take it back)
+    let round = |stock: &mut RadialMap, merges: &Merges, first_pieces: Option<&[Piece]>| -> Round {
+        let mut rep = Reach::default();
+        let mut scratch = stock.clone();
+        let mut skins = Skins::of(&start_map, bar, before);
+        let mut out: Vec<Move> = Vec::with_capacity(moves.len() + 64);
+        // (where the tool stands as the path made so far has it)
+        let mut actual = at;
+        // (the end of a rapid down just left out, for the move straight down from it)
+        let mut left_out_end: Option<Pos> = None;
+        // (the pieces made: a way in of this pass's own and the cuts kept after it, until the tool
+        // goes up or a move is left out; the last move with a position, and the last cut kept)
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut piece: Option<Piece> = None;
+        let mut broken: Vec<(usize, usize)> = Vec::new();
+        let mut fired: Vec<usize> = Vec::new();
+        let (mut last_at, mut last_kept): (Option<usize>, Option<usize>) = (None, None);
+        for (k, m) in moves.iter().enumerate() {
+            if first_pieces.is_none() {
+                crate::phase_step("shank reach", k, moves.len());
+            }
+            let after_left_out = left_out_end.take();
+            if kinds[k].is_some() {
+                let before_k = last_at.replace(k);
+                if piece.is_some() && last_kept != before_k {
+                    pieces.extend(piece.take());
+                }
+            }
+            let Some((to, from, cuts)) = kinds[k] else {
+                // (a move with no position: a comment, a dwell, ... the rapid left out stands)
+                left_out_end = after_left_out;
+                out.push(m.clone());
+                continue;
+            };
+            let Some(p) = from else {
+                out.push(m.clone());
+                actual = Some(to);
+                continue;
+            };
+            let here = actual.is_some_and(|at| at.same(&p));
+            let high = to.t[2] >= safe_r - 1e-6;
+            let low_rapid = !cuts && !high;
+            if !cuts && high && here {
+                // (a rapid as planned, from where it was planned from)
+                out.push(m.clone());
                 actual = Some(to);
                 continue;
             }
-            if matches!(m, Move::Pose { .. }) {
+            // (a high rapid from where the tool is not: the move it makes from there, tested)
+            if !cuts && high {
+                let seg = cx.seg(actual.unwrap_or(p), m);
+                let hit = seg.as_ref().and_then(|s| deepest(stock, bar, body, s));
+                if let Some((c, d)) = hit {
+                    rep.changed = true;
+                    note(&mut rep, c, d);
+                    // (up where it stands, then across at the safe radius to where the move ends:
+                    // the path's state after it is what it was planned to be)
+                    lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
+                    out.push(go(pose, to, None));
+                    actual = Some(to);
+                    continue;
+                }
+                if matches!(m, Move::Pose { .. }) {
+                    out.push(m.clone());
+                } else {
+                    // (a partial rapid as an absolute one, from where the tool is)
+                    out.push(go(pose, to, None));
+                    rep.changed = true;
+                }
+                if let Some(s) = seg {
+                    sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+                    skins.cut(&s, cutter);
+                }
+                actual = Some(to);
+                continue;
+            }
+            // (a cut: tested from where it was planned to start)
+            if cuts {
+                // (a short piece cut on from the one before it: not made here)
+                if merges.moved.contains(&k) {
+                    rep.changed = true;
+                    lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
+                    continue;
+                }
+                let seg = match seg_of[k] {
+                    Some(s) if here => Some(segs[s]),
+                    _ => cx.seg(p, m),
+                };
+                let hit = (flagged.contains(&k) || !here)
+                    .then(|| seg.as_ref().and_then(|s| deepest(stock, bar, body, s)))
+                    .flatten();
+                if let Some((c, d)) = hit {
+                    // (left out: and the tool up, once; the moves left out after take no more)
+                    rep.dropped += 1;
+                    rep.changed = true;
+                    note(&mut rep, c, d);
+                    lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
+                    continue;
+                }
+                // (a plunge straight down from the end of a rapid left out: the way in is made to
+                // the plunge's end, a point on the surface, not to the rapid's end above it: a dive
+                // there, and the plunge after it, would be a feed move ending in the air)
+                // (relies on the generator's pairing: an entry rapid, then the plunge straight down
+                // from its end; the same point, A as `Pos::same` has it, and lower)
+                let straight_down = after_left_out.is_some_and(|e| e.same(&p))
+                    && to.t[2] < p.t[2]
+                    && Pos {
+                        t: [to.t[0], to.t[1], p.t[2]],
+                        a: to.a,
+                    }
+                    .same(&p);
+                if !here {
+                    let goal = if straight_down { to } else { p };
+                    let Some(dive) = enter_dive(
+                        &cx,
+                        (stock, &mut scratch, fat_of(k), &mut skins),
+                        (bar, body, safe_r),
+                        (goal, lead_of(k)),
+                        (&mut out, &mut actual, &mut rep),
+                    ) else {
+                        rep.no_way_in += 1;
+                        continue;
+                    };
+                    pieces.extend(piece.replace(Piece {
+                        moves: vec![k],
+                        dive,
+                        cut: 0.0,
+                        start: goal,
+                        end: goal,
+                        first_down: straight_down,
+                    }));
+                    if straight_down {
+                        // (the way in came down to the plunge's end: nothing more to put)
+                        last_kept = Some(k);
+                        continue;
+                    }
+                }
+                if let Some(s) = seg {
+                    sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+                    skins.cut(&s, cutter);
+                }
                 out.push(m.clone());
-            } else {
-                // (a partial rapid as an absolute one, from where the tool is)
-                out.push(go(pose, to, None));
+                if let Some(pc) = piece.as_mut() {
+                    if pc.moves.last() != Some(&k) {
+                        pc.moves.push(k);
+                    }
+                    pc.cut += travel(p, to);
+                    pc.end = to;
+                }
+                last_kept = Some(k);
+                actual = Some(to);
+                // (the short pieces cut on from this one, each from where the one before ends
+                // to its start at its feed, then its moves; a link or move whose shank or holder
+                // would go into the stock as it is now ends the chain there)
+                if let (Some(chain), Some(first)) = (merges.after.get(&k), first_pieces) {
+                    let mut done = 0;
+                    'chain: for &i in chain {
+                        let pc = &first[i];
+                        let from = actual.unwrap_or(to);
+                        let lead = &moves[pc.moves[0]];
+                        let Some((f, cap)) = feed_of(lead)
+                            .or_else(|| pc.moves.iter().find_map(|&j| feed_of(&moves[j])))
+                        else {
+                            break;
+                        };
+                        let link = if pose {
+                            go(true, pc.start, Some(f))
+                        } else {
+                            Move::Cut {
+                                x: pc.start.t[0],
+                                r: pc.start.t[2],
+                                a: pc.start.a,
+                                feed: f,
+                                plunge_cap: cap,
+                            }
+                        };
+                        let mut made: Vec<(Move, Segment)> = Vec::new();
+                        let mut at = from;
+                        // (the stock as this piece's moves before each leave it)
+                        let mut probe = stock.clone();
+                        for (j, m) in std::iter::once((usize::MAX, &link)).chain(
+                            pc.moves
+                                .iter()
+                                .skip(usize::from(pc.first_down))
+                                .map(|&j| (j, &moves[j])),
+                        ) {
+                            let Some(s) = cx.seg(at, m) else {
+                                break 'chain;
+                            };
+                            if deepest(&probe, bar, body, &s).is_some() {
+                                break 'chain;
+                            }
+                            sim::apply_segment(&mut probe, &s, Some(cutter), CUT_STEP);
+                            let to = if j == usize::MAX {
+                                pc.start
+                            } else {
+                                match kinds[j] {
+                                    Some((to, _, _)) => to,
+                                    None => break 'chain,
+                                }
+                            };
+                            made.push((m.clone(), s));
+                            at = to;
+                        }
+                        for (m, s) in made {
+                            sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
+                            skins.cut(&s, cutter);
+                            out.push(m);
+                        }
+                        rep.merged += 1;
+                        actual = Some(at);
+                        done += 1;
+                    }
+                    if done < chain.len() {
+                        broken.push((k, done));
+                    }
+                    // (up where the chain ends: the move after the head, a retract planned from
+                    // its end or a move left out, is made from the safe radius, as after any
+                    // move left out; the column over the chain's end is cut as the lift goes)
+                    if done > 0 {
+                        lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
+                    }
+                    fired.push(k);
+                    pieces.extend(piece.take());
+                }
+                continue;
+            }
+            // (a rapid down, `low_rapid`)
+            debug_assert!(low_rapid);
+            if !here {
+                // (from where the tool is not: left out, the tool stays where it is. The move
+                // after it comes in by the way in to its own start, a point on the surface: a
+                // dive made to the end of this one would end in the air, and the plunge after it
+                // would be a second feed move there)
                 rep.changed = true;
+                left_out_end = Some(to);
+                continue;
             }
-            if let Some(s) = seg {
-                sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
-                skins.cut(&s, cutter);
-            }
-            actual = Some(to);
-            continue;
-        }
-        // (a cut: tested from where it was planned to start)
-        if cuts {
-            let seg = match seg_of[k] {
-                Some(s) if here => Some(segs[s]),
-                _ => cx.seg(p, m),
-            };
-            let hit = (flagged.contains(&k) || !here)
+            let seg = seg_of[k].map(|s| segs[s]);
+            let hit = flagged
+                .contains(&k)
                 .then(|| seg.as_ref().and_then(|s| deepest(stock, bar, body, s)))
                 .flatten();
             if let Some((c, d)) = hit {
-                // (left out: and the tool up, once; the moves left out after take no more)
-                rep.dropped += 1;
                 rep.changed = true;
                 note(&mut rep, c, d);
                 lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
+                left_out_end = Some(to);
                 continue;
             }
-            // (a plunge straight down from the end of a rapid left out: the way in is made to
-            // the plunge's end, a point on the surface, not to the rapid's end above it: a dive
-            // there, and the plunge after it, would be a feed move ending in the air)
-            // (relies on the generator's pairing: an entry rapid, then the plunge straight down
-            // from its end; the same point, A as `Pos::same` has it, and lower)
-            let straight_down = after_left_out.is_some_and(|e| e.same(&p))
-                && to.t[2] < p.t[2]
-                && Pos {
-                    t: [to.t[0], to.t[1], p.t[2]],
-                    a: to.a,
-                }
-                .same(&p);
-            if !here {
-                let goal = if straight_down { to } else { p };
-                if !enter(
-                    &cx,
-                    (stock, &mut scratch, fat_of(k), &mut skins),
-                    (bar, body, safe_r),
-                    (goal, lead_of(k)),
-                    (&mut out, &mut actual, &mut rep),
-                ) {
-                    rep.no_way_in += 1;
-                    continue;
-                }
-                if straight_down {
-                    // (the way in came down to the plunge's end: nothing more to put)
-                    continue;
-                }
+            // (a rapid down is the way in to a pass: the stock the passes before left, or the ones
+            // before it, may stand where the ball comes down, and it takes it at rapid speed: it is
+            // left out, and the cut after it comes in the way a cut after moves left out does)
+            if seg.as_ref().is_some_and(|s| {
+                grazes(&mut scratch, stock, s, fat_of(k)) || skins.hit(s, fat_of(k)).is_some()
+            }) {
+                rep.changed = true;
+                lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
+                left_out_end = Some(to);
+                continue;
             }
+            out.push(m.clone());
             if let Some(s) = seg {
                 sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
                 skins.cut(&s, cutter);
             }
-            out.push(m.clone());
             actual = Some(to);
-            continue;
         }
-        // (a rapid down, `low_rapid`)
-        debug_assert!(low_rapid);
-        if !here {
-            // (from where the tool is not: left out, the tool stays where it is. The move
-            // after it comes in by the way in to its own start, a point on the surface: a
-            // dive made to the end of this one would end in the air, and the plunge after it
-            // would be a second feed move there)
-            rep.changed = true;
-            left_out_end = Some(to);
-            continue;
-        }
-        let seg = seg_of[k].map(|s| segs[s]);
-        let hit = flagged
-            .contains(&k)
-            .then(|| seg.as_ref().and_then(|s| deepest(stock, bar, body, s)))
-            .flatten();
-        if let Some((c, d)) = hit {
-            rep.changed = true;
-            note(&mut rep, c, d);
-            lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
-            left_out_end = Some(to);
-            continue;
-        }
-        // (a rapid down is the way in to a pass: the stock the passes before left, or the ones
-        // before it, may stand where the ball comes down, and it takes it at rapid speed: it is
-        // left out, and the cut after it comes in the way a cut after moves left out does)
-        if seg.as_ref().is_some_and(|s| {
-            grazes(&mut scratch, stock, s, fat_of(k)) || skins.hit(s, fat_of(k)).is_some()
-        }) {
-            rep.changed = true;
-            lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
-            left_out_end = Some(to);
-            continue;
-        }
-        out.push(m.clone());
-        if let Some(s) = seg {
-            sim::apply_segment(stock, &s, Some(cutter), CUT_STEP);
-            skins.cut(&s, cutter);
-        }
-        actual = Some(to);
+        pieces.extend(piece.take());
+        // (a chain whose head this round did not make as the first did: none of it cut on)
+        broken.extend(
+            merges
+                .after
+                .keys()
+                .filter(|h| !fired.contains(h))
+                .map(|&h| (h, 0)),
+        );
+        (out, rep, pieces, broken)
+    };
+    // (the short pieces that can be cut on from one before them, found in a first round, and the
+    // moves made again from the stock as it was, those pieces where they are cut on: what they
+    // cut is cut sooner for the moves after them. A chain broken (the shank would meet the stock
+    // where a piece now comes) is cut on up to there in the round after; with none left, or after
+    // `MERGE_ROUNDS`, the first round stands)
+    crate::step_span(Some((900, 1000)));
+    let radius = cutter.radius();
+    let (out1, rep1, pieces, _) = round(stock, &Merges::default(), None);
+    // (each move's stretch between the comments that mark the pencil passes and edge-wrap levels)
+    let span: Vec<usize> = moves
+        .iter()
+        .scan(0, |n, m| {
+            *n += usize::from(is_marker(m));
+            Some(*n)
+        })
+        .collect();
+    let mut merges = Merges::of(&pieces, radius, &span);
+    if merges.after.is_empty() {
+        return (out1, rep1);
     }
-    (out, rep)
+    let stock1 = stock.clone();
+    for _ in 0..MERGE_ROUNDS {
+        stock.clone_from(&start_map);
+        let (out, rep, _, broken) = round(stock, &merges, Some(&pieces));
+        if broken.is_empty() {
+            return (out, rep);
+        }
+        for (h, n) in broken {
+            if let Some(c) = merges.after.get_mut(&h) {
+                c.truncate(n);
+            }
+        }
+        merges.after.retain(|_, c| !c.is_empty());
+        if merges.after.is_empty() {
+            break;
+        }
+        merges.find_moved(&pieces);
+    }
+    stock.clone_from(&stock1);
+    (out1, rep1)
 }
 
 /// What the plan warns about of `rep` (`body`: the tool as it is, not as it was tested; `number`:
@@ -971,11 +1260,22 @@ pub(super) fn stock_top(stock: &RadialMap, goal: Pos, radius: f64) -> f64 {
 /// drop results must add a check against the part.
 pub(super) fn enter(
     cx: &Ctx<'_>,
+    stocks: (&mut RadialMap, &mut RadialMap, &Cutter, &mut Skins<'_>),
+    tool: ((f64, f64, f64), &ToolBody, f64),
+    to: (Pos, f64),
+    made: (&mut Vec<Move>, &mut Option<Pos>, &mut Reach),
+) -> bool {
+    enter_dive(cx, stocks, tool, to, made).is_some()
+}
+
+/// [`enter`], with how far it comes down at the plunge feed (mm), or None.
+fn enter_dive(
+    cx: &Ctx<'_>,
     (stock, scratch, fat, skins): (&mut RadialMap, &mut RadialMap, &Cutter, &mut Skins<'_>),
     (bar, body, safe_r): ((f64, f64, f64), &ToolBody, f64),
     (goal, lead): (Pos, f64),
     (out, actual, rep): (&mut Vec<Move>, &mut Option<Pos>, &mut Reach),
-) -> bool {
+) -> Option<f64> {
     let up = |p: Pos| Pos {
         t: [p.t[0], p.t[1], safe_r],
         a: p.a,
@@ -1012,9 +1312,7 @@ pub(super) fn enter(
         n += 1;
         let h = over(z);
         let rapid = if z < top.t[2] - 1e-6 {
-            let Some(r) = cx.seg(top, &go(cx.pose, h, None)) else {
-                return false;
-            };
+            let r = cx.seg(top, &go(cx.pose, h, None))?;
             if deepest(stock, bar, body, &r).is_some() {
                 continue;
             }
@@ -1037,11 +1335,9 @@ pub(super) fn enter(
         };
         // (the lowest height the rapid is clear from: higher ones are clear too, and the dive
         // from any of them passes through this one's)
-        let Some(dive) = cx.seg(h, &go(cx.pose, goal, Some(cx.plunge_feed))) else {
-            return false;
-        };
+        let dive = cx.seg(h, &go(cx.pose, goal, Some(cx.plunge_feed)))?;
         if deepest(stock, bar, body, &dive).is_some() {
-            return false;
+            return None;
         }
         out.push(go(cx.pose, top, None));
         if let Some(r) = rapid {
@@ -1053,9 +1349,9 @@ pub(super) fn enter(
         sim::apply_segment(stock, &dive, Some(cx.cutter), CUT_STEP);
         skins.cut(&dive, cx.cutter);
         *actual = Some(goal);
-        return true;
+        return Some(h.t[2] - goal.t[2]);
     }
-    false
+    None
 }
 
 /// The tool up to the safe radius where it stands, if it is not there. The stock the tool left
