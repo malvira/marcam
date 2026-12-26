@@ -217,11 +217,6 @@ Steps 3, 5 and 6 wait for Mar.
   to the lead-in over the finished surface, through the bar as it came: 2 to 16 a setup in the
   reviewer's runs on a 70 m bar, 24 with `pass_spacing: on_surface` on twisted blades (down to 4.27 mm
   off the axis). One way keeps its over the bar (`lead_ins_over_the_bar`); zigzag could do the same, as its own fix.
-- **Tiny flowline pieces with a full way in each** (low; found in review item C4, 2026-12-26): a
-  piece of a single move still gets its own retract, rapid over, rapid down and plunge. On Mar's
-  impeller-13 with Wrap the blades' end faces, op 4 (the 1 mm ball) gains 20 such pieces, 4 a blade
-  at X -1.25, each a 4 mm plunge at F60 for a 0.7 degree move (about 2 min of the operation's time).
-  Drop such pieces, or merge them with the piece beside them.
 
 1. Stability and the full suite's fix queue ([testing.md](testing.md)).
 2. The remaining 4-axis simultaneous strategies above.
