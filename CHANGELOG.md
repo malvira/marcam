@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fix: the status line counts the rapids into the stock (2026-12-26)
+
+- With a rapid through the stock found by the simulation, the warnings and errors bar showed "N rapid(s) through the stock" in red, but the status line still said "Updated 1 program(s) in 3.9 s, 0 issue(s); ...". Once the simulation finds them, the status line's count now takes them in (the plan's own issues plus each rapid through the stock, as the bar lists them; a GPU simulation's once they are confirmed in 3D), while it still shows that plan's line. Nothing else on the screen changes
+- Tests: `tests/fixtures/rapid_into_stock.marcam.toml` (new: two custom toolpaths on a bar, one coming down into it at rapid). The e2e suite's 8st6 and usereye's "a rapid into the stock counted": "1 issue(s)" with the bar's "1 rapid(s) through the stock"; a clean pocket simulated still "0 issue(s)". Files: `web/app.js` (`statusRapids`)
+
 ### Fix: the gouge check no longer reads a ball touching a blade's end face as cutting into it (2026-12-26)
 
 - The gouge check of turned poses (the tool off the axis: rotary flowline on blade sides, wall finishing that follows the walls) dropped the tool straight down at each pose and read how far it was under that height. A ball exactly one radius off a face square to it (a blade's end face) only touches the face, but straight down it stands on the face's top, so a pass's end that comes round the end's edge and runs on down the face read as a gouge: op_impeller's flowline with both sides 0.19 mm into the part by fraction and 0.25 mm on the surface (X -1.00, A 42.5), and 2.5 mm on a test hub with the X range past the blades' ends. The poses' exact distance to the part's triangles is the ball's radius, and the simulated stock (ultra) and `marcam left3d --faces` find nothing: the passes did not cut the part, the check was wrong.

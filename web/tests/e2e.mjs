@@ -3197,6 +3197,34 @@ try {
     await settle();
   }
 
+  // 8st6. (the status line said "0 issue(s)" with a rapid through the stock in the warnings and
+  // errors list) tests/fixtures/rapid_into_stock.marcam.toml, its stock simulated in the
+  // background after the plan: the status line's count takes in the rapid into the stock, as the
+  // list says it; a clean project (near_miss) still "0 issue(s)" once simulated
+  {
+    const simWas = await js("document.getElementById('simStock').checked");
+    await js("const s = document.getElementById('simStock'); s.checked = true; s.dispatchEvent(new Event('change')); true");
+    const openFixture = async (name) => {
+      const text = readFileSync(join(root, "tests", "fixtures", name), "utf8");
+      await js(`await window.__marcam.project.openText(${JSON.stringify(text)}, ${JSON.stringify(name)}).then(() => true)`);
+      await settle();
+      await clickGenerate();
+      await waitDone(`${name} planned`, 120000);
+      // (its stock simulated in the background: the simulation's numbers in)
+      await waitFor(() => js("!!window.__marcam.state.sim?.stocks?.length && !window.__marcam.simLock.busy && !window.__marcam.simLock.waiting"), `${name} simulated`, 120000);
+      await sleep(300);
+      return js("(() => { const s = window.__marcam.state.sim.stocks[0]; const f = document.getElementById('rapidHits'); return { hits: s.rapid_hits, moves: (s.rapid_moves || []).length, fold: f ? f.querySelector('summary').textContent.trim() : '', status: document.getElementById('status').textContent }; })()");
+    };
+    const r = await openFixture("rapid_into_stock.marcam.toml");
+    await shot("17g_status_counts_rapid");
+    check("a rapid into the stock: the warnings and errors list says it, and the status line counts it (not \"0 issue(s)\")",
+      r.hits === 1 && r.moves === 1 && /^1 rapid\(s\) through the stock/.test(r.fold) && /, 1 issue\(s\);/.test(r.status), JSON.stringify(r));
+    const c = await openFixture("near_miss.marcam.toml");
+    check("a clean project, simulated: the status line still says 0 issue(s)", c.hits === 0 && !c.fold && /, 0 issue\(s\);/.test(c.status), JSON.stringify(c));
+    await js(`const s = document.getElementById('simStock'); s.checked = ${simWas}; s.dispatchEvent(new Event('change')); true`);
+    await settle();
+  }
+
   // 8y. (Mar) undo and redo for every edit: Edit > Undo / Redo and Ctrl+Z / Ctrl+Shift+Z
   // (Ctrl+Y); typing in the JSON is one step; the keys in a field are the field's own
   {
