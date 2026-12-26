@@ -1,0 +1,764 @@
+// usereye: files and views: the stock from a file, a bundle from the command line, a click while a plan
+// runs, unticked and paused operations, the part scaled, a flipped setup's stock, fixed views, saved
+// with its toolpaths.
+// Run by web/tests/usereye.mjs, in its order (after the views before it); the harness (the browser,
+// check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
+// before it come in `shared`.
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { inflateRawSync } from "node:zlib";
+import { sleep, waitFor } from "../harness.mjs";
+import { stl } from "../open_pockets.mjs";
+import { B, S, SLACK, VISIBLE, appUp, check, clean, click, drag, events, faceAt, key, read, root, shot, testsDir,
+  type, url, viewRect, want, where } from "./common.mjs";
+
+export default async function (shared) {
+  const { settled, typeInto } = shared;
+  // (Mar: "need a way to have stock be defined by a mesh or an openscad") the plate's vise: the
+  // Stock's type "From a file", a casting picked (60 x 40 x 10, its right half 2 lower): the stock
+  // is it, as in its file (the part's file placement), its box in the pane; drawn as its solid,
+  // the arrows on it; Centred on the part, an Offset typed, the arrows dragged: each moves it, one
+  // Undo step each; planned from it, clean; a saved project keeps the file, reopened the same
+  if (want("stock from a file")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    // the casting: an L in X and Z, 40 deep in Y (its right half, X 30 to 60, 2 lower)
+    const L = [[0, -10], [60, -10], [60, -2], [30, -2], [30, 0], [0, 0]];
+    const T = [];
+    const P = (q, y) => [q[0], y, q[1]];
+    for (let k = 1; k + 1 < L.length; k++) {
+      T.push([P(L[0], 0), P(L[k], 0), P(L[k + 1], 0)]);
+      T.push([P(L[0], 40), P(L[k + 1], 40), P(L[k], 40)]);
+    }
+    for (let k = 0; k < L.length; k++) {
+      const a = L[k], b = L[(k + 1) % L.length];
+      T.push([P(a, 0), P(a, 40), P(b, 40)], [P(a, 0), P(b, 40), P(b, 0)]);
+    }
+    const casting = join(mkdtempSync(join(tmpdir(), "marcam-casting-")), "casting.stl");
+    writeFileSync(casting, stl({ triangles: () => T }));
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    const stockNow = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); const s = d.setups[0]; const m = d.models.find((x) => s.part.includes(x.id)); const v = window.__marcam.state.three; const solid = v.groups.stock.children.find((c) => c.userData.carried); let drawn = null; if (solid) { const b = new v.THREE.Box3().setFromObject(solid); drawn = [b.min.toArray(), b.max.toArray()].map((p) => p.map((x) => +x.toFixed(2))); } const t = window.__marcam.handles?.target?.(); return { st: s.stock, part: m?.translate || [0, 0, 0], pane: { file: document.getElementById('stFileName')?.textContent || '', place: document.getElementById('stPlace')?.value || '', fit: !!document.getElementById('stFit'), size: document.getElementById('stFileSize')?.textContent || '', type: document.getElementById('stType')?.value || '' }, drawn, handles: t?.kind || null, arrow: !!window.__marcam.handles?.screenOf?.('translate', 'X') }; })()");
+    await read("(() => { const s = document.getElementById('stType'); s.value = 'file'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(500);
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#stockFile" });
+      await S("DOM.setFileInputFiles", { files: [casting], nodeId });
+    }
+    await settled();
+    await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried)"), "the stock's solid", 60000 * SLACK).catch(() => {});
+    await sleep(800);
+    const a = await stockNow();
+    await shot("stock_from_file");
+    const near = (p, q, e = 0.05) => !!p && !!q && p.every((v, k) => Math.abs(v - q[k]) < e);
+    const add = (p, d) => p.map((v, k) => v + d[k]);
+    check("Stock from a file: the casting picked is the stock, as in its file (with the part's placement), its size in the pane, no Fit to part; drawn as its solid, the arrows on it",
+      a.st.shape === "file" && a.st.name === "casting.stl" && near(a.st.min, add([0, 0, -10], a.part)) && near(a.st.max, add([60, 40, 0], a.part)) &&
+      a.pane.type === "file" && a.pane.file === a.st.file && a.pane.place === "as_in_file" && !a.pane.fit && /60 x 40 x 10/.test(a.pane.size) &&
+      near(a.drawn?.[0], a.st.min, 0.2) && near(a.drawn?.[1], a.st.max, 0.2) && a.handles === "filestock" && a.arrow, JSON.stringify(a));
+    // centred on the part, then 1 mm down
+    await read("(() => { const s = document.getElementById('stPlace'); s.value = 'centred'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    const b = await stockNow();
+    const partBox = await read("(async () => { const t = window.__marcam.state.tree; const r = (await window.__marcam.engine('meshTriangles', t.doc, { setup: t.setup, max_triangles: 1 }, window.__marcam.state.mesh)).result; return r.bounds; })()");
+    const mid = (lo, hi) => lo.map((v, k) => (v + hi[k]) / 2);
+    await read("(() => { const e = document.getElementById('stFOffZ'); e.focus(); e.value = '-1'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    const c = await stockNow();
+    await read("document.activeElement?.blur?.(); true");
+    await key("z", 2);
+    await sleep(1500);
+    await settled();
+    const undone = await stockNow();
+    check("Stock from a file: Centred on the part puts its middle at the part's; an Offset typed moves it; Undo takes one step back",
+      b.st.place === "centred" && near(mid(b.st.min, b.st.max), mid(partBox[0], partBox[1]), 0.05) &&
+      near(c.st.min, add(b.st.min, [0, 0, -1])) && near(c.st.max, add(b.st.max, [0, 0, -1])) && near(undone.st.min, b.st.min) && !undone.st.offset,
+      JSON.stringify({ b, partBox, c, undone }));
+    // the arrows dragged: its offset
+    const ax = await read("JSON.stringify(window.__marcam.handles.screenOf('translate', 'X'))").then((t) => (t ? JSON.parse(t) : null));
+    let dragged = null;
+    if (ax) {
+      await drag(ax, [ax[0] + 60, ax[1]]);
+      await sleep(1500);
+      await settled();
+      dragged = await stockNow();
+    }
+    check("Stock from a file: its X arrow dragged moves it (its offset), the solid drawn there",
+      !!dragged && Math.abs(dragged.st.offset?.[0] ?? 0) > 0.5 && near(dragged.st.min, add(b.st.min, dragged.st.offset), 0.05) && near(dragged.drawn?.[0], dragged.st.min, 0.2), JSON.stringify({ ax, dragged }));
+    // planned from it: clean
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const plan = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', bad: [...document.querySelectorAll('#tree .op-badge, #tree [data-state]')].map((e) => e.dataset.state || '').filter((x) => /fail|error/.test(x)) }; })()`);
+    check("Stock from a file: planned from it, every program OK, nothing failed", plan.tabs.length && plan.tabs.every((x) => /OK/.test(x)) && !plan.error && !plan.bad.length, JSON.stringify(plan));
+    // saved and opened again: the file kept in it
+    const bundle = await read("(async () => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const e = window.__marcam.state.extraMeshes.get(st.file); const files = [{ name: st.file, bytes: e.bytes }]; const zip = (await window.__marcam.engine('bundleWrite', d, files)).result.bytes; const back = (await window.__marcam.engine('bundleRead', Uint8Array.from(atob(zip), (c) => c.charCodeAt(0)))).result; return { names: back.files.map((f) => f.name), stock: back.project.setups[0].stock }; })()");
+    check("Stock from a file: a saved project keeps its file, and its stock as it was", bundle.names.includes(bundle.stock.file) && bundle.stock.shape === "file" && bundle.stock.place === "centred", JSON.stringify(bundle));
+    await clean("stock from a file");
+  }
+  // ---------------------------------------------------------------- a CLI bundle with a stock from a file
+  // (Mar, 2026-12-10: `marcam convert --bundle` left the stock's file out, and the bundle opened
+  // without its stock) the plate with its block from a file, 1 mm taller, bundled by the release
+  // command line and opened with File > Open: the stock the file's, its solid drawn, planned clean
+  if (want("a bundle from the command line with a stock from a file")) {
+    const exe = process.env.MARCAM_BIN || join(root, "target", "release", process.platform === "win32" ? "marcam.exe" : "marcam");
+    if (!existsSync(exe)) spawnSync("cargo", ["build", "--release", "-p", "marcam-cli"], { cwd: root, stdio: "inherit" });
+    const dir = mkdtempSync(join(tmpdir(), "marcam-clibundle-"));
+    writeFileSync(join(dir, "dome.stl"), readFileSync(join(root, "examples", "plate", "dome.stl")));
+    // the block, X 0 to 60, Y 0 to 40, Z -10 to 1
+    const B = [[0, -10], [40, -10], [40, 1], [0, 1]];
+    const T = [];
+    for (let k = 0; k < B.length; k++) {
+      const [y0, z0] = B[k], [y1, z1] = B[(k + 1) % B.length];
+      T.push([[0, y0, z0], [60, y0, z0], [60, y1, z1]], [[0, y0, z0], [60, y1, z1], [0, y1, z1]]);
+      T.push([[0, 0, 0], [0, y1, z1], [0, y0, z0]], [[60, 0, 0], [60, y0, z0], [60, y1, z1]]);
+    }
+    writeFileSync(join(dir, "blank.stl"), stl({ triangles: () => T }));
+    const text = readFileSync(join(root, "examples", "plate", "plate.marcam.toml"), "utf8").replace(/\r\n/g, "\n")
+      .replace('shape = "box"\nmin = [0.0, 0.0, -10.0]\nmax = [60.0, 40.0, 0.0]', 'shape = "file"\nfile = "blank.stl"');
+    writeFileSync(join(dir, "plate.marcam.toml"), text);
+    const bundle = join(dir, "plate.marcam");
+    const cv = spawnSync(exe, ["convert", join(dir, "plate.marcam.toml"), "--bundle", bundle], { encoding: "utf8" });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [bundle], nodeId });
+    }
+    await waitFor(() => read("/blank\\.stl/.test(document.getElementById('job').value)"), "the bundle open", 30000).catch(() => {});
+    await settled();
+    await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried)"), "the stock's solid", 60000 * SLACK).catch(() => {});
+    await waitFor(() => read("document.body.dataset.state === 'done' && (window.__marcam.state.result?.programs || []).length > 0"), "planned", 120000 * SLACK).catch(() => {});
+    await sleep(800);
+    await shot("cli_bundle_stock");
+    const got = await read(`(() => {
+      const vis = ${VISIBLE};
+      const st = JSON.parse(document.getElementById('job').value).setups[0].stock;
+      const e = window.__marcam.state.extraMeshes.get(st.file);
+      return { converted: ${JSON.stringify(cv.status === 0 ? "" : (cv.stderr || "failed").slice(0, 200))}, shape: st.shape, file: st.file, bytes: e?.bytes?.length || 0,
+        solid: window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried),
+        tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent),
+        error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' };
+    })()`);
+    check("a bundle from the command line with a stock from a file: opened, its stock the file's (in the bundle), its solid drawn",
+      !got.converted && got.shape === "file" && got.file === "blank.stl" && got.bytes > 0 && got.solid && !got.error, JSON.stringify(got));
+    check("a bundle from the command line with a stock from a file: planned from it, every program OK",
+      got.tabs.length > 0 && got.tabs.every((x) => /OK/.test(x)), JSON.stringify(got.tabs));
+    await clean("a bundle from the command line with a stock from a file");
+  }
+  // ---------------------------------------------------------------- a click while a plan runs
+  // (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can leave the plan
+  // spinners spinning forever") the plate example, every plan holding its worker 20 s longer
+  // (?testPlanBusyMs) as a long plan does; an edit typed, and while its plan runs an operation's
+  // checkbox clicked off: the plan of the edit stopped, the one of the click done in about one
+  // plan's time (not the rest of the first one and then its own); again with a pause mark clicked
+  if (want("a click while a plan runs")) {
+    const BUSY = 20000;
+    await S("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}testPlanBusyMs=${BUSY}` });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const atRest = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => /^(planned|off|empty|paused|held)$/.test(v)) && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(atRest, "the plate example planned", 240000 * SLACK);
+    await settled();
+    const badgeOf = (id) => `#tree .tree-op[data-op="${id}"] .op-state`;
+    const plans = () => read("window.__marcam.calls.planAndPost || 0");
+    /** op5's stepover typed again: a plan under way (some badge being planned). */
+    const editPlanned = async () => {
+      // (selected already, after the first: a click on it again folds its form away)
+      const op5 = () => read(`!!document.querySelector('#tree .tree-op.sel[data-op="op5"]')`);
+      if (!(await op5()) || !(await where("#opForm [name=stepover]"))) await click(`#tree .tree-op[data-op="op5"] .tree-label`);
+      await waitFor(async () => (await op5()) && !!(await where("#opForm [name=stepover]")), "op5 selected, its form shown", 10000);
+      // (the form drawn again as the plan before lands: its field gone for a moment)
+      await sleep(1000);
+      await waitFor(async () => (await op5()) && !!(await where("#opForm [name=stepover]")), "op5's form", 10000);
+      const so = await read("document.querySelector('#opForm [name=stepover]')?.value");
+      await typeInto("#opForm [name=stepover]", so === "0.35" ? "0.4" : "0.35");
+      await waitFor(async () => Object.values(await states()).includes("planning"), "the edit's plan under way", 20000);
+      await sleep(3000);
+    };
+    // ---- a checkbox clicked off while the edit is planned
+    await editPlanned();
+    const p0 = await plans();
+    const t0 = Date.now();
+    await click(`#tree .tree-op[data-op="op3"] input[data-act=enable]`);
+    await waitFor(atRest, "planned after the click", 120000 * SLACK).catch(() => {});
+    const took1 = Date.now() - t0;
+    const s1 = await states();
+    const st1 = await read("document.getElementById('status').textContent");
+    await shot("click_while_planning");
+    check(`an operation's checkbox clicked off while an edit is planned: the edit's plan stopped, the click's done in about one plan's time (${(took1 / 1000).toFixed(1)} s, a plan ${BUSY / 1000} s); every badge planned again, op3 off`,
+      took1 < 1.6 * BUSY && s1.op3 === "off" && Object.entries(s1).every(([k, v]) => k === "op3" || v === "planned") && /Updated/.test(st1) && (await plans()) - p0 === 1,
+      JSON.stringify({ took1, s1, st1, plans: (await plans()) - p0 }));
+    // ---- a pause mark clicked while the edit is planned
+    await editPlanned();
+    const t2 = Date.now();
+    await click(badgeOf("op2"));
+    await waitFor(atRest, "planned after the pause", 120000 * SLACK).catch(() => {});
+    const took2 = Date.now() - t2;
+    const s2 = await states();
+    await shot("pause_while_planning");
+    const order = await read("JSON.parse(document.getElementById('job').value).setups[0].outputs.flatMap((o) => o.operations)");
+    const after2 = order.slice(order.indexOf("op2") + 1).filter((k) => s2[k] && s2[k] !== "off");
+    // (and later still: the stopped plan's results never come back over the pause)
+    await sleep(BUSY);
+    const s3 = await states();
+    check(`a pause mark clicked while an edit is planned: the edit's plan stopped, done in about one plan's time (${(took2 / 1000).toFixed(1)} s); op2 paused, the ones after it waiting, and still so a plan's time later`,
+      took2 < 1.6 * BUSY && s2.op2 === "paused" && after2.length > 0 && after2.every((k) => s2[k] === "held") && JSON.stringify(s3) === JSON.stringify(s2),
+      JSON.stringify({ took2, s2, s3 }));
+    await click(badgeOf("op2"));
+    await click(`#tree .tree-op[data-op="op3"] input[data-act=enable]`);
+    await clean("a click while a plan runs");
+    await S("Page.navigate", { url });
+    await appUp();
+  }
+  // ---------------------------------------------------------------- an operation unticked: the wheels after it fill
+  // (Mar: "disabling an op with its checkbox triggers a full replan of every op, and the spinners
+  // just spin without progress") Mar's impeller-13 (fixtures-local; skipped without it): op2's
+  // checkbox clicked off, the badges looked at every 250 ms until the plan is in: op1 kept (never
+  // planned again), and each operation planned after it fills its wheel as it goes, none of them
+  // only turning for long
+  if (want("an operation unticked: the wheels after it fill")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(testsDir, "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-13.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no impeller-13.marcam beside the checkout)");
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      }
+      await waitFor(() => read("/impeller/i.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+      const planned = () => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && [...document.querySelectorAll('#tree .tree-op')].every((e) => !e.querySelector('[data-act=enable]')?.checked || ['planned', 'error', 'empty'].includes(e.querySelector('.op-state')?.dataset.state))");
+      await sleep(3000);
+      await waitFor(planned, "the impeller planned", 900000 * SLACK);
+      await settled();
+      await read(`(() => { const L = (window.__badges = []), t0 = performance.now(); window.__badgeTimer = setInterval(() => L.push([Math.round(performance.now() - t0), [...document.querySelectorAll('#tree .tree-op:not(.off)')].map((e) => { const b = e.querySelector('.op-state'); return [e.dataset.op, b?.dataset.state || '', b?.classList.contains('spin') ? -1 : +(getComputedStyle(b).getPropertyValue('--p') || 0)]; })]), 250); return true; })()`);
+      await click(`#tree .tree-op[data-op="op2"] input[data-act=enable]`);
+      await sleep(3000);
+      await waitFor(planned, "planned without op2", 900000 * SLACK).catch(() => {});
+      const log = await read("(() => { clearInterval(window.__badgeTimer); return JSON.stringify(window.__badges); })()").then(JSON.parse);
+      const st = await read("document.getElementById('status').textContent");
+      await shot("unticked_wheels");
+      // per operation: how long it was planned, the longest it only turned, the most it filled
+      const per = {};
+      let last = 0;
+      for (const [t, row] of log) {
+        for (const [id, state, p] of row) {
+          const o = (per[id] ||= { planning: 0, spin: 0, spinRun: 0, most: 0, t: null });
+          if (state === "planning" && o.t != null) {
+            o.planning += t - last;
+            if (p < 0) { o.spinRun += t - last; o.spin = Math.max(o.spin, o.spinRun); } else o.spinRun = 0;
+            o.most = Math.max(o.most, p);
+          }
+          o.t = t;
+        }
+        last = t;
+      }
+      const after = Object.entries(per).filter(([id, o]) => id !== "op1" && o.planning > 10000);
+      check(`op2 unticked on the impeller: op1 kept, never planned again; each operation planned after it (${after.map(([id, o]) => `${id} ${(o.planning / 1000).toFixed(0)} s, filled to ${o.most.toFixed(2)}, only turning ${(o.spin / 1000).toFixed(0)} s at most`).join("; ")}) fills its wheel as it goes`,
+        (per.op1?.planning ?? 0) === 0 && after.length >= 1 && after.every(([, o]) => o.most >= 0.8 && o.spin < 15000) && /1 unchanged/.test(st),
+        JSON.stringify({ per, st }));
+      await clean("an operation unticked: the wheels after it fill");
+      await S("Page.navigate", { url });
+      await appUp();
+    }
+  }
+  // ---------------------------------------------------------------- an eye with an operation paused
+  // (Mar: "the hiding toolpath buttons don't seem to hide toolpaths for the op anymore") the plate,
+  // seen from the top: op4 paused (op5 held behind it): their toolpaths go from the view; then
+  // op6's eye clicked: its toolpath goes too, and comes back with a click again
+  if (want("an eye with an operation paused")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const atRest = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => /^(planned|off|empty|paused|held)$/.test(v)) && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(atRest, "the plate example planned", 240000 * SLACK);
+    await settled();
+    await read("window.__marcam.setView('top', {})");
+    await sleep(2500);
+    const vr = await viewRect();
+    /** Pixels of the view that differ between two shots. */
+    const changed = (a, b) => {
+      let n = 0;
+      for (let y = vr[1] + 40; y < vr[1] + vr[3] - 30; y += 2)
+        for (let x = vr[0]; x < vr[0] + vr[2] - 140; x += 2) {
+          const p = a.at(x, y), q = b.at(x, y);
+          if (p && q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 60) n++;
+        }
+      return n;
+    };
+    /** Until the view stops changing (the playback opened again). */
+    const still = async (name) => {
+      let last = await shot(name);
+      for (let i = 0; i < 30; i++) {
+        await sleep(1000);
+        await settled();
+        const now = await shot(name);
+        if (changed(last, now) < 20) return now;
+        last = now;
+      }
+      return last;
+    };
+    const all = await still("eye_paused_all");
+    await click(`#tree .tree-op[data-op="op4"] .op-state`);
+    await waitFor(async () => (await states()).op4 === "paused" && (await atRest()), "op4 paused", 60000 * SLACK);
+    const paused = await still("eye_paused_op4");
+    const s1 = await states();
+    const goneP = changed(all, paused);
+    check(`op4 paused (op5 held behind it): their toolpaths go from the view (${goneP} pixels changed)`,
+      s1.op4 === "paused" && s1.op5 === "held" && goneP > 300, JSON.stringify({ s1, goneP }));
+    await click(`#tree .tree-op[data-op="op6"] [data-act=eye]`);
+    const hidden = await still("eye_paused_op6_hidden");
+    await click(`#tree .tree-op[data-op="op6"] [data-act=eye]`);
+    const back = await still("eye_paused_op6_back");
+    const goneE = changed(paused, hidden), backE = changed(paused, back);
+    check(`with op4 paused, op6's eye clicked: its toolpath goes from the view (${goneE} pixels changed), and comes back with a click again (${backE} differ from before)`,
+      // (op6 alone: 359 pixels on the PC, 299 on GitHub's ubuntu runner)
+      goneE > 150 && backE < goneE / 5, JSON.stringify({ goneE, backE }));
+    await click(`#tree .tree-op[data-op="op4"] .op-state`);
+    await clean("an eye with an operation paused");
+    await S("Page.navigate", { url });
+    await appUp();
+  }
+  // ---------------------------------------------------------------- the part scaled
+  // (Mar #30: "scale parts ... part of the part positioning ... visual gizmos ... a separate visual
+  // editing mode from position and rotation ... the option to type in scaling") the plate example's
+  // dome: Scale in the Part's Handles row (the arrows and rings gone, the cubes there); its X cube
+  // dragged out (the percent beside it, the part wider about its middle, X only, Locked unticked);
+  // Ctrl+Z; 200 typed Locked (all three); the middle cube dragged (all alike); Reset to 100%;
+  // Position again (the arrows back). Its operations' picks stay picked throughout.
+  if (want("the part scaled")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    const placed = () => read(`(async () => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); const id = M.state.tree.setup; const [lo, hi] = (await M.engine('meshTriangles', d, { setup: id }, M.state.mesh)).result.bounds; const s = d.setups.find((x) => x.id === id); const m = d.models.find((x) => s.part.includes(x.id) && x.kind === 'mesh'); return { mid: [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2), size: [0, 1, 2].map((i) => hi[i] - lo[i]), scale: m.scale || null, errors: s.operations.filter((o) => o.error).map((o) => o.id + ': ' + o.error), typed: JSON.stringify(s.operations.map((o) => [o.rect, o.x_range, o.y_range, o.points, o.holes])) }; })()`);
+    const shown = () => read("(() => { const h = window.__marcam.handles.state; const v = (id) => document.getElementById(id)?.value ?? null; return { arrows: !!h.tc?.visible, rings: !!h.rc?.visible, cubes: !!h.sc?.visible, x: v('ptSX'), y: v('ptSY'), z: v('ptSZ'), lock: document.getElementById('ptSLock')?.checked ?? null, on: document.querySelector('#partPane .handle-modes .on')?.textContent || '' }; })()");
+    const cube = (axis, rf) => read(`JSON.stringify(window.__marcam.handles.screenOf('scale', '${axis}'${rf == null ? "" : `, ${rf}`}))`).then((t) => (t ? JSON.parse(t) : null));
+    const near = (a, b, tol = 0.02) => a.every((v, i) => Math.abs(v - b[i]) < tol);
+    const p0 = await placed();
+    const img0 = await shot("scale_before");
+    await click('#partPane .handle-modes [data-hmode="scale"]');
+    await settled();
+    const sh = await shown();
+    await shot("scale_mode");
+    check("Scale in the Part's Handles row: the arrows and rings gone, the cubes in the view, X, Y and Z typed at 100 %, Locked", !sh.arrows && !sh.rings && sh.cubes && sh.on === "Scale" && sh.x === "100" && sh.y === "100" && sh.z === "100" && sh.lock === true, JSON.stringify(sh));
+    // the X cube dragged out half as far again along its stem
+    const a = await cube("X"), b = await cube("X", 1.5);
+    let said = "";
+    if (a && b) said = await drag(a, b, 16);
+    await settled();
+    const p1 = await placed();
+    const img1 = await shot("scale_x_dragged");
+    const px = (i0, i1) => {
+      let n = 0;
+      for (let y = 0; y < i0.h; y += 3) for (let x = 0; x < i0.w; x += 3) { const p = i0.at(x, y), q = i1.at(x, y); if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 60) n++; }
+      return n;
+    };
+    const kx = p1.scale?.[0] ?? 1;
+    const sh1 = await shown();
+    check(`its X cube dragged out: the percent said as it went ("${said}"), the part ${(kx * 100).toFixed(0)}% along X only, about its middle (drawn wider), Locked unticked, its X field ${sh1.x}; the pocket, holes and outline typed on the stock where they were`,
+      !!a && /^X \d+%$/.test(said) && `X ${Math.round(kx * 100)}%` === said && kx > 1.2 && kx < 1.8 && p1.scale[1] === 1 && p1.scale[2] === 1 && Math.abs(p1.size[0] - p0.size[0] * kx) < 0.02 && near(p1.size.slice(1), p0.size.slice(1)) && near(p1.mid, p0.mid) && sh1.lock === false && sh1.x === String(+(kx * 100).toFixed(2)) && px(img0, img1) > 150 && !p1.errors.length && p1.typed === p0.typed,
+      JSON.stringify({ a, b, said, p0, p1, sh1 }));
+    // one edit: Ctrl+Z takes it back
+    await read("document.activeElement?.blur?.(); true");
+    await key("z", 2);
+    await settled();
+    const p2 = await placed();
+    check("Ctrl+Z takes the scale back (one edit)", p2.scale === null && near(p2.size, p0.size) && near(p2.mid, p0.mid), JSON.stringify(p2));
+    // typed: Locked ticked again, 200 in X: all three 200 %
+    if (!(await shown()).lock) await click("#ptSLock");
+    await click("#ptSX");
+    await key("a", 2);
+    for (const ch of "200") await type(ch);
+    await sleep(1200);
+    await settled();
+    const p3 = await placed();
+    const sh3 = await shown();
+    await shot("scale_typed_200");
+    check(`200 typed in X, Locked: Y and Z say 200 too, the part twice its size along each, its middle where it was (fields ${sh3.x}, ${sh3.y}, ${sh3.z})`,
+      JSON.stringify(p3.scale) === "[2,2,2]" && p3.typed === p0.typed && sh3.y === "200" && sh3.z === "200" && near(p3.size, p0.size.map((v) => 2 * v)) && near(p3.mid, p0.mid) && !p3.errors.length, JSON.stringify({ p3, sh3 }));
+    // the middle cube: up and right, bigger alike along all three
+    const c = await cube("all");
+    let said2 = "";
+    if (c) said2 = await drag(c, [c[0] + 60, c[1] - 40], 12);
+    await settled();
+    const p4 = await placed();
+    check(`the middle cube dragged up and right: bigger alike along X, Y and Z ("${said2}")`,
+      !!c && Array.isArray(p4.scale) && p4.scale[0] > 2.2 && p4.scale.every((v) => v === p4.scale[0]) && `${+(p4.scale[0] * 100).toFixed(2)}%` === said2 && near(p4.mid, p0.mid, 0.05) && !p4.errors.length, JSON.stringify({ c, said2, p4 }));
+    // Reset to 100%: as in the file, where it was
+    await click("#ptSReset");
+    await settled();
+    const p5 = await placed();
+    const sh5 = await shown();
+    check("Reset to 100%: the part as in its file, where it was, the fields 100", p5.scale === null && near(p5.size, p0.size) && near(p5.mid, p0.mid, 0.05) && sh5.x === "100" && sh5.y === "100" && sh5.z === "100", JSON.stringify({ p5, sh5 }));
+    // Position again: the arrows back, no cubes
+    await click('#partPane .handle-modes [data-hmode="move"]');
+    await settled();
+    const sh6 = await shown();
+    check("Position again: the arrows back, the cubes and the scale fields gone", sh6.arrows && !sh6.rings && !sh6.cubes && sh6.x === null, JSON.stringify(sh6));
+    await clean("the part scaled");
+  }
+
+  // ---------------------------------------------------------------- a flipped setup's stock see-through
+  // (Mar, 2026-12-13: "when doing a flipped setup, the stock outline is rendering as solid. it should
+  // just be an outline") Mar's wood bin (a copy, where it is beside the checkout): setup 1 faces the
+  // block, setup 2 takes what it left turned over (x180). In light and dark: setup 2's stock drawn as
+  // setup 1's is (the see-through tint, its outline), and the part seen through it: the Part toggle
+  // clicked off and on changes the view where the part is, and nothing of the page is over it there
+  if (want("a flipped setup's stock see-through")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(testsDir, "..", "..", "..", "fixtures-local");
+    const file = join(local, "wood-gridfinity-bin.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no wood-gridfinity-bin.marcam beside the checkout)");
+    else {
+      for (const theme of ["light", "dark"]) {
+        await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+        await S("Page.navigate", { url });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; return true; })()");
+        {
+          const doc = await S("DOM.getDocument");
+          const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+          await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        }
+        await waitFor(() => read("/wood-gridfinity-bin/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await settled();
+        // the stock as it is drawn: its see-through solids' look, whether its outline is drawn
+        const look = () => read(`(() => { const v = window.__marcam.state.three; const out = { solids: [], lines: 0, carried: v.groups.stock.children.some((c) => c.userData.carried), dark: matchMedia('(prefers-color-scheme: dark)').matches };
+          v.groups.stock.traverse((o) => { if (o.userData.guide) return; if (o.isLineSegments) out.lines++; else if (o.isMesh) out.solids.push({ transparent: o.material.transparent, opacity: +o.material.opacity.toFixed(3), color: o.material.color.getHexString(), depthWrite: o.material.depthWrite }); });
+          return out; })()`);
+        // the Part toggle clicked off, then on: how much of the view changed, and what is under the
+        // part's middle on the screen
+        const throughPart = async (name) => {
+          await read("window.__marcam.setView('iso', {})");
+          await sleep(1500);
+          const vr = await viewRect();
+          const mid = await read(`(() => { const v = window.__marcam.state.three; const b = new v.THREE.Box3().setFromObject(v.groups.part); if (b.isEmpty()) return null; const c = b.getCenter(new v.THREE.Vector3()).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const x = r.left + (c.x + 1) / 2 * r.width, y = r.top + (1 - c.y) / 2 * r.height; const e = document.elementFromPoint(x, y); return { at: [Math.round(x), Math.round(y)], view: e === v.renderer.domElement || !!e?.closest?.('#view3d') && e.tagName === 'CANVAS' }; })()`);
+          const on = await shot(`${name}_${theme}`);
+          await click("#viewToggles button[data-v=part]");
+          await sleep(1200);
+          const off = await shot(`${name}_${theme}_part_off`);
+          await click("#viewToggles button[data-v=part]");
+          await sleep(1200);
+          let changed = 0, near = 0;
+          for (let y = vr[1]; y < vr[1] + vr[3]; y += 3)
+            for (let x = vr[0]; x < vr[0] + vr[2]; x += 3) {
+              const p = on.at(x, y), q = off.at(x, y);
+              if (p && q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 30) changed++;
+            }
+          if (mid) for (let dy = -12; dy <= 12; dy += 2) for (let dx = -12; dx <= 12; dx += 2) { const p = on.at(mid.at[0] + dx, mid.at[1] + dy), q = off.at(mid.at[0] + dx, mid.at[1] + dy); if (p && q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 30) near++; }
+          return { changed, near, mid };
+        };
+        const l1 = await look();
+        const s1 = await throughPart("flipped_stock_setup1");
+        await click('#tree .tree-setup[data-setup="setup2"] [data-act=setup]');
+        await settled();
+        await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried) && !window.__marcam.state.three.drawing"), "the carried stock drawn", 120000 * SLACK).catch(() => {});
+        await settled();
+        const l2 = await look();
+        const s2 = await throughPart("flipped_stock_setup2");
+        const same = l1.solids.length > 0 && l2.solids.length > 0 && l2.solids.every((m) => m.transparent && !m.depthWrite && m.opacity < 1 && l1.solids.some((n) => n.opacity === m.opacity && n.color === m.color && n.transparent === m.transparent));
+        check(`(${theme}) the flipped setup 2's stock drawn as setup 1's: the see-through tint and its outline, not a solid`,
+          l2.carried && same && l2.lines > 0 && l1.lines > 0 && l2.dark === (theme === "dark"), JSON.stringify({ l1, l2 }));
+        check(`(${theme}) the part seen through the flipped setup's stock: the Part toggle changes the view where the part is (as in setup 1), nothing over it on the page`,
+          !!s2.mid && s2.mid.view && s2.near > 20 && s2.changed > 300 && s1.changed > 300, JSON.stringify({ s1, s2 }));
+        await clean(`a flipped setup's stock (${theme})`);
+      }
+      await S("Emulation.setEmulatedMedia", { features: [] });
+    }
+  }
+
+  // ---------------------------------------------------------------- saved with its toolpaths
+  // (Mar #29: Save and Save As with "Include toolpaths": opened again, the operations nothing
+  // changed for show done at once, not planned again; the paused ones still paused; a file
+  // saved without them plans as before) the plate example, op4 paused, saved with the box
+  // ticked and again unticked, each opened again
+  // (Mar: "the fixed views (such as top) need to use the projection that doesn't show depth ...
+  // this should just be a wide rectangle with a square inside it") New project, a 3-axis setup,
+  // a square block imported into a wider stock; the view cube's Top face clicked: orthographic,
+  // the stock's top and bottom drawn as one rectangle; zoomed with the wheel and orbited with a
+  // drag: perspective again, framed as it was; a face picked by a click in the Top view. In the
+  // dark and the light page.
+  if (want("fixed views drawn flat")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-ortho-"));
+    const sq = join(dir, "square_block.stl");
+    {
+      // a 20 x 20 x 10 block, its top at Z0
+      const v = (i) => [i & 1 ? 20 : 0, i & 2 ? 20 : 0, i & 4 ? 0 : -10];
+      const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+      const tris = quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]);
+      const buf = Buffer.alloc(84 + 50 * tris.length);
+      buf.write("marcam test: a square block", 0);
+      buf.writeUInt32LE(tris.length, 80);
+      tris.forEach((t, k) => t.forEach((i, j) => v(i).forEach((x, q) => buf.writeFloatLE(x, 84 + 50 * k + 12 + 12 * j + 4 * q))));
+      writeFileSync(sq, buf);
+    }
+    const scheme0 = ["dark", "light"].find((x) => process.argv.includes(`--${x}`));
+    const cam = () => read("window.__marcam.state.three.camera.type");
+    /** The stock's top and bottom faces through the view's camera: two page rectangles; and its
+     *  outline at the orbit target's height (where the two cameras are framed the same). */
+    const faces = () => read(`(() => { const v = window.__marcam.state.three; const g = v.groups.stock; g.updateMatrixWorld(true); const b = new v.THREE.Box3().setFromObject(g); if (b.isEmpty()) return null; const rc = v.renderer.domElement.getBoundingClientRect(); const rect = (z) => { let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) { const p = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = rc.left + ((p.x + 1) / 2) * rc.width, sy = rc.top + ((1 - p.y) / 2) * rc.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return [...lo, ...hi].map((q) => +q.toFixed(1)); }; return JSON.stringify({ top: rect(b.max.z), bottom: rect(b.min.z), mid: rect(v.controls.target.z) }); })()`).then((t) => (t ? JSON.parse(t) : null));
+    const same = (a, b, tol) => a && b && a.every((q, i) => Math.abs(q - b[i]) <= tol);
+    const topFace = async () => {
+      const p = JSON.parse(await read("JSON.stringify(window.__marcam.viewCube.screenOf('top'))"));
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await sleep(200);
+      await waitFor(() => read("!window.__marcam.viewCube.busy()"), "the view turned to the top", 5000).catch(() => {});
+      await sleep(600);
+    };
+    for (const scheme of ["dark", "light"]) {
+      await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectNew");
+      await settled();
+      await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'vise'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAddSetup");
+      await settled();
+      await click("#tree .tree-setup.active [data-act=part]");
+      await sleep(800);
+      const chooser = new Promise((resolve) => {
+        const t0 = events.length;
+        const tick = setInterval(() => {
+          const e = events.slice(t0).find((x) => x.method === "Page.fileChooserOpened");
+          if (e) {
+            clearInterval(tick);
+            resolve(e.params);
+          }
+        }, 50);
+      });
+      await click("#ptReplace", "Import model");
+      const fc = await Promise.race([chooser, sleep(10000).then(() => null)]);
+      if (!fc) throw new Error("no file chooser opened by the Part line's Import model");
+      await S("DOM.setFileInputFiles", { files: [sq], backendNodeId: fc.backendNodeId });
+      await waitFor(() => read("/square_block/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the square block as the part", 60000);
+      await settled();
+      // the stock selected (drawn, no handles), wider than the part
+      await click("#tree [data-act=stock]");
+      await sleep(800);
+      const stock = await read("document.querySelector('#tree .tree-setup.active [data-act=stock]')?.textContent.trim() || ''");
+      await settled();
+      const iso = await cam();
+      await shot(`ortho_${scheme}_iso`);
+      await topFace();
+      const f = await faces();
+      const kind = await cam();
+      await shot(`ortho_${scheme}_top`);
+      check(`${scheme}: the view cube's Top clicked: orthographic, the stock's top and bottom drawn as one rectangle (no depth); the home view was perspective`,
+        iso === "PerspectiveCamera" && kind === "OrthographicCamera" && !!f && same(f.top, f.bottom, 0.6) && f.top[2] - f.top[0] > 40,
+        JSON.stringify({ stock, iso, kind, f }));
+      // zoomed in with the wheel: still orthographic, drawn bigger
+      const [x0, y0, w, h] = await viewRect();
+      const mid = [Math.round(x0 + w * 0.5), Math.round(y0 + h * 0.55)];
+      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid[0], y: mid[1], deltaX: 0, deltaY: -240 });
+      await sleep(600);
+      let fz = await faces();
+      for (let i = 0; i < 20; i++) {
+        await sleep(200);
+        const again = await faces();
+        if (same(again.top, fz.top, 0.1)) break;
+        fz = again;
+      }
+      const kz = await cam();
+      const wide = (r) => r[2] - r[0];
+      check(`${scheme}: zoomed in the Top view: still orthographic, the stock drawn bigger, still one rectangle`,
+        kz === "OrthographicCamera" && !!fz && wide(fz.top) > wide(f.top) * 1.05 && same(fz.top, fz.bottom, 0.6), JSON.stringify({ kz, before: f.top, after: fz?.top }));
+      // orbited by a small drag: perspective, framed as it was (no jump)
+      // (upward: from straight above, a drag down only pushes against the pole)
+      await drag([mid[0], mid[1]], [mid[0] + 4, mid[1] - 10], 5);
+      await sleep(600);
+      const fo = await faces();
+      const ko = await cam();
+      await shot(`ortho_${scheme}_orbited`);
+      const centre = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
+      // (at the target's height: the top face, nearer the camera, is drawn bigger in perspective)
+      const moved = fo ? Math.hypot(...centre(fo.mid).map((q, i) => q - centre(fz.mid)[i])) : Infinity;
+      const ratio = fo ? wide(fo.mid) / wide(fz.mid) : 0;
+      check(`${scheme}: orbited away by a drag: perspective again, the stock where it was and as big (no jump)`,
+        ko === "PerspectiveCamera" && moved < 0.06 * w && ratio > 0.92 && ratio < 1.08, JSON.stringify({ ko, moved: +moved.toFixed(1), ratio: +ratio.toFixed(3), top: fo?.top, mid: fo?.mid, was: fz.mid }));
+      // a facing on it, its faces picked by a click in the Top view
+      await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /^Facing/.test(o.textContent.trim())); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row");
+      await settled();
+      if (!(await read("!!window.__marcam.state.tree.pickMesh"))) await click("#tree .tree-op [data-act=select]");
+      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick"), "picking for the facing", 60000).catch(() => {});
+      await sleep(500);
+      await topFace();
+      const kp = await cam();
+      // (the block's top: the highest flat face)
+      const at = await read(faceAt("(x) => x.kind === 'flat_face' && x.data.z === Math.max(...t.pick.list.filter((y) => y.kind === 'flat_face').map((y) => y.data.z))"));
+      const kinds = await read("JSON.stringify((window.__marcam.state.tree.pick?.list || []).map((x) => x.kind + (x.data?.z != null ? '@' + (+x.data.z).toFixed(2) : '')))");
+      const n0 = await read("document.querySelectorAll('#pickChips .pick-chip').length");
+      if (at) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      }
+      await waitFor(() => read(`document.querySelectorAll('#pickChips .pick-chip').length !== ${n0}`), "the pick", 10000).catch(() => {});
+      await sleep(500);
+      const chips = await read("[...document.querySelectorAll('#pickChips .pick-chip')].map((c) => c.textContent.replace('×', '').trim())");
+      await shot(`ortho_${scheme}_picked`);
+      check(`${scheme}: in the Top view (orthographic) a click on the block's top face picks it`,
+        kp === "OrthographicCamera" && !!at && chips.length === n0 + 1 && chips.some((c) => /Flat face/i.test(c)), JSON.stringify({ kp, at, n0, chips, kinds }));
+      await key("Escape");
+      await settled();
+      await clean(`fixed views drawn flat (${scheme})`);
+    }
+    await S("Emulation.setEmulatedMedia", { features: scheme0 ? [{ name: "prefers-color-scheme", value: scheme0 }] : [] });
+    rmSync(dir, { recursive: true, force: true });
+    await S("Page.navigate", { url });
+    await appUp();
+  }
+  if (want("saved with its toolpaths")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const atRest = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => /^(planned|off|empty|paused|held|error)$/.test(v)) && (await read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"));
+    };
+    await waitFor(atRest, "the plate example planned", 240000 * SLACK);
+    await settled();
+    await click(`#tree .tree-op[data-op="op4"] .op-state`);
+    await waitFor(async () => (await states()).op4 === "paused" && (await atRest()), "op4 paused", 60000 * SLACK);
+    await settled();
+    const before = await states();
+    const dl = mkdtempSync(join(tmpdir(), "marcam-eye-paths-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    /** File > Save as... to `name` (the box ticked or not): the file written. */
+    const saveAs = async (name, tick) => {
+      await read(`(() => { window.prompt = () => ${JSON.stringify(name)}; return true; })()`);
+      await click("#menuFile > summary");
+      await sleep(200);
+      if ((await read("document.getElementById('saveToolpaths').checked")) !== tick) await click("#saveToolpaths");
+      await sleep(200);
+      if (!(await read("document.getElementById('menuFile').open"))) await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectSaveAs");
+      const file = join(dl, `${name}.marcam`);
+      await waitFor(() => existsSync(file) && !readdirSync(dl).some((f) => /\.crdownload$/.test(f)), `${name}.marcam saved`, 30000);
+      await sleep(500);
+      await read("(() => { const d = document.getElementById('menuFile'); if (d) d.open = false; return true; })()");
+      return file;
+    };
+    const withPaths = await saveAs("plate-paths", true);
+    const without = await saveAs("plate-plain", false);
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    /** Open `file` in a fresh page: how long until it is at rest, the badges, what the status says. */
+    const reopen = async (file) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; window.__marcam.__statuses = []; const st = document.getElementById('status'); new MutationObserver(() => window.__marcam.__statuses.push(st.textContent)).observe(st, { childList: true, characterData: true, subtree: true }); window.__marcam.__banner = null; new MutationObserver(() => { const e = document.getElementById('emptyState'); if (e && /Generate/.test(e.textContent)) window.__marcam.__banner ||= e.textContent.trim(); }).observe(document.body, { childList: true, subtree: true }); return true; })()");
+      const t0 = Date.now();
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      }
+      await waitFor(async () => Object.keys(await states()).length > 0, "the project open", 60000);
+      await sleep(1500);
+      await waitFor(atRest, "opened and at rest", 240000 * SLACK);
+      await settled();
+      const ms = Date.now() - t0;
+      return { ms, states: await states(), box: await read("document.getElementById('saveToolpaths').checked"), banner: await read("window.__marcam.__banner"),
+        said: (await read("JSON.stringify(window.__marcam.__statuses)").then(JSON.parse)).filter((s) => /planned/i.test(s)).slice(-3) };
+    };
+    const a = await reopen(withPaths);
+    await shot("paths_reopened");
+    const reused = a.said.some((s) => /planned 0 operations, \d+ unchanged/.test(s));
+    // (Mar, 2026-12-17: "this banner needs to go") no "Opened ... Generate to plan its toolpaths."
+    // card with a Generate button while it opens: it plans by itself
+    check("a project opened (Update automatically on): no \"Generate to plan\" card nor Generate button over the view at any time while it opens",
+      a.banner === null && (await read("!document.getElementById('emptyGenerate')")), JSON.stringify({ banner: a.banner }));
+    check(`saved with "Include toolpaths", opened again: every operation shows as it was (planned, op4 paused, op5 held) without being planned again ("planned 0 operations"), in ${(a.ms / 1000).toFixed(1)} s, the box still ticked`,
+      JSON.stringify(a.states) === JSON.stringify(before) && reused && a.box === true, JSON.stringify({ before, a }));
+    // an edit after it: that operation planned again (the paths kept are no longer its own)
+    await click(`#tree .tree-op[data-op="op4"] .op-state`);
+    await waitFor(async () => (await states()).op4 !== "paused" && (await atRest()), "op4 resumed", 240000 * SLACK);
+    const r = await states();
+    check("then op4 resumed: it and op5 are planned", r.op4 === "planned" && r.op5 === "planned", JSON.stringify(r));
+    const b = await reopen(without);
+    check(`saved without the box ticked, opened again: planned as before (every operation planned, nothing paused), the box unticked`,
+      Object.values(b.states).every((v) => /^(planned|off|empty)$/.test(v)) && !b.said.some((s) => /planned 0 operations/.test(s)) && b.box === false, JSON.stringify(b));
+    // (Mar: "I saved a regenerated impeller-15 and included toolpaths but when I reloaded it it
+    // started regenerating the toolpaths again": its file held no toolpaths) the same project
+    // opened again in this page, its planning worker still keeping its operations (each reused,
+    // none planned), saved with the box ticked: the file holds every operation's toolpaths
+    {
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [without], nodeId });
+      await sleep(1500);
+      await waitFor(atRest, "opened again and at rest", 240000 * SLACK);
+      await settled();
+      await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+      const again = await saveAs("plate-again", true);
+      await B("Browser.setDownloadBehavior", { behavior: "default" });
+      // (the zip's toolpaths.json, read from its local header: stored or deflated)
+      const entry = (file, name) => {
+        const z = readFileSync(file);
+        for (let i = 0; i + 30 < z.length; i++) {
+          if (z.readUInt32LE(i) !== 0x04034b50) continue;
+          const method = z.readUInt16LE(i + 8), size = z.readUInt32LE(i + 18), n = z.readUInt16LE(i + 26), x = z.readUInt16LE(i + 28);
+          if (z.toString("utf8", i + 30, i + 30 + n) !== name) continue;
+          const data = z.subarray(i + 30 + n + x, i + 30 + n + x + size);
+          return (method === 8 ? inflateRawSync(data) : data).toString("utf8");
+        }
+        return null;
+      };
+      const kept = JSON.parse(entry(again, "toolpaths.json") || "{}").ops || [];
+      const ops = Object.values(await states()).filter((v) => v === "planned").length;
+      check("the project opened again in the same page (its operations reused by the planning worker, none planned), saved with \"Include toolpaths\": the file holds every planned operation's toolpaths (it held none)",
+        ops > 0 && kept.length >= ops, JSON.stringify({ kept: kept.length, planned: ops }));
+    }
+    rmSync(dl, { recursive: true, force: true });
+    await clean("saved with its toolpaths");
+    await S("Page.navigate", { url });
+    await appUp();
+  }
+}
