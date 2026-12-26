@@ -1,0 +1,72 @@
+# A rapid into the stock (web/tests/usereye.mjs, e2e.mjs): two custom toolpaths on a bar of radius
+# 12.5. "Groove" goes down to Z6 at rapid (G0), into the bar; "Clean pass" comes down at feed and
+# its rapids stay above the bar. The simulation finds one rapid through the stock, in Groove.
+schema_version = "0.2"
+name = "rapid into the stock"
+models = []
+
+[[tools]]
+number = 1
+description = "2 mm ball"
+kind = "ball"
+diameter = 2.0
+flute_length = 12.0
+
+[[setups]]
+id = "setup1"
+name = "4th axis"
+kind = "rotary"
+machine = "makera-z1-4axis"
+clearance = 3.0
+spindle_rpm = 12000
+part = []
+
+[setups.stock]
+shape = "cylinder"
+radius = 12.5
+length = 60.0
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+
+[[setups.operations]]
+id = "op1"
+name = "Groove"
+type = "custom"
+tool = 1
+feed = 600.0
+plunge_feed = 60.0
+gcode = """
+G21 G90
+M3 S12000
+G0 X-20 Z20 A0
+G0 Z6
+G1 A90 F600
+G0 Z20
+M5
+"""
+
+[[setups.operations]]
+id = "op2"
+name = "Clean pass"
+type = "custom"
+tool = 1
+feed = 600.0
+plunge_feed = 60.0
+gcode = """
+G21 G90
+M3 S12000
+G0 X-40 Z20 A0
+G0 Z15
+G1 Z12 F60
+G1 A90 F600
+G0 Z20
+M5
+"""
+
+[[setups.outputs]]
+name = "groove"
+title = "groove"
+reset_a = false
+operations = ["op1", "op2"]

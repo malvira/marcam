@@ -475,6 +475,27 @@ function setStatus(text, mode = "") {
   document.body.dataset.state = mode;
 }
 
+/** What the last plan's status line said: its count of issues counted again, with the rapids
+ *  into the stock, once the simulation finds them (see statusRapids). */
+let planSaid = null;
+/** The rapids into the stock the simulation found in program `k` of the results, as the
+ *  warnings and errors list shows them (0 before the simulation, or before a GPU one's are
+ *  confirmed). */
+function rapidsInto(k) {
+  const sim = state.sim?.stocks?.[k];
+  return sim && sim.rapid_hits && sim.rapid_moves?.length ? sim.rapid_hits : 0;
+}
+/** (the status line said "0 issue(s)" with a rapid through the stock in the warnings and
+ *  errors list) its count with the simulation's rapids into the stock, while it still says the
+ *  plan's line. */
+function statusRapids() {
+  const p = planSaid;
+  if (!p || p.result !== state.result || $("status").textContent !== p.text) return;
+  const n = p.issues + p.result.programs.reduce((m, _, k) => m + rapidsInto(k), 0);
+  p.text = p.said(n);
+  $("status").textContent = p.text;
+}
+
 function showError(msg) {
   const el = $("error");
   el.textContent = msg || "";
@@ -1644,7 +1665,12 @@ async function generate(opts = {}) {
     // what was planned (operations unchanged since the last plan are reused)
     const pc = result.plan_cache;
     const what = pc && pc.reused ? ` (planned ${pc.planned} operation${pc.planned === 1 ? "" : "s"}, ${pc.reused} unchanged)` : "";
-    setStatus(`${opts.auto ? "Updated" : "Generated"} ${result.programs.length} program(s) in ${(ms / 1000).toFixed(1)} s${what}, ${issues} issue(s); estimated machining time ${fmtTime(result.time_total_s)}${pausedNote()}`, "done");
+    const note = pausedNote();
+    const said = (n) => `${opts.auto ? "Updated" : "Generated"} ${result.programs.length} program(s) in ${(ms / 1000).toFixed(1)} s${what}, ${n} issue(s); estimated machining time ${fmtTime(result.time_total_s)}${note}`;
+    setStatus(said(issues), "done");
+    // (the line's count, with the rapids into the stock the simulation finds later: see
+    // statusRapids)
+    planSaid = { result, said, issues, text: $("status").textContent };
     // the simulated stock was shown: simulated again in the background, coarse first
     // (once this run is over: after the `finally` below)
     if (hadSim && opts.auto) setTimeout(backgroundSimulate, 0);
@@ -2103,6 +2129,7 @@ async function simulateLocked(opts = {}) {
     state.simJob = forJob;
     state.simKey = simKey;
     selectTab(state.tab);
+    statusRapids();
     const s = result.stocks[state.tab];
     say(`Simulated in ${(ms / 1000).toFixed(1)} s`, "done");
     // (the GPU's simulation has no 3D replay: which operations take more than their tool's
@@ -2175,6 +2202,7 @@ async function heavyBites(sim, forJob, epoch, res) {
       s.checked3d = true;
     });
     selectTab(state.tab);
+    statusRapids();
   } catch (e) {
     if (e.message !== "superseded" && e.message !== "replanning" && e.message !== "cancelled") console.warn(`overload check: ${e.message}`);
   }

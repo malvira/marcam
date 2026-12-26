@@ -363,7 +363,7 @@ const SECTION_S = {
   "a flat pocket on a bar, indexed": [41, 44], "a tool's reach on the stock as cut": [41, 0],
   "sharp with an operation selected": [40, 83], "under an overhang": [40, 44],
   "rotary deburr (4-axis simultaneous)": [39, 49], "rotary wall finishing (4-axis simultaneous)": [38, 51],
-  "a custom toolpath": [38, 46], "import nc": [38, 46], "a custom program's unsupported G code": [15, 20], "tree rows: the whole row": [38, 45],
+  "a custom toolpath": [38, 46], "a rapid into the stock counted": [40, 50], "import nc": [38, 46], "a custom program's unsupported G code": [15, 20], "tree rows: the whole row": [38, 45],
   "Makera's tools in the library": [37, 42], "the playback in 3D": [33, 65],
   "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
@@ -4552,6 +4552,48 @@ try {
     check("warnings bar: its badges in the dark scheme's colours there, not the light's", !!bgs.light && !!bgs.dark && bgs.light !== bgs.dark, JSON.stringify(bgs));
     await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme0 }] });
     await clean("the warnings and errors bar");
+  }
+  // ---------------------------------------------------------------- a rapid into the stock counted
+  /** A fixture project opened as a person opens one (File > Open's file chooser), and its own plan
+   *  landed (every program shown one of its outputs, the page at rest). */
+  const openProjectFile = async (name) => {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", name)], nodeId });
+    const own = `(() => { const st = window.__marcam.state; const outs = new Set((st.tree?.doc?.setups || []).flatMap((s) => (s.outputs || []).map((o) => o.name))); return window.__marcam.project?.state?.fileName === ${JSON.stringify(name)} && !!st.result?.programs?.length && st.result.programs.every((p) => outs.has(p.name)); })()`;
+    await waitFor(() => read(`${own} && document.body.dataset.state !== 'busy'`), `${name} planned`, 180000 * SLACK).catch(() => {});
+    await settled();
+  };
+  /** The view's Simulated stock on, as a person presses it, and the simulation's line in the
+   *  summary: its text (null: not simulated). */
+  const simulatedLine = async () => {
+    await stockToggleOn();
+    const line = () => read(`(() => { const m = ${RESULT_TEXT}.match(/Simulated stock: [^\\n]*through stock/); return m && m[0]; })()`);
+    const l = await waitFor(line, "the simulation", 240000 * SLACK).catch(() => null);
+    await settled();
+    return l;
+  };
+  // (the status line said "Updated 1 program(s) ..., 0 issue(s)" with a rapid through the stock in
+  // the warnings and errors bar) tests/fixtures/rapid_into_stock.marcam.toml opened, the stock
+  // simulated (Simulated stock pressed): the bar's "1 rapid(s) through the stock" and the status
+  // line's "1 issue(s)"; a clean pocket (near_miss) simulated: "0 issue(s)" still
+  if (want("a rapid into the stock counted")) {
+    await openProjectFile("rapid_into_stock.marcam.toml");
+    const line = await simulatedLine();
+    await openIssues();
+    const seen = await read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('rapidHits'); const st = document.getElementById('status'); return { fold: f && vis(f.querySelector('summary')) ? f.querySelector('summary').textContent.trim() : '', status: vis(st) ? st.textContent : '' }; })()`);
+    await shot("rapid_into_stock_counted");
+    check("a rapid into the stock: simulated, the bar says \"1 rapid(s) through the stock\" and the status line counts it, \"1 issue(s)\"",
+      /1 rapid\(s\) through stock/.test(line || "") && /^1 rapid\(s\) through the stock/.test(seen.fold) && /, 1 issue\(s\);/.test(seen.status), JSON.stringify({ line, ...seen }));
+    await openProjectFile("near_miss.marcam.toml");
+    const line0 = await simulatedLine();
+    const status0 = await read("document.getElementById('status').textContent");
+    check("a clean pocket, simulated: no rapid through the stock, the status line \"0 issue(s)\"", /0 rapid\(s\) through stock/.test(line0 || "") && /, 0 issue\(s\);/.test(status0), JSON.stringify({ line0, status0 }));
+    await clean("a rapid into the stock counted");
   }
   // ---------------------------------------------------------------- a tool's reach on the stock as cut
   // (Mar: "your checks on effective tool length are too aggressive": a ball's flutes against the

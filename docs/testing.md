@@ -1810,3 +1810,8 @@ What the fast suite's checks were added for, moved here from the fast suite's li
   one text (`RESULT_TEXT`: the verifier's line, gouges, holder collisions, limits, the vise jaws;
   full-35 read the summary alone and its "... clean" checks found no verifier line). e2e reads the
   Carvera's limits with the bar unfolded.
+- A rapid into the stock: `tests/fixtures/rapid_into_stock.marcam.toml` (two custom toolpaths on a bar
+  of radius 12.5, "Groove" coming down to Z6 at rapid, "Clean pass" coming down at feed). The e2e
+  suite's 8st6 and usereye's "a rapid into the stock counted" (File > Open, Simulated stock pressed):
+  the bar's "1 rapid(s) through the stock" and the status line's "1 issue(s)"; `near_miss.marcam.toml`
+  simulated still "0 issue(s)".
