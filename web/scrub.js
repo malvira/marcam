@@ -234,8 +234,18 @@ function caretAt(el, clientX) {
 }
 
 let drag = null;
+// The field the pointer is on, and when it last moved (or turned the wheel) there: by the event's own time, and by
+// when the page got to it. Rested: 0.3 s by both. A page busy between the move and the wheel gets to the wheel late
+// (the second alone took that for a rest); one busy before both gets a run of wheel turns as one, with the time of
+// the last (the first alone would).
 let hoverAt = 0;
+let hoverSeen = 0;
 let hoverEl = null;
+function hovered(el, ev) {
+  hoverEl = el;
+  hoverAt = ev.timeStamp;
+  hoverSeen = performance.now();
+}
 
 function onDown(ev) {
   const el = ev.target;
@@ -257,8 +267,7 @@ function onDown(ev) {
 function onMove(ev) {
   const el = ev.target;
   if (el instanceof HTMLInputElement && el.dataset.scrub != null) {
-    if (hoverEl !== el) hoverEl = el;
-    hoverAt = performance.now();
+    hovered(el, ev);
   }
   if (!drag || ev.pointerId !== drag.id) return;
   if (!drag.moved) {
@@ -366,11 +375,10 @@ function onWheel(ev) {
   const el = ev.target;
   if (!(el instanceof HTMLInputElement) || el.dataset.scrub == null || !boxOf(el) || el.disabled || el.readOnly) return;
   const focused = document.activeElement === el;
-  const rested = hoverEl === el && performance.now() - hoverAt >= 300;
+  const rested = hoverEl === el && Math.min(ev.timeStamp - hoverAt, performance.now() - hoverSeen) >= 300;
   if (!focused && !rested) {
     // (scrolled past: the pane scrolls; the rest starts again)
-    hoverEl = el;
-    hoverAt = performance.now();
+    hovered(el, ev);
     return;
   }
   const dy = ev.deltaY || ev.deltaX;

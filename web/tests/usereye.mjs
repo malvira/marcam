@@ -14612,11 +14612,46 @@ try {
       const f2 = await fieldBy("^feed\\b");
       const before = await shown("feed");
       await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x - 30, y: f2.y - 40 });
-      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x, y: f2.y });
-      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: f2.x, y: f2.y, deltaX: 0, deltaY: 40 });
-      await sleep(200);
-      const passing = await shown("feed");
+      // (both sent at once, as a hand does it: one waited for before the other, a slow machine put the 0.3 s
+      // of a rest between them)
+      const inPassing = async (f) => {
+        const arrived = S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x, y: f.y });
+        await Promise.all([arrived, S("Input.dispatchMouseEvent", { type: "mouseWheel", x: f.x, y: f.y, deltaX: 0, deltaY: 40 })]);
+        await sleep(200);
+        return shown("feed");
+      };
+      const passing = await inPassing(f2);
       check("scrub fields: the wheel over it in passing scrolls the pane, the value stays", passing === before, JSON.stringify({ before, passing }));
+      // the same with the page busy, as when a plan lands: not a rest. Busy 0.6 s just after the pointer arrives (that
+      // changed the number, and the project took it: v13.6.0 and before); then busy 0.9 s from before it arrives, the
+      // wheel turned three times meanwhile, never 0.3 s after the one before (timed by the events alone, that would).
+      // Each stall is started by an event of the page's own queue, the pointer's move or a key, so the order is sure
+      const busyFor = async (when, type, ms, turns) => {
+        const before = await shown("feed");
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x - 30, y: f2.y - 40 });
+        await sleep(400);
+        const f = await fieldBy("^feed\\b");
+        await read("(() => { const w = window.__wheelIn = { busy: 0, wheels: 0 }; w.block = (ms) => { const t = performance.now(); while (performance.now() - t < ms); w.busy = performance.now() - t; }; w.on = (e) => { if (e.target?.name === 'feed') w.wheels++; }; addEventListener('wheel', w.on, { capture: true, passive: true }); return true; })()");
+        await read(`(() => { const go = (e) => { if ('${type}' === 'pointermove' ? e.target?.name !== 'feed' : e.key !== 'F13') return; removeEventListener('${type}', go, true); window.__wheelIn.block(${ms}); }; addEventListener('${type}', go, true); return true; })()`);
+        const sent = [];
+        if (type === "keydown") {
+          sent.push(S("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "F13", code: "F13", windowsVirtualKeyCode: 124 }));
+          await sleep(50);
+        }
+        sent.push(S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x, y: f.y }));
+        for (const wait of turns) {
+          await sleep(wait);
+          sent.push(S("Input.dispatchMouseEvent", { type: "mouseWheel", x: f.x, y: f.y, deltaX: 0, deltaY: 10 }));
+        }
+        await Promise.all(sent);
+        if (type === "keydown") await S("Input.dispatchKeyEvent", { type: "keyUp", key: "F13", code: "F13", windowsVirtualKeyCode: 124 });
+        await sleep(700);
+        const got = await read("(() => { const w = window.__wheelIn; removeEventListener('wheel', w.on, true); return { busy: Math.round(w.busy), wheels: w.wheels }; })()");
+        const seen = { before, shown: await shown("feed"), project: await inProject("feed"), ...got };
+        check(`scrub fields: the wheel over it in passing, the page busy ${when}: the value stays, in the project too`, got.busy >= 600 && got.wheels > 0 && seen.shown === before && seen.project === +before, JSON.stringify(seen));
+      };
+      await busyFor("just after the pointer arrives", "pointermove", 600, [0]);
+      await busyFor("from before it arrives", "keydown", 900, [10, 220, 220]);
       // rested on it 400 ms: the wheel nudges it one fine step (up for a wheel turned up)
       const f3 = await fieldBy("^feed\\b");
       await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f3.x, y: f3.y });
