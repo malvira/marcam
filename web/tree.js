@@ -2558,17 +2558,30 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // A vise or indexed setup's holes (grouped by "similar") and pockets, each with a button that
   // adds the operation for it
   let detected = { key: null, list: [] };
+  /** The line last shown and its setup: shown again, greyed, while a changed part's features are
+   *  looked for. (Left empty meanwhile, all below it went up a row and came back 0.5 to 1.5 s
+   *  later: a click on an OpenSCAD part's variable just after a render landed on the one above.) */
+  let detectedLine = { setup: null, html: "" };
+  /** What was asked for last (its key): an answer for a part changed since is not shown. */
+  let detectWant = null;
   async function detectFeatures() {
     const s = setup();
     if (!$("detected") || !s || !state.mesh || !["vise", "indexed"].includes(kindOfSetup(s))) return;
     const key = JSON.stringify([s.id, s.part, t.doc.models, state.mesh.length]);
+    detectWant = key;
     if (detected.key !== key) {
+      if (detectedLine.setup === s.id && detectedLine.html) {
+        $("detected").innerHTML = detectedLine.html;
+        // (not to be pressed: the old part's features)
+        for (const b of $("detected").querySelectorAll("button")) b.disabled = true;
+      }
+      let list = [];
       try {
         const { result } = await engine("pickables", t.doc, { setup: s.id, model: partModel(s) }, state.mesh);
-        detected = { key, list: result.pickables };
-      } catch {
-        detected = { key, list: [] };
-      }
+        list = result.pickables;
+      } catch {}
+      if (detectWant !== key) return;
+      detected = { key, list };
     }
     const groups = new Map();
     for (const x of detected.list) if (x.kind === "hole") (groups.get(x.similar) || groups.set(x.similar, []).get(x.similar)).push(x);
@@ -2581,7 +2594,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     }
     // (those that go through: picked on the part; a honeycomb has hundreds)
     for (const x of detected.list.filter((x) => x.kind === "pocket" && !x.data.through)) html += `<button type="button" class="detected-btn" data-start="pocket" data-ids="${esc(x.id)}">${esc(x.label)}</button>`;
-    if (setup() === s && $("detected")) $("detected").innerHTML = html ? `<span class="muted">Detected:</span> ${html}` : "";
+    if (setup() !== s || !$("detected")) return;
+    detectedLine = { setup: s.id, html: html && `<span class="muted">Detected:</span> ${html}` };
+    $("detected").innerHTML = detectedLine.html;
   }
 
   /** The project's drill (else flat tool) of a hole's size, or null. */
@@ -4265,6 +4280,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (v && !v.failed) window.__marcam.legacyLayers?.();
     Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, adding: null, addNote: null, lastDraft: null, gen: t.gen + 1 });
     detected = { key: null, list: [] };
+    detectedLine = { setup: null, html: "" };
+    detectWant = null;
     setTree("");
   }
 

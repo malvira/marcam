@@ -1185,7 +1185,8 @@ between a test and the app. OpenSCAD parts have their own:
 the Variables pane lists every variable before `[Hidden]` in its group, with the comment above it
 as its caption and its value as in the file, the same for both (screenshots
 `web/tests/screenshots/scad_crlf_light.png`, `scad_crlf_dark.png`, and `_end` ones at its last group); `scad.test.mjs` checks the
-line ends OpenSCAD is given.
+line ends OpenSCAD is given. A render landing moves none of the fields (a variable's place on every
+frame through one: the Detected line above them stays, greyed, until the new part's is known).
 
 Mar's impeller project (`fixtures-local/impeller-adaptive-finish.marcam`, skipped without it): its
 part centred with a picked and a painted operation (usereye's "an odd count centred"; the picks that

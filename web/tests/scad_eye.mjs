@@ -140,6 +140,20 @@ try {
   await app.settle(600);
   await waitFor(async () => same(await drawn(), [106, 64, 11]) || same(await drawn(), [106, 64, 15]), "undone", 30000).catch(() => {});
   check("Ctrl+Z: the part and its field back", [11, 15].includes((await drawn())[2]) && (await js(`document.querySelector('${fl}').value`)) !== "12", `${(await drawn()).join(" x ")}, floor_t ${await js(`document.querySelector('${fl}').value`)}`);
+  // a render landing leaves every field where it is: the Detected line above them went empty until
+  // the new part's features were found, 0.5 to 1.5 s, and a click then landed a field too high
+  const rowOf = `document.querySelector('${wall}').getBoundingClientRect().top - document.getElementById('tree').getBoundingClientRect().top`;
+  const line0 = await js("document.getElementById('detected').textContent.trim()");
+  await typeIn(fl, "14");
+  await js(`(() => { const at = ${rowOf}; window.__moved = 0; window.__greyed = 0; const go = () => { window.__moved = Math.max(window.__moved, Math.abs(${rowOf} - at)); if (document.querySelector('#detected button:disabled')) window.__greyed++; window.__raf = requestAnimationFrame(go); }; go(); return 1; })()`);
+  await waitFor(async () => same(await drawn(), [106, 64, 20]), "floor_t 14", 120000).catch(() => {});
+  await rendered();
+  await js("window.__marcam.tree.detecting()");
+  await sleep(1000);
+  const line1 = await js("(cancelAnimationFrame(window.__raf), document.getElementById('detected').textContent.trim())");
+  const moved = await js("window.__moved");
+  // (3 px: "Rendering..." in OpenSCAD's line is a pixel or two taller than the line empty)
+  check("a render landing moves no field: the Detected line stays, greyed, until the new one is known", !!line0 && !!line1 && moved <= 3 && (await js("window.__greyed")) > 0 && !(await js("!!document.querySelector('#detected button:disabled')")), `moved ${moved.toFixed(1)} px, "${line0.slice(0, 60)}" then "${line1.slice(0, 60)}", greyed ${await js("window.__greyed")} frames`);
   // saved and opened again
   const dir = mkdtempSync(join(tmpdir(), "marcam-scad-"));
   await S("Page.setDownloadBehavior", { behavior: "allow", downloadPath: dir });
