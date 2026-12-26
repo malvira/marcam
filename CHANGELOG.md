@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added: a warning before saving a .nc with a rapid into the stock (Mar, 2026-12-26: "Warn, but allow the download")
+
+- Download .nc (the button and File > Download .nc) and an NC export's write (its ⤓ in the tree, Write and Save as... in its details) now ask first when the simulation of the results shown found a rapid into the stock in what is saved: a dialog in the app's own look ("Rapids into the stock") names each operation with its number of rapids into the stock, with Continue (saves it exactly as before) and Cancel (saves nothing). Only rapids into the stock ask; with none, nothing is asked. An export counts only its own operations' rapids. Where the browser lets the page choose the export's file, the question comes before the file chooser when the toolpaths are current, else once they are (a file just chosen is then left unwritten on Cancel)
+- Before the simulation of the results lands nothing is asked, as before: Download .nc waits for the toolpaths to update (not for the simulation) and saves; the simulation of results before an edit is dropped with them, never used
+- The plan's `toolpath.ops` entries (WASM `plan_and_post`) carry each operation's first move in its program and its tool changes (`move`, `tool_changes`), so a rapid the simulation finds (by move) is said by its operation, also with operations hidden from the simulation
+- Tests: `tests/fixtures/rapid_into_stock.marcam.toml` has two NC exports (groove_only, clean_only). The e2e suite's 8st7 and usereye's "a download with a rapid into the stock" (Cancel saves nothing, Continue saves the file, the exports' ⤓, a clean pocket saved with nothing asked; e2e also File > Download .nc and Download pressed as Replan all starts). Files: `web/app.js` (`rapidsOf`, `confirmRapids`), `web/exports.js`, `web/tree.js`, `crates/marcam-wasm/src/lib.rs`
+
 ### Fix: the status line counts the rapids into the stock (2026-12-26)
 
 - With a rapid through the stock found by the simulation, the warnings and errors bar showed "N rapid(s) through the stock" in red, but the status line still said "Updated 1 program(s) in 3.9 s, 0 issue(s); ...". Once the simulation finds them, the status line's count now takes them in (the plan's own issues plus each rapid through the stock, as the bar lists them; a GPU simulation's once they are confirmed in 3D), while it still shows that plan's line. Nothing else on the screen changes

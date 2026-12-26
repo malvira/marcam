@@ -6,7 +6,7 @@
 //
 // Screenshots go to web/tests/screenshots/. Needs web/pkg (scripts/build-wasm.*) first.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -3221,6 +3221,67 @@ try {
       r.hits === 1 && r.moves === 1 && /^1 rapid\(s\) through the stock/.test(r.fold) && /, 1 issue\(s\);/.test(r.status), JSON.stringify(r));
     const c = await openFixture("near_miss.marcam.toml");
     check("a clean project, simulated: the status line still says 0 issue(s)", c.hits === 0 && !c.fold && /, 0 issue\(s\);/.test(c.status), JSON.stringify(c));
+    await js(`const s = document.getElementById('simStock'); s.checked = ${simWas}; s.dispatchEvent(new Event('change')); true`);
+    await settle();
+  }
+
+  // 8st7. (Mar, 2026-12-26: "Warn, but allow the download") a .nc with a rapid into the stock:
+  // tests/fixtures/rapid_into_stock.marcam.toml simulated; Download .nc (and File > Download .nc)
+  // shows the dialog naming Groove and its 1 rapid into the stock (not Clean pass); Cancel saves
+  // nothing, Continue saves the program as it is. A clean project (near_miss) simulated, and the
+  // same project with Download pressed as Replan all starts (it waits for the plan, not for the
+  // new results' simulation: none landed, nothing asked, as before), download at once
+  {
+    const simWas = await js("document.getElementById('simStock').checked");
+    await js("const s = document.getElementById('simStock'); s.checked = true; s.dispatchEvent(new Event('change')); true");
+    const open = async (name) => {
+      const text = readFileSync(join(root, "tests", "fixtures", name), "utf8");
+      await js(`await window.__marcam.project.openText(${JSON.stringify(text)}, ${JSON.stringify(name)}).then(() => true)`);
+      await settle();
+      await clickGenerate();
+      await waitDone(`${name} planned`, 120000);
+      await waitFor(() => js("!!window.__marcam.state.sim?.stocks?.length && !window.__marcam.simLock.busy && !window.__marcam.simLock.waiting"), `${name} simulated`, 120000);
+      await sleep(300);
+    };
+    const dialog = () => js("(() => { const d = document.getElementById('rapidsDialog'); return d && d.open ? { title: d.querySelector('h3').textContent, items: [...d.querySelectorAll('#rapidsList li')].map((l) => l.textContent), buttons: [...d.querySelectorAll('button')].map((b) => b.textContent), cls: d.className } : null; })()");
+    // (a press, then what it saved: the new .nc files in the downloads after a moment)
+    const press = async (id, answer) => {
+      // (the files saved since: new, or written over, a name saved before)
+      const t0 = Date.now() - 1000;
+      // (several ids: pressed one after the other at once)
+      await js(`${[].concat(id).map((x) => `document.getElementById('${x}').click();`).join(" ")} true`);
+      const d = await waitFor(dialog, "the rapids dialog", 15000).catch(() => null);
+      if (d && answer) {
+        if (answer === "Continue") await shot("17h_rapids_dialog");
+        await js(`document.getElementById('rapids${answer}').click(); true`);
+      }
+      const saved = () => readdirSync(downloads).filter((f) => f.endsWith(".nc") && statSync(join(downloads, f)).mtimeMs >= t0);
+      // (Cancel: a moment for a file that should not come; else the file waited for)
+      if (answer === "Cancel") await sleep(2500);
+      else await waitFor(() => saved().length, "the .nc file", 60000).catch(() => {});
+      await sleep(300);
+      const files = saved();
+      return { d, files, text: files[0] ? readFileSync(join(downloads, files[0]), "utf8") : "" };
+    };
+    await open("rapid_into_stock.marcam.toml");
+    const gcode = await js("window.__marcam.state.result.programs[0].gcode");
+    const cancel = await press("download", "Cancel");
+    check("a rapid into the stock: Download .nc asks first, in the app's dialog: Groove (op1) and its 1 rapid into the stock named, not Clean pass; Continue and Cancel; Cancel saves nothing",
+      !!cancel.d && /tool-dialog/.test(cancel.d.cls) && cancel.d.items.length === 1 && /^Groove \(op1\): 1 rapid\(s\) into the stock$/.test(cancel.d.items[0]) && cancel.d.buttons.join() === "Continue,Cancel"
+        && !cancel.files.length && !(await dialog()), JSON.stringify(cancel));
+    const menu = await press("menuDownload", "Cancel");
+    check("a rapid into the stock: File > Download .nc asks the same", !!menu.d && menu.d.items.join() === cancel.d?.items.join() && !menu.files.length, JSON.stringify(menu));
+    const go = await press("download", "Continue");
+    check("a rapid into the stock: Continue saves the program as it is", go.files.length === 1 && go.files[0] === "groove.nc" && go.text === gcode, JSON.stringify({ d: go.d, files: go.files, same: go.text === gcode }));
+    await open("near_miss.marcam.toml");
+    const clean = await press("download", null);
+    check("a clean project, simulated: Download .nc saves at once, nothing asked", !clean.d && clean.files.length === 1, JSON.stringify(clean.files));
+    // (Download pressed while the results update: it waits for the plan, not for the simulation
+    // of the new results, and the simulation before is dropped with the results it was of)
+    await open("rapid_into_stock.marcam.toml");
+    const unsim = await press(["generate", "download"], null);
+    check("the rapid into the stock, Download .nc pressed as the results update (simulated before): it waits for the plan and saves at once, nothing asked, as before",
+      !unsim.d && unsim.files.length === 1 && unsim.text === gcode, JSON.stringify({ d: unsim.d, files: unsim.files }));
     await js(`const s = document.getElementById('simStock'); s.checked = ${simWas}; s.dispatchEvent(new Event('change')); true`);
     await settle();
   }

@@ -81,9 +81,16 @@ export function exportStatus(ex, res) {
 
 /** Write an export: the file is chosen (or its permission asked) at once, while the click
  *  still counts, then its G-code is taken once the toolpaths are current. `current()` gives
- *  the plan's entry for it then. Resolves {fingerprint, file, lines}, or null when the person
- *  cancelled the file chooser. */
-export async function writeExport({ name, key, pick = false, current, whenSettled }) {
+ *  the plan's entry for it then. `confirm()` (optional) asks whether to go on (a rapid into the
+ *  stock in it): before the file is chosen when the toolpaths are current already (`idle()`),
+ *  else once they are. Resolves {fingerprint, file, lines}, or null when the person cancelled
+ *  the file chooser or the question. */
+export async function writeExport({ name, key, pick = false, current, whenSettled, confirm = null, idle = () => false }) {
+  let asked = false;
+  if (confirm && idle()) {
+    if (!(await confirm())) return null;
+    asked = true;
+  }
   let handle = null;
   if (canPickFile()) {
     handle = pick ? null : await getHandle(key);
@@ -105,6 +112,7 @@ export async function writeExport({ name, key, pick = false, current, whenSettle
   const r = current();
   if (r?.refused) throw new Error(r.refused);
   if (!r?.fingerprint) throw new Error(`Nothing to write in ${name}.nc: none of its operations is planned.`);
+  if (confirm && !asked && !(await confirm())) return null;
   if (handle) {
     const w = await handle.createWritable();
     await w.write(r.gcode);

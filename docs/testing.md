@@ -1814,4 +1814,10 @@ What the fast suite's checks were added for, moved here from the fast suite's li
   of radius 12.5, "Groove" coming down to Z6 at rapid, "Clean pass" coming down at feed). The e2e
   suite's 8st6 and usereye's "a rapid into the stock counted" (File > Open, Simulated stock pressed):
   the bar's "1 rapid(s) through the stock" and the status line's "1 issue(s)"; `near_miss.marcam.toml`
-  simulated still "0 issue(s)".
+  simulated still "0 issue(s)". Its NC exports (groove_only, clean_only): the e2e suite's 8st7 and
+  usereye's "a download with a rapid into the stock": Download .nc (and in e2e File > Download .nc)
+  shows the dialog naming "Groove (op1): 1 rapid(s) into the stock", not Clean pass, with Continue
+  and Cancel; Cancel saves nothing, Continue saves the program as it is; groove_only's ⤓ asks the
+  same, clean_only's saves at once; near_miss simulated saves with nothing asked; in e2e Download
+  pressed as Replan all starts waits for the plan and saves with nothing asked (the simulation
+  before dropped, the new one not landed).

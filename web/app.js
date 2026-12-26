@@ -2094,6 +2094,8 @@ async function simulateLocked(opts = {}) {
     const epoch = state.epoch;
     // (a plan landing meanwhile, of another setup or an edit: this one is not its stock)
     const forJob = state.job;
+    // (the operations it leaves out: its move numbers are of the programs without them)
+    const hiddenOps = hiddenPlanned();
     const { gpu, why } = await simGpu();
     let backend = `CPU (${why})`;
     if (gpu) {
@@ -2119,6 +2121,7 @@ async function simulateLocked(opts = {}) {
     if (epoch !== state.epoch || forJob !== state.job) return;
     showBackend(backend);
     result.stocks.forEach((st) => (st.hidden = hiddenPlanned().length));
+    result.hiddenOps = hiddenOps;
     // (a GPU simulation of the same plan, another grid: its overloads are the plan's, not the
     // grid's; kept from the one before until its own check comes, so the results do not lose
     // their entries meanwhile, under a person's click)
@@ -2422,6 +2425,79 @@ function selectTab(i) {
   updateView();
 }
 
+// ---- (Mar, 2026-12-26: "Warn, but allow the download") a .nc file with a rapid into the stock:
+// Download .nc and an NC export's write name each operation with its rapids into the stock and
+// ask, Continue or Cancel. Only what the simulation of the results shown has found: none landed
+// yet, nothing is asked
+/** The rapids into the stock the simulation found in programs `progs` (indices of the results'
+ *  programs; null: all), by operation: `ops` [{ id, name, n }] (only the operations in `keep`, a
+ *  set of project ids, when given), `more` those not placed in an operation (past the first 200
+ *  of a program, which the simulation names). */
+function rapidsOf(progs, keep = null) {
+  const out = { ops: [], more: 0 };
+  const res = state.result;
+  if (!res || !state.sim) return out;
+  const planned = plannedIds();
+  const hidden = new Set(state.sim.hiddenOps || []);
+  for (const k of progs ?? res.programs.map((_, i) => i)) {
+    const p = res.programs[k];
+    const sim = state.sim.stocks?.[k];
+    if (!p || !rapidsInto(k)) continue;
+    // each operation's first move as the simulation numbered them (a hidden operation's moves
+    // left out of its program, all but its tool changes)
+    const ops = (p.toolpath?.ops || []).filter((o) => o.move != null);
+    const starts = [];
+    let gone = 0;
+    ops.forEach((o, i) => {
+      const end = i + 1 < ops.length ? ops[i + 1].move : Infinity;
+      if (hidden.has(o.index)) gone += end - o.move - (o.tool_changes || 0);
+      else starts.push({ at: o.move - gone, o });
+    });
+    const counts = new Map();
+    for (const mv of sim.rapid_moves) {
+      let o = null;
+      for (const st of starts) if (st.at <= mv) o = st.o;
+      const id = o ? (o.id ?? planned[o.index]) : null;
+      if (o == null || id == null) {
+        if (!keep) out.more++;
+        continue;
+      }
+      if (keep && !keep.has(id)) continue;
+      const c = counts.get(id) || { id, name: opNameOf(p, o.index + 1), n: 0 };
+      c.n++;
+      counts.set(id, c);
+    }
+    out.ops.push(...counts.values());
+    if (!keep) out.more += Math.max(0, sim.rapid_hits - sim.rapid_moves.length);
+  }
+  return out;
+}
+/** Before `file` is saved: the rapids into the stock found in it (`found`, from rapidsOf) named,
+ *  by operation, in a dialog: Continue (resolves true) or Cancel (false). None: true at once. */
+function confirmRapids(file, found) {
+  if (!found.ops.length && !found.more) return Promise.resolve(true);
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  let dlg = $("rapidsDialog");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "rapidsDialog";
+    dlg.className = "tool-dialog";
+    document.body.appendChild(dlg);
+  }
+  const rows = found.ops.map((o) => `<li>${esc(o.name)}: ${o.n} rapid(s) into the stock</li>`);
+  if (found.more) rows.push(`<li>${found.more} more rapid(s) into the stock</li>`);
+  dlg.innerHTML = `<form method="dialog"><h3>Rapids into the stock</h3>
+    <div class="small">The simulation found rapid moves into the stock in ${esc(file)}:</div>
+    <ul class="small" id="rapidsList">${rows.join("")}</ul>
+    <div class="muted small">Continue saves it as it is; Cancel saves nothing.</div>
+    <div class="row"><button value="continue" class="primary" id="rapidsContinue">Continue</button> <button value="cancel" id="rapidsCancel">Cancel</button></div></form>`;
+  dlg.returnValue = "";
+  return new Promise((resolve) => {
+    dlg.addEventListener("close", () => resolve(dlg.returnValue === "continue"), { once: true });
+    dlg.showModal();
+  });
+}
+
 async function download() {
   // the G-code of the project as it is: after any update waiting or running
   if (!planIdle()) {
@@ -2430,6 +2506,9 @@ async function download() {
   }
   const p = state.result?.programs[state.tab];
   if (!p) return;
+  // (Mar, 2026-12-26: "Warn, but allow the download") a rapid into the stock in it, found by the
+  // simulation of these results: asked first
+  if (!(await confirmRapids(`${p.name}.nc`, rapidsOf([state.tab])))) return;
   const url = URL.createObjectURL(new Blob([p.gcode], { type: "text/plain" }));
   const a = document.createElement("a");
   a.href = url;
@@ -4325,6 +4404,8 @@ window.addEventListener("click", (e) => {
 window.__marcam.liveLoaded = liveLoaded;
 window.__marcam.whenSettled = whenSettled;
 window.__marcam.planIdle = planIdle;
+window.__marcam.rapidsOf = rapidsOf;
+window.__marcam.confirmRapids = confirmRapids;
 window.__marcam.setHidden = setHidden;
 window.__marcam.drawModel = drawModel;
 // (a size being dragged: the stock drawn from a copy of the project, at most once a frame; the
