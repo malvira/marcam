@@ -8,7 +8,7 @@
 //! rasters along X).
 
 use super::facing::{Facing, Pose4, Pt};
-use super::rotary_finish::{boundary, on_faces_only, refine};
+use super::rotary_finish::{boundary, on_faces_only, refine, Chord};
 use super::rotary_wall::{descent_feed, upright, MAX_DA};
 use crate::det::Det;
 use crate::dropcutter::{DropCutter, OffsetDrop};
@@ -267,10 +267,6 @@ pub fn rotary_flowline(
     let first = b.moves.len();
     let tol = op.tolerance.max(1e-4);
     let feeds = (op.feed, op.plunge_feed);
-    let cut = |b: &mut Builder, x: f64, a: f64| {
-        let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(cl(x, a)), b.a];
-        refine(b, &cl, p0, [x, cl(x, a), a], tol, 0, feeds);
-    };
     // the picked faces: cut only where the tool rests on them, up at their edge and down at it
     // again (as rotary finishing: see rotary_finish_on)
     type P = (f64, f64);
@@ -316,6 +312,20 @@ pub fn rotary_flowline(
             .is_none_or(|w| w.clear(p.0, 0.0, dc.radius_at(p.0, p.1, -1.0), p.1))
     };
     let on = |p: P| on_picks(p) && side_clear(p);
+    // (review item C5) with two_sided_tolerance, on picks (or resting finishing) a move is split
+    // where the surface falls away only where the new point is on them (`on`: on the picks alone,
+    // not on an edge they share with an unpicked face), see Chord
+    let keep = |x: f64, a: f64| on((x, a));
+    let chord = Chord {
+        tol,
+        two_sided: op.two_sided_tolerance,
+        keep: (sel.is_some() || rest.is_some())
+            .then_some(&keep as &(dyn Fn(f64, f64) -> bool + Sync)),
+    };
+    let cut = |b: &mut Builder, x: f64, a: f64| {
+        let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(cl(x, a)), b.a];
+        refine(b, &cl, p0, [x, cl(x, a), a], chord, 0, feeds);
+    };
     // (a point on the picks with the ball's side against an unpicked wall (the last pass beside a
     // blade's root) is held off it, round A, to just clear of the wall, where the pass still
     // cuts what is up to it; only a point with no such place near it is left for `on` to lift)
@@ -409,7 +419,9 @@ pub fn rotary_flowline(
                             &cl_up,
                             [l.0, cl_up(l.0, l.1), l.1],
                             [e.0, cl_up(e.0, e.1), e.1],
-                            tol,
+                            // (a link over what is not picked, held up off it: one-sided, as
+                            // before C5, never brought down into a dip there)
+                            Chord::below(tol),
                             0,
                             feeds,
                         );
@@ -967,6 +979,14 @@ struct Side<'a> {
     ys: &'a [(f64, f64)],
     inward: f64,
     tol: f64,
+    /// (review item C5, `two_sided_tolerance`) A feed move with both ends on the part (within
+    /// `tol`) is also split where the part falls away more than `tol` under it, and a point
+    /// between two such points of a pass's is put on the part either way, not only up onto it.
+    two_sided: bool,
+    /// (on picks, with `two_sided`) Where a point may be brought down onto the part, `[X, tip Z,
+    /// A]` there: on the picks alone (`Picked::on`), not onto what is not picked (see
+    /// [`Chord`]). A rise is still split.
+    keep: Option<&'a dyn Fn([f64; 3]) -> bool>,
     feeds: (f64, f64, f64),
 }
 
@@ -1004,17 +1024,29 @@ impl Side<'_> {
         Some(a + self.inward * good)
     }
 
-    /// `t` of the way from `p` to `q` (X, tip Z, A), up on the part where it rises above that.
+    /// Whether the tip at `p` (X, tip Z, A) is on the part, not more than `tol` over it.
+    fn on_part(&self, p: [f64; 3]) -> bool {
+        p[1] - self.cl(p[0], p[2]) <= self.tol
+    }
+
+    /// `t` of the way from `p` to `q` (X, tip Z, A), up on the part where it rises above that
+    /// (with `two_sided` and both on the part, on the part either way).
     fn between(&self, p: [f64; 3], q: [f64; 3], t: f64) -> [f64; 3] {
         let mut m = [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
         if self.above(m[0], m[2], m[1]) {
             m[1] = self.cl(m[0], m[2]);
+        } else if self.two_sided && self.on_part(p) && self.on_part(q) {
+            let z = self.cl(m[0], m[2]);
+            if self.keep.is_none_or(|k| k([m[0], z, m[2]])) {
+                m[1] = z;
+            }
         }
         m
     }
 
     /// A feed move from `p0` to `p1` (X, tip Z, A), split where the part rises above it: there,
-    /// back from the wall at the same height, else up.
+    /// back from the wall at the same height, else up; with `two_sided` also where the part falls
+    /// away more than `tol` under it: there down onto it.
     fn feed(&self, out: &mut Vec<Move>, p0: [f64; 3], p1: [f64; 3], depth: u32) {
         let at = |t: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * t);
         // (a short move is furthest off the part in its middle)
@@ -1024,10 +1056,31 @@ impl Side<'_> {
             let p = at(t);
             self.above(p[0], p[2], p[1] + self.tol)
         });
-        if (rises && depth < 12) || (p1[2] - p0[2]).abs() > MAX_DA {
+        // (not a move too short to be off by a curve: see Chord)
+        let len = (p1[0] - p0[0])
+            .hypot(p1[1] - p0[1])
+            .hypot((p1[2] - p0[2]).to_radians() * p0[1].max(p1[1]));
+        let falls = self.two_sided
+            && !rises
+            && len > super::rotary_finish::Chord::SHORTEST * self.tol
+            && self.on_part(p0)
+            && self.on_part(p1)
+            && checks.iter().any(|&t| {
+                let p = at(t);
+                self.cl(p[0], p[2]) < p[1] - self.tol
+            })
+            // (on picks: not down onto what is not picked)
+            && self.keep.is_none_or(|k| {
+                let m = at(0.5);
+                let z = self.cl(m[0], m[2]);
+                z >= m[1] || k([m[0], z, m[2]])
+            });
+        if ((rises || falls) && depth < 12) || (p1[2] - p0[2]).abs() > MAX_DA {
             let mut m = at(0.5);
             let z = self.cl(m[0], m[2]);
-            if z > m[1] {
+            if falls && z < m[1] {
+                m[1] = z;
+            } else if z > m[1] {
                 let most = (BACK_OFF / self.y_at(m[0]).hypot(m[1]).max(0.5)).to_degrees();
                 // (past the depth a rise is split to, back from the wall only to an A between
                 // the ends: one at or past an end split the move into itself, a turn still too
@@ -1834,6 +1887,8 @@ pub fn rotary_flowline_sides(
         ys: &yprofs[i],
         inward: -signs[i],
         tol: op.tolerance.max(1e-4),
+        two_sided: op.two_sided_tolerance,
+        keep: None,
         feeds: (
             op.feed,
             op.plunge_feed,
@@ -2037,6 +2092,12 @@ pub fn rotary_flowline_sides(
                 }
                 // only where the ball touches what is picked
                 let on = |p: [f64; 3]| pk.on(p[0], side.y_at(p[0]), p[1] - op.leave_radial, p[2]);
+                // (review item C5, two_sided_tolerance: brought down onto the part only on the
+                // picks)
+                let side = Side {
+                    keep: Some(&on),
+                    ..side
+                };
                 // the point of pass `k` at X index `i`; one on the picks with the ball's side
                 // against an unpicked wall (a pass beside a blade's root) is held off it, along
                 // the profile, to just clear of the wall, where the pass still cuts what is up
@@ -2487,9 +2548,12 @@ pub fn rotary_flowline_sides(
                 out.push(Move::Comment {
                     text: super::flowline_reach::WRAP_ON.into(),
                 });
+                // (review item C5: the levels each at one height, as the wrap makes them, the
+                // option or not: one-sided, no point between brought down onto the part)
                 let w = Side {
                     y: 0.0,
                     ys: &[],
+                    two_sided: false,
                     ..side
                 };
                 let reach = 4.0 * ball + 6.0;

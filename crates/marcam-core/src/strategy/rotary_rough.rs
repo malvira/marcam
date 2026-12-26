@@ -2,7 +2,7 @@
 //! the tool sits at `max(level, drop-cutter radius + allowance)`, so it never cuts deeper than
 //! one step and never into the part.
 
-use super::rotary_finish::refine;
+use super::rotary_finish::{refine, Chord};
 use crate::dropcutter::DropCutter;
 use crate::job::RotaryRough;
 use crate::numeric::py_max;
@@ -225,7 +225,7 @@ fn rest_along(
                 let f = j as f64 / steps as f64;
                 let x = xa + dir * ramp_len * f;
                 let p0 = [b.x.unwrap_or(xa), b.r.unwrap_or(top), b.a];
-                refine(b, &zr, p0, [x, zr(x, a), a], tol, 0, fd(x));
+                refine(b, &zr, p0, [x, zr(x, a), a], Chord::below(tol), 0, fd(x));
             }
             // the rest of the way down there, if the ramp ran out of pass
             let xe = xa + dir * ramp_len;
@@ -235,7 +235,7 @@ fn rest_along(
             for j in 1..=n {
                 let x = xe - dir * ramp_len * j as f64 / n as f64;
                 let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(z0), b.a];
-                refine(b, &zf, p0, [x, zf(x, a), a], tol, 0, fd(x));
+                refine(b, &zf, p0, [x, zf(x, a), a], Chord::below(tol), 0, fd(x));
             }
         } else {
             b.plunge(z0, feeds.1);
@@ -244,7 +244,7 @@ fn rest_along(
         for j in 1..=n {
             let x = xa + (xb - xa) * j as f64 / n as f64;
             let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(z0), b.a];
-            refine(b, &zf, p0, [x, zf(x, a), a], tol, 0, fd(x));
+            refine(b, &zf, p0, [x, zf(x, a), a], Chord::below(tol), 0, fd(x));
         }
     };
     let mut prev_level: Option<f64> = None;
@@ -532,7 +532,7 @@ pub fn rotary_rough(
                 } else {
                     feeds
                 };
-                refine(b, &zf, p0, [x, r, a], tol, 0, f);
+                refine(b, &zf, p0, [x, r, a], Chord::below(tol), 0, f);
             };
             let a0 = b.a;
             // enter above the previous level (already cleared here), then ramp down over a turn

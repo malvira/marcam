@@ -3998,8 +3998,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         picked,
                         out: left3d::check_mesh(mesh).faces_out(),
                     });
-                // (survey item 2) which triangles are picked: for on_faces_by = "contact"
-                let picked = if o.faces.is_empty() || o.on_faces_by != "contact" {
+                // (survey item 2) which triangles are picked: for on_faces_by = "contact", and
+                // (review item C5) for two_sided_tolerance's splits, only on the picks alone
+                let picked = if o.faces.is_empty()
+                    || (o.on_faces_by != "contact" && !o.two_sided_tolerance)
+                {
                     None
                 } else {
                     Some(

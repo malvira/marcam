@@ -362,6 +362,7 @@ export const SECTION_S = {
   "rotary adaptive finish across its slider at 0": [0, 0], "rotary adaptive finish across its slider at 0.4": [0, 0],
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
   "flowline tip lands and end faces": [40, 50],
+  "two-sided tolerance round a square bar": [25, 35],
   "cut direction on twisted blades": [65, 80],
   "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],

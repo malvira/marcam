@@ -6,17 +6,55 @@ use crate::dropcutter::DropCutter;
 use crate::job::{FinishPattern, RingSpacing, RotaryFinish};
 use crate::toolpath::{Builder, Move};
 
+/// How far a straight move may be off the surface under it: `tol` below it (the surface rising
+/// above the move, a gouge), and with `two_sided` (review item C5) also `tol` above it (the
+/// surface falling away under the move, which stands off the part and leaves that much) where
+/// both its ends are on the surface (within `tol`): a move from a point held up off it on purpose
+/// (a lead-in, a stretch kept clear of a wall) is not brought down onto it. A move no longer
+/// than [`Chord::SHORTEST`] tolerances is not split for that: a chord that short off by more than
+/// `tol` is across a jump in the surface, not round a curve (the tip's path round a convex edge
+/// is an arc of the ball's radius), and where the surface is torn, at an end face's edge, every
+/// half of it is off again: split down to the depth limit, a move became thousands.
+///
+/// `keep` (on picked faces): a move is split where the surface falls away only where the new
+/// point, `(x, a)` on the surface, is on the picks alone (Mar, 2026-12-17: "An operation should
+/// never overmachine into a region thats not picked"; a move between two picked lands over an
+/// unpicked groove narrower than a sample step went 0.05 mm down into it). A rise is split as
+/// before.
+#[derive(Clone, Copy)]
+pub(crate) struct Chord<'a> {
+    pub tol: f64,
+    pub two_sided: bool,
+    pub keep: Option<&'a (dyn Fn(f64, f64) -> bool + Sync)>,
+}
+
+impl Chord<'_> {
+    /// See [`Chord`]: the shortest move split where the surface falls away, in tolerances.
+    pub const SHORTEST: f64 = 4.0;
+
+    /// Within `tol` below the surface only (as before C5).
+    pub fn below(tol: f64) -> Chord<'static> {
+        Chord {
+            tol,
+            two_sided: false,
+            keep: None,
+        }
+    }
+}
+
 /// Emit a straight cut from `p0` to `p1` (`[x, r, a]`), split until the surface under the
-/// move stays within `tol` below it (checked at the quarter points).
+/// move stays within `tol` below it (checked at the quarter points), and with
+/// [`Chord::two_sided`] within `tol` above it too where both ends are on the surface.
 pub(crate) fn refine(
     b: &mut Builder,
     cl: &dyn Fn(f64, f64) -> f64,
     p0: [f64; 3],
     p1: [f64; 3],
-    tol: f64,
+    chord: Chord<'_>,
     depth: u32,
     feeds: (f64, f64),
 ) {
+    let tol = chord.tol;
     let at = |t: f64| {
         [
             p0[0] + (p1[0] - p0[0]) * t,
@@ -30,11 +68,18 @@ pub(crate) fn refine(
     // (a wall between two of them: split down to it, as three_axis::off_line)
     let (mut off, up) = (0.0f64, (p1[1] - p0[1]).abs());
     let across = (p1[0] - p0[0]).dhypot((p1[2] - p0[2]).to_radians() * p0[1].max(p1[1]));
+    // (with two_sided, long enough and both ends on the surface: it falls away more than tol
+    // under the move)
+    let two = chord.two_sided
+        && across.dhypot(up) > Chord::SHORTEST * tol
+        && [p0, p1].iter().all(|p| p[1] - cl(p[0], p[2]) <= tol);
+    let mut falls = false;
     let mut look = |t: f64| {
         let p = at(t);
         let need = cl(p[0], p[2]);
         top = top.max(need);
         rises |= need > p[1] + tol;
+        falls |= two && need < p[1] - tol;
         off = off.max((need - p[1]).abs());
     };
     [0.25, 0.5, 0.75].into_iter().for_each(&mut look);
@@ -45,11 +90,17 @@ pub(crate) fn refine(
             .for_each(&mut look);
     }
     let wall = across > 0.02 && up > 4.0 * tol && off > tol.max(0.1 * up);
-    if (rises || wall) && depth < 14 {
+    // (on picks: not down onto what is not picked, see Chord)
+    let falls = falls
+        && chord.keep.is_none_or(|k| {
+            let m = at(0.5);
+            k(m[0], m[2])
+        });
+    if (rises || falls || wall) && depth < 14 {
         let m = at(0.5);
         let mid = [m[0], cl(m[0], m[2]), m[2]];
-        refine(b, cl, p0, mid, tol, depth + 1, feeds);
-        refine(b, cl, mid, p1, tol, depth + 1, feeds);
+        refine(b, cl, p0, mid, chord, depth + 1, feeds);
+        refine(b, cl, mid, p1, chord, depth + 1, feeds);
         return;
     }
     if rises {
@@ -281,7 +332,9 @@ pub fn rotary_finish_on(
 /// (survey item 2) [`rotary_finish_on`], with `picked` (each of the part's triangles, in the
 /// mesh's order: one of the picked faces'): with `on_faces_by = "contact"` the tool is on the faces
 /// where the triangle it rests on is picked, or the picked faces alone hold it within the
-/// tolerance, and the moves between two such points are tested along their length too.
+/// tolerance, and the moves between two such points are tested along their length too; with
+/// `two_sided_tolerance` (either way of telling) a move is split where the surface falls away only
+/// where the ball rests on them alone (see [`Chord`]).
 ///
 /// `beside` (a ball's or tapered ball's, with picks): the rest of the part beside the picks. The
 /// ball is on them only where it also stands [`SideClear`] of it, so no pass ends, links or
@@ -306,19 +359,6 @@ pub fn rotary_finish_picked(
     }
     let first = b.moves.len();
     let tol = op.tolerance.max(1e-4);
-    // feed to (x, a), subdividing where the surface rises above the straight move
-    let cut = |b: &mut Builder, x: f64, a: f64| {
-        let (xs, rs, as_) = (b.x.unwrap_or(x), b.r.unwrap_or(0.0), b.a);
-        refine(
-            b,
-            &cl,
-            [xs, rs, as_],
-            [x, cl(x, a), a],
-            tol,
-            0,
-            (op.feed, op.plunge_feed),
-        );
-    };
     // face selection: cut only where the tool rests on the selected faces, lifting between
     let contact = picked.filter(|_| op.on_faces_by == "contact");
     let walls = beside
@@ -341,6 +381,36 @@ pub fn rotary_finish_picked(
     };
     let clear = |x: f64, a: f64| wall(x, a).is_none();
     let inside = |x: f64, a: f64| sel.is_none_or(|s| on_picks(s, x, a) && clear(x, a));
+    // (review item C5) with two_sided_tolerance on picks, a move is split where the surface falls
+    // away only where the ball there rests on the picks alone: inside, and higher on them than on
+    // the rest of the part (`picked`, which the caller gives with the option on), not on an edge
+    // the picks share with an unpicked face (a groove's, narrower than a sample step)
+    let only = |x: f64, a: f64| {
+        picked.is_none_or(|on| {
+            let [mine, rest] = dc.drop_split(x, a, -1.0, on);
+            mine > -1.0 && mine > rest + 1e-6
+        })
+    };
+    let keep = |x: f64, a: f64| inside(x, a) && only(x, a);
+    let chord = Chord {
+        tol,
+        two_sided: op.two_sided_tolerance,
+        keep: sel.map(|_| &keep as &(dyn Fn(f64, f64) -> bool + Sync)),
+    };
+    // feed to (x, a), subdividing where the surface rises above the straight move (and with
+    // two_sided_tolerance, where it falls away under it)
+    let cut = |b: &mut Builder, x: f64, a: f64| {
+        let (xs, rs, as_) = (b.x.unwrap_or(x), b.r.unwrap_or(0.0), b.a);
+        refine(
+            b,
+            &cl,
+            [xs, rs, as_],
+            [x, cl(x, a), a],
+            chord,
+            0,
+            (op.feed, op.plunge_feed),
+        );
+    };
     // (a point on the picks but with the ball's side against an unpicked wall (a shoulder one
     // ball radius off an end of the X range, or the foot of a wall inside it): held off the
     // wall by a hair, along X and away from it, where the pass still cuts what is up to the
@@ -470,7 +540,7 @@ pub fn rotary_finish_picked(
         refine_ahead(
             &cl,
             &targets(op, r_max, &ring_xs),
-            tol,
+            chord,
             (op.feed, op.plunge_feed),
         )
     } else {
@@ -788,7 +858,7 @@ fn targets(op: &RotaryFinish, r_max: f64, xs: &[f64]) -> Vec<(f64, f64)> {
 pub(crate) fn refine_ahead(
     cl: &(dyn Fn(f64, f64) -> f64 + Sync),
     pts: &[(f64, f64)],
-    tol: f64,
+    chord: Chord<'_>,
     feeds: (f64, f64),
 ) -> crate::prefetch::Answers {
     const PIECE: usize = 128;
@@ -799,7 +869,7 @@ pub(crate) fn refine_ahead(
         (b.x, b.r, b.a) = (Some(x), Some(cl(x, a)), a);
         for &(x, a) in &pts[s..(s + PIECE).min(pts.len())] {
             let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(0.0), b.a];
-            refine(&mut b, cl, p0, [x, cl(x, a), a], tol, 0, feeds);
+            refine(&mut b, cl, p0, [x, cl(x, a), a], chord, 0, feeds);
         }
     })
 }
