@@ -353,6 +353,7 @@ pub fn keep_shank_clear_marked(
     safe_r: f64,
     plunge_feed: f64,
     lead: LeadIn,
+    before: Option<&Before>,
     mk: &dyn Fn(Vec<Move>) -> Toolpath,
 ) -> (Vec<Move>, Reach) {
     clear_inner(
@@ -366,6 +367,7 @@ pub fn keep_shank_clear_marked(
         safe_r,
         plunge_feed,
         lead,
+        before,
         mk,
     )
 }
