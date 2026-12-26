@@ -7155,6 +7155,41 @@ fn between_poses(
         .collect()
 }
 
+/// How deep a tool `deficit` below the drop-cutter's height is in the part: the smaller of that
+/// and the distance sideways to where it clears (`clear(d)`: it does, within [`GOUGE_TOUCH`], `d`
+/// mm to one side or another), searched from 0.1 µm to 0.1 mm. A hair into a steep wall is deep
+/// straight down; a tool touching a wall, its side square to it, does not cut it. Past the
+/// search it is the vertical reading: 0.15 mm into a steep wall reads the wall's height.
+///
+/// `deepest`: the deepest found so far, which a reading no deeper than does not change. Where
+/// the search would stop at or before it, it is not walked: `deepest` comes back (along a
+/// wall rubbed by a few hundredths, every pose walked the steps to there, 4 drops each).
+fn sideways_depth(deficit: f64, deepest: f64, clear: impl Fn(f64) -> bool) -> f64 {
+    // (well inside, not a wall's hair: not searched step by step. Also from a tenth of a
+    // micron: a ball wedged between a shoulder's face and the slope beside it, touching both,
+    // clears a hair either way and not 0.1 mm, and read the face's height: op_sculpt 1.57 mm,
+    // op_impeller 0.50; the bulb there rises two microns a micron along)
+    if deficit <= deepest || !(clear(0.1) || clear(0.0001)) {
+        return deficit;
+    }
+    // (the step at or under `deepest`: where it clears, the walk stops there or sooner)
+    let s = ((deepest / 0.0005 + 1e-6).floor() as usize).min(200);
+    let step = if s >= 1 && s as f64 * 0.0005 <= deepest {
+        Some(s as f64 * 0.0005)
+    } else {
+        (deepest >= 0.0001).then_some(0.0001)
+    };
+    if step.is_some_and(&clear) {
+        return deepest;
+    }
+    for d in std::iter::once(0.0001).chain((1..=200).map(|s| s as f64 * 0.0005)) {
+        if clear(d) {
+            return deficit.min(d);
+        }
+    }
+    deficit
+}
+
 fn gouge_check_with(
     job: &Job,
     tps: &[Toolpath],
@@ -7370,11 +7405,24 @@ fn gouge_check_with(
                                 }
                                 for (q, na) in at {
                                     let deficit = dc.tip(q[0], na, q[1], 0.0) - q[2];
-                                    if deficit > deepest.0 {
-                                        deepest = (deficit, (q[0], na));
+                                    if deficit <= deepest.0 {
+                                        continue;
                                     }
-                                    if deficit > rep.max_depth {
-                                        rep.max_depth = deficit;
+                                    // sideways (along the bar, or across it) to where the tool
+                                    // clears the part, as for the cuts: a ball one radius off a
+                                    // face square to it (a blade's end face) only touches it
+                                    let ok = q[2] + GOUGE_TOUCH;
+                                    let depth = sideways_depth(deficit, deepest.0, |d| {
+                                        dc.tip(q[0] - d, na, q[1], 0.0) <= ok
+                                            || dc.tip(q[0] + d, na, q[1], 0.0) <= ok
+                                            || dc.tip(q[0], na, q[1] - d, 0.0) <= ok
+                                            || dc.tip(q[0], na, q[1] + d, 0.0) <= ok
+                                    });
+                                    if depth > deepest.0 {
+                                        deepest = (depth, (q[0], na));
+                                    }
+                                    if depth > rep.max_depth {
+                                        rep.max_depth = depth;
                                         rep.at = Some((q[0], na));
                                     }
                                 }
@@ -7454,32 +7502,14 @@ fn gouge_check_with(
                                 }
                                 // sideways (along the bar, or round it) to where the tool clears
                                 // the part (walls: a hair into a steep one is deep straight down)
-                                let mut depth = deficit;
-                                // (to a micron: a tool touching a wall, its side square to it,
-                                // does not cut it)
-                                let clear = |d: f64| {
+                                let depth = sideways_depth(deficit, deepest.0, |d: f64| {
                                     let da = (d / ri.max(0.5)).to_degrees();
                                     let ok = ri + GOUGE_TOUCH;
                                     dc.radius_at(xi - d, ai, 0.0) <= ok
                                         || dc.radius_at(xi + d, ai, 0.0) <= ok
                                         || dc.radius_at(xi, ai - da, 0.0) <= ok
                                         || dc.radius_at(xi, ai + da, 0.0) <= ok
-                                };
-                                // (well inside, not a wall's hair: not searched step by step. Also from
-                                // a tenth of a micron: a ball wedged between a shoulder's face and the slope
-                                // beside it, touching both, clears a hair either way and not 0.1 mm, and read
-                                // the face's height: op_sculpt 1.57 mm, op_impeller 0.50; the bulb there
-                                // rises two microns a micron along)
-                                if clear(0.1) || clear(0.0001) {
-                                    for d in std::iter::once(0.0001)
-                                        .chain((1..=200).map(|s| s as f64 * 0.0005))
-                                    {
-                                        if clear(d) {
-                                            depth = depth.min(d);
-                                            break;
-                                        }
-                                    }
-                                }
+                                });
                                 if depth > deepest.0 {
                                     deepest = (depth, (xi, ai));
                                 }
@@ -7627,23 +7657,15 @@ fn gouge_ahead(
                 if deficit <= deepest {
                     continue;
                 }
-                let mut depth = deficit;
-                let clear = |d: f64| {
+                // (the check's own search, so that it asks the same)
+                let depth = sideways_depth(deficit, deepest, |d: f64| {
                     let da = (d / ri.max(0.5)).to_degrees();
-                    dc.radius_at(xi - d, ai, 0.0) <= ri
-                        || dc.radius_at(xi + d, ai, 0.0) <= ri
-                        || dc.radius_at(xi, ai - da, 0.0) <= ri
-                        || dc.radius_at(xi, ai + da, 0.0) <= ri
-                };
-                if clear(0.1) {
-                    for s in 1..=200 {
-                        let d = s as f64 * 0.0005;
-                        if clear(d) {
-                            depth = depth.min(d);
-                            break;
-                        }
-                    }
-                }
+                    let ok = ri + GOUGE_TOUCH;
+                    dc.radius_at(xi - d, ai, 0.0) <= ok
+                        || dc.radius_at(xi + d, ai, 0.0) <= ok
+                        || dc.radius_at(xi, ai - da, 0.0) <= ok
+                        || dc.radius_at(xi, ai + da, 0.0) <= ok
+                });
                 deepest = deepest.max(depth);
             }
         }

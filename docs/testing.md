@@ -571,8 +571,8 @@ the next starts (`passes_stop_where_the_channel_narrows`); the same hub with lev
 past their ends, where the ball comes round the end's edge: as many passes 0.6 mm inside the blades' ends
 as in the channel's middle, to two a channel, and three in four of them past the ends
 (`a_level_channel_keeps_its_passes_past_the_blades_ends`: 128 in the middle, 128 and 124 inside the ends,
-118 and 124 past them; simulated, nothing cut into the part; the gouge check says 2.5 mm at the blades'
-end faces with that X range, by fraction as well, so the test only holds on the surface to no more); on `tests/fixtures/op_tests/op_impeller.stl`, both sides with the pencil
+118 and 124 past them; simulated and gouge-checked, nothing cut into the part: until 2026-12-26 the gouge
+check said 2.5 mm at the blades' end faces with that X range, the ball only touching them); on `tests/fixtures/op_tests/op_impeller.stl`, both sides with the pencil
 pass (the foot's and the rolling ball's), the tool is fed to a pencil pass only from within four stepovers
 along X of the channel's end it starts at, and is lifted to it from further, the second side's four
 (`the_pencil_pass_is_not_fed_to_from_far_along_the_channel`); both sides with the pencil pass and the
@@ -1762,7 +1762,15 @@ What the fast suite's checks were added for, moved here from the fast suite's li
   shown as the project's, the tool changes in the posted NC, its path on the screen), and the gouge check of a tool touching a shoulder
   (`gouge_touch.rs`, 17 s: op_sculpt's and op_impeller's rotary finishes to a shoulder or disc,
   `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
-  until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and
+  until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and of a
+  rotary flowline's turned poses touching a blade's end face (`tests/rotary/flowline_end_face_touch.rs`,
+  about 30 s: op_impeller's flowline alone with both sides, by fraction and on the surface; the
+  poses within 0.05 mm of X -1, one ball radius past the blades' ends, measured exactly against the
+  triangles, 0 mm in; the check under 0.01 mm, and 0.05 mm for a pose moved 0.05 mm into the face;
+  until 2026-12-26 the check read 0.19 and 0.25 mm at X -1.00, A 42.5; and the same flowline with
+  every pose moved 0.08 mm into the blades checked in under 4 times the time of the plan as made
+  plus 2 s, reading 0.085 mm: `poses_rubbing_the_blades_are_checked_about_as_fast`, 3 s against
+  1.8, where the sideways search walked every pose's steps, 68 s), and
   the most left beside a wall along the ray (`left_walls.rs`, under a second: a fin 0.1 mm
   thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
   operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut

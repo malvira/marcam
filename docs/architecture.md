@@ -711,7 +711,16 @@ mesh at hand there) are still along Z.
 - **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation. A cut
   below the drop-cutter's height reads the smaller of that and the distance sideways (along the
   bar or round it) to where the tool clears, from 0.1 µm; within `GOUGE_TOUCH` (1 µm) is clear
-  (a tool touching a wall square to it is at the wall's top straight down from it).
+  (a tool touching a wall square to it is at the wall's top straight down from it). Turned poses
+  (the tool off the axis) are searched the same way, along the bar and across it in Y
+  (`sideways_depth`, since 2026-12-26: a flowline pass's end run on down a blade's end face, its
+  ball one radius off it, read 0.19 to 0.25 mm on op_impeller). The search goes to 0.1 mm; past it
+  the reading jumps to the vertical one: a tool 0.15 mm into a steep wall reads the wall's height,
+  and so does a ball wedged in a slot narrower than it. A reading of several mm may mean "more than
+  0.1 mm into a steep wall", not that depth. A step no further than the deepest reading so far
+  that clears ends the search: that pose cannot be deeper (along a wall rubbed by a few
+  hundredths every pose walked the steps, 4 drops each: op_impeller's flowline with every pose
+  moved 0.08 mm into the blades, 1.8 s checked unmoved, 68 s with the walk and 3.0 s now).
 - **Pick check (`pick_check.rs`)**: whether an operation with picked faces stays on them:
   its poses on the part (each feed move stepped, the rotary axis turning with the tip),
   the poses off the picks (a pose touching a face not picked and none picked), the furthest's
