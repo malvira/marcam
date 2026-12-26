@@ -14624,7 +14624,7 @@ try {
       check("scrub fields: the wheel over it in passing scrolls the pane, the value stays", passing === before, JSON.stringify({ before, passing }));
       // the same with the page busy, as when a plan lands: not a rest. Busy 0.6 s just after the pointer arrives (that
       // changed the number, and the project took it: v13.6.0 and before); then busy 0.9 s from before it arrives, the
-      // wheel turned three times meanwhile, never 0.3 s after the one before (timed by the events alone, that would).
+      // wheel turned three times meanwhile, never 0.3 s after the one before.
       // Each stall is started by an event of the page's own queue, the pointer's move or a key, so the order is sure
       const busyFor = async (when, type, ms, turns) => {
         const before = await shown("feed");
@@ -14652,8 +14652,72 @@ try {
       };
       await busyFor("just after the pointer arrives", "pointermove", 600, [0]);
       await busyFor("from before it arrives", "keydown", 900, [10, 220, 220]);
-      // rested on it 400 ms: the wheel nudges it one fine step (up for a wheel turned up)
+      // scrolling is not pointing: the wheel turned slowly over a field that stays under the pointer (the pane at its
+      // end), and a field scrolled away and back under a pointer that is still (it changed the number both times, the
+      // page not busy at all: v13.6.0 and before)
+      const paneOf = "(() => { for (let e = document.getElementById('opForm').elements.feed; e; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 20) return e; return document.scrollingElement; })()";
+      const feedAt = () => read("(() => { const r = document.getElementById('opForm').elements.feed.getBoundingClientRect(); const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2); return { x, y, over: document.elementFromPoint(x, y)?.name === 'feed' }; })()");
+      const wheelsOnFeed = async (what, act) => {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x - 30, y: f2.y - 40 });
+        await sleep(400);
+        const before = await shown("feed");
+        await read("(() => { const w = window.__wheelIn = { wheels: 0 }; w.on = (e) => { if (e.target?.name === 'feed') w.wheels++; }; addEventListener('wheel', w.on, { capture: true, passive: true }); return true; })()");
+        const want = await act();
+        await sleep(700);
+        const wheels = await read("(() => { const w = window.__wheelIn; removeEventListener('wheel', w.on, true); return w.wheels; })()");
+        const seen = { before, shown: await shown("feed"), project: await inProject("feed"), wheels, want };
+        check(`scrub fields: ${what}: the value stays, in the project too`, wheels >= want && seen.shown === before && seen.project === +before, JSON.stringify(seen));
+      };
+      const wheelAt = (f, deltaY) => S("Input.dispatchMouseEvent", { type: "mouseWheel", x: f.x, y: f.y, deltaX: 0, deltaY });
+      await wheelsOnFeed("the wheel turned slowly over it, the pane at its end", async () => {
+        await read(`(${paneOf}.scrollTop = 1e6, true)`);
+        await sleep(200);
+        const f = await feedAt();
+        const arrived = S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x, y: f.y });
+        await Promise.all([arrived, wheelAt(f, 100)]);
+        for (let i = 0; i < 3; i++) await sleep(450), await wheelAt(f, 100);
+        return f.over ? 4 : Infinity;
+      });
+      await wheelsOnFeed("scrolled away and back under a still pointer, then the wheel", async () => {
+        await fieldBy("^feed\\b");
+        const f = await feedAt();
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x, y: f.y });
+        const top = await read(`(() => { const p = ${paneOf}; const top = p.scrollTop; p.scrollTop = top > 250 ? top - 250 : top + 250; return top; })()`);
+        // (the browser has seen it go)
+        await waitFor(() => read("!document.querySelector('#opForm [name=feed]:hover')"), "the feed gone from under the pointer", 20000 * SLACK);
+        await sleep(300);
+        await read(`(${paneOf}.scrollTop = ${top}, true)`);
+        await sleep(200);
+        await wheelAt(f, 40);
+        return f.over ? 1 : Infinity;
+      });
+      // scrolled over it, then the pointer moved 1 px and rested: still a scroll; moved 8 px and rested: pointed at
+      {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x - 30, y: f2.y - 40 });
+        await sleep(400);
+        await read(`(${paneOf}.scrollTop = 1e6, true)`);
+        await sleep(200);
+        const f = await feedAt(), was = +(await shown("feed"));
+        const arrived = S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x, y: f.y });
+        await Promise.all([arrived, wheelAt(f, 100)]);
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x + 1, y: f.y });
+        await sleep(450);
+        await wheelAt({ x: f.x + 1, y: f.y }, 100);
+        await sleep(100);
+        const shaken = +(await shown("feed"));
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x + 8, y: f.y });
+        await sleep(450);
+        await wheelAt({ x: f.x + 8, y: f.y }, -100);
+        await sleep(100);
+        const moved = +(await shown("feed"));
+        check("scrub fields: scrolled over it, the pointer shaken 1 px: not pointed at; moved 8 px and rested: the wheel nudges it", f.over && shaken === was && moved > was, JSON.stringify({ was, shaken, moved, over: f.over }));
+        await sleep(1200);
+        await settled();
+      }
+      // rested on it 400 ms: the wheel nudges it one fine step (up for a wheel turned up); the pointer moved onto it,
+      // as a hand does (it is where the wheel last scrolled)
       const f3 = await fieldBy("^feed\\b");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f3.x - 30, y: f3.y - 40 });
       await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f3.x, y: f3.y });
       await sleep(450);
       const v1 = +(await shown("feed"));
@@ -14665,6 +14729,19 @@ try {
       await sleep(1200);
       await settled();
       check("scrub fields: the nudge applied", (await inProject("feed")) === v2, JSON.stringify({ v2, project: await inProject("feed") }));
+      // a hand on the wheel shakes: rested, a turn, 1 px, a turn: both nudge it (sent together: once a nudge is
+      // applied the form is drawn again)
+      {
+        const f = await fieldBy("^feed\\b"), was = +(await shown("feed"));
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x - 30, y: f.y - 40 });
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x, y: f.y });
+        await sleep(450);
+        await Promise.all([wheelAt(f, -100), S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x + 1, y: f.y }), wheelAt({ x: f.x + 1, y: f.y }, -100)]);
+        await sleep(1500);
+        await settled();
+        const now = +(await shown("feed"));
+        check("scrub fields: the pointer shaken 1 px between two turns while rested: both nudge it", Math.abs(now - (was + 2 * step1)) < 1e-6 && (await inProject("feed")) === now, JSON.stringify({ was, now, step1, project: await inProject("feed") }));
+      }
       await read("(() => { clearInterval(window.__scrubWatch); return true; })()");
     }
     // a click: the caret in the field, where it was clicked; the field does not move

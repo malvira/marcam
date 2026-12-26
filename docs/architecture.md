@@ -1039,7 +1039,9 @@ or leaving it sets it, Esc puts it back. What is typed may carry inches (`2in`, 
 is read into the field's unit before the form reads it; what cannot be read or is outside the
 field's `min` and `max` stays red with the reason under it ("Highest is 90") and is not applied,
 never clamped. Arrows at the ends, the arrow keys and the wheel nudge one fine step; the wheel only
-once the pointer has rested on the field 300 ms or it has the focus (otherwise the pane scrolls).
+once the pointer was moved onto the field and has rested there 300 ms, or it has the focus (otherwise the
+pane scrolls). A field scrolled under a still pointer, or still under it after a scroll, was not pointed
+at: the pointer has to move first (3 px after a scroll with the wheel). Rested, it may shake up to 3 px.
 A field at its default is grey italic; an empty Auto field says Auto. Not scrub fields: tools,
 choices, checkboxes, positions and coordinates (`x`, `x_start`, `x_end`, `top`, `floor`,
 `index_a`, the ranges, the typed geometry under Advanced), the finish slider, lists and driven

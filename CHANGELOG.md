@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: scrolling a pane slowly no longer changes the number under the pointer (2026-12-26)
+
+- A number field took the wheel once it had been under the pointer for 0.3 s, also when it was there only because the pane was being scrolled. With the pane at its end, or scrolled a little at a time, a turn 0.3 s or more after the one before could change the number a step, and the project took it (a feed of 300 became 280 in four slow turns); so did one turn over a field that was scrolled away and back under a still pointer. The pointer now has to be moved onto the field and rest there. After a scroll, move it a little (3 px) and it counts again. Resting on a field and turning the wheel is as before (a hand shaking less than 3 px no longer interrupts it), and so is a field that has the focus. docs/architecture.md.
+
 ### Fix: the wheel turned in passing over a number field no longer changes it when the page is busy as the pointer arrives (2026-12-26)
 
 - The wheel changes a number only once the pointer has rested on its field for 0.3 s; before that it scrolls the pane. That rest was timed by when the page got to each event, so a page busy between the pointer arriving and the wheel (a plan landing, say) took it for a rest: the number moved a step, and the project took it (a feed of 300 became 290 with the page busy for 0.6 s). It now has to be 0.3 s both by when the pointer and the wheel moved and by when the page got to them. In the app since number fields could be dragged (2026-12-09), on every system; found by two usereye checks that failed first on Windows in full-47. Two new checks keep the page busy on purpose. A field that has the focus still takes the wheel at once.

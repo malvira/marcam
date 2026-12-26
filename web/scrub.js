@@ -234,17 +234,42 @@ function caretAt(el, clientX) {
 }
 
 let drag = null;
-// The field the pointer is on, and when it last moved (or turned the wheel) there: by the event's own time, and by
-// when the page got to it. Rested: 0.3 s by both. A page busy between the move and the wheel gets to the wheel late
-// (the second alone took that for a rest); one busy before both gets a run of wheel turns as one, with the time of
-// the last (the first alone would).
+// The field the pointer was moved onto, where, and when it last moved there: by the event's own time, and by when the
+// page got to it. Rested: 0.3 s by both (a page busy between the move and the wheel gets to the wheel late, and one
+// busy before both can get several turns as one, with the time of the last).
+let hoverEl = null;
+let hoverPos = [0, 0];
 let hoverAt = 0;
 let hoverSeen = 0;
-let hoverEl = null;
+const restedOn = (el, ev) => hoverEl === el && Math.min(ev.timeStamp - hoverAt, performance.now() - hoverSeen) >= 300;
+// Where the pointer was when the wheel last scrolled. Until it moves from there no field is rested on: one still
+// under it after a scroll, or scrolled under it, was not pointed at.
+let scrolledAt = null;
+let lastPos = [NaN, NaN];
+const NEAR = 3; // (px: a hand on a wheel shakes)
+const near = (ev, [x, y]) => Math.hypot(ev.clientX - x, ev.clientY - y) < NEAR;
 function hovered(el, ev) {
+  // (told of a move where it already was, as a browser may after a scroll: not a move)
+  const still = ev.clientX === lastPos[0] && ev.clientY === lastPos[1];
+  lastPos = [ev.clientX, ev.clientY];
+  if (still) return;
+  if (scrolledAt && !near(ev, scrolledAt)) scrolledAt = null;
+  if (scrolledAt || !(el instanceof HTMLInputElement) || el.dataset.scrub == null) return;
+  // (rested on already, and shaken: still rested)
+  if (restedOn(el, ev) && near(ev, hoverPos)) return;
   hoverEl = el;
+  hoverPos = lastPos;
   hoverAt = ev.timeStamp;
   hoverSeen = performance.now();
+}
+function scrolled(ev) {
+  if (ev.defaultPrevented || !(ev.deltaX || ev.deltaY)) return; // (it nudged a field, or turned nothing)
+  scrolledAt = [ev.clientX, ev.clientY];
+  hoverEl = null;
+}
+// (the field gone from under the pointer: the pane scrolled by its bar or the keys)
+function onOut(ev) {
+  if (ev.target === hoverEl) hoverEl = null;
 }
 
 function onDown(ev) {
@@ -265,10 +290,7 @@ function onDown(ev) {
 }
 
 function onMove(ev) {
-  const el = ev.target;
-  if (el instanceof HTMLInputElement && el.dataset.scrub != null) {
-    hovered(el, ev);
-  }
+  hovered(ev.target, ev);
   if (!drag || ev.pointerId !== drag.id) return;
   if (!drag.moved) {
     if (Math.abs(ev.clientX - drag.x0) < 3) return;
@@ -375,12 +397,9 @@ function onWheel(ev) {
   const el = ev.target;
   if (!(el instanceof HTMLInputElement) || el.dataset.scrub == null || !boxOf(el) || el.disabled || el.readOnly) return;
   const focused = document.activeElement === el;
-  const rested = hoverEl === el && Math.min(ev.timeStamp - hoverAt, performance.now() - hoverSeen) >= 300;
-  if (!focused && !rested) {
-    // (scrolled past: the pane scrolls; the rest starts again)
-    hovered(el, ev);
-    return;
-  }
+  const rested = restedOn(el, ev);
+  // (scrolled past: the pane scrolls, see scrolled())
+  if (!focused && !rested) return;
   const dy = ev.deltaY || ev.deltaX;
   if (!dy) return;
   ev.preventDefault();
@@ -508,6 +527,8 @@ export function startScrub() {
   started = true;
   addEventListener("pointerdown", onDown, true);
   addEventListener("pointermove", onMove, true);
+  addEventListener("pointerout", onOut, true);
+  addEventListener("wheel", scrolled, { passive: true });
   addEventListener("pointerup", onUp, true);
   addEventListener("pointercancel", onUp, true);
   addEventListener("keydown", onKey, true);
