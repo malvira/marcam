@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: the gouge check no longer reads a ball touching a blade's end face as cutting into it (2026-12-26)
+
+- The gouge check of turned poses (the tool off the axis: rotary flowline on blade sides, wall finishing that follows the walls) dropped the tool straight down at each pose and read how far it was under that height. A ball exactly one radius off a face square to it (a blade's end face) only touches the face, but straight down it stands on the face's top, so a pass's end that comes round the end's edge and runs on down the face read as a gouge: op_impeller's flowline with both sides 0.19 mm into the part by fraction and 0.25 mm on the surface (X -1.00, A 42.5), and 2.5 mm on a test hub with the X range past the blades' ends. The poses' exact distance to the part's triangles is the ball's radius, and the simulated stock (ultra) and `marcam left3d --faces` find nothing: the passes did not cut the part, the check was wrong.
+- A pose below the drop-cutter's height now reads the smaller of that and the distance sideways (along the bar or across it) to where the tool clears the part, as the check of the cuts over the axis has since 2026-12-12. A pose moved 0.05 mm into the face reads 0.05 mm.
+- The check only: no toolpath or G-code changes. `marcam run` on op_impeller's flowline with both sides now says 0.0001 mm, by fraction and on the surface.
+- Tests: `tests/rotary/flowline_end_face_touch.rs` (it failed before: 0.19 mm), and `flowline_pass_spacing.rs`'s `a_level_channel_keeps_its_passes_past_the_blades_ends` now holds the check under 0.01 mm. Files: `crates/marcam-core/src/lib.rs`
+
 ### Docs: the README pictures retaken where the app looks different now (2026-12-26)
 
 - With *Only the selected operation's toolpath* on and the playback closed the view now draws the selected operation's toolpath alone (v12.4.3): `app-3axis.png`, `facing-handles.png`, `flowline-blade-sides.png` and `range-handles.png` showed every operation's. Material left's colour bar has a Resolution slider (v12.3.0): `impeller-3d-stock.png` showed the bar without it. Retaken with `scripts/media.mjs` (software GL, as before); the other pictures still match and are unchanged. `matleft-overcut.png` (GPU only, `--exact`) also shows the bar without the slider and is still to be retaken when the GPU has about 1 GB free
