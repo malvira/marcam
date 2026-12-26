@@ -56,6 +56,7 @@ mod ruled_flank;
 mod steep_rotary;
 mod stock_shapes;
 mod tapered;
+mod two_sided_tolerance;
 mod wall_descents;
 mod wall_plunge_limit;
 mod x_range;

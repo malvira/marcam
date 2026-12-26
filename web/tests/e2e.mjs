@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { get as nodeHttpGet } from "node:http";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 import { bladeEndsProject } from "./blade_ends.mjs";
+import { squareBarProject } from "./square_bar.mjs";
 // (see harness.newOpsRun: operations added planned at once)
 const newOpsRun = (u) => (/[?&]testNewOpsRun\b/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "testNewOpsRun=1&testNoSW=1");
 
@@ -3356,6 +3357,42 @@ try {
     check("rotary flowline: Blade tip lands on plans another program, Wrap the blades' end faces on too another again; both off the one it was, line for line, not in the project",
       g1.hash !== g0.hash && g2.hash !== g1.hash && g2.hash !== g0.hash && g2.lines > g0.lines && g3.lines === g0.lines && g3.hash === g0.hash && !o3.tip_lands && !o3.wrap_end_faces,
       JSON.stringify({ g0, g1, g2, g3 }));
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+    await settle();
+  }
+
+  // 8st9. (review item C5) rotary parallel in rings round a square bar, its points 10 degrees apart
+  // (web/tests/square_bar.mjs): Two-sided tolerance in its form, off at first and not written in the
+  // project; on, it plans another, longer program (the moves that stand off the flats split), and
+  // off again the one it was, line for line
+  {
+    const file = JSON.stringify(squareBarProject());
+    await js(`await window.__marcam.project.openText(${JSON.stringify(file)}, "square_bar.marcam.json").then(() => true)`);
+    await settle();
+    const program = () => js(`(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode).join('|'); let h = 2166136261; for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g.charCodeAt(i), 16777619) >>> 0; return { lines: g ? g.split(String.fromCharCode(10)).length : 0, hash: h }; })()`);
+    const op = () => js("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op1') || null");
+    const plan = async (what) => { await clickGenerate(); await waitDone(what, 240000); return program(); };
+    const g0 = await plan("the rings planned with Two-sided tolerance off");
+    await js("document.querySelector('#tree .tree-op[data-op=\"op1\"] [data-act=\"select\"]').click(); true");
+    await waitFor(() => js(`${SEL}?.id === 'op1' && !!document.getElementById('opForm')?.elements.two_sided_tolerance`), "the rotary parallel's form", 60000);
+    const field = (name) => js(`(() => { const e = document.getElementById('opForm').elements.${name}; return { label: e.closest('label')?.textContent.trim() || '', type: e.type, checked: e.checked }; })()`);
+    const set = async (name, on) => {
+      await js(`(() => { const e = document.getElementById('opForm').elements.${name}; e.checked = ${on}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await waitFor(async () => !!(await op())?.[name] === on, `${name} ${on}`, 20000);
+    };
+    const t0 = await field("two_sided_tolerance");
+    const o0 = await op();
+    check("rotary parallel: Two-sided tolerance in its form, off at first and not written in the project",
+      t0.label === "Two-sided tolerance" && t0.type === "checkbox" && !t0.checked && !("two_sided_tolerance" in o0) && g0.lines > 100,
+      JSON.stringify({ t0, g0 }));
+    await set("two_sided_tolerance", true);
+    const g1 = await plan("the rings planned with Two-sided tolerance");
+    await shot("17i_rotary_parallel_two_sided_tolerance");
+    await set("two_sided_tolerance", false);
+    const g2 = await plan("the rings planned with Two-sided tolerance off again");
+    check("rotary parallel: Two-sided tolerance on plans another, longer program (the moves off the flats split); off again the one it was, line for line",
+      g1.hash !== g0.hash && g1.lines > g0.lines + 100 && g2.lines === g0.lines && g2.hash === g0.hash,
+      JSON.stringify({ g0, g1, g2 }));
     await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
     await settle();
   }

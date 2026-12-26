@@ -600,6 +600,37 @@ lands; in front of the blades' front ends, X -1.3 to 0.5 within the blade's thic
 the wrap alone and 840 with both, by `marcam run`); both unticked, the program it was. Run alone:
 `node web/tests/usereye.mjs --only "flowline tip lands and end faces"`.
 
+The tolerance both ways (`two_sided_tolerance`, review item C5): `tests/rotary/two_sided_tolerance.rs` (about
+25 s) measures how far each plan's feed moves between two points on the part stand off it (points 1/16 apart
+along each move, straight in X, Y, the tip's height and A as the machine goes, against the ball's tip dropped
+on the part there), each plan verified and gouge-checked. Rotary parallel's rings round a square bar 10 mm
+across, 10 degrees apart: unset 0.055 mm at most (144 moves over 0.01), on 0.004 (none); its lines along X
+across a V groove 2 mm apart: unset 0.100, on 0.001; a rotary flowline over the axis (`refine`) across the
+groove: unset 0.016, on 0.007; on blade sides with the walls not faced (`Side::feed`): unset 0.066, on 0.007.
+op_impeller's flowline over the axis (`not_split_without_end_on_a_torn_surface`, about 15 s): clean, and with
+the option fewer than twice the moves (split to the depth limit where the tip's height is torn at the blades'
+end faces it had 16 times). Unset and false plan the same moves, false is not written, and the registry has it off on both operations
+(`unset_it_is_off`). On picks (by height, and by contact): picked lands either side of an unpicked groove
+0.6 mm wide round a bar 20 mm in radius, rotary parallel's rings 2 degrees apart over it
+(`not_down_into_an_unpicked_groove_between_picks`), and the same groove round the twisted blades' hub
+under the flowline over the axis (`flowline_not_down_into_an_unpicked_groove_between_picks`) and on
+blade sides, the walls faced and not (`blade_sides_not_down_into_an_unpicked_groove_between_picks`, read by
+the ball's centre): not down into it with the option (0.048, 0.047 and 0.047 mm without the picks' check),
+and on the square bar's flats picked it still splits. The contact mode's case passes without the check
+too (its moves are tested every 0.2 mm and lifted over the groove): it guards that lift. The edge wrap with `follow_walls` (`edge_wrap_levels_keep_their_height`, about
+10 s): its levels, read between its comments from `rotary_flowline_sides` alone, the same moves as
+unset. `links_and_pencil_on_blade_sides`: the links between blade-side passes and the fillet pencil (at
+the foot and by the rolling ball, the walls faced or not) with the option, clean, fewer than twice the
+moves; the walls not faced, the split kept: the links stand off less than unset (0.0082 to 0.0071 mm) and
+within twice the tolerance, and the pencil at the foot has more moves and fewer standing off more than
+0.01 mm (21 to 1). Each fails with that part back to one-sided. In the app: `web/tests/square_bar.mjs` makes the square bar and its project (the 2 mm
+ball's rotary parallel in rings 2 mm apart, 10 degrees between points, no smoothing). The e2e suite's 8st9 (8st7 and 8st8 are the download warning's and C4's)
+opens it: Two-sided tolerance in the form, unticked and not in the project; on, another, longer program; off,
+the first, line for line. Usereye's "two-sided tolerance round a square bar" opens it through the file
+chooser and ticks the checkbox by a click on its label: in the project, planned again by itself into a
+longer program, clean; unticked, the program it was. Run alone: `node web/tests/usereye.mjs --only
+"two-sided tolerance round a square bar"`.
+
 The smooth lean (`lean: smooth`, survey item 3): `strategy/lean.rs`'s unit tests (the shortest path over
 (point, lean): a steady wanted lean followed, a flipping one smoothed within the cap, a blocked lean
 gone round, a split where nothing smooth goes on, the lean measured off the radius) and
