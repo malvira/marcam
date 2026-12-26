@@ -1859,6 +1859,10 @@ pub mod api {
                     "cells_cut": p.stats.cells_cut,
                     "rapid_hits": p.stats.rapid_hits.len(),
                     "rapid_grazes": p.stats.rapid_grazes.len(),
+                    // (which moves, as `simulate`'s: the results' entries go to them in the
+                    // playback, and the status line and a download's question count them)
+                    "rapid_moves": p.stats.rapid_hits.iter().take(200).collect::<Vec<_>>(),
+                    "graze_moves": p.stats.rapid_grazes.iter().take(200).collect::<Vec<_>>(),
                     "max_left": p.deviation.max_left,
                     "mean_left": p.deviation.mean_left,
                     "max_gouge": p.deviation.max_gouge,
@@ -4464,6 +4468,37 @@ mod tests {
         );
         assert_eq!(api::sim_close()["closed"], false);
         assert_eq!(s["pos"].as_u64().unwrap() as usize, n);
+    }
+
+    /// (review of the download warning, 2026-12-26) a 3-axis block's simulation names its rapids
+    /// through the stock by move, as the bar's does: `rapid_moves` and `graze_moves`, not only
+    /// the count. A rapid down into a block is planned as a rapid to 0.5 mm over it and a feed
+    /// (the descent rule), so the rapid here goes across, at Z-3 after a feed down.
+    #[test]
+    fn a_block_simulation_names_its_rapids_through_the_stock() {
+        let gcode = "G21 G90\nM3 S12000\nG0 X10 Y15 Z5\nG1 Z-3 F60\nG0 X30\nG0 Z5\nM5\n";
+        let job = serde_json::json!({
+            "schema_version": "0.2", "name": "rapid through a block", "models": [],
+            "tools": [{"number": 1, "description": "3.175 mm flat", "kind": "flat", "diameter": 3.175, "flute_length": 12.0}],
+            "setups": [{"id": "vise1", "name": "Vise", "machine": "makera-carvera-4axis", "clearance": 3.0, "spindle_rpm": 12000, "part": [],
+                "stock": {"shape": "box", "min": [0.0, 0.0, -10.0], "max": [40.0, 30.0, 0.0]},
+                "holding": {"kind": "vise", "tailstock": false},
+                "operations": [{"id": "op1", "name": "Slot", "type": "custom", "tool": 1, "feed": 300.0, "plunge_feed": 60.0, "gcode": gcode}],
+                "outputs": [{"name": "slot", "title": "slot", "reset_a": false, "operations": ["op1"]}]}]
+        })
+        .to_string();
+        let s = api::simulate(&job, r#"{"res": "coarse", "setup": "vise1"}"#, &[]);
+        assert!(s.get("error").is_none(), "{}", s["error"]);
+        assert_eq!(s["kind"], "xyz", "{s}");
+        let st = &s["stocks"][0];
+        assert_eq!(st["rapid_hits"], 1, "{st}");
+        let moves = st["rapid_moves"].as_array().expect("rapid_moves");
+        assert_eq!(moves.len(), 1, "{st}");
+        assert!(st["graze_moves"].as_array().is_some(), "{st}");
+        // the move is the rapid across: the program's moves as the plan numbers them
+        let p = api::plan_and_post(&job, "", &[], r#"{"setup": "vise1"}"#);
+        let lines = p["programs"][0]["gcode"].as_str().unwrap();
+        assert!(lines.contains("G0 X30.000 Y15.000 Z-3.000"), "{lines}");
     }
 
     #[test]

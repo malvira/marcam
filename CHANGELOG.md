@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a block's simulation names its rapids through the stock by move (2026-12-26)
+
+- On a 3-axis setup (box stock) the CPU simulation in the app (`simulate`, `simulate_xyz` in `crates/marcam-wasm/src/lib.rs`) gave the number of rapids through the stock but not which moves: the warnings and errors bar's "N rapid(s) through the stock" (a list of the moves, each a link into the playback) and the status line's count never showed them there, and the summary's line alone said it. It now gives `rapid_moves` and `graze_moves` (the first 200 of each) as the 4th axis's simulation does
+- A rapid straight down into a block does not reach the simulation: the plan already stops such a descent 0.5 mm over the stock and feeds the rest of the way, with its warning ("rapid descent(s) would have come down into the stock"). A rapid across the block below its top does: that is what the test uses
+- Tests: `cargo test -p marcam-wasm --lib a_block_simulation_names_its_rapids_through_the_stock` (a custom toolpath fed down to Z-3 in a block, then a G0 across: 1 rapid through the stock with its move; it failed before, `rapid_moves` missing). Files: `crates/marcam-wasm/src/lib.rs`
+
 ### Fix: the status line counts the rapids into the stock (2026-12-26)
 
 - With a rapid through the stock found by the simulation, the warnings and errors bar showed "N rapid(s) through the stock" in red, but the status line still said "Updated 1 program(s) in 3.9 s, 0 issue(s); ...". Once the simulation finds them, the status line's count now takes them in (the plan's own issues plus each rapid through the stock, as the bar lists them; a GPU simulation's once they are confirmed in 3D), while it still shows that plan's line. Nothing else on the screen changes

@@ -747,7 +747,11 @@ mesh at hand there) are still along Z.
 
   `marcam run` and MCP's `plan` find the rapids the same way without the rest of the simulation
   (`rapids_through_stock`: the radial map at the Normal grid, the 3D replay only when it flags one;
-  a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too.
+  a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too. The app's
+  batch simulation gives each program's rapids through the stock and grazes by move
+  (`rapid_moves`, `graze_moves`: the first 200), the 4th axis's and a block's (`simulate_xyz`)
+  alike. A rapid straight down into a block never gets there: the plan stops such a descent
+  0.5 mm over the stock and feeds the rest (`DESCENT_CLEAR`, with its warning).
 - **Rotary links in A**: a pass coming back onto picked faces (rotary finishing's helix, flowline's
   passes) comes down at the turn of its angle nearest where A is, never on round a turn in the air.
 - **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts:

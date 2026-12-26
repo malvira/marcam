@@ -1822,4 +1822,7 @@ What the fast suite's checks were added for, moved here from the fast suite's li
   of radius 12.5, "Groove" coming down to Z6 at rapid, "Clean pass" coming down at feed). The e2e
   suite's 8st6 and usereye's "a rapid into the stock counted" (File > Open, Simulated stock pressed):
   the bar's "1 rapid(s) through the stock" and the status line's "1 issue(s)"; `near_miss.marcam.toml`
-  simulated still "0 issue(s)".
+  simulated still "0 issue(s)". A block's simulation names its rapids by move as the bar lists them:
+  `cargo test -p marcam-wasm --lib a_block_simulation_names_its_rapids_through_the_stock` (a G0 across a
+  block at Z-3; a G0 straight down is planned as a rapid to 0.5 mm over the block and a feed, so it
+  is not one).
