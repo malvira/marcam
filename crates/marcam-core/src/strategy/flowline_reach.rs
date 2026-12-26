@@ -536,6 +536,11 @@ fn clear_inner(
     let mut skins = Skins::of(&start_map, bar, before);
     let fats = (widened(cutter, lead.general), widened(cutter, lead.pencil));
     let fat_of = |k: usize| if pencil[k] { &fats.1 } else { &fats.0 };
+    let fines = (
+        fine_ball(cutter, lead.general),
+        fine_ball(cutter, lead.pencil),
+    );
+    let fine_of = |k: usize| if pencil[k] { &fines.1 } else { &fines.0 };
     let mut out: Vec<Move> = Vec::with_capacity(moves.len() + 64);
     // (where the tool stands as the path made so far has it)
     let mut actual = at;
@@ -678,7 +683,8 @@ fn clear_inner(
         // before it, may stand where the ball comes down, and it takes it at rapid speed: it is
         // left out, and the cut after it comes in the way a cut after moves left out does)
         if seg.as_ref().is_some_and(|s| {
-            grazes(&mut scratch, stock, s, fat_of(k)) || skins.hit(s, fat_of(k)).is_some()
+            grazes(&mut scratch, stock, s, fat_of(k))
+                || skins.hit(s, fat_of(k), fine_of(k)).is_some()
         }) {
             rep.changed = true;
             lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
@@ -831,9 +837,9 @@ impl<'a> Skins<'a> {
     }
 
     /// Whether the rapid `seg` takes a skin with the ball `fat` (as [`grazes`] the stock), or
-    /// the stock between the cuts: None if not, else the highest the stock it takes stands
-    /// (machine Z; -inf where not known).
-    pub(super) fn hit(&mut self, seg: &Segment, fat: &Cutter) -> Option<f64> {
+    /// the stock between the cuts with the ball `fine` (the real one, [`SLIVER_MARGIN`] wider):
+    /// None if not, else the highest the stock it takes stands (machine Z; -inf where not known).
+    pub(super) fn hit(&mut self, seg: &Segment, fat: &Cutter, fine: &Cutter) -> Option<f64> {
         let skin = self.near(seg, fat).any(|k| {
             let mut m = self.0[k].clone();
             sim::apply_segment(&mut m, seg, Some(fat), CUT_STEP).rapid_hit
@@ -841,7 +847,7 @@ impl<'a> Skins<'a> {
         if skin {
             return Some(f64::NEG_INFINITY);
         }
-        self.1.as_mut().and_then(|f| f.hit(seg, fat))
+        self.1.as_mut().and_then(|f| f.hit(seg, fine))
     }
 
     /// The highest a skin stands under the tool at `goal` (as [`stock_top`]).
@@ -875,6 +881,20 @@ fn note(rep: &mut Reach, c: Contact, d: f64) {
     } else {
         rep.shank = rep.shank.max(d);
     }
+}
+
+/// How much wider than the real ball a rapid is tested on the fine patch of stock between the
+/// cuts ([`Slivers`]) (mm). The patch's rays are 0.05 mm apart, so stock can stand up to half a
+/// cell's diagonal (0.035 mm) from the ray that holds it; the finer simulation that judges the
+/// program (0.05 mm by half a degree: 0.056 mm half diagonal at an 11.5 mm bar) may likewise hold
+/// stock that far from where it is; and the tool every 0.1 mm along the cuts leaves ridges up to
+/// 0.005 mm high for a 0.5 mm ball. 0.035 + 0.056 + 0.005, rounded up.
+pub(super) const SLIVER_MARGIN: f64 = 0.1;
+
+/// The ball a rapid is tested with on the fine patch: the real one, [`SLIVER_MARGIN`] wider, or
+/// the lead-in wider where that is less (never stricter than the lead-in asks).
+fn fine_ball(c: &Cutter, lead: f64) -> Cutter {
+    widened(c, lead.min(SLIVER_MARGIN))
 }
 
 /// The cutter `d` wider all round (a tapered ball: its tip and its top).
@@ -1020,7 +1040,7 @@ pub(super) fn enter(
             if grazes(scratch, stock, &r, fat) {
                 continue;
             }
-            if let Some(high) = skins.hit(&r, fat) {
+            if let Some(high) = skins.hit(&r, fat, &fine_ball(cx.cutter, lead)) {
                 // (and one just over the stock it found there, between the cuts, as over the
                 // stock, if that is higher than this one)
                 let z2 = high + 0.25;
