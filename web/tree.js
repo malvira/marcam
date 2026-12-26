@@ -298,7 +298,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // 70 typed in Chuck Ø kept the 7, the pane drawn again after it and the 0 typed into nothing)
     let paneFocus = null;
     if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#fixturePane") || fa?.closest?.("#tabsPane") || fa?.closest?.("#wcsPane") || fa?.closest?.("#exportPane") || fa?.closest?.("#setupOptions")) && fa.id && (fa.tagName === "INPUT" || fa.tagName === "TEXTAREA") && fa.type !== "checkbox") {
-      paneFocus = { id: fa.id, v: fa.value, s: fa.selectionStart, e: fa.selectionEnd };
+      paneFocus = { id: fa.id, v: fa.value, s: fa.selectionStart, e: fa.selectionEnd, bad: fa.classList.contains("bad") };
     }
     const scrolls = [];
     for (let e = box; e; e = e.parentElement) if (e.scrollTop) scrolls.push([e, e.scrollTop]);
@@ -447,6 +447,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const el = document.getElementById(paneFocus.id);
       if (el) {
         el.value = paneFocus.v;
+        // (what is typed cannot be taken: still said, unless it was just put back to the value it has)
+        if (paneFocus.bad && paneFocus.v !== el.defaultValue) el.classList.add("bad");
         el.focus({ preventScroll: true });
         try {
           if (paneFocus.s != null) el.setSelectionRange(paneFocus.s, paneFocus.e);

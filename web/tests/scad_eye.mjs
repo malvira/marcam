@@ -154,6 +154,22 @@ try {
   const moved = await js("window.__moved");
   // (3 px: "Rendering..." in OpenSCAD's line is a pixel or two taller than the line empty)
   check("a render landing moves no field: the Detected line stays, greyed, until the new one is known", !!line0 && !!line1 && moved <= 3 && (await js("window.__greyed")) > 0 && !(await js("!!document.querySelector('#detected button:disabled')")), `moved ${moved.toFixed(1)} px, "${line0.slice(0, 60)}" then "${line1.slice(0, 60)}", greyed ${await js("window.__greyed")} frames`);
+  // a value half typed while the part is made again: the pane drawn anew as it lands, the field
+  // still holds what was typed, still marked
+  await typeIn(fl, "13");
+  await waitFor(async () => (await status()) === "Rendering...", "the render of floor_t 13", 5000).catch(() => {});
+  await typeIn(wall, "abc");
+  await js(`(window.__typedIn = document.querySelector('${wall}'), 1)`);
+  await waitFor(async () => same(await drawn(), [106, 64, 19]), "floor_t 13", 120000).catch(() => {});
+  await rendered();
+  await waitFor(() => js(`document.querySelector('${wall}').classList.contains('bad')`), "still marked", 15000).catch(() => {});
+  const left = await js(`(() => { const e = document.querySelector('${wall}'); return { v: e.value, bad: e.classList.contains('bad'), focused: document.activeElement === e, anew: e !== window.__typedIn }; })()`);
+  check("half typed as a render lands: the field drawn anew holds it, marked, the caret in it", left.v === "abc" && left.bad && left.focused && left.anew, JSON.stringify(left));
+  // (the value it has typed again, and the pane drawn anew before it is read)
+  await typeIn(wall, "8");
+  await js("(window.__marcam.tree.renderEyes(), 1)");
+  await waitFor(() => js(`!document.querySelector('${wall}').classList.contains('bad')`), "the mark gone", 15000).catch(() => {});
+  check("typed right as the pane is drawn anew: the mark gone", await js(`(() => { const e = document.querySelector('${wall}'); return e.value === '8' && !e.classList.contains('bad'); })()`));
   // saved and opened again
   const dir = mkdtempSync(join(tmpdir(), "marcam-scad-"));
   await S("Page.setDownloadBehavior", { behavior: "allow", downloadPath: dir });

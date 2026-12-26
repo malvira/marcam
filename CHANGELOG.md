@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fix: a variable's field stays marked red while what is typed in it cannot be taken (2026-12-26)
+
+- "abc" typed for an OpenSCAD part's number is marked red and nothing is run. When the panel was drawn again meanwhile (the render of the variable before it landing, a toolpath planned) the field kept the text and lost the mark, so a value the part was not made with looked taken. The mark now stays with the text
+- Test: `web/tests/scad_eye.mjs`, a value half typed as a render lands. Files: `web/tree.js`
+
 ### Fix: the panel no longer jumps up a row and back while a changed part's features are looked for (2026-12-26)
 
 - On a 3-axis or indexed setup, an OpenSCAD variable changed (or any other change of the part) emptied the tree's **Detected:** line until the new part's holes and pockets were found, 0.5 to 1.5 s: all below it went up a row and came back, so a click on a variable just then landed on the one above it, and what was typed went there. The line now stays, greyed and not to be pressed, until the new one is known (a new part whose line takes more rows, or fewer, still moves what is below it, once). Also in v13.0.0. It is what `scad_eye` found now and then on a busy machine ("abc" typed in `margin` for `wall`; full-16 and full-18 on Windows, a 2 typed in `count_x` for `count_y`)
