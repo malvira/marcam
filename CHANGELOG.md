@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test: usereye split into views with a shared harness (review item B3, 2026-12-26)
+
+- `web/tests/usereye.mjs` (18,523 lines) is now the entry point alone (62 lines): the same command line (`--url`, `--only`, `--fast`, `--dark`, `--light`, `MARCAM_USEREYE_SHARD`, `MARCAM_USEREYE_SECTIONS`, `MARCAM_USEREYE_AFTER`) and the same output to the last line. The harness (the browser, the options and shards, `SECTION_S`, `IN_FAST`, `want`, `check`, `shot` and the helpers) is `web/tests/usereye/common.mjs`; the sections are in 21 views under `web/tests/usereye/` (`core.mjs`, the core path, then one file per area), run in the order they always ran. The code was moved, not rewritten: the sections' lines are the same but for `testsDir` for the old file's own folder and `nextStep()` for the three screenshots numbered by hand, and a failure's stack names the views' files too
+- Proof: the 219 `want(...)` headings in the same order; the moved lines rebuilt give the old ones exactly (but for `testsDir` and `nextStep()`); on 9cff3ebd and its split, the full run (to the .scad sections, then the rest on the split) and `--fast`, their report lines the same but for times; on fa239fad, `--fast` on the split and the sections changed since ("scrub fields", "the wheel over plain number boxes") with `--only` before and after. Docs: [testing.md](docs/testing.md#user-eye-checks)
 ### Fix: the wheel no longer changes a plain number box that is clicked into (2026-12-26)
 
 - (Mar: "yes stop it") A number box that is not a scrub field (a setup's origin, the setup dialog's turns and offsets, the simulation's cell sizes, the feeds tables, the finish test's sizes) was stepped by the browser at each turn of the wheel over it once it was clicked into: 0.25 became 0.24, an origin of 0.5 became -0.5, and the pane did not scroll. The wheel now scrolls the pane there and the value, the focus and the caret stay. Typing, the arrow keys and the box's own arrows work as before; scrub fields too

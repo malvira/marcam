@@ -798,7 +798,8 @@ The tests cover:
 
 ### New features: checked as a person sees them
 
-Every new feature gets a check in `web/tests/usereye.mjs` before it is merged or deployed.
+Every new feature gets a check in usereye (`web/tests/usereye.mjs`, its sections in the views under
+`web/tests/usereye/`) before it is merged or deployed.
 The check takes the path a person would, with real mouse and keyboard input in a fresh page:
 
 1. Find the feature by its name on screen.

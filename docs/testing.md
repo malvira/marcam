@@ -58,7 +58,7 @@ sh scripts/check.sh --fast
   modules (one that is not would never run, and nothing would say so);
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast`: the core path as a person drives it, plus the sections in its `IN_FAST`
-  (among them "the warnings and errors bar").
+  (`web/tests/usereye/common.mjs`; among them "the warnings and errors bar").
 
 Rules:
 
@@ -1096,6 +1096,21 @@ cycle after its tool change" opens the same as a project on LinuxCNC and reads i
 screen. **Every new feature needs a check in it before it merges.** Engine tests and `e2e.mjs` set
 the project directly, so they can pass while the feature is hidden from a person (it happened).
 
+It is run as `node web/tests/usereye.mjs` (the options below); the file itself only runs the views, in
+order, and says the result. The harness is `web/tests/usereye/common.mjs`: the browser and the page,
+the options and the shards, `SECTION_S`, `IN_FAST`, `want()`, `check()`, `shot()`, `clean()`, `where()`,
+`click()` and the other helpers that read and drive the page, and the parts the sections make (STLs,
+zips). The sections are in the views under `web/tests/usereye/`, each a run of them by area, in the order
+they run: `core.mjs` (the core path, which every run does), then `placing.mjs`, `toolpaths.mjs`,
+`rotary.mjs`, `playback.mjs`, `projects.mjs`, `material-left.mjs`, `sharp.mjs`, `operations.mjs`,
+`kiri.mjs`, `features.mjs`, `pockets.mjs`, `finishing.mjs`, `setups.mjs`, `finish-test.mjs`,
+`planning.mjs`, `stock-view.mjs`, `walls.mjs`, `handles.mjs`, `files.mjs` and `app.mjs` (`VIEWS` in
+`usereye.mjs`). A view is `export default async function (shared)`: it takes the helpers of the views
+before it from `shared` (the core path's `settled`, `opened`, `typeInto`, `openMore`, `handlesOn` and
+`handlesVisible`; `pockets.mjs`'s `pocketEye`) and returns the ones the views after it use. A new
+section goes in the view of its area, where in it it should run; a path from `web/tests` is
+`testsDir`, a screenshot taken by hand is numbered by `nextStep()` (both from `common.mjs`).
+
 "Visible" in it (`VISIBLE`, behind `where()` and `click()`, 2026-12-20) means rendered (`checkVisibility()`:
 a field in a shut `<details>` is not) and on the screen: an ancestor under the point counts only when the
 element's centre is on the screen, a tall element by the part of it that is. Open a fold by asking its
@@ -1119,7 +1134,8 @@ Rules:
   on the app's variables. `clean()` checks there is no dialog, no Generate card, no red error.
 - **Never type path coordinates.** They are a hidden Advanced option. Drive operations by picking
   model features, with the defaults.
-- Wrap the section in `if (want("its heading"))`, so `--only` finds it.
+- Wrap the section in `if (want("its heading"))`, so `--only` finds it (and give it its time in
+  `SECTION_S`, `web/tests/usereye/common.mjs`, for the shards).
 - A choice of 2 to 4 options is a segmented control (`web/segmented.js`): its `<select>` stays in the
   form, hidden, and stays the field (read and set it by `[name=...]` or id); to see or press it on
   screen, use the control, `[data-seg-for=<name or id>]` and its `button[data-seg-val=...]`.
@@ -1786,7 +1802,7 @@ no overloaded move.
 | `MARCAM_THREADS` | native simulation threads |
 | `MARCAM_BIN` | the command line `same_plan.mjs` runs |
 | `MARCAM_STRESS_TRACE` | a trace from `stress.mjs` |
-| `MARCAM_USEREYE_SHARD=k/n` | the k-th of n runs of `usereye.mjs`: the core path in each, its sections dealt by their times on GitHub, Ubuntu and Windows (`SECTION_S` in it, from full-20: the longest first, each to the run where the larger of its two loads, against their averages, stays smallest; the first run also does what comes before the sections). In full-20 terms: Ubuntu about 27 min of sections a run at most, Windows under about 63 min a job |
+| `MARCAM_USEREYE_SHARD=k/n` | the k-th of n runs of `usereye.mjs`: the core path in each, its sections dealt by their times on GitHub, Ubuntu and Windows (`SECTION_S` in `web/tests/usereye/common.mjs`, from full-20: the longest first, each to the run where the larger of its two loads, against their averages, stays smallest; the first run also does what comes before the sections). In full-20 terms: Ubuntu about 27 min of sections a run at most, Windows under about 63 min a job |
 | `MARCAM_RUST_SHARD=k/n` | the engine part's Rust tests in n jobs (`scripts/rust-shard.mjs`; `--list` says what shard k runs): shard 1 runs the engine part's other steps (format, lints, GPU, SolidCraft, C ABI, ...) and the tests of `marcam-cli`, `marcam-fixtures`, `marcam-capi` and `marcam-core`'s unit and doc tests; shards 2..n only `marcam-core`'s integration tests and `marcam-wasm`, dealt by the seconds in the script (per test target, `marcam-core`'s being its six binaries, [The engine's test binaries](#the-engines-test-binaries); the longest first, each to the shard with the least so far; a target not listed counts 30 s). Every test target runs in exactly one shard, with its times and its one retry as in `cargo-test-timed.mjs` |
 | `MARCAM_STRESS_SHARD=k/n` | the k-th of n runs of `stress.mjs`: its scenarios and seeds dealt by their cost (the longest first, each to the run with the least so far), so the heavy "every example" and imported-STL scenarios spread evenly |
 | `MARCAM_PREBUILT=1` | `check.sh` uses the engine and release command line already built (CI's build job), checking them |
@@ -1878,7 +1894,7 @@ What the fast suite's checks were added for, moved here from the fast suite's li
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast` (the core path as a person drives it, with a Z +90° turn of the part, and a
   tool added from the library both ways, File > Save and an operation's picking started while a plan holds its worker:
-  `?testPlanBusyMs=N` makes each plan hold it N ms longer), and the sections in its `IN_FAST`: "the
+  `?testPlanBusyMs=N` makes each plan hold it N ms longer; `web/tests/usereye/core.mjs`), and the sections in its `IN_FAST`: "the
   warnings and errors bar" (`tests/fixtures/near_miss.marcam.toml` clean, "0 issues";
   `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a
   click and folded again, its limits' entries and the near miss's link into the playback; in light and in

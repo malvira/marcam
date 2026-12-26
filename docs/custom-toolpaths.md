@@ -181,5 +181,5 @@ without adding it to the project.
   refused off the axis, and through `plan`;
 - `scripts/test-python.sh`: `add_custom_toolpath` from Python;
 - `cargo test -p marcam-core --test project import_nc::`: Import NC (see [testing.md](testing.md));
-- `web/tests/usereye.mjs`: Custom toolpath picked in the app, a `.nc` made by a Python script
+- `web/tests/usereye/toolpaths.mjs` (usereye's "a custom toolpath"): Custom toolpath picked in the app, a `.nc` made by a Python script
   chosen, its path and the simulated cut on the screen.
