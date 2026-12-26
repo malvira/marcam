@@ -6,6 +6,7 @@
 //! it can. What is left stands uncut, as the other finishes leave what their flutes cannot
 //! reach.
 
+use super::flowline_slivers::Slivers;
 use super::rotary_wall::upright;
 use crate::collision::{contact_radial, ray_top, Contact, ToolBody};
 use crate::det::Det;
@@ -54,6 +55,45 @@ impl Default for LeadIn {
             general: RAPID_MARGIN,
             pencil: RAPID_MARGIN,
         }
+    }
+}
+
+/// The stock before a flowline as it was made: the bar as it came (on the grid of the stock
+/// map the flowline is tested on) and the moves before (the operations before, and the
+/// program's moves before the flowline), as segments with the cutter of each (None: not cut).
+/// The way in's rapids are tested on the stock these leave at a finer grain than the map's
+/// (`flowline_slivers`): stock narrower than a cell between two cuts, which the map reads as
+/// cut, is there.
+#[derive(Debug, Clone)]
+pub struct Before {
+    pub stock: RadialMap,
+    pub segs: Vec<Segment>,
+    pub cutters: Vec<Option<Cutter>>,
+}
+
+impl Before {
+    /// The bar `stock` cut by the toolpaths `prior` in order (`cutter_for`: each tool's cutter),
+    /// with the moves; the stock map as the holder and shank check has it (0.4 mm stamps).
+    pub fn cut(
+        stock: RadialMap,
+        prior: &[Toolpath],
+        cutter_for: &dyn Fn(u32) -> Option<Cutter>,
+    ) -> (RadialMap, Before) {
+        let segs = sim::segments(prior);
+        let cutters: Vec<Option<Cutter>> =
+            segs.iter().map(|s| s.tool.and_then(cutter_for)).collect();
+        let mut map = stock.clone();
+        for (s, c) in segs.iter().zip(&cutters) {
+            sim::apply_segment(&mut map, s, c.as_ref(), CUT_STEP);
+        }
+        (
+            map,
+            Before {
+                stock,
+                segs,
+                cutters,
+            },
+        )
     }
 }
 
@@ -256,12 +296,17 @@ pub fn keep_shank_clear(
         safe_r,
         plunge_feed,
         LeadIn::default(),
+        None,
         mk,
     )
 }
 
 /// [`keep_shank_clear`] with the lead-ins of the ways in (see [`LeadIn`]); the pencil passes'
 /// are those between the [`PENCIL_ON`] and [`PENCIL_OFF`] comments, which are taken out.
+/// `before`: the bar as it came and the moves that made `stock` of it (see [`Before`]); None:
+/// the fine test still runs, on `stock` as it is, at its grain, for the stock before the flowline
+/// (a cell cut at its edges but not its centre is read as whole, so a rapid may be raised that
+/// need not be; the stock between the flowline's own cuts is still found).
 #[allow(clippy::too_many_arguments)]
 pub fn keep_shank_clear_with(
     moves: &[Move],
@@ -274,6 +319,7 @@ pub fn keep_shank_clear_with(
     safe_r: f64,
     plunge_feed: f64,
     lead: LeadIn,
+    before: Option<&Before>,
     mk: &dyn Fn(Vec<Move>) -> Toolpath,
 ) -> (Vec<Move>, Reach) {
     let (mut out, rep) = keep_shank_clear_marked(
@@ -287,6 +333,7 @@ pub fn keep_shank_clear_with(
         safe_r,
         plunge_feed,
         lead,
+        before,
         mk,
     );
     out.retain(|m| !is_marker(m));
@@ -307,6 +354,7 @@ pub fn keep_shank_clear_marked(
     safe_r: f64,
     plunge_feed: f64,
     lead: LeadIn,
+    before: Option<&Before>,
     mk: &dyn Fn(Vec<Move>) -> Toolpath,
 ) -> (Vec<Move>, Reach) {
     clear_inner(
@@ -320,6 +368,7 @@ pub fn keep_shank_clear_marked(
         safe_r,
         plunge_feed,
         lead,
+        before,
         mk,
     )
 }
@@ -382,6 +431,7 @@ fn clear_inner(
     safe_r: f64,
     plunge_feed: f64,
     lead: LeadIn,
+    before: Option<&Before>,
     mk: &dyn Fn(Vec<Move>) -> Toolpath,
 ) -> (Vec<Move>, Reach) {
     // (which moves are a pencil pass's)
@@ -481,8 +531,10 @@ fn clear_inner(
     // (the rapid's test, on a copy of the stock kept in step with it by the columns the test
     // touches)
     let mut scratch = stock.clone();
-    // (and the stock at the bar's end faces, which the map cannot hold)
-    let mut skins = Skins::of(stock, bar);
+    // (and the stock the map cannot hold: at the bar's end faces, and between cuts; made from
+    // the stock as it is before the moves, kept apart)
+    let start_map = stock.clone();
+    let mut skins = Skins::of(&start_map, bar, before);
     let fats = (widened(cutter, lead.general), widened(cutter, lead.pencil));
     let fat_of = |k: usize| if pencil[k] { &fats.1 } else { &fats.0 };
     let mut out: Vec<Move> = Vec::with_capacity(moves.len() + 64);
@@ -626,10 +678,9 @@ fn clear_inner(
         // (a rapid down is the way in to a pass: the stock the passes before left, or the ones
         // before it, may stand where the ball comes down, and it takes it at rapid speed: it is
         // left out, and the cut after it comes in the way a cut after moves left out does)
-        if seg
-            .as_ref()
-            .is_some_and(|s| grazes(&mut scratch, stock, s, fat_of(k)) || skins.hit(s, fat_of(k)))
-        {
+        if seg.as_ref().is_some_and(|s| {
+            grazes(&mut scratch, stock, s, fat_of(k)) || skins.hit(s, fat_of(k)).is_some()
+        }) {
             rep.changed = true;
             lift(&cx, stock, &mut skins, &mut out, &mut actual, up);
             left_out_end = Some(to);
@@ -700,17 +751,28 @@ const SKIN: f64 = 0.06;
 /// of one row, its centre half a [`SKIN`] inside the face: it starts as the map has the bar's
 /// last row there, is cut by every move the stock is cut by (so only by a tool that comes within
 /// half a [`SKIN`] of the face), and a rapid is tested against it as against the stock.
-pub(super) struct Skins(Vec<RadialMap>);
+///
+/// It also keeps the cuts, for the stock between them that the map cannot hold either
+/// ([`Slivers`]): a rapid the map and the skins find clear is tested again on a fine patch of
+/// stock round it.
+pub(super) struct Skins<'a>(Vec<RadialMap>, Option<Slivers<'a>>);
 
-impl Skins {
-    /// No end faces: nothing kept, nothing tested.
-    pub(super) fn none() -> Skins {
-        Skins(Vec::new())
+impl<'a> Skins<'a> {
+    /// No end faces and no cuts kept: nothing tested.
+    pub(super) fn none() -> Skins<'a> {
+        Skins(Vec::new(), None)
     }
 
     /// The end faces of the bar from `bar.1` to `bar.2` along X that lie inside `stock`'s grid,
-    /// as `stock` has its last rows.
-    fn of(stock: &RadialMap, bar: (f64, f64, f64)) -> Skins {
+    /// as `stock` has its last rows, and the cuts made from `stock` (`before`: the bar as it
+    /// came and the moves that made `stock` of it).
+    fn of(stock: &'a RadialMap, bar: (f64, f64, f64), before: Option<&'a Before>) -> Skins<'a> {
+        let mut s = Skins::faces(stock, bar);
+        s.1 = Some(Slivers::new(stock, (bar.1, bar.2), before));
+        s
+    }
+
+    fn faces(stock: &RadialMap, bar: (f64, f64, f64)) -> Skins<'a> {
         let g = stock.grid;
         let (lo, hi) = (bar.1.min(bar.2), bar.1.max(bar.2));
         if hi - lo < 4.0 * SKIN {
@@ -740,11 +802,12 @@ impl Skins {
                     m
                 })
                 .collect(),
+            None,
         )
     }
 
     /// The skins a tool `c` along `seg` can reach (its X span, the tool's radius either side).
-    fn near<'a>(&'a self, seg: &Segment, c: &Cutter) -> impl Iterator<Item = usize> + 'a {
+    fn near<'b>(&'b self, seg: &Segment, c: &Cutter) -> impl Iterator<Item = usize> + 'b {
         let ((p, _), (q, _)) = ends(seg);
         let (x0, x1) = (p[0].min(q[0]) - c.radius(), p[0].max(q[0]) + c.radius());
         self.0
@@ -757,20 +820,29 @@ impl Skins {
             .map(|(k, _)| k)
     }
 
-    /// The skins cut by the move `seg`, as the stock is.
+    /// The skins cut by the move `seg`, as the stock is, and the cut kept.
     fn cut(&mut self, seg: &Segment, c: &Cutter) {
         let near: Vec<usize> = self.near(seg, c).collect();
         for k in near {
             sim::apply_segment(&mut self.0[k], seg, Some(c), CUT_STEP);
         }
+        if let Some(f) = self.1.as_mut() {
+            f.cut(seg, c);
+        }
     }
 
-    /// Whether the rapid `seg` takes a skin with the ball `fat` (as [`grazes`] the stock).
-    pub(super) fn hit(&self, seg: &Segment, fat: &Cutter) -> bool {
-        self.near(seg, fat).any(|k| {
+    /// Whether the rapid `seg` takes a skin with the ball `fat` (as [`grazes`] the stock), or
+    /// the stock between the cuts: None if not, else the highest the stock it takes stands
+    /// (machine Z; -inf where not known).
+    pub(super) fn hit(&mut self, seg: &Segment, fat: &Cutter) -> Option<f64> {
+        let skin = self.near(seg, fat).any(|k| {
             let mut m = self.0[k].clone();
             sim::apply_segment(&mut m, seg, Some(fat), CUT_STEP).rapid_hit
-        })
+        });
+        if skin {
+            return Some(f64::NEG_INFINITY);
+        }
+        self.1.as_mut().and_then(|f| f.hit(seg, fat))
     }
 
     /// The highest a skin stands under the tool at `goal` (as [`stock_top`]).
@@ -899,7 +971,7 @@ pub(super) fn stock_top(stock: &RadialMap, goal: Pos, radius: f64) -> f64 {
 /// drop results must add a check against the part.
 pub(super) fn enter(
     cx: &Ctx<'_>,
-    (stock, scratch, fat, skins): (&mut RadialMap, &mut RadialMap, &Cutter, &mut Skins),
+    (stock, scratch, fat, skins): (&mut RadialMap, &mut RadialMap, &Cutter, &mut Skins<'_>),
     (bar, body, safe_r): ((f64, f64, f64), &ToolBody, f64),
     (goal, lead): (Pos, f64),
     (out, actual, rep): (&mut Vec<Move>, &mut Option<Pos>, &mut Reach),
@@ -929,11 +1001,15 @@ pub(super) fn enter(
     if over_skin > over_stock + 1e-6 {
         hovers.push(over_skin + 0.25);
     }
-    hovers.retain(|&z| z > goal.t[2] + 1e-6 && z < top.t[2] - 1e-6);
+    let keep = |z: f64| z > goal.t[2] + 1e-6 && z < top.t[2] - 1e-6;
+    hovers.retain(|&z| keep(z));
     hovers.sort_by(f64::total_cmp);
     hovers.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-    let heights = hovers.into_iter().chain(std::iter::once(top.t[2]));
-    for z in heights {
+    hovers.push(top.t[2]);
+    let mut n = 0;
+    while n < hovers.len() {
+        let z = hovers[n];
+        n += 1;
         let h = over(z);
         let rapid = if z < top.t[2] - 1e-6 {
             let Some(r) = cx.seg(top, &go(cx.pose, h, None)) else {
@@ -942,7 +1018,17 @@ pub(super) fn enter(
             if deepest(stock, bar, body, &r).is_some() {
                 continue;
             }
-            if grazes(scratch, stock, &r, fat) || skins.hit(&r, fat) {
+            if grazes(scratch, stock, &r, fat) {
+                continue;
+            }
+            if let Some(high) = skins.hit(&r, fat) {
+                // (and one just over the stock it found there, between the cuts, as over the
+                // stock, if that is higher than this one)
+                let z2 = high + 0.25;
+                if z2 > z + 1e-6 && keep(z2) && hovers[n..].iter().all(|&w| (w - z2).abs() > 1e-6) {
+                    let at = n + hovers[n..].partition_point(|&w| w < z2);
+                    hovers.insert(at, z2);
+                }
                 continue;
             }
             Some(r)
