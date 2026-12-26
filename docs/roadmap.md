@@ -224,11 +224,6 @@ Steps 3, 5 and 6 wait for Mar.
   not pass through the axis is not centred under that edge, so its levels can start under its top; only a
   side off the axis walks to the blade's top (such blades 1.5 mm off the plane, from the plus side at
   offsets of 4 and 6 mm, left out on efcf559a, are wrapped since that fix's third version).
-- **Tiny flowline pieces with a full way in each** (low; found in review item C4, 2026-12-26): a
-  piece of a single move still gets its own retract, rapid over, rapid down and plunge. On Mar's
-  impeller-13 with Wrap the blades' end faces, op 4 (the 1 mm ball) gains 20 such pieces, 4 a blade
-  at X -1.25, each a 4 mm plunge at F60 for a 0.7 degree move (about 2 min of the operation's time).
-  Drop such pieces, or merge them with the piece beside them.
 
 1. Stability and the full suite's fix queue ([testing.md](testing.md)).
 2. The remaining 4-axis simultaneous strategies above.
