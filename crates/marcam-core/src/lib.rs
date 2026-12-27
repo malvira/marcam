@@ -2824,6 +2824,10 @@ struct OpCx<'a> {
     /// In-process stock: the first operation whose cuts it planned around.
     on_stock_from: Option<u32>,
     prog: &'a Program,
+    /// The cutter of the operations that drop one on the part.
+    cutter: Option<Cutter>,
+    /// The operation's name as the job has it, for [`wrong_shape`].
+    shape_op: &'static str,
 }
 
 fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Toolpath, Error> {
@@ -2985,6 +2989,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             aware,
             on_stock_from,
             prog,
+            cutter,
+            shape_op,
         };
         let key = ctx
             .cache
@@ -3085,779 +3091,25 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 plan_parting(&cx, ctx, &mut b, o, shape)?;
             }
             (Operation::RotaryWall(o), _) => {
-                let mesh = ctx.surface(&prog.name)?;
-                let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                // (the picks, and the rest of the part beside them: their walls only, the tool on
-                // them alone, see faces_and_beside)
-                let (sel, beside) = if o.faces.is_empty() {
-                    (None, None)
-                } else {
-                    let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
-                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                    (Some(s), Some(b))
-                };
-                let reach = if o.y_offset != 0.0 || o.follow_walls {
-                    o.y_offset.abs()
-                } else {
-                    0.0
-                };
-                let on = sel.as_ref().map(|s| index_cache::rotary(s, c, reach));
-                let by = beside.as_ref().map(|s| index_cache::rotary(s, c, reach));
-                // (the part's winding, for the ball's side: see SideClear)
-                let walls =
-                    sel.as_ref()
-                        .zip(beside.as_ref())
-                        .map(|(picked, beside)| strategy::Beside {
-                            beside,
-                            picked,
-                            out: left3d::check_mesh(mesh).faces_out(),
-                        });
-                if o.flank {
-                    // (survey item 26: the walls cut with the side of a flat end mill)
-                    let Cutter::Flat { radius } = cutter.expect("set above") else {
-                        return Err(wrong("flat"));
-                    };
-                    // (the part's drop for the tool with the stock to leave: no pose stands into it)
-                    let od = index_cache::offset(
-                        mesh,
-                        Cutter::Flat {
-                            radius: radius + o.leave_radial.max(0.0),
-                        },
-                    );
-                    let rep = strategy::rotary_flank(&mut b, mesh, &od, radius, safe_r, o)
-                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                    if rep.shortened > 0 {
-                        b.warnings.push(format!(
-                            "flank cutting: {} wall(s) cut short where the tool would run into the part beyond them (the disc or hub at their ends, or another wall): up to {:.1} mm along X left uncut",
-                            rep.shortened, rep.cut_short_mm
-                        ));
-                    }
-                    if rep.skipped > 0 {
-                        b.warnings.push(format!(
-                            "flank cutting: {} wall(s) left uncut: the tool runs into the part beyond them all along (a smaller tool, or the waterlines)",
-                            rep.skipped
-                        ));
-                    }
-                    if rep.off_line > o.tolerance.max(0.01) {
-                        b.warnings.push(format!(
-                            "flank cutting: a wall is up to {:.3} mm off a straight line from its foot to its top (not ruled across the axis): the side of the tool keeps clear of it, leaving up to that much",
-                            rep.off_line
-                        ));
-                    }
-                    if rep.twist_left > o.tolerance.max(0.025) {
-                        b.warnings.push(format!(
-                            "flank cutting: the walls twist under the tool's diameter: it stays up to {:.3} mm off them there (a smaller tool, or the waterlines, leave less)",
-                            rep.twist_left
-                        ));
-                    }
-                    let tb = collision::ToolBody::of(tool);
-                    if rep.flute_needed > tb.flute_length + 1e-6 {
-                        b.warnings.push(format!(
-                            "flank cutting: the walls need {:.1} mm of flute and the tool has {:.1} mm",
-                            rep.flute_needed, tb.flute_length
-                        ));
-                    }
-                    Ok(0.0)
-                } else if o.y_offset != 0.0 || o.follow_walls {
-                    // (the tool upright off the axis: the drop along its own line; facing the
-                    // walls, as far as Y may go)
-                    let most = if o.follow_walls {
-                        o.y_offset.abs().max(0.8 * mesh.max_radius())
-                    } else {
-                        o.y_offset.abs()
-                    };
-                    // (the passes found with the drop at the offset; the poses that turn, with one
-                    // that reaches as far as they go)
-                    let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
-                    let far = o.follow_walls.then(|| (mesh, index_cache::offset(mesh, c)));
-                    let f = far.as_ref().map(|(m, d)| (*m, &**d));
-                    // (the shank and the holder kept clear of the part, as rotary adaptive
-                    // finishing's: each a flat cylinder of its radius from where it starts)
-                    // (and of the stock the operations before left on it: the full-size
-                    // impeller's 234 shank hits, every one in the 0.3 and 0.6 mm its roughings
-                    // left on the blades beside the face cut, none deeper: each cylinder that
-                    // much wider, and starting that much lower)
-                    let left = prior_left(job, op_id);
-                    let tb = collision::ToolBody::of(tool);
-                    let parts = || {
-                        [
-                            (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
-                            (tb.holder_radius, tb.stickout),
-                        ]
-                        .into_iter()
-                        .filter(|&(r, h)| r > 0.0 && h > 0.0)
-                        .map(move |(r, h)| (r + left, (h - left).max(0.0)))
-                    };
-                    let grow = strategy::body_grow(mesh.max_radius(), strategy::x_sample(o));
-                    let body: Vec<(std::rc::Rc<DropCutter>, f64)> = parts()
-                        .map(|(r, h)| {
-                            let d = index_cache::rotary(
-                                mesh,
-                                Cutter::Flat { radius: r + grow },
-                                o.y_offset.abs(),
-                            );
-                            (d, h)
-                        })
-                        .collect();
-                    let far_body: Vec<(std::rc::Rc<OffsetDrop>, f64)> = if o.follow_walls {
-                        parts()
-                            .map(|(r, h)| {
-                                (index_cache::offset(mesh, Cutter::Flat { radius: r }), h)
-                            })
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
-                    let body_r: Vec<(&DropCutter, f64)> =
-                        body.iter().map(|(d, h)| (&**d, *h)).collect();
-                    let far_body_r: Vec<(&OffsetDrop, f64)> =
-                        far_body.iter().map(|(d, h)| (&**d, *h)).collect();
-                    let from = b.moves.len();
-                    strategy::rotary_wall_offset(
-                        &mut b,
-                        &dc,
-                        on.as_deref()
-                            .zip(by.as_deref())
-                            .zip(walls.as_ref())
-                            .map(|((s, b), m)| (s, b, m)),
-                        safe_r,
-                        o,
-                        f,
-                        most,
-                        &body_r,
-                        &far_body_r,
-                        mesh.max_radius(),
-                    )
-                    .inspect(|_| {
-                        let own = cutter.expect("set above");
-                        guard_pose_descents(
-                            job,
-                            &ctx.prior,
-                            &mut b.moves,
-                            from,
-                            own,
-                            o.plunge_feed,
-                        );
-                    })
-                } else {
-                    let dc = index_cache::rotary(mesh, c, 0.0);
-                    strategy::rotary_wall(
-                        &mut b,
-                        &dc,
-                        on.as_deref()
-                            .zip(by.as_deref())
-                            .zip(walls.as_ref())
-                            .map(|((s, b), m)| (s, b, m)),
-                        safe_r,
-                        o,
-                    )
-                }
-                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                plan_rotary_wall(&cx, ctx, &mut b, o)?;
             }
             (Operation::RotaryAdaptiveFinish(o), _) => {
-                let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
-                // the bar as the operations before left it: rapids go just over it
-                let (x0, x1) = (
-                    o.x_range[0].min(o.x_range[1]),
-                    o.x_range[0].max(o.x_range[1]),
-                );
-                let reach = 2.0 * cutter.expect("set above").radius() + 1.0;
-                let left = bar_after_on(
-                    job,
-                    &ctx.prior,
-                    &b.moves,
-                    sim::Grid::new(x0 - reach, x1 + reach, 0.25, 360),
-                );
-                let mesh = ctx.surface(&prog.name)?;
-                let own = cutter.expect("set above");
-                let c = grown_for(own, o.leave_axial, &prog.name)?;
-                let ball = match own {
-                    Cutter::Ball { radius } => radius,
-                    Cutter::TaperedBall { tip_radius, .. } => tip_radius,
-                    _ => return Err(wrong("ball or tapered_ball")),
-                };
-                if let Some(y) = o.y_offset.filter(|y| y.abs() > ball + 1e-9) {
-                    return Err(err(format!(
-                        "a Y offset of {y} mm is more than the ball's radius ({ball} mm)"
-                    )));
-                }
-                let mut o = o.clone();
-                let (sel, beside) = if o.faces.is_empty() {
-                    (None, None)
-                } else {
-                    let (s, b) =
-                        faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5).map_err(err)?;
-                    (Some(s), Some(b))
-                };
-                if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
-                    // the passes need cover only the faces, and the tool beside them
-                    let r = c.radius();
-                    o.x_range = [
-                        o.x_range[0].min(o.x_range[1]).max(lo[0] - r),
-                        o.x_range[0].max(o.x_range[1]).min(hi[0] + r),
-                    ];
-                }
-                // the feed and the splits the tool's finish profile gives
-                let profile = tool.finish.as_deref().filter(|_| !o.no_profile);
-                if let Some(p) = profile {
-                    let at = p.point(o.finish, 1.0);
-                    o.feed = p.feed_for(at.feed, o.feed, job.spindle_rpm as f64);
-                    (o.slope_shallow, o.slope_steep) = p.splits(o.slope_shallow, o.slope_steep);
-                }
-                // how fast A turns on the machine, where it is one of ours
-                // (and how fast it rapids: slower than it cuts on the Z1, 1,800 against 21,600)
-                let machine = job.machine.as_deref().and_then(profiles::builtin_machine);
-                let a_rate = machine
-                    .as_ref()
-                    .and_then(|m| m.kinematics.rotary.first().and_then(|a| a.max_feed))
-                    .unwrap_or(f64::INFINITY);
-                // (as the estimate has it, its defaults too: planner and estimate agree)
-                let a_rapid = machine
-                    .as_ref()
-                    .map_or(21_600.0, |m| estimate::Dynamics::from_profile(m).rapid[3]);
-                let dc = index_cache::rotary(mesh, c, 0.0);
-                let seld = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
-                let besided = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
-                // (the tool as it is, not wider by the axial stock to leave)
-                let y = o.y_offset.map_or(ball, f64::abs);
-                let offset = (y > 0.0).then(|| index_cache::rotary(mesh, own, y));
-                // (Mar: the shank and the holder checked against the blades when the tool leans
-                // off the axis) each as a flat cylinder of its radius, from where it starts
-                let tb = collision::ToolBody::of(tool);
-                let parts: Vec<(std::rc::Rc<DropCutter>, f64)> = if y > 0.0 {
-                    [
-                        (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
-                        (tb.holder_radius, tb.stickout),
-                    ]
-                    .into_iter()
-                    .filter(|&(r, h)| r > 0.0 && h > 0.0)
-                    .map(|(r, h)| (index_cache::rotary(mesh, Cutter::Flat { radius: r }, y), h))
-                    .collect()
-                } else {
-                    Vec::new()
-                };
-                let body: Vec<(&DropCutter, f64)> = parts.iter().map(|(d, h)| (&**d, *h)).collect();
-                // (the walls faced: the tool turned, dropped along its line wherever it is)
-                let far = o.follow_walls.then(|| index_cache::offset(mesh, own));
-                // (and the shank and the holder, the tool turned to face them: as far as they stay
-                // clear too)
-                let far_parts: Vec<(std::rc::Rc<OffsetDrop>, f64)> = if o.follow_walls {
-                    [
-                        (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
-                        (tb.holder_radius, tb.stickout),
-                    ]
-                    .into_iter()
-                    .filter(|&(r, h)| r > 0.0 && h > 0.0)
-                    .map(|(r, h)| (index_cache::offset(mesh, Cutter::Flat { radius: r }), h))
-                    .collect()
-                } else {
-                    Vec::new()
-                };
-                let far_body: Vec<(&OffsetDrop, f64)> =
-                    far_parts.iter().map(|(d, h)| (&**d, *h)).collect();
-                // (what a low link must keep the shank and the holder over: each one's radius,
-                // and how far above the tip it starts)
-                let reach: Vec<(f64, f64)> = [
-                    (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
-                    (tb.holder_radius, tb.stickout),
-                ]
-                .into_iter()
-                .filter(|&(r, h)| r > 0.0 && h > 0.0)
-                .collect();
-                let sum = strategy::adaptive_finish::plan_bar(
-                    &mut b,
-                    &dc,
-                    seld.as_deref().zip(besided.as_deref()),
-                    offset.as_deref(),
-                    &body,
-                    far.as_deref().map(|d| (mesh, d)),
-                    &far_body,
-                    ball,
-                    Some(&left),
-                    mesh.max_radius(),
-                    job.stock.radius,
-                    safe_r,
-                    (a_rate, a_rapid),
-                    &reach,
-                    &o,
-                    profile,
-                )
-                .map_err(err)?;
-                if sum == Default::default() && !budget::over() {
-                    b.warnings
-                        .push("rotary adaptive finishing: nothing to cut in its area".to_string());
-                }
+                plan_rotary_adaptive_finish(&cx, ctx, &mut b, o)?;
             }
             (Operation::RotaryDeburr(o), _) => {
-                // the shank and the holder over the tip, dropped on the part as flat cylinders,
-                // and the stock as the operations before left it (a radial map), under each:
-                // clear of both by more than a near miss
-                let body = collision::ToolBody::of(tool);
-                let (x0, x1) = (
-                    o.x_range[0].min(o.x_range[1]),
-                    o.x_range[0].max(o.x_range[1]),
-                );
-                let reach = body.holder_radius.max(body.shank_radius) + 1.0;
-                let left = bar_after(job, &ctx.prior, &b.moves, x0 - reach, x1 + reach);
-                let mesh = ctx.surface(&prog.name)?;
-                let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
-                // (each as the near-miss check has it: fatter by a near miss)
-                let (rs, rh) = (
-                    body.shank_radius + collision::NEAR_MISS,
-                    body.holder_radius + collision::NEAR_MISS,
-                );
-                let shank = index_cache::rotary(mesh, Cutter::Flat { radius: rs }, 0.0);
-                let holder = index_cache::rotary(mesh, Cutter::Flat { radius: rh }, 0.0);
-                let stock_under = |x: f64, a: f64, rad: f64, at_r: f64| -> f64 {
-                    let g = left.grid;
-                    let half = (rad / at_r.max(1.0)).min(std::f64::consts::PI).to_degrees();
-                    let mut top = 0.0f64;
-                    for i in 0..g.nx {
-                        if (g.x(i) - x).abs() > rad {
-                            continue;
-                        }
-                        for j in 0..g.na {
-                            let aj = j as f64 * 360.0 / g.na as f64;
-                            let d = (aj - a).rem_euclid(360.0);
-                            if d.min(360.0 - d) <= half {
-                                top = top.max(left.r[i * g.na + j] as f64);
-                            }
-                        }
-                    }
-                    top
-                };
-                let m = 2.0 * collision::NEAR_MISS;
-                let clear = |x: f64, a: f64, tip: f64| {
-                    let (s_at, h_at) = (tip + body.flute_length, tip + body.stickout);
-                    shank.radius_at(x, a, 0.0).max(stock_under(x, a, rs, s_at)) <= s_at - m
-                        && holder.radius_at(x, a, 0.0).max(stock_under(x, a, rh, h_at)) <= h_at - m
-                };
-                // (Mar: "It doesn't look like wall stays on the picked surfaces": the picks of a
-                // deburr were dropped too) the edges of the faces picked
-                let picked = if o.faces.is_empty() {
-                    None
-                } else {
-                    Some(
-                        face_mask(mesh, &o.faces)
-                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
-                    )
-                };
-                strategy::rotary_deburr(&mut b, mesh, picked.as_deref(), &dc, &clear, safe_r, o)
-                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                plan_rotary_deburr(&cx, ctx, &mut b, o)?;
             }
             (Operation::RotaryPocket(o), _) => {
-                let mesh = ctx.surface(&prog.name)?;
-                let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
-                // (its picks were dropped, as rotary wall finishing's were: Mar, "It doesn't look
-                // like wall stays on the picked surfaces") the pocket over the faces picked
-                let sel = if o.faces.is_empty() {
-                    None
-                } else {
-                    let (s, _) = faces_and_beside(mesh, &o.faces, 0.0)
-                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                    Some(index_cache::rotary(&s, cutter.expect("set above"), 0.0))
-                };
-                strategy::rotary_pocket_check(dc.cutter().radius(), o)
-                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                // the stock: the bar (or the piece carried in), or with `rest` as the
-                // operations before (and this program so far) left it, in 3D
-                let rest3d = if o.rest {
-                    indexed_dexel(job, &ctx.prior).map(|mut dx| {
-                        let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &b.moves)])
-                            .into_iter()
-                            .filter(|s| !s.rapid)
-                            .collect();
-                        dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
-                        dx
-                    })
-                } else {
-                    None
-                };
-                let (x0, x1) = (
-                    o.x_range[0].min(o.x_range[1]),
-                    o.x_range[0].max(o.x_range[1]),
-                );
-                let bar = (!o.rest || rest3d.is_none()).then(|| bar_after(job, &[], &[], x0, x1));
-                let top = |x: f64, a: f64| -> f64 {
-                    if let Some(dx) = &rest3d {
-                        return dx
-                            .radial_top(x, 90.0 - a, job.stock.radius + 0.5, 0.1)
-                            .max(0.0);
-                    }
-                    let m = bar.as_ref().expect("one of the two");
-                    let g = m.grid;
-                    let i = (((x - g.x0) / g.dx).round().max(0.0) as usize).min(g.nx - 1);
-                    let j = ((a.rem_euclid(360.0) / 360.0 * g.na as f64).round() as usize) % g.na;
-                    m.r[i * g.na + j] as f64
-                };
-                let rep = strategy::rotary_pocket(&mut b, &dc, sel.as_deref(), &top, safe_r, o)
-                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                if rep.plunges > 0 {
-                    b.warnings.push(format!(
-                        "rotary pocket: {} plunge(s) straight into the material (no room for a helix)",
-                        rep.plunges
-                    ));
-                }
+                plan_rotary_pocket(&cx, ctx, &mut b, o)?;
             }
             (Operation::RotaryFlowline(o), _) => {
-                let mesh = ctx.surface(&prog.name)?;
-                let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                // (the picks, and the rest of the part beside them: on the picks only, not over
-                // their edge, see faces_and_beside)
-                let (sel, beside) = if o.faces.is_empty() {
-                    (None, None)
-                } else {
-                    let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
-                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                    (Some(s), Some(b))
-                };
-                // (Mar: rest finishing after a flowline with a bigger ball) where that ball rests
-                let big = if o.rest_tool > 0 {
-                    let t = job.tool(o.rest_tool).ok_or_else(|| {
-                        Error::Invalid(format!(
-                            "program {}: rest_tool {}: the project has no such tool",
-                            prog.name, o.rest_tool
-                        ))
-                    })?;
-                    Some(cutter_for(o.rest_tool, t.shape)?)
-                } else {
-                    None
-                };
-                if sel.is_some() && left3d::check_mesh(mesh).unsound() {
-                    b.warnings.push(
-                        "rotary flowline: the part's mesh is open, wound inconsistently or inside out; the picks' sides may be misjudged (repair the model)"
-                            .into(),
-                    );
-                }
-                if big.is_some() && o.sides != job::FlowSides::OverAxis {
-                    b.warnings.push(
-                        "rotary flowline: rest finishing works over the axis only; the blade sides are finished all over"
-                            .into(),
-                    );
-                }
-                if o.passes != job::FlowPasses::Angle && sel.is_none() {
-                    b.warnings.push(
-                        "rotary flowline: morph and geodesic passes run on picked faces; with none picked, the passes go by angle"
-                            .into(),
-                    );
-                }
-                if let (true, Some(s)) = (o.passes != job::FlowPasses::Angle, sel.as_ref()) {
-                    strategy::field_finish(&mut b, mesh, s, c, safe_r, o)
-                } else if o.sides == job::FlowSides::OverAxis {
-                    // (over the axis the tool is at Y 0 all along)
-                    let [lo, hi] = o.y_lim();
-                    if lo > 1e-9 || hi < -1e-9 {
-                        return Err(Error::Invalid(format!(
-                            "program {}: rotary flowline over the axis runs at Y 0, outside its Y range [{lo}, {hi}]: take 0 in, or set Blade sides",
-                            prog.name
-                        )));
-                    }
-                    let on = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
-                    let by = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
-                    let dc = index_cache::rotary(mesh, c, 0.0);
-                    let big = big.map(|g| index_cache::rotary(mesh, g, 0.0));
-                    let walls = sel
-                        .as_ref()
-                        .zip(beside.as_ref())
-                        .map(|(picked, beside)| strategy::Beside {
-                            beside,
-                            picked,
-                            out: left3d::check_mesh(mesh).faces_out(),
-                        });
-                    strategy::rotary_flowline(
-                        &mut b,
-                        &dc,
-                        on.as_deref()
-                            .zip(by.as_deref())
-                            .zip(walls.as_ref())
-                            .map(|((s, b), m)| (s, b, m)),
-                        big.as_deref(),
-                        safe_r,
-                        o,
-                    )
-                } else {
-                    strategy::rotary_flowline_sides(
-                        &mut b,
-                        mesh,
-                        sel.as_ref().zip(beside.as_ref()),
-                        c,
-                        safe_r,
-                        o,
-                    )
-                }
-                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                plan_rotary_flowline(&cx, ctx, &mut b, o)?;
             }
             (Operation::RotaryParallel(o), _) => {
-                let mesh = ctx.surface(&prog.name)?;
-                // (its axial stock to leave: the tool wider by it)
-                let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let dc = index_cache::rotary(mesh, c, 0.0);
-                let sel = if o.faces.is_empty() {
-                    None
-                } else {
-                    let sub = face_subset(mesh, &o.faces)
-                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                    Some(index_cache::rotary(&sub, c, 0.0))
-                };
-                // (the rest of the part beside the picks: the ball's side kept clear of it)
-                let beside_meshes = if o.faces.is_empty() || strategy::side_ball(c).is_none() {
-                    None
-                } else {
-                    Some(
-                        faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
-                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
-                    )
-                };
-                // (the part's winding, for the ball's side: see SideClear)
-                let beside = beside_meshes
-                    .as_ref()
-                    .map(|(picked, beside)| strategy::Beside {
-                        beside,
-                        picked,
-                        out: left3d::check_mesh(mesh).faces_out(),
-                    });
-                // (survey item 2) which triangles are picked: for on_faces_by = "contact", and
-                // (review item C5) for two_sided_tolerance's splits, only on the picks alone
-                let picked = if o.faces.is_empty()
-                    || (o.on_faces_by != "contact" && !o.two_sided_tolerance)
-                {
-                    None
-                } else {
-                    Some(
-                        face_mask(mesh, &o.faces)
-                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
-                    )
-                };
-                // (rotary parallel's tool offset in Y: a ball's, at most its radius; planned
-                // over the axis, the post puts it off it)
-                // (the tool's own ball: the planning's is wider by the axial stock to leave)
-                let offset = match (o.y_offset, cutter.expect("set above")) {
-                    (0.0, _) => None,
-                    (y, Cutter::Ball { radius }) if y.abs() <= radius + 1e-9 => Some((y, radius)),
-                    (y, Cutter::Ball { radius }) => {
-                        return Err(Error::Invalid(format!(
-                            "program {}: a Y offset of {y} mm is more than the ball's radius ({radius} mm)",
-                            prog.name
-                        )))
-                    }
-                    _ => {
-                        return Err(Error::Invalid(format!(
-                            "program {}: a Y offset needs a ball tool",
-                            prog.name
-                        )))
-                    }
-                };
-                if let Some((y, ball_r)) = offset {
-                    b.rapid_r(safe_r);
-                    b.moves.push(Move::YOffset { y, ball_r });
-                }
-                strategy::rotary_finish_picked(
-                    &mut b,
-                    &dc,
-                    sel.as_deref(),
-                    picked.as_deref(),
-                    beside.as_ref(),
-                    mesh.max_radius(),
-                    safe_r,
-                    o,
-                )
-                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                if let Some((_, ball_r)) = offset {
-                    b.rapid_r(safe_r);
-                    b.moves.push(Move::YOffset { y: 0.0, ball_r });
-                }
+                plan_rotary_parallel(&cx, ctx, &mut b, o)?;
             }
             (Operation::RotaryRough(o), _) => {
-                // (Mar's impeller: the hub under the blades, which no index of the roughing
-                // reached) rest roughing: the bar as the operations before left it, simulated
-                // (in 3D: the radial map kept what the indexed roughing took from the side,
-                // and the rest went round air for 4 h)
-                let rest3d = if o.rest {
-                    indexed_dexel(job, &ctx.prior).map(|mut dx| {
-                        let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &b.moves)])
-                            .into_iter()
-                            .filter(|s| !s.rapid)
-                            .collect();
-                        dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
-                        dx
-                    })
-                } else {
-                    None
-                };
-                let rest_bar: Option<sim::RadialMap> = None;
-                let mesh = ctx.surface(&prog.name)?;
-                let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let dc = index_cache::rotary(mesh, c, 0.0);
-                // a bar carried from an earlier setup: where it is turned down already
-                let column = rest_bar
-                    .as_ref()
-                    .or(job.carried.as_deref().and_then(|c| match c {
-                        carry::Carried::Bar(m) => Some(m),
-                        _ => None,
-                    }));
-                let tops: Option<Vec<f64>> = column.map(|m| {
-                    (0..m.grid.nx)
-                        .map(|i| {
-                            m.r[i * m.grid.na..(i + 1) * m.grid.na]
-                                .iter()
-                                .fold(0.0f32, |a, &b| a.max(b)) as f64
-                        })
-                        .collect()
-                });
-                // (Mar's impeller: its part and its range lay in front of the bar, X 0..43 with
-                // the bar X -63..0; every layer from the bar's radius cut air for 28 h) only
-                // where the bar is, the tool's width reaching it: none in front of its face
-                // or past its back
-                let tr = match tool.shape {
-                    ToolShape::Flat { diameter } | ToolShape::Ball { diameter } => diameter / 2.0,
-                    ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(0.0) / 2.0,
-                    ToolShape::TaperedBall { diameter, .. } => diameter / 2.0,
-                };
-                let (back, front) = match column {
-                    Some(m) => (m.grid.x0, m.grid.x0 + m.grid.nx as f64 * m.grid.dx),
-                    None => (-job.stock.length, 0.0),
-                };
-                let on_bar = |x: f64| x - tr <= front + 1e-9 && x + tr >= back - 1e-9;
-                // (and said: the part where there is no bar)
-                if let Some((lo, hi)) = mesh.bounds() {
-                    let bar = if column.is_some() {
-                        (-job.stock.length, 0.0)
-                    } else {
-                        (back, front)
-                    };
-                    if hi[0] > bar.1 + 1.0 || lo[0] < bar.0 - 1.0 {
-                        let w = format!(
-                            "the part lies outside the stock: X {:.1}..{:.1} against the bar's X {:.1}..{:.1}; nothing is cut where there is no bar; its Part has Center on axis and Flush to front",
-                            lo[0], hi[0], bar.0, bar.1
-                        );
-                        if !b.warnings.contains(&w) {
-                            b.warnings.push(w);
-                        }
-                    }
-                }
-                // (rest roughing in 3D: the stock's top round the axis at each X, a quarter mm
-                // apart, from 36 angles)
-                let rest_tops: Option<(f64, Vec<f64>)> = rest3d.as_ref().map(|dx| {
-                    let (x0, x1) = (
-                        o.x_range[0].min(o.x_range[1]) - tr,
-                        o.x_range[0].max(o.x_range[1]) + tr,
-                    );
-                    let n = ((x1 - x0) / 0.25).ceil() as usize + 1;
-                    let tops = (0..n)
-                        .map(|i| {
-                            let x = x0 + i as f64 * 0.25;
-                            (0..36)
-                                .map(|k| {
-                                    dx.radial_top(x, k as f64 * 10.0, job.stock.radius + 0.5, 0.1)
-                                })
-                                .fold(0.0f64, f64::max)
-                        })
-                        .collect();
-                    (x0, tops)
-                });
-                let stock_at = |x: f64| {
-                    if !on_bar(x) {
-                        return 0.0;
-                    }
-                    if let Some((x0, t)) = &rest_tops {
-                        let i = (((x - x0) / 0.25).round().max(0.0) as usize).min(t.len() - 1);
-                        let j = (i + 1).min(t.len() - 1);
-                        return t[i].max(t[j]);
-                    }
-                    match (column, &tops) {
-                        (Some(m), Some(t)) => {
-                            let i = ((x - m.grid.x0) / m.grid.dx - 0.5).round();
-                            if i < 0.0 || i as usize >= m.grid.nx {
-                                job.stock.radius
-                            } else {
-                                t[i as usize]
-                            }
-                        }
-                        _ => job.stock.radius,
-                    }
-                };
-                // (a carried piece is not round about the axis: where round a level there is
-                // none of it, under the tool's width) the highest of it in a window
-                // (rest roughing in 3D: at the stock's radius, its top along the ray the tool
-                // meets at that angle; lower, whether the tool's end there takes any of it)
-                let near_tool = tool_solid(job, o.tool).map(|t| dexel::ToolSolid {
-                    height: 2.0 * t.radius + o.step_down,
-                    ..t
-                });
-                let stock_near = |x0: f64, x1: f64, a0: f64, a1: f64, r: f64| -> f64 {
-                    if let (Some(dx), Some(t)) = (rest3d.as_ref(), near_tool) {
-                        if r >= job.stock.radius - 1e-9 {
-                            return dx.radial_top(x0, 90.0 - a0, job.stock.radius + 0.5, 0.1);
-                        }
-                        // (a negative radius: whether more than a trace stands there, worth a
-                        // rest pass: 0.5 mm3, a fifth of a mm round a third of the ball)
-                        let (r, least) = if r < 0.0 { (-r, 0.5) } else { (r, 0.05) };
-                        let any = [(x0, a0), (x1, a1), (0.5 * (x0 + x1), 0.5 * (a0 + a1))]
-                            .iter()
-                            .any(|&(x, a)| {
-                                let (tip, dir) = dexel::pose(x, 0.0, r, a);
-                                // (more than the stock's sampling round the part)
-                                dx.inside(&t, tip, dir) > least
-                            });
-                        return if any { r } else { 0.0 };
-                    }
-                    let Some(m) = column else {
-                        return job.stock.radius;
-                    };
-                    let g = &m.grid;
-                    let i0 = ((x0 - tr - g.x0) / g.dx - 0.5).floor().max(0.0) as usize;
-                    let i1 =
-                        (((x1 + tr - g.x0) / g.dx - 0.5).ceil().max(0.0) as usize).min(g.nx - 1);
-                    if i0 > i1 || i0 >= g.nx {
-                        return 0.0;
-                    }
-                    // the tool at A meets the part's angle 90 - A; its half width there
-                    let half = if r <= tr {
-                        90.0
-                    } else {
-                        (tr / r).asin().to_degrees()
-                    };
-                    let (p0, p1) = (90.0 - a1 - half, 90.0 - a0 + half);
-                    let d = 360.0 / g.na as f64;
-                    let (j0, j1) = ((p0 / d - 0.5).floor() as i64, (p1 / d - 0.5).ceil() as i64);
-                    let span = (j1 - j0 + 1).min(g.na as i64);
-                    let mut hi = 0.0f32;
-                    for i in i0..=i1 {
-                        let row = &m.r[i * g.na..(i + 1) * g.na];
-                        for k in 0..span {
-                            hi = hi.max(row[(j0 + k).rem_euclid(g.na as i64) as usize]);
-                        }
-                    }
-                    hi as f64
-                };
-                // (a limit on the bite: the stock taken from as the passes are planned, to
-                // say what each would take)
-                // (by default 1.5 times the tool's normal bite: buried to its centre, a ball's
-                // half disc, a flat's square of its radius by its width: the impeller's ball
-                // 3.96, so 5.94 mm3/mm)
-                let mut live = rest3d
-                    .clone()
-                    .and_then(|dx| Some((dx, tool_solid(job, o.tool)?)));
-                let bite_limit = o.max_bite.unwrap_or_else(|| {
-                    live.as_ref()
-                        .map_or(f64::INFINITY, |(_, t)| 1.5 * t.normal_bite())
-                });
-                strategy::rotary_rough(
-                    &mut b,
-                    &dc,
-                    job.stock.radius,
-                    safe_r,
-                    o,
-                    Some(&stock_at as &dyn Fn(f64) -> f64),
-                    (column.is_some() || rest3d.is_some())
-                        .then_some(&stock_near as strategy::StockNear),
-                    live.as_mut().map(|(stock, tool)| strategy::Bite {
-                        stock,
-                        tool: *tool,
-                        limit: bite_limit,
-                    }),
-                )
-                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                plan_rotary_rough(&cx, ctx, &mut b, o)?;
             }
             (Operation::Engrave(_) | Operation::Vcarve(_), shape) => {
                 use strategy::engrave as eg;
@@ -5387,6 +4639,891 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .reduce(f64::max)
             .filter(|&r| r > 0.0),
     })
+}
+
+/// Rotary wall finishing: waterlines on the walls, over the axis, off it (facing the walls), or
+/// with the side of a flat end mill (`flank`).
+fn plan_rotary_wall(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::RotaryWall,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        tool,
+        number,
+        cutter,
+        safe_r,
+        op_id,
+        shape_op,
+        ..
+    } = *cx;
+    let wrong = |needs| wrong_shape(prog, number, shape_op, needs);
+    let mesh = ctx.surface(&prog.name)?;
+    let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
+    // (the picks, and the rest of the part beside them: their walls only, the tool on
+    // them alone, see faces_and_beside)
+    let (sel, beside) = if o.faces.is_empty() {
+        (None, None)
+    } else {
+        let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
+            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+        (Some(s), Some(b))
+    };
+    let reach = if o.y_offset != 0.0 || o.follow_walls {
+        o.y_offset.abs()
+    } else {
+        0.0
+    };
+    let on = sel.as_ref().map(|s| index_cache::rotary(s, c, reach));
+    let by = beside.as_ref().map(|s| index_cache::rotary(s, c, reach));
+    // (the part's winding, for the ball's side: see SideClear)
+    let walls = sel
+        .as_ref()
+        .zip(beside.as_ref())
+        .map(|(picked, beside)| strategy::Beside {
+            beside,
+            picked,
+            out: left3d::check_mesh(mesh).faces_out(),
+        });
+    if o.flank {
+        // (survey item 26: the walls cut with the side of a flat end mill)
+        let Cutter::Flat { radius } = cutter.expect("set above") else {
+            return Err(wrong("flat"));
+        };
+        // (the part's drop for the tool with the stock to leave: no pose stands into it)
+        let od = index_cache::offset(
+            mesh,
+            Cutter::Flat {
+                radius: radius + o.leave_radial.max(0.0),
+            },
+        );
+        let rep = strategy::rotary_flank(b, mesh, &od, radius, safe_r, o)
+            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+        if rep.shortened > 0 {
+            b.warnings.push(format!(
+                "flank cutting: {} wall(s) cut short where the tool would run into the part beyond them (the disc or hub at their ends, or another wall): up to {:.1} mm along X left uncut",
+                rep.shortened, rep.cut_short_mm
+            ));
+        }
+        if rep.skipped > 0 {
+            b.warnings.push(format!(
+                "flank cutting: {} wall(s) left uncut: the tool runs into the part beyond them all along (a smaller tool, or the waterlines)",
+                rep.skipped
+            ));
+        }
+        if rep.off_line > o.tolerance.max(0.01) {
+            b.warnings.push(format!(
+                "flank cutting: a wall is up to {:.3} mm off a straight line from its foot to its top (not ruled across the axis): the side of the tool keeps clear of it, leaving up to that much",
+                rep.off_line
+            ));
+        }
+        if rep.twist_left > o.tolerance.max(0.025) {
+            b.warnings.push(format!(
+                "flank cutting: the walls twist under the tool's diameter: it stays up to {:.3} mm off them there (a smaller tool, or the waterlines, leave less)",
+                rep.twist_left
+            ));
+        }
+        let tb = collision::ToolBody::of(tool);
+        if rep.flute_needed > tb.flute_length + 1e-6 {
+            b.warnings.push(format!(
+                "flank cutting: the walls need {:.1} mm of flute and the tool has {:.1} mm",
+                rep.flute_needed, tb.flute_length
+            ));
+        }
+        Ok(0.0)
+    } else if o.y_offset != 0.0 || o.follow_walls {
+        // (the tool upright off the axis: the drop along its own line; facing the
+        // walls, as far as Y may go)
+        let most = if o.follow_walls {
+            o.y_offset.abs().max(0.8 * mesh.max_radius())
+        } else {
+            o.y_offset.abs()
+        };
+        // (the passes found with the drop at the offset; the poses that turn, with one
+        // that reaches as far as they go)
+        let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
+        let far = o.follow_walls.then(|| (mesh, index_cache::offset(mesh, c)));
+        let f = far.as_ref().map(|(m, d)| (*m, &**d));
+        // (the shank and the holder kept clear of the part, as rotary adaptive
+        // finishing's: each a flat cylinder of its radius from where it starts)
+        // (and of the stock the operations before left on it: the full-size
+        // impeller's 234 shank hits, every one in the 0.3 and 0.6 mm its roughings
+        // left on the blades beside the face cut, none deeper: each cylinder that
+        // much wider, and starting that much lower)
+        let left = prior_left(job, op_id);
+        let tb = collision::ToolBody::of(tool);
+        let parts = || {
+            [
+                (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
+                (tb.holder_radius, tb.stickout),
+            ]
+            .into_iter()
+            .filter(|&(r, h)| r > 0.0 && h > 0.0)
+            .map(move |(r, h)| (r + left, (h - left).max(0.0)))
+        };
+        let grow = strategy::body_grow(mesh.max_radius(), strategy::x_sample(o));
+        let body: Vec<(std::rc::Rc<DropCutter>, f64)> = parts()
+            .map(|(r, h)| {
+                let d = index_cache::rotary(
+                    mesh,
+                    Cutter::Flat { radius: r + grow },
+                    o.y_offset.abs(),
+                );
+                (d, h)
+            })
+            .collect();
+        let far_body: Vec<(std::rc::Rc<OffsetDrop>, f64)> = if o.follow_walls {
+            parts()
+                .map(|(r, h)| {
+                    (index_cache::offset(mesh, Cutter::Flat { radius: r }), h)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let body_r: Vec<(&DropCutter, f64)> =
+            body.iter().map(|(d, h)| (&**d, *h)).collect();
+        let far_body_r: Vec<(&OffsetDrop, f64)> =
+            far_body.iter().map(|(d, h)| (&**d, *h)).collect();
+        let from = b.moves.len();
+        strategy::rotary_wall_offset(
+            b,
+            &dc,
+            on.as_deref()
+                .zip(by.as_deref())
+                .zip(walls.as_ref())
+                .map(|((s, b), m)| (s, b, m)),
+            safe_r,
+            o,
+            f,
+            most,
+            &body_r,
+            &far_body_r,
+            mesh.max_radius(),
+        )
+        .inspect(|_| {
+            let own = cutter.expect("set above");
+            guard_pose_descents(
+                job,
+                &ctx.prior,
+                &mut b.moves,
+                from,
+                own,
+                o.plunge_feed,
+            );
+        })
+    } else {
+        let dc = index_cache::rotary(mesh, c, 0.0);
+        strategy::rotary_wall(
+            b,
+            &dc,
+            on.as_deref()
+                .zip(by.as_deref())
+                .zip(walls.as_ref())
+                .map(|((s, b), m)| (s, b, m)),
+            safe_r,
+            o,
+        )
+    }
+    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    Ok(())
+}
+
+/// Rotary adaptive finishing: the surface round the bar to one scallop height, the shank and the
+/// holder kept clear of the part.
+fn plan_rotary_adaptive_finish(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::RotaryAdaptiveFinish,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        tool,
+        number,
+        cutter,
+        safe_r,
+        shape_op,
+        ..
+    } = *cx;
+    let wrong = |needs| wrong_shape(prog, number, shape_op, needs);
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    // the bar as the operations before left it: rapids go just over it
+    let (x0, x1) = (
+        o.x_range[0].min(o.x_range[1]),
+        o.x_range[0].max(o.x_range[1]),
+    );
+    let reach = 2.0 * cutter.expect("set above").radius() + 1.0;
+    let left = bar_after_on(
+        job,
+        &ctx.prior,
+        &b.moves,
+        sim::Grid::new(x0 - reach, x1 + reach, 0.25, 360),
+    );
+    let mesh = ctx.surface(&prog.name)?;
+    let own = cutter.expect("set above");
+    let c = grown_for(own, o.leave_axial, &prog.name)?;
+    let ball = match own {
+        Cutter::Ball { radius } => radius,
+        Cutter::TaperedBall { tip_radius, .. } => tip_radius,
+        _ => return Err(wrong("ball or tapered_ball")),
+    };
+    if let Some(y) = o.y_offset.filter(|y| y.abs() > ball + 1e-9) {
+        return Err(err(format!(
+            "a Y offset of {y} mm is more than the ball's radius ({ball} mm)"
+        )));
+    }
+    let mut o = o.clone();
+    let (sel, beside) = if o.faces.is_empty() {
+        (None, None)
+    } else {
+        let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5).map_err(err)?;
+        (Some(s), Some(b))
+    };
+    if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
+        // the passes need cover only the faces, and the tool beside them
+        let r = c.radius();
+        o.x_range = [
+            o.x_range[0].min(o.x_range[1]).max(lo[0] - r),
+            o.x_range[0].max(o.x_range[1]).min(hi[0] + r),
+        ];
+    }
+    // the feed and the splits the tool's finish profile gives
+    let profile = tool.finish.as_deref().filter(|_| !o.no_profile);
+    if let Some(p) = profile {
+        let at = p.point(o.finish, 1.0);
+        o.feed = p.feed_for(at.feed, o.feed, job.spindle_rpm as f64);
+        (o.slope_shallow, o.slope_steep) = p.splits(o.slope_shallow, o.slope_steep);
+    }
+    // how fast A turns on the machine, where it is one of ours
+    // (and how fast it rapids: slower than it cuts on the Z1, 1,800 against 21,600)
+    let machine = job.machine.as_deref().and_then(profiles::builtin_machine);
+    let a_rate = machine
+        .as_ref()
+        .and_then(|m| m.kinematics.rotary.first().and_then(|a| a.max_feed))
+        .unwrap_or(f64::INFINITY);
+    // (as the estimate has it, its defaults too: planner and estimate agree)
+    let a_rapid = machine
+        .as_ref()
+        .map_or(21_600.0, |m| estimate::Dynamics::from_profile(m).rapid[3]);
+    let dc = index_cache::rotary(mesh, c, 0.0);
+    let seld = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
+    let besided = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
+    // (the tool as it is, not wider by the axial stock to leave)
+    let y = o.y_offset.map_or(ball, f64::abs);
+    let offset = (y > 0.0).then(|| index_cache::rotary(mesh, own, y));
+    // (Mar: the shank and the holder checked against the blades when the tool leans
+    // off the axis) each as a flat cylinder of its radius, from where it starts
+    let tb = collision::ToolBody::of(tool);
+    let parts: Vec<(std::rc::Rc<DropCutter>, f64)> = if y > 0.0 {
+        [
+            (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
+            (tb.holder_radius, tb.stickout),
+        ]
+        .into_iter()
+        .filter(|&(r, h)| r > 0.0 && h > 0.0)
+        .map(|(r, h)| (index_cache::rotary(mesh, Cutter::Flat { radius: r }, y), h))
+        .collect()
+    } else {
+        Vec::new()
+    };
+    let body: Vec<(&DropCutter, f64)> = parts.iter().map(|(d, h)| (&**d, *h)).collect();
+    // (the walls faced: the tool turned, dropped along its line wherever it is)
+    let far = o.follow_walls.then(|| index_cache::offset(mesh, own));
+    // (and the shank and the holder, the tool turned to face them: as far as they stay
+    // clear too)
+    let far_parts: Vec<(std::rc::Rc<OffsetDrop>, f64)> = if o.follow_walls {
+        [
+            (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
+            (tb.holder_radius, tb.stickout),
+        ]
+        .into_iter()
+        .filter(|&(r, h)| r > 0.0 && h > 0.0)
+        .map(|(r, h)| (index_cache::offset(mesh, Cutter::Flat { radius: r }), h))
+        .collect()
+    } else {
+        Vec::new()
+    };
+    let far_body: Vec<(&OffsetDrop, f64)> = far_parts.iter().map(|(d, h)| (&**d, *h)).collect();
+    // (what a low link must keep the shank and the holder over: each one's radius,
+    // and how far above the tip it starts)
+    let reach: Vec<(f64, f64)> = [
+        (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
+        (tb.holder_radius, tb.stickout),
+    ]
+    .into_iter()
+    .filter(|&(r, h)| r > 0.0 && h > 0.0)
+    .collect();
+    let sum = strategy::adaptive_finish::plan_bar(
+        b,
+        &dc,
+        seld.as_deref().zip(besided.as_deref()),
+        offset.as_deref(),
+        &body,
+        far.as_deref().map(|d| (mesh, d)),
+        &far_body,
+        ball,
+        Some(&left),
+        mesh.max_radius(),
+        job.stock.radius,
+        safe_r,
+        (a_rate, a_rapid),
+        &reach,
+        &o,
+        profile,
+    )
+    .map_err(err)?;
+    if sum == Default::default() && !budget::over() {
+        b.warnings
+            .push("rotary adaptive finishing: nothing to cut in its area".to_string());
+    }
+    Ok(())
+}
+
+/// Rotary deburring: the part's edges with a V-bit, the shank and the holder clear of the part and
+/// of the stock the operations before left.
+fn plan_rotary_deburr(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::RotaryDeburr,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        tool,
+        cutter,
+        safe_r,
+        ..
+    } = *cx;
+    // the shank and the holder over the tip, dropped on the part as flat cylinders,
+    // and the stock as the operations before left it (a radial map), under each:
+    // clear of both by more than a near miss
+    let body = collision::ToolBody::of(tool);
+    let (x0, x1) = (
+        o.x_range[0].min(o.x_range[1]),
+        o.x_range[0].max(o.x_range[1]),
+    );
+    let reach = body.holder_radius.max(body.shank_radius) + 1.0;
+    let left = bar_after(job, &ctx.prior, &b.moves, x0 - reach, x1 + reach);
+    let mesh = ctx.surface(&prog.name)?;
+    let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
+    // (each as the near-miss check has it: fatter by a near miss)
+    let (rs, rh) = (
+        body.shank_radius + collision::NEAR_MISS,
+        body.holder_radius + collision::NEAR_MISS,
+    );
+    let shank = index_cache::rotary(mesh, Cutter::Flat { radius: rs }, 0.0);
+    let holder = index_cache::rotary(mesh, Cutter::Flat { radius: rh }, 0.0);
+    let stock_under = |x: f64, a: f64, rad: f64, at_r: f64| -> f64 {
+        let g = left.grid;
+        let half = (rad / at_r.max(1.0)).min(std::f64::consts::PI).to_degrees();
+        let mut top = 0.0f64;
+        for i in 0..g.nx {
+            if (g.x(i) - x).abs() > rad {
+                continue;
+            }
+            for j in 0..g.na {
+                let aj = j as f64 * 360.0 / g.na as f64;
+                let d = (aj - a).rem_euclid(360.0);
+                if d.min(360.0 - d) <= half {
+                    top = top.max(left.r[i * g.na + j] as f64);
+                }
+            }
+        }
+        top
+    };
+    let m = 2.0 * collision::NEAR_MISS;
+    let clear = |x: f64, a: f64, tip: f64| {
+        let (s_at, h_at) = (tip + body.flute_length, tip + body.stickout);
+        shank.radius_at(x, a, 0.0).max(stock_under(x, a, rs, s_at)) <= s_at - m
+            && holder.radius_at(x, a, 0.0).max(stock_under(x, a, rh, h_at)) <= h_at - m
+    };
+    // (Mar: "It doesn't look like wall stays on the picked surfaces": the picks of a
+    // deburr were dropped too) the edges of the faces picked
+    let picked = if o.faces.is_empty() {
+        None
+    } else {
+        Some(
+            face_mask(mesh, &o.faces)
+                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+        )
+    };
+    strategy::rotary_deburr(b, mesh, picked.as_deref(), &dc, &clear, safe_r, o)
+        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    Ok(())
+}
+
+/// A rotary pocket, from the bar or (`rest`) the stock the operations before left.
+fn plan_rotary_pocket(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::RotaryPocket,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        cutter,
+        safe_r,
+        ..
+    } = *cx;
+    let mesh = ctx.surface(&prog.name)?;
+    let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
+    // (its picks were dropped, as rotary wall finishing's were: Mar, "It doesn't look
+    // like wall stays on the picked surfaces") the pocket over the faces picked
+    let sel = if o.faces.is_empty() {
+        None
+    } else {
+        let (s, _) = faces_and_beside(mesh, &o.faces, 0.0)
+            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+        Some(index_cache::rotary(&s, cutter.expect("set above"), 0.0))
+    };
+    strategy::rotary_pocket_check(dc.cutter().radius(), o)
+        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    // the stock: the bar (or the piece carried in), or with `rest` as the
+    // operations before (and this program so far) left it, in 3D
+    let rest3d = if o.rest {
+        indexed_dexel(job, &ctx.prior).map(|mut dx| {
+            let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &b.moves)])
+                .into_iter()
+                .filter(|s| !s.rapid)
+                .collect();
+            dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
+            dx
+        })
+    } else {
+        None
+    };
+    let (x0, x1) = (
+        o.x_range[0].min(o.x_range[1]),
+        o.x_range[0].max(o.x_range[1]),
+    );
+    let bar = (!o.rest || rest3d.is_none()).then(|| bar_after(job, &[], &[], x0, x1));
+    let top = |x: f64, a: f64| -> f64 {
+        if let Some(dx) = &rest3d {
+            return dx
+                .radial_top(x, 90.0 - a, job.stock.radius + 0.5, 0.1)
+                .max(0.0);
+        }
+        let m = bar.as_ref().expect("one of the two");
+        let g = m.grid;
+        let i = (((x - g.x0) / g.dx).round().max(0.0) as usize).min(g.nx - 1);
+        let j = ((a.rem_euclid(360.0) / 360.0 * g.na as f64).round() as usize) % g.na;
+        m.r[i * g.na + j] as f64
+    };
+    let rep = strategy::rotary_pocket(b, &dc, sel.as_deref(), &top, safe_r, o)
+        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    if rep.plunges > 0 {
+        b.warnings.push(format!(
+            "rotary pocket: {} plunge(s) straight into the material (no room for a helix)",
+            rep.plunges
+        ));
+    }
+    Ok(())
+}
+
+/// Rotary flowline: passes that follow the part's walls, over the axis or on the blades' sides.
+fn plan_rotary_flowline(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::RotaryFlowline,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        cutter,
+        safe_r,
+        ..
+    } = *cx;
+    let mesh = ctx.surface(&prog.name)?;
+    let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
+    // (the picks, and the rest of the part beside them: on the picks only, not over
+    // their edge, see faces_and_beside)
+    let (sel, beside) = if o.faces.is_empty() {
+        (None, None)
+    } else {
+        let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
+            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+        (Some(s), Some(b))
+    };
+    // (Mar: rest finishing after a flowline with a bigger ball) where that ball rests
+    let big = if o.rest_tool > 0 {
+        let t = job.tool(o.rest_tool).ok_or_else(|| {
+            Error::Invalid(format!(
+                "program {}: rest_tool {}: the project has no such tool",
+                prog.name, o.rest_tool
+            ))
+        })?;
+        Some(cutter_for(o.rest_tool, t.shape)?)
+    } else {
+        None
+    };
+    if sel.is_some() && left3d::check_mesh(mesh).unsound() {
+        b.warnings.push(
+            "rotary flowline: the part's mesh is open, wound inconsistently or inside out; the picks' sides may be misjudged (repair the model)"
+                .into(),
+        );
+    }
+    if big.is_some() && o.sides != job::FlowSides::OverAxis {
+        b.warnings.push(
+            "rotary flowline: rest finishing works over the axis only; the blade sides are finished all over"
+                .into(),
+        );
+    }
+    if o.passes != job::FlowPasses::Angle && sel.is_none() {
+        b.warnings.push(
+            "rotary flowline: morph and geodesic passes run on picked faces; with none picked, the passes go by angle"
+                .into(),
+        );
+    }
+    if let (true, Some(s)) = (o.passes != job::FlowPasses::Angle, sel.as_ref()) {
+        strategy::field_finish(b, mesh, s, c, safe_r, o)
+    } else if o.sides == job::FlowSides::OverAxis {
+        // (over the axis the tool is at Y 0 all along)
+        let [lo, hi] = o.y_lim();
+        if lo > 1e-9 || hi < -1e-9 {
+            return Err(Error::Invalid(format!(
+                "program {}: rotary flowline over the axis runs at Y 0, outside its Y range [{lo}, {hi}]: take 0 in, or set Blade sides",
+                prog.name
+            )));
+        }
+        let on = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
+        let by = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
+        let dc = index_cache::rotary(mesh, c, 0.0);
+        let big = big.map(|g| index_cache::rotary(mesh, g, 0.0));
+        let walls = sel
+            .as_ref()
+            .zip(beside.as_ref())
+            .map(|(picked, beside)| strategy::Beside {
+                beside,
+                picked,
+                out: left3d::check_mesh(mesh).faces_out(),
+            });
+        strategy::rotary_flowline(
+            b,
+            &dc,
+            on.as_deref()
+                .zip(by.as_deref())
+                .zip(walls.as_ref())
+                .map(|((s, b), m)| (s, b, m)),
+            big.as_deref(),
+            safe_r,
+            o,
+        )
+    } else {
+        strategy::rotary_flowline_sides(
+            b,
+            mesh,
+            sel.as_ref().zip(beside.as_ref()),
+            c,
+            safe_r,
+            o,
+        )
+    }
+    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    Ok(())
+}
+
+/// Rotary parallel finishing, on the picks or all over, the ball off the axis in Y when asked.
+fn plan_rotary_parallel(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::RotaryFinish,
+) -> Result<(), Error> {
+    let OpCx {
+        prog,
+        cutter,
+        safe_r,
+        ..
+    } = *cx;
+    let mesh = ctx.surface(&prog.name)?;
+    // (its axial stock to leave: the tool wider by it)
+    let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
+    let dc = index_cache::rotary(mesh, c, 0.0);
+    let sel = if o.faces.is_empty() {
+        None
+    } else {
+        let sub = face_subset(mesh, &o.faces)
+            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+        Some(index_cache::rotary(&sub, c, 0.0))
+    };
+    // (the rest of the part beside the picks: the ball's side kept clear of it)
+    let beside_meshes = if o.faces.is_empty() || strategy::side_ball(c).is_none() {
+        None
+    } else {
+        Some(
+            faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
+                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+        )
+    };
+    // (the part's winding, for the ball's side: see SideClear)
+    let beside = beside_meshes
+        .as_ref()
+        .map(|(picked, beside)| strategy::Beside {
+            beside,
+            picked,
+            out: left3d::check_mesh(mesh).faces_out(),
+        });
+    // (survey item 2) which triangles are picked: for on_faces_by = "contact", and
+    // (review item C5) for two_sided_tolerance's splits, only on the picks alone
+    let picked = if o.faces.is_empty() || (o.on_faces_by != "contact" && !o.two_sided_tolerance) {
+        None
+    } else {
+        Some(
+            face_mask(mesh, &o.faces)
+                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+        )
+    };
+    // (rotary parallel's tool offset in Y: a ball's, at most its radius; planned
+    // over the axis, the post puts it off it)
+    // (the tool's own ball: the planning's is wider by the axial stock to leave)
+    let offset = match (o.y_offset, cutter.expect("set above")) {
+        (0.0, _) => None,
+        (y, Cutter::Ball { radius }) if y.abs() <= radius + 1e-9 => Some((y, radius)),
+        (y, Cutter::Ball { radius }) => {
+            return Err(Error::Invalid(format!(
+                "program {}: a Y offset of {y} mm is more than the ball's radius ({radius} mm)",
+                prog.name
+            )))
+        }
+        _ => {
+            return Err(Error::Invalid(format!(
+                "program {}: a Y offset needs a ball tool",
+                prog.name
+            )))
+        }
+    };
+    if let Some((y, ball_r)) = offset {
+        b.rapid_r(safe_r);
+        b.moves.push(Move::YOffset { y, ball_r });
+    }
+    strategy::rotary_finish_picked(
+        b,
+        &dc,
+        sel.as_deref(),
+        picked.as_deref(),
+        beside.as_ref(),
+        mesh.max_radius(),
+        safe_r,
+        o,
+    )
+    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    if let Some((_, ball_r)) = offset {
+        b.rapid_r(safe_r);
+        b.moves.push(Move::YOffset { y: 0.0, ball_r });
+    }
+    Ok(())
+}
+
+/// Rotary roughing, from the bar or (`rest`) the stock the operations before left.
+fn plan_rotary_rough(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::RotaryRough,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        tool,
+        cutter,
+        safe_r,
+        ..
+    } = *cx;
+    // (Mar's impeller: the hub under the blades, which no index of the roughing
+    // reached) rest roughing: the bar as the operations before left it, simulated
+    // (in 3D: the radial map kept what the indexed roughing took from the side,
+    // and the rest went round air for 4 h)
+    let rest3d = if o.rest {
+        indexed_dexel(job, &ctx.prior).map(|mut dx| {
+            let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &b.moves)])
+                .into_iter()
+                .filter(|s| !s.rapid)
+                .collect();
+            dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
+            dx
+        })
+    } else {
+        None
+    };
+    let rest_bar: Option<sim::RadialMap> = None;
+    let mesh = ctx.surface(&prog.name)?;
+    let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
+    let dc = index_cache::rotary(mesh, c, 0.0);
+    // a bar carried from an earlier setup: where it is turned down already
+    let column = rest_bar
+        .as_ref()
+        .or(job.carried.as_deref().and_then(|c| match c {
+            carry::Carried::Bar(m) => Some(m),
+            _ => None,
+        }));
+    let tops: Option<Vec<f64>> = column.map(|m| {
+        (0..m.grid.nx)
+            .map(|i| {
+                m.r[i * m.grid.na..(i + 1) * m.grid.na]
+                    .iter()
+                    .fold(0.0f32, |a, &b| a.max(b)) as f64
+            })
+            .collect()
+    });
+    // (Mar's impeller: its part and its range lay in front of the bar, X 0..43 with
+    // the bar X -63..0; every layer from the bar's radius cut air for 28 h) only
+    // where the bar is, the tool's width reaching it: none in front of its face
+    // or past its back
+    let tr = match tool.shape {
+        ToolShape::Flat { diameter } | ToolShape::Ball { diameter } => diameter / 2.0,
+        ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(0.0) / 2.0,
+        ToolShape::TaperedBall { diameter, .. } => diameter / 2.0,
+    };
+    let (back, front) = match column {
+        Some(m) => (m.grid.x0, m.grid.x0 + m.grid.nx as f64 * m.grid.dx),
+        None => (-job.stock.length, 0.0),
+    };
+    let on_bar = |x: f64| x - tr <= front + 1e-9 && x + tr >= back - 1e-9;
+    // (and said: the part where there is no bar)
+    if let Some((lo, hi)) = mesh.bounds() {
+        let bar = if column.is_some() {
+            (-job.stock.length, 0.0)
+        } else {
+            (back, front)
+        };
+        if hi[0] > bar.1 + 1.0 || lo[0] < bar.0 - 1.0 {
+            let w = format!(
+                "the part lies outside the stock: X {:.1}..{:.1} against the bar's X {:.1}..{:.1}; nothing is cut where there is no bar; its Part has Center on axis and Flush to front",
+                lo[0], hi[0], bar.0, bar.1
+            );
+            if !b.warnings.contains(&w) {
+                b.warnings.push(w);
+            }
+        }
+    }
+    // (rest roughing in 3D: the stock's top round the axis at each X, a quarter mm
+    // apart, from 36 angles)
+    let rest_tops: Option<(f64, Vec<f64>)> = rest3d.as_ref().map(|dx| {
+        let (x0, x1) = (
+            o.x_range[0].min(o.x_range[1]) - tr,
+            o.x_range[0].max(o.x_range[1]) + tr,
+        );
+        let n = ((x1 - x0) / 0.25).ceil() as usize + 1;
+        let tops = (0..n)
+            .map(|i| {
+                let x = x0 + i as f64 * 0.25;
+                (0..36)
+                    .map(|k| dx.radial_top(x, k as f64 * 10.0, job.stock.radius + 0.5, 0.1))
+                    .fold(0.0f64, f64::max)
+            })
+            .collect();
+        (x0, tops)
+    });
+    let stock_at = |x: f64| {
+        if !on_bar(x) {
+            return 0.0;
+        }
+        if let Some((x0, t)) = &rest_tops {
+            let i = (((x - x0) / 0.25).round().max(0.0) as usize).min(t.len() - 1);
+            let j = (i + 1).min(t.len() - 1);
+            return t[i].max(t[j]);
+        }
+        match (column, &tops) {
+            (Some(m), Some(t)) => {
+                let i = ((x - m.grid.x0) / m.grid.dx - 0.5).round();
+                if i < 0.0 || i as usize >= m.grid.nx {
+                    job.stock.radius
+                } else {
+                    t[i as usize]
+                }
+            }
+            _ => job.stock.radius,
+        }
+    };
+    // (a carried piece is not round about the axis: where round a level there is
+    // none of it, under the tool's width) the highest of it in a window
+    // (rest roughing in 3D: at the stock's radius, its top along the ray the tool
+    // meets at that angle; lower, whether the tool's end there takes any of it)
+    let near_tool = tool_solid(job, o.tool).map(|t| dexel::ToolSolid {
+        height: 2.0 * t.radius + o.step_down,
+        ..t
+    });
+    let stock_near = |x0: f64, x1: f64, a0: f64, a1: f64, r: f64| -> f64 {
+        if let (Some(dx), Some(t)) = (rest3d.as_ref(), near_tool) {
+            if r >= job.stock.radius - 1e-9 {
+                return dx.radial_top(x0, 90.0 - a0, job.stock.radius + 0.5, 0.1);
+            }
+            // (a negative radius: whether more than a trace stands there, worth a
+            // rest pass: 0.5 mm3, a fifth of a mm round a third of the ball)
+            let (r, least) = if r < 0.0 { (-r, 0.5) } else { (r, 0.05) };
+            let any = [(x0, a0), (x1, a1), (0.5 * (x0 + x1), 0.5 * (a0 + a1))]
+                .iter()
+                .any(|&(x, a)| {
+                    let (tip, dir) = dexel::pose(x, 0.0, r, a);
+                    // (more than the stock's sampling round the part)
+                    dx.inside(&t, tip, dir) > least
+                });
+            return if any { r } else { 0.0 };
+        }
+        let Some(m) = column else {
+            return job.stock.radius;
+        };
+        let g = &m.grid;
+        let i0 = ((x0 - tr - g.x0) / g.dx - 0.5).floor().max(0.0) as usize;
+        let i1 = (((x1 + tr - g.x0) / g.dx - 0.5).ceil().max(0.0) as usize).min(g.nx - 1);
+        if i0 > i1 || i0 >= g.nx {
+            return 0.0;
+        }
+        // the tool at A meets the part's angle 90 - A; its half width there
+        let half = if r <= tr {
+            90.0
+        } else {
+            (tr / r).asin().to_degrees()
+        };
+        let (p0, p1) = (90.0 - a1 - half, 90.0 - a0 + half);
+        let d = 360.0 / g.na as f64;
+        let (j0, j1) = ((p0 / d - 0.5).floor() as i64, (p1 / d - 0.5).ceil() as i64);
+        let span = (j1 - j0 + 1).min(g.na as i64);
+        let mut hi = 0.0f32;
+        for i in i0..=i1 {
+            let row = &m.r[i * g.na..(i + 1) * g.na];
+            for k in 0..span {
+                hi = hi.max(row[(j0 + k).rem_euclid(g.na as i64) as usize]);
+            }
+        }
+        hi as f64
+    };
+    // (a limit on the bite: the stock taken from as the passes are planned, to
+    // say what each would take)
+    // (by default 1.5 times the tool's normal bite: buried to its centre, a ball's
+    // half disc, a flat's square of its radius by its width: the impeller's ball
+    // 3.96, so 5.94 mm3/mm)
+    let mut live = rest3d
+        .clone()
+        .and_then(|dx| Some((dx, tool_solid(job, o.tool)?)));
+    let bite_limit = o.max_bite.unwrap_or_else(|| {
+        live.as_ref()
+            .map_or(f64::INFINITY, |(_, t)| 1.5 * t.normal_bite())
+    });
+    strategy::rotary_rough(
+        b,
+        &dc,
+        job.stock.radius,
+        safe_r,
+        o,
+        Some(&stock_at as &dyn Fn(f64) -> f64),
+        (column.is_some() || rest3d.is_some()).then_some(&stock_near as strategy::StockNear),
+        live.as_mut().map(|(stock, tool)| strategy::Bite {
+            stock,
+            tool: *tool,
+            limit: bite_limit,
+        }),
+    )
+    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    Ok(())
 }
 
 /// Helical knurling (a V-bit of `angle` and `diameter`): its body kept off the part's shoulders,
