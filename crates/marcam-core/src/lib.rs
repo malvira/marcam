@@ -2806,79 +2806,17 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
     let job = ctx.job;
     // (a probe feature is cut as the bore or pocket it stands for; a project's jobs have them
     // lowered already, a job written by hand not)
-    let lowered;
-    let prog = if prog
-        .operations
-        .iter()
-        .any(|o| matches!(o, Operation::ProbeFeature(_)))
-    {
-        let mut ops = Vec::new();
-        for o in &prog.operations {
-            ops.push(match o {
-                Operation::ProbeFeature(p) => p.lower().map_err(Error::Invalid)?,
-                o => o.clone(),
-            });
-        }
-        lowered = Program {
-            operations: ops,
-            ..prog.clone()
-        };
-        &lowered
-    } else {
-        prog
-    };
+    let lowered = lower_probes(prog)?;
+    let prog = lowered.as_ref().unwrap_or(prog);
     // where the programs' zero is (the G-code is written from there; nothing planned changes)
     let zero = work_zero::resolve(job, ctx.mesh).map_err(Error::Invalid)?;
     // a vise setup (box stock) runs only 3-axis operations; a rotary setup runs both, the
     // 3-axis ones indexed to a fixed A (3+1)
     let three = job.stock_box.is_some();
-    if three
-        && prog
-            .operations
-            .iter()
-            .any(|o| !is_three_axis(o) && !is_surface_op(o))
-    {
-        return Err(Error::Invalid(format!(
-            "program {}: rotary operations need bar stock on the rotary axis, not a vise setup",
-            prog.name
-        )));
-    }
-    if three {
-        if let Some(a) = prog
-            .operations
-            .iter()
-            .filter_map(Operation::index_a)
-            .find(|a| *a != 0.0)
-        {
-            return Err(Error::Invalid(format!(
-                "program {}: index_a {a} on a vise setup (it has no rotary axis)",
-                prog.name
-            )));
-        }
-    }
+    check_setup(prog, three)?;
     // the block the 3-axis strategies work in: the vise stock, or around the bar (its
     // radius in Y and Z over the part's X range) for indexed operations
-    let stock_box = job.stock_box.or_else(|| {
-        prog.operations.iter().any(is_three_axis).then(|| {
-            let rad = job.stock.radius;
-            let (xlo, xhi) = match (&ctx.profile, ctx.mesh.and_then(Mesh::bounds)) {
-                (_, Some((lo, hi))) => (lo[0], hi[0]),
-                (Some(p), None) => (p.x_min(), p.x_max()),
-                _ => (-job.stock.length, 0.0),
-            };
-            // (the impeller past its nose: the bar there, a tool's reach from the part, left
-            // out of the box, was taken for what the indexes before had left at its edge, and
-            // slotted 6-11 mm deep) a little of the bar past each end of the part too
-            let (xlo, xhi) = (
-                (xlo - INDEXED_REACH).max(-job.stock.length),
-                (xhi + INDEXED_REACH).min(0.0),
-            );
-            job::StockBox {
-                min: [xlo, -rad, -rad],
-                max: [xhi, rad, rad],
-            }
-        })
-    });
+    let stock_box = job.stock_box.or_else(|| indexed_stock_box(ctx, prog));
     // (a bar on the 4th axis: the stock along all its length, past the part's ends)
     let bar_x = job.stock_box.is_none().then(|| [-job.stock.length, 0.0]);
     // safe radius above the rotary axis, or safe Z above the block
@@ -5729,12 +5667,6 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         b.tell(Some(op_number), true);
         warn_ops.push((op_number, op_warn_start, b.warnings.len()));
     }
-    let warn_op = |i: usize| {
-        warn_ops
-            .iter()
-            .find(|(_, from, to)| (*from..*to).contains(&i))
-            .map(|w| w.0)
-    };
     Ok(Toolpath {
         name: prog.name.clone(),
         title: prog.title.clone(),
@@ -5746,12 +5678,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .cloned()
             .chain(b.warnings.iter().map(|w| format!("(Warning: {w})")))
             .collect(),
-        note_ops: prog
-            .notes
-            .iter()
-            .map(|_| None)
-            .chain((0..b.warnings.len()).map(warn_op))
-            .collect(),
+        note_ops: note_ops_of(prog, b.warnings.len(), &warn_ops),
         reset_a: prog.reset_a,
         safe_r,
         reliefs: std::mem::take(&mut b.reliefs),
@@ -5772,38 +5699,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         // their plunge feed, which no plunge or cut move of theirs carries; op test parts: a
         // rotary wall finishing alone in its program was held to 60 mm/min, its own plunges
         // at 200 said too fast)
-        plunge_limit: prog
-            .operations
-            .iter()
-            .any(|o| is_three_axis(o) || is_surface_op(o) || writes_poses(o))
-            .then(|| {
-                prog.operations
-                    .iter()
-                    .filter_map(|op| match op {
-                        Operation::Face(o) => Some(o.plunge_feed),
-                        Operation::Pocket(o) => Some(o.plunge_feed),
-                        Operation::Drill(o) => Some(o.feed),
-                        Operation::Bore(o) => Some(o.plunge_feed),
-                        Operation::Contour(o) => Some(o.plunge_feed),
-                        Operation::Outline(o) => Some(o.plunge_feed),
-                        Operation::Trace(o) => Some(o.plunge_feed),
-                        Operation::Chamfer(o) => Some(o.plunge_feed),
-                        Operation::ThreadMill(o) => Some(o.plunge_feed),
-                        Operation::Raster3d(o)
-                        | Operation::Rough3d(o)
-                        | Operation::Waterline(o) => Some(o.plunge_feed),
-                        Operation::AdaptiveFinish(o) => Some(o.plunge_feed),
-                        Operation::Engrave(o) => Some(o.plunge_feed),
-                        Operation::Vcarve(o) => Some(o.plunge_feed),
-                        Operation::Custom(o) | Operation::ImportNc(o) => Some(o.plunge_feed),
-                        Operation::RotaryWall(o) => Some(o.plunge_feed),
-                        Operation::RotaryFlowline(o) => Some(o.plunge_feed),
-                        Operation::RotaryAdaptiveFinish(o) => Some(o.plunge_feed),
-                        _ => None,
-                    })
-                    .fold(f64::INFINITY, f64::min)
-            })
-            .filter(|v| v.is_finite()),
+        plunge_limit: plunge_limit(prog),
         ramp_angle: prog
             .operations
             .iter()
@@ -5811,6 +5707,140 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .reduce(f64::max)
             .filter(|&r| r > 0.0),
     })
+}
+
+/// A program with its probe features lowered to the bores and pockets they stand for (a project's
+/// jobs have them lowered already, a job written by hand not); None when it has none.
+fn lower_probes(prog: &Program) -> Result<Option<Program>, Error> {
+    if !prog
+        .operations
+        .iter()
+        .any(|o| matches!(o, Operation::ProbeFeature(_)))
+    {
+        return Ok(None);
+    }
+    let mut ops = Vec::new();
+    for o in &prog.operations {
+        ops.push(match o {
+            Operation::ProbeFeature(p) => p.lower().map_err(Error::Invalid)?,
+            o => o.clone(),
+        });
+    }
+    Ok(Some(Program {
+        operations: ops,
+        ..prog.clone()
+    }))
+}
+
+/// A vise setup (box stock) runs only 3-axis operations, none indexed: said, before anything is
+/// planned.
+fn check_setup(prog: &Program, three: bool) -> Result<(), Error> {
+    if three
+        && prog
+            .operations
+            .iter()
+            .any(|o| !is_three_axis(o) && !is_surface_op(o))
+    {
+        return Err(Error::Invalid(format!(
+            "program {}: rotary operations need bar stock on the rotary axis, not a vise setup",
+            prog.name
+        )));
+    }
+    if three {
+        if let Some(a) = prog
+            .operations
+            .iter()
+            .filter_map(Operation::index_a)
+            .find(|a| *a != 0.0)
+        {
+            return Err(Error::Invalid(format!(
+                "program {}: index_a {a} on a vise setup (it has no rotary axis)",
+                prog.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The block the 3-axis strategies work in on a bar: around it (its radius in Y and Z over the
+/// part's X range, and a little past each end), when the program has 3-axis operations.
+fn indexed_stock_box(ctx: &Ctx, prog: &Program) -> Option<job::StockBox> {
+    let job = ctx.job;
+    prog.operations.iter().any(is_three_axis).then(|| {
+        let rad = job.stock.radius;
+        let (xlo, xhi) = match (&ctx.profile, ctx.mesh.and_then(Mesh::bounds)) {
+            (_, Some((lo, hi))) => (lo[0], hi[0]),
+            (Some(p), None) => (p.x_min(), p.x_max()),
+            _ => (-job.stock.length, 0.0),
+        };
+        // (the impeller past its nose: the bar there, a tool's reach from the part, left
+        // out of the box, was taken for what the indexes before had left at its edge, and
+        // slotted 6-11 mm deep) a little of the bar past each end of the part too
+        let (xlo, xhi) = (
+            (xlo - INDEXED_REACH).max(-job.stock.length),
+            (xhi + INDEXED_REACH).min(0.0),
+        );
+        job::StockBox {
+            min: [xlo, -rad, -rad],
+            max: [xhi, rad, rad],
+        }
+    })
+}
+
+/// Which operation each of the program's notes is of: none for its own notes, then each warning's
+/// (`warn_ops`: an operation's number, the first and past the last of its warnings).
+fn note_ops_of(
+    prog: &Program,
+    warnings: usize,
+    warn_ops: &[(u32, usize, usize)],
+) -> Vec<Option<u32>> {
+    let warn_op = |i: usize| {
+        warn_ops
+            .iter()
+            .find(|(_, from, to)| (*from..*to).contains(&i))
+            .map(|w| w.0)
+    };
+    prog.notes
+        .iter()
+        .map(|_| None)
+        .chain((0..warnings).map(warn_op))
+        .collect()
+}
+
+/// The least plunge feed of the program's operations that write their moves as 3-axis moves,
+/// surface moves or poses (none: no limit).
+fn plunge_limit(prog: &Program) -> Option<f64> {
+    prog.operations
+        .iter()
+        .any(|o| is_three_axis(o) || is_surface_op(o) || writes_poses(o))
+        .then(|| {
+            prog.operations
+                .iter()
+                .filter_map(|op| match op {
+                    Operation::Face(o) => Some(o.plunge_feed),
+                    Operation::Pocket(o) => Some(o.plunge_feed),
+                    Operation::Drill(o) => Some(o.feed),
+                    Operation::Bore(o) => Some(o.plunge_feed),
+                    Operation::Contour(o) => Some(o.plunge_feed),
+                    Operation::Outline(o) => Some(o.plunge_feed),
+                    Operation::Trace(o) => Some(o.plunge_feed),
+                    Operation::Chamfer(o) => Some(o.plunge_feed),
+                    Operation::ThreadMill(o) => Some(o.plunge_feed),
+                    Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => {
+                        Some(o.plunge_feed)
+                    }
+                    Operation::AdaptiveFinish(o) => Some(o.plunge_feed),
+                    Operation::Engrave(o) => Some(o.plunge_feed),
+                    Operation::Vcarve(o) => Some(o.plunge_feed),
+                    Operation::Custom(o) | Operation::ImportNc(o) => Some(o.plunge_feed),
+                    Operation::RotaryWall(o) => Some(o.plunge_feed),
+                    Operation::RotaryFlowline(o) => Some(o.plunge_feed),
+                    Operation::RotaryAdaptiveFinish(o) => Some(o.plunge_feed),
+                    _ => None,
+                })
+                .fold(f64::INFINITY, f64::min)
+        })
+        .filter(|v| v.is_finite())
 }
 
 /// Plan every program of the job. Jobs with `part.mesh` need [`plan_with_mesh`].

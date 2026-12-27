@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Internal: plan_program split into functions (review item C7, 2026-12-27)
+
+- Internal refactor, no change in output: the planner's per-program loop (`plan_program` in `crates/marcam-core/src/lib.rs`, about 3,000 lines) is split into functions of their own (the setup's checks, the cache key and replay, each strategy's arm, the checks after it), the code moved as it was. Every project's G-code, the plan cache's keys and the planner's warnings and errors are the same (`tests/fast/plan_pins.rs`).
+
 ### Fix: rotary deburring writes the same G-code on every system (2026-12-27)
 
 - On `tests/fixtures/studded_bar` in a tour (`order = "tour"`) the command line's program and the web app's were not the same: one began at A 347.334, the other at A 12.666, and went round the bar the other way. Both cut right: the same 288 runs along the edges at the same X, depth and angle, in the same time (6 min 09 s), the holder and the rapids clear in both. The bar is the same either side of its top, the two edges nearest the start are as near as each other, and the last bit of the system's `atan2` picked one (with it alone put off, the command line wrote the web app's program)
