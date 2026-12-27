@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Test fix: usereye scrolls to rotary flowline's Passes before it says whether it is shown (2026-12-27)
+
+- full-48 on Linux: "field passes: Passes in rotary flowline's form" failed, every time. The form has grown (blade tip lands, the blades' end faces, the tolerance both ways), and Passes was 27 px above the window when the check looked. It scrolls to it first, as a person does. The app is unchanged
+- Files: `web/tests/usereye/finishing.mjs`
+
 ### Fix: rotary flowline's edge wrap from the blade's top on every side off the axis (2026-12-27)
 
 - On blade sides with Wrap the blades' edges on (the default) and a side off the axis (any Y offset, typed or worked out, other than 0), the levels round a blade's end started from the wrap tool's height at the channel's edge, turned round the axis by the side's ball angle at the wall's top (v13.2.1, below), and went down to its height at the channel's middle turned the same way. That edge is the middle of where the side's tool meets the blade's two sides, and turned so it is the blade's middle only near the axis: on four blades with a 2 mm ball it fell short of it, towards the channel, by 8 degrees at an offset of 2 mm, 10.5 at 4 mm and 11 at 6 mm, the ball on the blade's shoulder, and the levels started 0.4, 2.2 and 2.6 mm under the tip. Between close-pitched blades, where the ball does not reach the floor, the turned middle stood on a blade's side, and the levels stopped a millimetre or more over where the ball can go round the end. On blades whose middle plane is off the axis the turned edge stood on the blade's side, which goes on past the end, and the end was left out

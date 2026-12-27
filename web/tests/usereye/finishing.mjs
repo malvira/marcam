@@ -741,7 +741,8 @@ export default async function (shared) {
       return !err && out.filter((l) => /^Verifier/.test(l)).length > 0 && out.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !out.some((l) => /GOUGE:/.test(l)) ? "clean" : `${err} ${out.join(" | ")}`;
     };
     await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
-    const field = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=passes]'); const sg = document.querySelector('#opForm [data-seg-for=passes]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    // (scrolled to, as a person does: the form is longer than the pane, and fields added to it move this one)
+    const field = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=passes]'); const sg = document.querySelector('#opForm [data-seg-for=passes]'); (sg || e)?.scrollIntoView({ block: 'center' }); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
     check("field passes: Passes in rotary flowline's form, angle, morph or geodesic, angle at first; a patch picked", field.shown && field.value === "angle" && field.options.join() === "angle,morph,geodesic" && picks > 0, JSON.stringify({ field, picks }));
     const l0 = await lines();
     const c0 = await cleanPlan();
