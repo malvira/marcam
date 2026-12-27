@@ -194,6 +194,67 @@ fn channels_by(
     done
 }
 
+/// Where a channel goes on past a blade's end, off the axis (`off`): the edge wrap's ends inside
+/// it, as (its index, the way the end looks along X) beside the channel's own two. A ball's radius
+/// past a blade's end face, where whether the ball touches the face turns on the last bit, the
+/// channel's floor (its low stretch at `wall` over the lowest of the row, `row_at`) shrinks to a
+/// sliver or a few, and the channel, widened from one wall's top to the next, can go on across it
+/// to the one past the end, or end there: like blades were wrapped or not by those last bits. Each
+/// stretch of steps where the floor grows or shrinks more than twice (as a channel's own span may
+/// not, `channels_by`) is taken as the channel's end there: the last X before it looking along +X,
+/// the first after it looking along -X, as for a channel that ends there; not one that reaches
+/// the channel's own first or last X, whose end is the channel's own. Passes are not changed.
+fn ends_within<'a>(
+    c: &Channel,
+    row_at: &dyn Fn(f64) -> &'a [f64],
+    wall: f64,
+    off: &dyn Fn(f64) -> bool,
+) -> Vec<(usize, f64)> {
+    let floor = |k: usize| -> Option<f64> {
+        let (lo, hi) = (c.lo[k], c.hi[k]);
+        let mid = 0.5 * (lo + hi);
+        let mut runs = low_runs(row_at(c.xs[k]), wall);
+        runs.sort_by(|p, q| p[0].total_cmp(&q[0]));
+        runs.iter()
+            .map(|r| {
+                let shift = ((mid - 0.5 * (r[0] + r[1])) / 360.0).round() * 360.0;
+                (r[0] + shift, r[1] + shift)
+            })
+            .find(|&(a, b)| 0.5 * (a + b) >= lo && 0.5 * (a + b) <= hi)
+            .map(|(a, b)| b - a)
+    };
+    let n = c.xs.len();
+    let ws: Vec<Option<f64>> = (0..n).map(floor).collect();
+    let jumps: Vec<bool> = (1..n)
+        .map(|k| {
+            off(c.xs[k - 1])
+                && off(c.xs[k])
+                && matches!((ws[k - 1], ws[k]), (Some(a), Some(b))
+                    if !(0.5..=2.0).contains(&(b / a.max(1e-9))))
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < jumps.len() {
+        if !jumps[k] {
+            k += 1;
+            continue;
+        }
+        let first = k;
+        while k < jumps.len() && jumps[k] {
+            k += 1;
+        }
+        // (steps first..k jump: X first is the last before, k the first after. A stretch that
+        // reaches the channel's own first or last X is at its own end, wrapped there already:
+        // not again, a grid step off)
+        if first > 0 && k < n - 1 {
+            out.push((first, 1.0));
+            out.push((k, -1.0));
+        }
+    }
+    out
+}
+
 const NOT_ON_PICKS: &str =
     "rotary flowline: no pass touches the picked faces (its channels, X range and blade sides), nothing to finish";
 
@@ -2570,7 +2631,15 @@ pub fn rotary_flowline_sides(
                 let n = ((std::f64::consts::PI * (ball + 1.0) / op.sample_mm).ceil() as usize)
                     .clamp(16, 90);
                 let last = c.xs.len() - 1;
-                for (end, dir) in [(0, -1.0), (last, 1.0)] {
+                // (a side off the axis: also where the channel goes on past a blade's end, below)
+                let mut ends = vec![(0, -1.0), (last, 1.0)];
+                ends.extend(ends_within(
+                    c,
+                    &|x| scans[si].0[ix_of(x)].as_slice(),
+                    op.wall_height.max(0.0),
+                    &|x| side.y_at(x) != 0.0,
+                ));
+                for (end, dir) in ends {
                     let x_e = c.xs[end];
                     // (the channel ends with the X range: the blade's end is not in it)
                     if (dir < 0.0 && x_e <= x0 + op.sample_mm)
@@ -2579,13 +2648,17 @@ pub fn rotary_flowline_sides(
                         continue;
                     }
                     // (inside the blade: a ball and a bit back from where its channel ends)
-                    let Some(j) = (0..=last).find(|&j| {
-                        let i = if dir > 0.0 { last - j } else { j };
-                        (c.xs[i] - x_e).abs() >= ball + 0.5
-                    }) else {
+                    let back: Vec<usize> = if dir > 0.0 {
+                        (0..=end).rev().collect()
+                    } else {
+                        (end..=last).collect()
+                    };
+                    let Some(i) = back
+                        .into_iter()
+                        .find(|&i| (c.xs[i] - x_e).abs() >= ball + 0.5)
+                    else {
                         continue;
                     };
-                    let i = if dir > 0.0 { last - j } else { j };
                     // (the channel's edge and middle are in A as this side's tool, off the axis,
                     // has them under it; the wrap's tool is over the axis: each turned to where
                     // that tool's ball had its centre, `atan(y / (z + r))` round from the A it is

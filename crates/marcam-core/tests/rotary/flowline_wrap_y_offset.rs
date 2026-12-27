@@ -336,14 +336,15 @@ const OVER_THE_AXIS: [(u64, usize); 4] = [
 /// ball): the short ones end at X -8, in the X range, and the long ones run on past it. The ball
 /// fits between them only from about 8.5 mm off the axis up, over the axis too (under that it
 /// leaves up to 0.8 mm on the short ends there), so the short ends are measured from 8.5 mm up.
-/// Offsets of 4 and 6 mm, each side: the short ends are wrapped as well as over the axis (each no
-/// more left than the worse of the two sides over the axis, 0.065 mm, and 0.03 mm, and no larger
-/// share over 0.02 mm, 16%; the plus side leaves 0.069 at an offset of 4 mm, the 0.03 so that a
-/// few microns either way do not fail it, still far under the 1.0 mm it catches). Before (this
-/// fix's first version, c0233577): up to 1.0 mm left on 78% of that band (offset 4, the plus
-/// side): the channel's middle, turned as the edge is, stands on a blade's side between such
-/// blades, and the levels stopped there, 1 mm over where the ball goes round the end; the levels
-/// now go down to the lowest over the channel's span.
+/// Offsets of 4 and 6 mm, each side: the short ends are wrapped, all eight alike, each within
+/// 0.02 mm (0.011 measured; over the axis the worse side leaves 0.065 mm, 16% over 0.02). On
+/// 9677b0ed the plus side left one short end 0.069 mm at an offset of 4 mm and another 0.059 at
+/// 6, the others 0.011: those blades' channels were joined to the one past the short ends and no
+/// wrap was asked there ([`uneven_channels_wrap_within_their_own`]). Before (this fix's first
+/// version, c0233577): up to 1.0 mm left on 78% of that band (offset 4, the plus side): the
+/// channel's middle, turned as the edge is, stands on a blade's side between such blades, and the
+/// levels stopped there, 1 mm over where the ball goes round the end; the levels now go down to
+/// the lowest over the channel's own span.
 #[test]
 fn close_pitched_blades_wrap_their_own_ends() {
     let mut bl = Vec::new();
@@ -354,7 +355,6 @@ fn close_pitched_blades_wrap_their_own_ends() {
     }
     let mesh = blades_at(&bl);
     let short: Vec<f64> = (0..8).map(|k| k as f64 * 45.0 + 22.5).collect();
-    let mut over_the_axis = (0.0f64, 0.0f64);
     for y in [0.0, 4.0, 6.0] {
         for sides in ["plus", "minus"] {
             let tps = plan(
@@ -362,17 +362,86 @@ fn close_pitched_blades_wrap_their_own_ends() {
                 &mesh,
             );
             let left = left_on_ends_at(&tps, -8.0, 1.0, &short, 8.5);
-            eprintln!("close pitch, {sides}, offset {y}: left on the short ends {left:?}");
+            let each = left_on_each(&tps, &short, 8.5);
+            eprintln!("close pitch, {sides}, offset {y}: left {left:?}, each {each:?}");
+            // (over the axis: planned, no gouge, the G-code verified; what it leaves is told)
             if y == 0.0 {
-                over_the_axis = (over_the_axis.0.max(left.0), over_the_axis.1.max(left.1));
                 continue;
             }
             assert!(
-                left.0 < over_the_axis.0 + 0.03 && left.1 <= over_the_axis.1,
-                "close pitch, {sides}, offset {y}: {left:?}, over the axis {over_the_axis:?}"
+                left.0 < 0.02 && left.1 == 0.0,
+                "close pitch, {sides}, offset {y}: {left:?}"
+            );
+            assert_alike(&each, &format!("close pitch, {sides}, offset {y}"));
+            let wraps = wraps_per_end(&tps, &short);
+            eprintln!("wraps per short end, offset {y}: {wraps:?}");
+            assert!(
+                wraps.iter().all(|&w| w == 1),
+                "close pitch, {sides}, offset {y}: each short end wrapped once, {wraps:?}"
             );
         }
     }
+}
+
+/// The most left on each of the short ends at X -8 at `angles` ([`left_on_ends_at`], each blade
+/// on its own).
+fn left_on_each(tps: &[Toolpath], angles: &[f64], from: f64) -> Vec<f64> {
+    angles
+        .iter()
+        .map(|&a| left_on_ends_at(tps, -8.0, 1.0, &[a], from).0)
+        .collect()
+}
+
+/// Like blades wrapped alike: the most left on the worst within 0.01 mm of the best's.
+fn assert_alike(each: &[f64], what: &str) {
+    let worst = each.iter().copied().fold(0.0f64, f64::max);
+    let best = each.iter().copied().fold(f64::INFINITY, f64::min);
+    assert!(worst - best < 0.01, "{what}: like blades left {each:?}");
+}
+
+/// How many times each short end at `angles` (degrees) is wrapped: the edge wrap's feed moves (by
+/// [`marcam::toolpath::pass_kinds`]) in runs between two moves that are not, each run given to
+/// the short end nearest its ball centres round the axis; a run that starts higher than the last
+/// one given to that end ended (by over a tenth of a millimetre) is a wrap begun again.
+fn wraps_per_end(tps: &[Toolpath], angles: &[f64]) -> Vec<usize> {
+    let kinds = marcam::toolpath::pass_kinds(&tps[0]);
+    let mut runs: Vec<Vec<[f64; 3]>> = Vec::new();
+    let mut open = false;
+    for (m, k) in tps[0].moves.iter().zip(&kinds) {
+        match m {
+            Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } if *k == Some(marcam::toolpath::PassKind::EdgeWrap) => {
+                let c = [0, 1, 2].map(|i| tip[i] + axis[i]);
+                if !open {
+                    runs.push(Vec::new());
+                    open = true;
+                }
+                runs.last_mut().unwrap().push(c);
+            }
+            _ => open = false,
+        }
+    }
+    let mut wraps = vec![0usize; angles.len()];
+    let mut last_end: Vec<Option<f64>> = vec![None; angles.len()];
+    for r in &runs {
+        let (y, z) = r.iter().fold((0.0, 0.0), |s, c| (s.0 + c[1], s.1 + c[2]));
+        // (a blade at A `deg` stands at `90 + deg` round the axis, from +Y towards +Z)
+        let at = z.datan2(y).to_degrees() - 90.0;
+        let off = |a: f64| ((at - a).rem_euclid(360.0)).min((a - at).rem_euclid(360.0));
+        let b = (0..angles.len())
+            .min_by(|&p, &q| off(angles[p]).total_cmp(&off(angles[q])))
+            .unwrap();
+        let h = |c: &[f64; 3]| c[1].dhypot(c[2]);
+        let (start, end) = (h(&r[0]), h(r.last().unwrap()));
+        if last_end[b].is_none_or(|e| start > e + 0.1) {
+            wraps[b] += 1;
+        }
+        last_end[b] = Some(end);
+    }
+    wraps
 }
 
 /// A ring of `n` blades from X -18 to -2 with as many short ones, from -18 to -8, a share `split`
@@ -427,6 +496,12 @@ fn twenty_degree_pitch_wraps_its_own_ends() {
                 n > 0 && left.0 < 0.12 && left.1 < 0.12,
                 "{sides}, offset {y}: {left:?}"
             );
+            let wraps = wraps_per_end(&tps, &short);
+            eprintln!("wraps per short end, {sides}, offset {y}: {wraps:?}");
+            assert!(
+                wraps.iter().all(|&w| w == 1),
+                "20 degree pitch, {sides}, offset {y}: each short end wrapped once, {wraps:?}"
+            );
         }
     }
 }
@@ -434,9 +509,13 @@ fn twenty_degree_pitch_wraps_its_own_ends() {
 /// Six blades with six shorter ones 24 degrees round from each (channels of 24 and 36 degrees,
 /// their floors at different heights): from the plus side at offsets of 4 and 6 mm the short ends
 /// are wrapped, the levels down to the lowest within the wrapped channel's own span (no gouge).
-/// Not evenly at 6 mm: five of the six like blades keep under 0.05 mm, one 0.106 mm (80% of its
-/// points over 0.02 mm, 15% of all), and which one turns on the last bit of the part's corners.
-/// The limits are over that, far under the 1.0 mm of an end that is not wrapped.
+/// The six like blades alike, within 0.01 mm of one another. On 9677b0ed not at 6 mm: four kept
+/// 0.006 mm, one 0.045 and one 0.106 (80% of its points over 0.02 mm, 15% of all): a ball's
+/// radius past the short ends' faces (X -7, on the grid) whether the ball touches a face turns on
+/// the last bit of the part's corners, each channel's floor there shrank to a sliver or a few,
+/// and two of the six channels, widened from wall top to wall top, were joined across to the
+/// channel past the ends: they did not end there, and the wrap, asked at a channel's end, was not.
+/// Now off the axis the wrap is also asked where a channel goes on across such a floor.
 #[test]
 fn uneven_channels_wrap_within_their_own() {
     let (mesh, short) = with_splitters(6, 0.4, 0.6);
@@ -446,11 +525,21 @@ fn uneven_channels_wrap_within_their_own() {
             &mesh,
         );
         let left = left_on_ends_at(&tps, -8.0, 1.0, &short, 8.5);
+        let each = left_on_each(&tps, &short, 8.5);
         let n = wrap_moves(&tps);
-        eprintln!("uneven channels, plus, offset {y}: left {left:?}, {n} wrap moves");
+        eprintln!(
+            "uneven channels, plus, offset {y}: left {left:?}, each {each:?}, {n} wrap moves"
+        );
         assert!(
-            n > 0 && left.0 < 0.12 && left.1 < 0.16,
+            n > 0 && left.0 < 0.12 && left.1 < 0.12,
             "offset {y}: {left:?}"
+        );
+        assert_alike(&each, &format!("uneven channels, plus, offset {y}"));
+        let wraps = wraps_per_end(&tps, &short);
+        eprintln!("wraps per short end, offset {y}: {wraps:?}");
+        assert!(
+            wraps.iter().all(|&w| w == 1),
+            "uneven channels, plus, offset {y}: each short end wrapped once, {wraps:?}"
         );
     }
 }
