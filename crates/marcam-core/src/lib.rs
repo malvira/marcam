@@ -2804,18 +2804,25 @@ const INDEXED_REACH: f64 = 5.0;
 /// as functions of their own).
 #[derive(Clone, Copy)]
 struct OpCx<'a> {
+    job: &'a Job,
     /// The operation as it is planned: with the finish slider's values, its X range on the part.
     op: &'a Operation,
     tool: &'a job::Tool,
+    /// The tool's number (an imported .nc: its first tool).
+    number: u32,
     /// A vise setup.
     three: bool,
     /// The block the 3-axis strategies work in (see `plan_program`).
     stock_box: Option<job::StockBox>,
     safe_r: f64,
+    /// The operation's number in the plan.
+    op_id: u32,
     /// A pocket under the bar's surface: what stands above its rim.
     over_rim: bool,
     /// In-process stock: a 2D operation that starts at the material the cuts before left.
     aware: bool,
+    /// In-process stock: the first operation whose cuts it planned around.
+    on_stock_from: Option<u32>,
 }
 
 fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Toolpath, Error> {
@@ -2965,13 +2972,17 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             Vec::new()
         };
         let cx = OpCx {
+            job,
             op,
             tool,
+            number,
             three,
             stock_box,
             safe_r,
+            op_id,
             over_rim,
             aware,
+            on_stock_from,
         };
         let key = ctx
             .cache
@@ -2982,70 +2993,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             if cache.map.contains_key(&key) {
                 cache.reused(key);
             }
-            if let Some(hit) = cache.map.get(&key) {
-                cache.hits += 1;
-                if let Some(why) = &hit.refused {
-                    return Err(Error::Invalid(why.clone()));
-                }
-                let mut moves = hit.moves.clone();
-                if let Some(Move::Operation {
-                    id,
-                    on_stock_from: from,
-                    ..
-                }) = moves.first_mut()
-                {
-                    *id = *next_op;
-                    *from = on_stock_from;
-                }
-                let first = b.moves.len();
-                let start = (b.x, b.r, b.a);
-                // (an imported .nc may have changed tool on its way: the last one is in hand)
-                let last_change = moves.iter().rev().find_map(|m| match m {
-                    Move::ToolChange { tool, .. } => Some(*tool),
-                    _ => None,
-                });
-                b.moves.extend(moves);
-                // (what the planning warned about comes first, as on a plan with no cache)
-                b.warnings.extend(hit.warnings.iter().cloned());
-                let (exit, kept, reliefs) = (hit.exit, hit.kept, hit.reliefs.clone());
-                // (its path is kept as it was planned, not as it clears the stock the moves
-                // before left: that is kept for those moves, or made again)
-                if let (Operation::RotaryFlowline(o), true) = (op, kept) {
-                    flowline_shank_clear(
-                        job,
-                        &ctx.prior,
-                        &mut b,
-                        first,
-                        start,
-                        number,
-                        tool,
-                        safe_r,
-                        o,
-                        Some(&mut *cache),
-                        Some(key),
-                    );
-                }
-                if let (Operation::RotaryParallel(o), true) = (op, kept) {
-                    finish_links(
-                        job,
-                        &ctx.prior,
-                        mesh_ref,
-                        o,
-                        &mut b,
-                        first,
-                        start,
-                        number,
-                        tool,
-                        safe_r,
-                        Some(&mut *cache),
-                        Some(key),
-                    );
-                }
-                // (Mar, 2026-12-09: a replan clears the toolpaths and draws them again as they are
-                // planned) told as one just planned, at once: the page draws it again
-                b.tell(Some(op_id), true);
-                (b.x, b.r, b.a, b.p3) = exit;
-                b.reliefs.extend(reliefs.iter().copied());
+            if let Some((kept, last_change)) =
+                replay_cached(&cx, &ctx.prior, mesh_ref, cache, key, &mut b, *next_op)?
+            {
                 warn_ops.push((op_id, op_warn_start, b.warnings.len()));
                 *next_op += 1;
                 if kept && current != Some(number) {
@@ -5622,6 +5572,97 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
     })
 }
 
+/// An operation planned before with everything the same, from `cache`: its moves (renumbered
+/// `next_op`) and warnings after `b`'s, and where it left the tool; None when the cache has none.
+/// Whether it was kept (it cuts something), and the tool an imported .nc left in hand.
+fn replay_cached(
+    cx: &OpCx,
+    prior: &[Vec<Move>],
+    mesh_ref: Option<&Mesh>,
+    cache: &mut PlanCache,
+    key: u64,
+    b: &mut Builder,
+    next_op: u32,
+) -> Result<Option<(bool, Option<u32>)>, Error> {
+    let OpCx {
+        job,
+        op,
+        tool,
+        number,
+        safe_r,
+        op_id,
+        on_stock_from,
+        ..
+    } = *cx;
+    let Some(hit) = cache.map.get(&key) else {
+        return Ok(None);
+    };
+    cache.hits += 1;
+    if let Some(why) = &hit.refused {
+        return Err(Error::Invalid(why.clone()));
+    }
+    let mut moves = hit.moves.clone();
+    if let Some(Move::Operation {
+        id,
+        on_stock_from: from,
+        ..
+    }) = moves.first_mut()
+    {
+        *id = next_op;
+        *from = on_stock_from;
+    }
+    let first = b.moves.len();
+    let start = (b.x, b.r, b.a);
+    // (an imported .nc may have changed tool on its way: the last one is in hand)
+    let last_change = moves.iter().rev().find_map(|m| match m {
+        Move::ToolChange { tool, .. } => Some(*tool),
+        _ => None,
+    });
+    b.moves.extend(moves);
+    // (what the planning warned about comes first, as on a plan with no cache)
+    b.warnings.extend(hit.warnings.iter().cloned());
+    let (exit, kept, reliefs) = (hit.exit, hit.kept, hit.reliefs.clone());
+    // (its path is kept as it was planned, not as it clears the stock the moves
+    // before left: that is kept for those moves, or made again)
+    if let (Operation::RotaryFlowline(o), true) = (op, kept) {
+        flowline_shank_clear(
+            job,
+            prior,
+            b,
+            first,
+            start,
+            number,
+            tool,
+            safe_r,
+            o,
+            Some(&mut *cache),
+            Some(key),
+        );
+    }
+    if let (Operation::RotaryParallel(o), true) = (op, kept) {
+        finish_links(
+            job,
+            prior,
+            mesh_ref,
+            o,
+            b,
+            first,
+            start,
+            number,
+            tool,
+            safe_r,
+            Some(&mut *cache),
+            Some(key),
+        );
+    }
+    // (Mar, 2026-12-09: a replan clears the toolpaths and draws them again as they are
+    // planned) told as one just planned, at once: the page draws it again
+    b.tell(Some(op_id), true);
+    (b.x, b.r, b.a, b.p3) = exit;
+    b.reliefs.extend(reliefs.iter().copied());
+    Ok(Some((kept, last_change)))
+}
+
 /// The error of a tool of the wrong shape for an operation (`operation`: as the job has it, before
 /// the finish slider's values or its X range on the part).
 fn wrong_shape(prog: &Program, tool: u32, operation: &'static str, needs: &'static str) -> Error {
@@ -5734,6 +5775,7 @@ fn op_cache_key(
         safe_r,
         over_rim,
         aware,
+        ..
     } = *cx;
     hash_of(&(
         ctx.job_key,
