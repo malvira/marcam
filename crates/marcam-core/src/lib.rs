@@ -2800,6 +2800,24 @@ pub fn work_end(began: bool) {
 /// a tool's radius beside the part.
 const INDEXED_REACH: f64 = 5.0;
 
+/// What the planning of one operation of a program reads (review item C7: `plan_program`'s parts
+/// as functions of their own).
+#[derive(Clone, Copy)]
+struct OpCx<'a> {
+    /// The operation as it is planned: with the finish slider's values, its X range on the part.
+    op: &'a Operation,
+    tool: &'a job::Tool,
+    /// A vise setup.
+    three: bool,
+    /// The block the 3-axis strategies work in (see `plan_program`).
+    stock_box: Option<job::StockBox>,
+    safe_r: f64,
+    /// A pocket under the bar's surface: what stands above its rim.
+    over_rim: bool,
+    /// In-process stock: a 2D operation that starts at the material the cuts before left.
+    aware: bool,
+}
+
 fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Toolpath, Error> {
     // (where the plan is, for the steps within it: forgotten when it is over, however it ends)
     let _plan_phase = PlanPhaseEnd;
@@ -2874,12 +2892,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             program: prog.name.clone(),
             tool: number,
         })?;
-        let wrong = |needs| Error::WrongToolShape {
-            program: prog.name.clone(),
-            tool: number,
-            operation: op_name(op),
-            needs,
-        };
+        let shape_op = op_name(op);
+        let wrong = |needs| wrong_shape(prog, number, shape_op, needs);
         // (a drill only drills, a thread mill only mills threads; a custom toolpath uses
         // either as it likes)
         if let Some(only) = tool.only.as_deref() {
@@ -2902,80 +2916,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         };
         let op = by_finish.as_ref().unwrap_or(op);
         // validate before emitting anything
-        let cutter = match (op, tool.shape) {
-            (Operation::ProbeFeature(_), _) => {
-                return Err(Error::Invalid(
-                    "a probe feature is planned as its bore or pocket".into(),
-                ))
-            }
-            (Operation::RotaryTurning(_), ToolShape::Flat { .. }) => {
-                if ctx.profile.is_none() {
-                    return Err(Error::Invalid(format!(
-                        "program {}: rotary_turning needs part.profile",
-                        prog.name
-                    )));
-                }
-                None
-            }
-            (Operation::RotaryTurning(_), _) => return Err(wrong("flat")),
-            (
-                Operation::HelicalKnurl(_)
-                | Operation::FlankChamfer(_)
-                | Operation::RotaryThread(_),
-                ToolShape::Vbit { .. },
-            ) => None,
-            (
-                Operation::HelicalKnurl(_)
-                | Operation::FlankChamfer(_)
-                | Operation::RotaryThread(_),
-                _,
-            ) => return Err(wrong("vbit")),
-            (Operation::RotaryDeburr(_), ToolShape::Vbit { .. }) => {
-                Some(cutter_for(number, tool.shape)?)
-            }
-            (Operation::RotaryDeburr(_), _) => return Err(wrong("vbit")),
-            (Operation::Parting(_), ToolShape::Flat { .. } | ToolShape::Vbit { .. }) => None,
-            (Operation::Parting(_), _) => return Err(wrong("flat or vbit")),
-            (
-                Operation::RotaryParallel(_)
-                | Operation::RotaryFlowline(_)
-                | Operation::RotaryWall(_)
-                | Operation::RotaryAdaptiveFinish(_)
-                | Operation::RotaryPocket(_)
-                | Operation::RotaryRough(_)
-                | Operation::Raster3d(_)
-                | Operation::Rough3d(_)
-                | Operation::Waterline(_)
-                | Operation::Outline(_)
-                | Operation::Trace(_)
-                | Operation::AdaptiveFinish(_),
-                shape,
-            ) => Some(cutter_for(number, shape)?),
-            (
-                Operation::Face(_)
-                | Operation::Pocket(_)
-                | Operation::Drill(_)
-                | Operation::Bore(_)
-                | Operation::Contour(_),
-                ToolShape::Flat { .. },
-            ) => None,
-            (Operation::Engrave(_), _) => None,
-            (Operation::Custom(_) | Operation::ImportNc(_), _) => None,
-            (Operation::Vcarve(_), ToolShape::Vbit { .. }) => None,
-            (Operation::Chamfer(_), ToolShape::Vbit { .. }) => None,
-            (Operation::Chamfer(_), _) => return Err(wrong("vbit")),
-            (Operation::ThreadMill(_), ToolShape::Vbit { .. } | ToolShape::Flat { .. }) => None,
-            (Operation::ThreadMill(_), _) => return Err(wrong("vbit or flat")),
-            (Operation::Vcarve(_), _) => return Err(wrong("vbit")),
-            (
-                Operation::Face(_)
-                | Operation::Pocket(_)
-                | Operation::Drill(_)
-                | Operation::Bore(_)
-                | Operation::Contour(_),
-                _,
-            ) => return Err(wrong("flat")),
-        };
+        let cutter = shape_cutter(ctx.profile.is_some(), prog, op, tool, number, shape_op)?;
         // (Mar's impeller) an X range off the part, or off the bar, said so
         let on_part;
         let mut x_warning = None;
@@ -3023,32 +2964,19 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         } else {
             Vec::new()
         };
-        let key = ctx.cache.as_ref().map(|_| {
-            hash_of(&(
-                ctx.job_key,
-                serde_json::to_string(&tools_so_far).unwrap_or_default(),
-                serde_json::to_string(&(
-                    op,
-                    tool,
-                    three,
-                    stock_box,
-                    safe_r.to_bits(),
-                    current,
-                    b.x.map(f64::to_bits),
-                    b.r.map(f64::to_bits),
-                    b.a.to_bits(),
-                    b.p3.map(|p| p.map(f64::to_bits)),
-                    // a rest roughing, or one on the stock the moves before left (indexed
-                    // roughing, rotary rest roughing): and the moves before it (an earlier
-                    // operation changed, it is planned again; changed itself or after, the
-                    // ones before are kept)
-                    (uses_prior(op) || over_rim).then(|| moves_key(&ctx.prior, &b.moves)),
-                    // in-process stock: and the moves before it (what they left)
-                    aware.then(|| cuts_key(&ctx.prior, &b.moves)),
-                ))
-                .unwrap_or_default(),
-            ))
-        });
+        let cx = OpCx {
+            op,
+            tool,
+            three,
+            stock_box,
+            safe_r,
+            over_rim,
+            aware,
+        };
+        let key = ctx
+            .cache
+            .as_ref()
+            .map(|_| op_cache_key(&cx, ctx, &b, current, &tools_so_far));
         let mesh_ref = ctx.mesh;
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
             if cache.map.contains_key(&key) {
@@ -3164,22 +3092,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         }
         *next_op += 1;
         // smoothing: on a vise (or a flat engraving) the post also writes arcs as G2/G3
-        let smooth_tol = match op {
-            // (with a finish profile: a small part of its scallop)
-            Operation::AdaptiveFinish(o) if o.smoothing.is_none() => {
-                let profile = tool.finish.as_ref().filter(|_| !o.no_profile);
-                profile.map_or(op.smoothing(), |p| {
-                    (0.15 * p.point(o.finish, 1.0).scallop).min(0.002)
-                })
-            }
-            Operation::RotaryAdaptiveFinish(o) if o.smoothing.is_none() => {
-                let profile = tool.finish.as_ref().filter(|_| !o.no_profile);
-                profile.map_or(op.smoothing(), |p| {
-                    (0.15 * p.point(o.finish, 1.0).scallop).min(0.002)
-                })
-            }
-            _ => op.smoothing(),
-        };
+        let smooth_tol = smooth_tol_for(op, tool);
         let flat = three
             && (is_three_axis(op) || matches!(op, Operation::Engrave(_) | Operation::Vcarve(_)));
         if smooth_tol > 0.0 && flat && op.index_a().unwrap_or(0.0) == 0.0 {
@@ -5707,6 +5620,166 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .reduce(f64::max)
             .filter(|&r| r > 0.0),
     })
+}
+
+/// The error of a tool of the wrong shape for an operation (`operation`: as the job has it, before
+/// the finish slider's values or its X range on the part).
+fn wrong_shape(prog: &Program, tool: u32, operation: &'static str, needs: &'static str) -> Error {
+    Error::WrongToolShape {
+        program: prog.name.clone(),
+        tool,
+        operation,
+        needs,
+    }
+}
+
+/// The operation's tool checked for its shape before anything is emitted: the cutter of the
+/// operations that drop one on the part (`has_profile`: the job has a part profile; `shape_op`:
+/// the operation's name for [`wrong_shape`]).
+fn shape_cutter(
+    has_profile: bool,
+    prog: &Program,
+    op: &Operation,
+    tool: &job::Tool,
+    number: u32,
+    shape_op: &'static str,
+) -> Result<Option<Cutter>, Error> {
+    let wrong = |needs| wrong_shape(prog, number, shape_op, needs);
+    let cutter = match (op, tool.shape) {
+        (Operation::ProbeFeature(_), _) => {
+            return Err(Error::Invalid(
+                "a probe feature is planned as its bore or pocket".into(),
+            ))
+        }
+        (Operation::RotaryTurning(_), ToolShape::Flat { .. }) => {
+            if !has_profile {
+                return Err(Error::Invalid(format!(
+                    "program {}: rotary_turning needs part.profile",
+                    prog.name
+                )));
+            }
+            None
+        }
+        (Operation::RotaryTurning(_), _) => return Err(wrong("flat")),
+        (
+            Operation::HelicalKnurl(_) | Operation::FlankChamfer(_) | Operation::RotaryThread(_),
+            ToolShape::Vbit { .. },
+        ) => None,
+        (
+            Operation::HelicalKnurl(_) | Operation::FlankChamfer(_) | Operation::RotaryThread(_),
+            _,
+        ) => return Err(wrong("vbit")),
+        (Operation::RotaryDeburr(_), ToolShape::Vbit { .. }) => {
+            Some(cutter_for(number, tool.shape)?)
+        }
+        (Operation::RotaryDeburr(_), _) => return Err(wrong("vbit")),
+        (Operation::Parting(_), ToolShape::Flat { .. } | ToolShape::Vbit { .. }) => None,
+        (Operation::Parting(_), _) => return Err(wrong("flat or vbit")),
+        (
+            Operation::RotaryParallel(_)
+            | Operation::RotaryFlowline(_)
+            | Operation::RotaryWall(_)
+            | Operation::RotaryAdaptiveFinish(_)
+            | Operation::RotaryPocket(_)
+            | Operation::RotaryRough(_)
+            | Operation::Raster3d(_)
+            | Operation::Rough3d(_)
+            | Operation::Waterline(_)
+            | Operation::Outline(_)
+            | Operation::Trace(_)
+            | Operation::AdaptiveFinish(_),
+            shape,
+        ) => Some(cutter_for(number, shape)?),
+        (
+            Operation::Face(_)
+            | Operation::Pocket(_)
+            | Operation::Drill(_)
+            | Operation::Bore(_)
+            | Operation::Contour(_),
+            ToolShape::Flat { .. },
+        ) => None,
+        (Operation::Engrave(_), _) => None,
+        (Operation::Custom(_) | Operation::ImportNc(_), _) => None,
+        (Operation::Vcarve(_), ToolShape::Vbit { .. }) => None,
+        (Operation::Chamfer(_), ToolShape::Vbit { .. }) => None,
+        (Operation::Chamfer(_), _) => return Err(wrong("vbit")),
+        (Operation::ThreadMill(_), ToolShape::Vbit { .. } | ToolShape::Flat { .. }) => None,
+        (Operation::ThreadMill(_), _) => return Err(wrong("vbit or flat")),
+        (Operation::Vcarve(_), _) => return Err(wrong("vbit")),
+        (
+            Operation::Face(_)
+            | Operation::Pocket(_)
+            | Operation::Drill(_)
+            | Operation::Bore(_)
+            | Operation::Contour(_),
+            _,
+        ) => return Err(wrong("flat")),
+    };
+    Ok(cutter)
+}
+
+/// The operation's plan cache key: everything its moves depend on (see `plan_program`).
+fn op_cache_key(
+    cx: &OpCx,
+    ctx: &Ctx,
+    b: &Builder,
+    current: Option<u32>,
+    tools_so_far: &[Option<&job::Tool>],
+) -> u64 {
+    let OpCx {
+        op,
+        tool,
+        three,
+        stock_box,
+        safe_r,
+        over_rim,
+        aware,
+    } = *cx;
+    hash_of(&(
+        ctx.job_key,
+        serde_json::to_string(&tools_so_far).unwrap_or_default(),
+        serde_json::to_string(&(
+            op,
+            tool,
+            three,
+            stock_box,
+            safe_r.to_bits(),
+            current,
+            b.x.map(f64::to_bits),
+            b.r.map(f64::to_bits),
+            b.a.to_bits(),
+            b.p3.map(|p| p.map(f64::to_bits)),
+            // a rest roughing, or one on the stock the moves before left (indexed
+            // roughing, rotary rest roughing): and the moves before it (an earlier
+            // operation changed, it is planned again; changed itself or after, the
+            // ones before are kept)
+            (uses_prior(op) || over_rim).then(|| moves_key(&ctx.prior, &b.moves)),
+            // in-process stock: and the moves before it (what they left)
+            aware.then(|| cuts_key(&ctx.prior, &b.moves)),
+        ))
+        .unwrap_or_default(),
+    ))
+}
+
+/// The tolerance the operation's moves are smoothed to (0: not smoothed); with a finish profile, a
+/// small part of its scallop.
+fn smooth_tol_for(op: &Operation, tool: &job::Tool) -> f64 {
+    match op {
+        // (with a finish profile: a small part of its scallop)
+        Operation::AdaptiveFinish(o) if o.smoothing.is_none() => {
+            let profile = tool.finish.as_ref().filter(|_| !o.no_profile);
+            profile.map_or(op.smoothing(), |p| {
+                (0.15 * p.point(o.finish, 1.0).scallop).min(0.002)
+            })
+        }
+        Operation::RotaryAdaptiveFinish(o) if o.smoothing.is_none() => {
+            let profile = tool.finish.as_ref().filter(|_| !o.no_profile);
+            profile.map_or(op.smoothing(), |p| {
+                (0.15 * p.point(o.finish, 1.0).scallop).min(0.002)
+            })
+        }
+        _ => op.smoothing(),
+    }
 }
 
 /// A program with its probe features lowered to the bores and pockets they stand for (a project's
