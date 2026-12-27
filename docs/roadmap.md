@@ -208,9 +208,28 @@ Steps 3, 5 and 6 wait for Mar.
   has its section ("two-sided tolerance round a square bar") and the e2e suite its check (8st9). Open: where
   the tip's height is torn (a blade's end face) the shortest move it splits, four tolerances, still adds short
   moves (op_impeller's flowline 15 to 21 min).
+- **Smoothing flowline channel centres along X** (review item C6; dropped 2026-12-27, measured first):
+  on impeller-13 and `tests/fixtures/twisted_blades/lean_before_after.marcam` at v14.1.6 the channel
+  centres were already smooth (against a 5-point average a median 0.003 to 0.007 mm off, p95 0.03 to
+  0.07 mm, against stepovers of 0.12 to 0.40 mm; the bumps at the blade roots and ends, not along the
+  channels). A throwaway smoothing moved `marcam coverage`'s figures by at most 0.007 mm of spacing and
+  1.5 mm² (impeller-13, 358.84 to 357.34 mm² over 0.02 mm) or 4 mm² (twisted blades), the largest gaps
+  unchanged, and made twisted blades' op1 14% slower (20:35 to 23:24). Where the spacing at a blade's
+  root or end matters, it is the channel's end to look at, not the centres along X.
 
 ## Next
 
+- **Low follow-ups from the review of 2026-12-24 to 27** (each small, none asked for yet):
+  - edge wrap: a floor's jump one step short of a channel's own end could still wrap that end twice
+    (`ends_within` leaves out only a jump that reaches the end; no part in the tests makes one);
+  - edge wrap over the axis: on close-pitched blades (eight and eight) two of the eight short ends
+    keep 0.046 and 0.065 mm at offset 0 (the others about 0.011), as before v14.1.6;
+  - side passes' points depend on how many whole turns of A came before them (a fragility found in
+    the wrap fix of v14.1.1, the likely cause of a few hundredths of a degree between like blades);
+  - `marcam coverage` refuses an open mesh by a gap test (over 1% of the area): a second way to tell
+    an open mesh (its edges, its winding) to check that test against;
+  - an open relief's open edges: the ball rolling off a surface with nothing beyond it reads as
+    overcut within about 1.5 mm of the edge (Material left, Surface finish, the command line).
 - **Zigzag ways in on a bar too long for the stock grid** (low; found in review item C3, 2026-12-26):
   where the clearing pass tests nothing (`cleared_path` returns at once: a bar over 66.7 m, which
   `marcam run` flags as longer than the rotary axis but still plans and writes), rotary flowline's zigzag ways in rapid down
