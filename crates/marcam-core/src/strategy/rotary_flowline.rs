@@ -823,11 +823,14 @@ const LEVEL: f64 = 0.05;
 /// The nearest together a wall's points are looked for (degrees).
 const STEEP_DEG: f64 = 0.05;
 
-/// (`wrap_end_faces`) The blade's middle plane round a wrap's origin: looked for this many steps
-/// of [`WRAP_PEAK_DEG`] either way of it.
+/// (`wrap_end_faces` over the axis) The blade's middle plane round a wrap's origin: looked for
+/// this many steps of [`WRAP_PEAK_DEG`] either way of it.
 const WRAP_PEAK_STEPS: i32 = 48;
 /// See [`WRAP_PEAK_STEPS`] (degrees).
 const WRAP_PEAK_DEG: f64 = 0.25;
+/// (a side off the axis) The blade's top round a wrap's origin: walked for up to this many steps
+/// of [`WRAP_PEAK_DEG`] from it (48 degrees).
+const WRAP_PEAK_MOST: i32 = 4 * WRAP_PEAK_STEPS;
 
 /// (`tip_lands`) A land's highest points: within this of the highest (mm).
 const LAND_LEVEL: f64 = 0.01;
@@ -2601,6 +2604,31 @@ pub fn rotary_flowline_sides(
                     let mid = seen(0.5 * (c.lo[i] + c.hi[i]));
                     // (down to the channel's floor there)
                     let bottom = w.cl(o[0], mid);
+                    // (a side off the axis: the channel's middle turned so is not its lowest for
+                    // the tool over the axis either, and between close-pitched blades, where the
+                    // ball does not reach the floor, it stands on a blade's side: the levels
+                    // stopped there, a millimetre or more over where the ball can go round the
+                    // end. Walked downhill round the axis to the lowest there, up to
+                    // `WRAP_PEAK_MOST` steps, for the levels only: whether there is something
+                    // past the end is still asked at the turned middle. Over the axis: as before)
+                    let bottom = if side.y_at(c.xs[i]) != 0.0 {
+                        let z = |s: i32| w.cl(o[0], mid + s as f64 * WRAP_PEAK_DEG);
+                        let eps = 1e-9;
+                        let d = if z(1) < bottom - eps {
+                            1
+                        } else if z(-1) < bottom - eps {
+                            -1
+                        } else {
+                            0
+                        };
+                        let mut s: i32 = 0;
+                        while d != 0 && s.abs() < WRAP_PEAK_MOST && z(s + d) < z(s) - eps {
+                            s += d;
+                        }
+                        z(s)
+                    } else {
+                        bottom
+                    };
                     let beyond = x_e + dir * (2.0 * ball + op.sample_mm);
                     // (the blade goes on past it: not its end; or nothing past it, the part's own
                     // end: the bar's stock is there, not air. Review item C4, `wrap_end_faces`: an
@@ -2612,14 +2640,60 @@ pub fn rotary_flowline_sides(
                     {
                         continue;
                     }
-                    // (`wrap_end_faces`: the levels from the blade's own top. The origin's A, as
-                    // this side's tool saw the channel's edge, can be off the blade's middle plane
-                    // (a Y offset typed), and an end face that leans back stands higher there than
-                    // over the origin: the origin moved round its A to the blade's highest point,
-                    // the middle of what is as high (a level land's middle). Not back along X: a
-                    // blade whose top rises away from its end would take the levels from up there,
-                    // over the end's height, and none of them would reach round the end)
-                    let (o, top) = if op.wrap_end_faces {
+                    // (a side off the axis: the levels from the blade's own top. The origin's A,
+                    // as this side's tool saw the channel's edge, is off the blade's middle plane:
+                    // the edge is the middle of where that tool meets the blade's two sides,
+                    // turned by its ball's angle over the wall's top, which is the blade's middle
+                    // only near the axis, and short of it, towards the channel (an offset of 4 mm
+                    // on a 2 mm ball: 10 degrees short, the levels from 2 mm under the tip). So
+                    // the origin is walked round towards this side's blade (`sign`: the channel's
+                    // edge is that way), down and across the floor while it is low, up while the
+                    // tool rises, to the first top, and set at the middle of the blade's top
+                    // there (below); back the other way only where it starts high
+                    // and falls that way (already past the top). Only that blade: a close-pitched
+                    // neighbour across the channel is never taken, nor one further round. Up to
+                    // `WRAP_PEAK_MOST` steps. Not back along X: a blade whose top rises away from
+                    // its end would take the levels from up there, over the end's height, and none
+                    // of them would reach round the end)
+                    let (o, top) = if side.y_at(c.xs[i]) != 0.0 {
+                        let at = |s: i32| o[1] + s as f64 * WRAP_PEAK_DEG;
+                        let z = |s: i32| w.cl(o[0], at(s));
+                        let high = |z: f64| z - bottom >= op.stepover_mm;
+                        let own = if sign > 0.0 { 1 } else { -1 };
+                        let (z0, eps) = (z(0), 1e-9);
+                        let d = if high(z0) && z(own) < z0 - eps && z(-own) > z0 + eps {
+                            -own
+                        } else {
+                            own
+                        };
+                        let mut s: i32 = 0;
+                        while s.abs() < WRAP_PEAK_MOST {
+                            let (zc, zn) = (z(s), z(s + d));
+                            if zn > zc + eps || (d == own && !high(zc)) {
+                                s += d;
+                            } else {
+                                break;
+                            }
+                        }
+                        // (the blade's top: what is within half a stepover of the first top, the
+                        // first level's height under it. A flat top is a chord across the blade,
+                        // its corners further off the axis than its middle: within the
+                        // tolerance alone the corner reached first, not the middle)
+                        let first = z(s);
+                        let near = 0.5 * op.stepover_mm;
+                        let (mut k, mut l) = (s, s);
+                        while k > -WRAP_PEAK_MOST && z(k - 1) >= first - near {
+                            k -= 1;
+                        }
+                        while l < WRAP_PEAK_MOST && z(l + 1) >= first - near {
+                            l += 1;
+                        }
+                        let hi = (k..=l).map(z).fold(first, f64::max);
+                        ([o[0], 0.5 * (at(k) + at(l))], hi.max(top))
+                    } else if op.wrap_end_faces {
+                        // (`wrap_end_faces` over the axis: the blade's highest point within
+                        // `WRAP_PEAK_STEPS` either way, as it was. An end face that leans back
+                        // stands higher there than over the origin)
                         let zs: Vec<f64> = (-WRAP_PEAK_STEPS..=WRAP_PEAK_STEPS)
                             .map(|s| w.cl(o[0], o[1] + s as f64 * WRAP_PEAK_DEG))
                             .collect();
@@ -2635,6 +2709,10 @@ pub fn rotary_flowline_sides(
                     } else {
                         (o, top)
                     };
+                    // (the blade the origin was moved to goes on past the end: not its end)
+                    if side.y_at(c.xs[i]) != 0.0 && w.above(beyond, o[1], top - op.stepover_mm) {
+                        continue;
+                    }
                     if top - bottom < op.stepover_mm {
                         continue;
                     }
