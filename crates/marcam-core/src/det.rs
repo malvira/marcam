@@ -1,6 +1,6 @@
 //! The same results on every platform: transcendental functions (`sin`, `hypot`, ...) from
-//! the `libm` crate, the musl routines Rust's own WebAssembly build uses, instead of the
-//! platform's C library (MSVC's, glibc's, Apple's), whose last bits differ. A point kept or
+//! the `libm` crate, instead of the platform's C library (MSVC's, glibc's, Apple's, or the one
+//! in Rust's own WebAssembly build), whose last bits differ. A point kept or
 //! dropped by a tolerance can then differ between the CLI and the web app or a plugin; with
 //! these the G-code is byte-identical everywhere. `sqrt` and the arithmetic are exact (IEEE)
 //! on every platform and stay as they are.
@@ -121,5 +121,47 @@ impl Det for f32 {
     #[inline]
     fn dlog2(self) -> f32 {
         libm::log2f(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Rotary flowline and rotary wall finishing take no transcendental function from the
+    /// platform: one last bit of glibc's `hypot` moved flowline's edge wrap (GitHub's Linux and
+    /// Windows wrote other G-code than chug).
+    #[test]
+    fn the_blade_strategies_use_no_platform_maths() {
+        for (name, text) in [
+            (
+                "rotary_flowline",
+                include_str!("strategy/rotary_flowline.rs"),
+            ),
+            ("rotary_wall", include_str!("strategy/rotary_wall.rs")),
+            ("rotary_finish", include_str!("strategy/rotary_finish.rs")),
+            ("flowline_reach", include_str!("strategy/flowline_reach.rs")),
+            (
+                "flowline_slivers",
+                include_str!("strategy/flowline_slivers.rs"),
+            ),
+            ("field_finish", include_str!("strategy/field_finish.rs")),
+            ("facing", include_str!("strategy/facing.rs")),
+            ("lean", include_str!("strategy/lean.rs")),
+            ("awindow", include_str!("awindow.rs")),
+            ("post", include_str!("post.rs")),
+        ] {
+            let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+            for (i, line) in code.lines().enumerate() {
+                for f in [
+                    "hypot", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sin_cos",
+                    "powf", "exp", "ln", "log10", "log2", "cbrt",
+                ] {
+                    assert!(
+                        !line.contains(&format!(".{f}(")) && !line.contains(&format!("f64::{f}")),
+                        "{name}.rs:{}: `{f}`: use det.rs's `d{f}`",
+                        i + 1
+                    );
+                }
+            }
+        }
     }
 }

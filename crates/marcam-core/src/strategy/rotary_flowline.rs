@@ -670,7 +670,7 @@ fn wanted(mesh: &crate::mesh::Mesh, x: [f64; 2], ball: f64, plus: bool) -> Vec<W
         ];
         let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
         let c = [0, 1, 2].map(|i| (t[0][i] + t[1][i] + t[2][i]) / 3.0);
-        let r = c[1].hypot(c[2]);
+        let r = c[1].dhypot(c[2]);
         if l < 1e-12 || r < 0.5 || c[0] < x[0] || c[0] > x[1] {
             continue;
         }
@@ -706,7 +706,7 @@ fn reached(dc: &OffsetDrop, pts: &[Wanted], ball: f64, y: f64, floor: f64) -> f6
     for p in pts {
         all += p.area;
         let [x, cy, cz] = p.centre;
-        let rho = cy.hypot(cz);
+        let rho = cy.dhypot(cz);
         if rho <= y.abs() {
             continue;
         }
@@ -1053,7 +1053,7 @@ impl Side<'_> {
     fn feed(&self, out: &mut Vec<Move>, p0: [f64; 3], p1: [f64; 3], depth: u32) {
         let at = |t: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * t);
         // (a short move is furthest off the part in its middle)
-        let long = (p1[0] - p0[0]).hypot(p1[1] - p0[1]) > 2.0 * self.op.sample_mm;
+        let long = (p1[0] - p0[0]).dhypot(p1[1] - p0[1]) > 2.0 * self.op.sample_mm;
         let checks: &[f64] = if long { &[0.25, 0.5, 0.75] } else { &[0.5] };
         let rises = checks.iter().any(|&t| {
             let p = at(t);
@@ -1061,8 +1061,8 @@ impl Side<'_> {
         });
         // (not a move too short to be off by a curve: see Chord)
         let len = (p1[0] - p0[0])
-            .hypot(p1[1] - p0[1])
-            .hypot((p1[2] - p0[2]).to_radians() * p0[1].max(p1[1]));
+            .dhypot(p1[1] - p0[1])
+            .dhypot((p1[2] - p0[2]).to_radians() * p0[1].max(p1[1]));
         let falls = self.two_sided
             && !rises
             && len > super::rotary_finish::Chord::SHORTEST * self.tol
@@ -1084,7 +1084,7 @@ impl Side<'_> {
             if falls && z < m[1] {
                 m[1] = z;
             } else if z > m[1] {
-                let most = (BACK_OFF / self.y_at(m[0]).hypot(m[1]).max(0.5)).to_degrees();
+                let most = (BACK_OFF / self.y_at(m[0]).dhypot(m[1]).max(0.5)).to_degrees();
                 // (past the depth a rise is split to, back from the wall only to an A between
                 // the ends: one at or past an end split the move into itself, a turn still too
                 // long, again and again until the stack ran out; a 1 mm ball down a blade side
@@ -1166,7 +1166,7 @@ impl Side<'_> {
     ) -> Pose4 {
         match f {
             Some(f) if f.smooth => {
-                let d = |u: [f64; 3]| (u[0] - p[0]).hypot(u[1] - p[1]).hypot(u[2] - p[2]);
+                let d = |u: [f64; 3]| (u[0] - p[0]).dhypot(u[1] - p[1]).dhypot(u[2] - p[2]);
                 let t = (d(e) / d(q).max(1e-12)).clamp(0.0, 1.0);
                 f.lean_between(self.y_at(e[0]), e, p4, q4, t)
             }
@@ -1201,8 +1201,8 @@ impl Side<'_> {
             if let Some(&(pa, pz, _)) = out.last() {
                 let r = self
                     .y_at(x)
-                    .hypot(0.5 * (z + pz) + self.dc.cutter().radius());
-                len += (z - pz).hypot(r * (a - pa).to_radians());
+                    .dhypot(0.5 * (z + pz) + self.dc.cutter().radius());
+                len += (z - pz).dhypot(r * (a - pa).to_radians());
             }
             out.push((a, z, len));
         }
@@ -1248,7 +1248,7 @@ impl Side<'_> {
         }
         let r = self.dc.cutter().radius();
         let steep = |p: (f64, f64, f64), q: (f64, f64, f64)| {
-            let rho = self.y_at(x).hypot(0.5 * (p.1 + q.1) + r);
+            let rho = self.y_at(x).dhypot(0.5 * (p.1 + q.1) + r);
             (q.1 - p.1).abs() >= rho * (q.0 - p.0).to_radians().abs()
         };
         let (mut i, mut j) = (first, last);
@@ -1263,7 +1263,7 @@ impl Side<'_> {
             // down a face that leans out further than down one that leans under, so the two
             // sides, each seeing the other's face from behind, would not find the same middle;
             // what is highest they both see alike)
-            let rho = self.y_at(x).hypot(peak + r).max(1e-6);
+            let rho = self.y_at(x).dhypot(peak + r).max(1e-6);
             0.5 * (prof[first].0 + prof[last].0) + sign * (self.land_over() / rho).to_degrees()
         } else if sign > 0.0 {
             prof[j].0
@@ -1286,7 +1286,7 @@ impl Side<'_> {
         let mut wall = false;
         for w in prof.windows(2) {
             let (p, q) = (w[0], w[1]);
-            let rho = self.y_at(x).hypot(0.5 * (p.1 + q.1) + r);
+            let rho = self.y_at(x).dhypot(0.5 * (p.1 + q.1) + r);
             if (q.1 - p.1).abs() >= rho * (q.0 - p.0).to_radians().abs() {
                 wall = true;
             } else if wall {
@@ -1302,7 +1302,7 @@ impl Side<'_> {
     /// both, between the profile's points (the tip there on the part). X, tip Z, A.
     fn creases(&self, x: f64, prof: &[(f64, f64, f64)]) -> Vec<[f64; 3]> {
         let r = self.dc.cutter().radius();
-        let rho = |p: (f64, f64, f64), q: (f64, f64, f64)| self.y.hypot(0.5 * (p.1 + q.1) + r);
+        let rho = |p: (f64, f64, f64), q: (f64, f64, f64)| self.y.dhypot(0.5 * (p.1 + q.1) + r);
         let steep = |p: (f64, f64, f64), q: (f64, f64, f64)| {
             (q.1 - p.1).abs() >= rho(p, q) * (q.0 - p.0).to_radians().abs()
         };
@@ -1355,12 +1355,12 @@ impl Side<'_> {
             return None;
         }
         let ball = self.dc.cutter().radius();
-        let rho = self.y_at(o[0]).hypot(z + ball).max(0.5);
+        let rho = self.y_at(o[0]).dhypot(z + ball).max(0.5);
         let step = (0.5 * ball).max(0.05);
         let mut pts = Vec::with_capacity(n + 1);
         for k in 0..=n {
             let phi = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * k as f64 / n as f64;
-            let (dx, ds) = (dir * phi.cos(), phi.sin());
+            let (dx, ds) = (dir * phi.dcos(), phi.dsin());
             let at = |t: f64| (o[0] + dx * t, o[1] + (ds * t / rho).to_degrees());
             let mut t = step;
             while {
@@ -1425,8 +1425,8 @@ fn rolling(
 ) -> Vec<Option<[f64; 3]>> {
     let jump = ball.max(3.0 * side.op.sample_mm);
     let gap = |p: [f64; 3], q: [f64; 3]| {
-        let rho = side.y.hypot(0.5 * (p[1] + q[1]) + ball);
-        (q[1] - p[1]).hypot(rho * (q[2] - p[2]).to_radians())
+        let rho = side.y.dhypot(0.5 * (p[1] + q[1]) + ball);
+        (q[1] - p[1]).dhypot(rho * (q[2] - p[2]).to_radians())
     };
     let mut out = Vec::with_capacity(idx.len());
     let mut prev: Option<[f64; 3]> = None;
@@ -1646,7 +1646,7 @@ fn surface_meet<'a>(
     d: f64,
     other: &dyn Fn(usize) -> &'a [[f64; 3]],
 ) -> Vec<Option<f64>> {
-    let far = |a: [f64; 3], b: [f64; 3]| (a[1] - b[1]).hypot(a[2] - b[2]);
+    let far = |a: [f64; 3], b: [f64; 3]| (a[1] - b[1]).dhypot(a[2] - b[2]);
     (0..xs.len())
         .map(|i| {
             let len = profs[i][profs[i].len() - 1].2;
@@ -1696,7 +1696,7 @@ fn same_strip(qs: &[[f64; 3]], idx: &[usize], cut: &[Option<[f64; 3]>], ball: f6
     qs.iter().zip(idx).all(|(q, &i)| {
         cut[i].is_some_and(|p| {
             let rho = (0.5 * (p[1] + q[1]) + ball).abs();
-            (q[1] - p[1]).hypot(rho * (q[2] - p[2]).to_radians()) < SAME_STRIP * d
+            (q[1] - p[1]).dhypot(rho * (q[2] - p[2]).to_radians()) < SAME_STRIP * d
         })
     })
 }
@@ -1806,7 +1806,7 @@ pub fn rotary_flowline_sides(
         feeds: (
             op.feed,
             op.plunge_feed,
-            op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
+            op.ramp_angle.clamp(0.0, 89.0).to_radians().dtan(),
         ),
         clear: None,
         smooth: op.lean == Lean::Smooth,
@@ -1895,7 +1895,7 @@ pub fn rotary_flowline_sides(
         feeds: (
             op.feed,
             op.plunge_feed,
-            op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
+            op.ramp_angle.clamp(0.0, 89.0).to_radians().dtan(),
         ),
     };
     // (review item C3) one way: the wall on the tool's right on every pass. The
@@ -1962,7 +1962,7 @@ pub fn rotary_flowline_sides(
             };
             // (the ball's centre round the axis, in A: A and its turn off the A it is under)
             let seen = |j: usize, x: f64, a: f64| {
-                a + side_of(j).y_at(x).atan2(z_at(j, x, a) + ball).to_degrees()
+                a + side_of(j).y_at(x).datan2(z_at(j, x, a) + ball).to_degrees()
             };
             scans[i]
                 .1
@@ -1994,7 +1994,7 @@ pub fn rotary_flowline_sides(
                             else {
                                 return half;
                             };
-                            let rho = side.y_at(x).hypot(z_at(i, x, half) + ball).max(1e-6);
+                            let rho = side.y_at(x).dhypot(z_at(i, x, half) + ball).max(1e-6);
                             let want = 0.5 * (own + other)
                                 + side.inward * (0.5 * op.stepover_mm / rho).to_degrees();
                             // (the ball's angle rises with A on the floor: halved where it is met)
@@ -2148,7 +2148,7 @@ pub fn rotary_flowline_sides(
                 };
                 let lerp = |p: [f64; 3], q: [f64; 3], t: f64| side.between(p, q, t);
                 let edge = |p: [f64; 3], q: [f64; 3], p_on: bool| {
-                    let len = (q[0] - p[0]).hypot(q[1] - p[1])
+                    let len = (q[0] - p[0]).dhypot(q[1] - p[1])
                         + safe_r * (q[2] - p[2]).to_radians().abs();
                     boundary(p, q, p_on, &lerp, &on, len)
                 };
@@ -2210,7 +2210,7 @@ pub fn rotary_flowline_sides(
                             match (down, on(q)) {
                                 (Some(p), true) => {
                                     side.follow(fc, &mut out, p, (q, q4));
-                                    lowest = lowest.min(q4[1].hypot(q4[2]));
+                                    lowest = lowest.min(q4[1].dhypot(q4[2]));
                                     down = Some((q, q4));
                                 }
                                 (None, false) => {}
@@ -2247,7 +2247,8 @@ pub fn rotary_flowline_sides(
                                         Some(op.plunge_feed),
                                     ));
                                     side.follow(fc, &mut out, (e, e4), (q, q4));
-                                    lowest = lowest.min(e4[1].hypot(e4[2])).min(q4[1].hypot(q4[2]));
+                                    lowest =
+                                        lowest.min(e4[1].dhypot(e4[2])).min(q4[1].dhypot(q4[2]));
                                     down = Some((q, q4));
                                 }
                             }
@@ -2290,7 +2291,7 @@ pub fn rotary_flowline_sides(
                             (Some(p), Some(q)) => {
                                 let q4 = side.facing(fc, q);
                                 side.follow(fc, &mut out, p, (q, q4));
-                                lowest = lowest.min(q4[1].hypot(q4[2]));
+                                lowest = lowest.min(q4[1].dhypot(q4[2]));
                                 down = Some((q, q4));
                             }
                             (Some(p), None) => {
@@ -2307,7 +2308,7 @@ pub fn rotary_flowline_sides(
                                 out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
                                 out.push(upright(q4[0], q4[1], q4[2] + op.lead_in_mm, q4[3], None));
                                 out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
-                                lowest = lowest.min(q4[1].hypot(q4[2]));
+                                lowest = lowest.min(q4[1].dhypot(q4[2]));
                                 down = Some((q, q4));
                             }
                             (None, None) => {}
@@ -2430,7 +2431,7 @@ pub fn rotary_flowline_sides(
                         } else {
                             side.follow(fc, &mut out, p, (q, q4));
                         }
-                        lowest = lowest.min(q4[1].hypot(q4[2]));
+                        lowest = lowest.min(q4[1].dhypot(q4[2]));
                         p = (q, q4);
                         cut[idx[j]] = Some(q);
                     }
@@ -2470,7 +2471,7 @@ pub fn rotary_flowline_sides(
                     } else {
                         side.follow(fc, &mut out, p, (q, q4));
                     }
-                    lowest = lowest.min(q4[1].hypot(q4[2]));
+                    lowest = lowest.min(q4[1].dhypot(q4[2]));
                     p = (q, q4);
                 }
             }
@@ -2510,7 +2511,7 @@ pub fn rotary_flowline_sides(
                         side.follow(fc, &mut out, p, (q, q4));
                     }
                     begun = true;
-                    lowest = lowest.min(q4[1].hypot(q4[2]));
+                    lowest = lowest.min(q4[1].dhypot(q4[2]));
                     p = (q, q4);
                 }
             } else if op.fillet_pencil && !crate::budget::over() {
@@ -2534,7 +2535,7 @@ pub fn rotary_flowline_sides(
                     } else {
                         side.follow(fc, &mut out, p, (q, q4));
                     }
-                    lowest = lowest.min(q4[1].hypot(q4[2]));
+                    lowest = lowest.min(q4[1].dhypot(q4[2]));
                     p = (q, q4);
                 }
             }
@@ -2596,7 +2597,7 @@ pub fn rotary_flowline_sides(
                             return a;
                         }
                         let z = side.cl(c.xs[i], a) - op.leave_radial;
-                        a + y.atan2(z + ball).to_degrees()
+                        a + y.datan2(z + ball).to_degrees()
                     };
                     let edge = if sign > 0.0 { c.hi[i] } else { c.lo[i] };
                     let o = [c.xs[i], seen(edge)];
@@ -2803,7 +2804,7 @@ pub fn rotary_flowline_sides(
                             } else {
                                 w.follow(fc, &mut out, p, (q, q4));
                             }
-                            lowest = lowest.min(q4[1].hypot(q4[2]));
+                            lowest = lowest.min(q4[1].dhypot(q4[2]));
                             p = (q, q4);
                         }
                     }

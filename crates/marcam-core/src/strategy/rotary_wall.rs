@@ -9,6 +9,7 @@
 use super::facing::{Facing, Pose4, Pt};
 use super::rotary_finish::{boundary, on_faces_only, refine, Chord};
 use super::rotary_flowline::{channels_at, SideClear, SEARCH_DEG};
+use crate::det::Det;
 use crate::dropcutter::DropCutter;
 use crate::job::RotaryWall;
 use crate::left3d::Near;
@@ -458,8 +459,8 @@ pub(super) fn descent_feed(p0: [f64; 3], p1: [f64; 3], y: f64, feeds: (f64, f64,
     let dz = p1[1] - p0[1];
     let mut f = feed;
     if dz < 0.0 {
-        let radius = 0.5 * (y.hypot(p0[1]) + y.hypot(p1[1]));
-        let across = (p1[0] - p0[0]).hypot(radius.max(0.5) * (p1[2] - p0[2]).to_radians());
+        let radius = 0.5 * (y.dhypot(p0[1]) + y.dhypot(p1[1]));
+        let across = (p1[0] - p0[0]).dhypot(radius.max(0.5) * (p1[2] - p0[2]).to_radians());
         if !crate::toolpath::gentle_descent(-dz, across, ramp_tan) {
             let t0 = crate::kinematics::to_part([p0[0], y, p0[1]], p0[2]);
             let t1 = crate::kinematics::to_part([p1[0], y, p1[1]], p1[2]);
@@ -558,7 +559,7 @@ pub fn rotary_wall_offset(
     let feeds = (
         op.feed,
         op.plunge_feed,
-        op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
+        op.ramp_angle.clamp(0.0, 89.0).to_radians().dtan(),
     );
     let na = (360.0 / SEARCH_DEG).round() as usize;
     let dxs = (x1 - x0) / m as f64;
@@ -791,7 +792,7 @@ pub fn rotary_wall_offset(
             // (a step on the floor round the axis: at the radius the ball touches it, its
             // centre `y` off and the tip's height plus its radius up, less its radius)
             let dstep_at = |x: f64, a: f64| {
-                let touch = (y.hypot(zf(x, a) + br) - br).max(0.5);
+                let touch = (y.dhypot(zf(x, a) + br) - br).max(0.5);
                 (FLOOR_STEP / touch).to_degrees()
             };
             let chans = match level {
@@ -1000,7 +1001,7 @@ pub fn rotary_wall_offset(
                             None => same(&mut out, p.0, q),
                         }
                         // (its tip's distance from the axis, for the flutes' reach)
-                        lowest = lowest.min(q4[1].hypot(q4[2]));
+                        lowest = lowest.min(q4[1].dhypot(q4[2]));
                         p = (q, q4);
                         if leave {
                             out.push(upright(q4[0], q4[1], safe_r, q4[3], None));

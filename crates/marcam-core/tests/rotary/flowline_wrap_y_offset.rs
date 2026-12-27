@@ -6,6 +6,7 @@
 //! own top round there (with 4 mm and more the turned edge was still 10 degrees off the blade's
 //! middle, and the levels started 2 mm under its tip).
 
+use marcam::det::Det;
 use marcam::{Job, Mesh, Move, Toolpath};
 use serde_json::{json, Value};
 
@@ -34,7 +35,7 @@ fn blades_off(blades: &[(f64, f64, f64)], half: f64, e: f64) -> Mesh {
     };
     let mut t = Mesh::revolve(&hub, 120).triangles;
     for &(deg, x0, x1) in blades {
-        let (s, c) = deg.to_radians().sin_cos();
+        let (s, c) = deg.to_radians().dsin_cos();
         let p = |x: f64, y: f64, z: f64| [x, y * c - z * s, y * s + z * c];
         let ring = |x: f64| {
             [
@@ -196,7 +197,7 @@ fn left_on_ends_off(
         .collect();
     let (mut worst, mut over, mut all) = (0.0f64, 0usize, 0usize);
     for &deg in angles {
-        let (s, c) = deg.to_radians().sin_cos();
+        let (s, c) = deg.to_radians().dsin_cos();
         for iz in 0..=((9.5 - from) / 0.25).round() as usize {
             for iy in 0..5 {
                 let (y, z) = (e - 0.4 + 0.2 * iy as f64, from + 0.25 * iz as f64);
@@ -296,7 +297,8 @@ fn large_offsets_wrap_from_the_blade_tops() {
 }
 
 /// Over the axis (the offset worked out, 0 on these upright blades) the wrap is as it was: the
-/// G-code to the byte as 8c3821c6 (v14.1.0) wrote it, each side, with Wrap the blades' end faces
+/// G-code to the byte as 8c3821c6's (v14.1.0's) `rotary_flowline.rs` writes it (its plain maths made
+/// `det.rs`'s, all else as now: run so for these hashes), each side, with Wrap the blades' end faces
 /// off and on (on: the blade's top within `WRAP_PEAK_STEPS` either way, as it was).
 #[test]
 fn over_the_axis_as_before() {
@@ -321,12 +323,13 @@ fn over_the_axis_as_before() {
 }
 
 /// [`over_the_axis_as_before`]'s G-code (sides plus, minus; then the same with Wrap the blades'
-/// end faces): its hash and line count, as 8c3821c6 wrote it.
+/// end faces): its hash and line count, as 8c3821c6's flowline writes it with the engine's own
+/// maths (`det.rs`): the same on every platform.
 const OVER_THE_AXIS: [(u64, usize); 4] = [
-    (0x5a28_b72e_124d_eb12, 61_215),
-    (0xf9cf_d134_9922_b5cf, 80_780),
-    (0xfd80_653e_580e_05bb, 42_074),
-    (0xb99d_6658_3a3d_c510, 61_475),
+    (0xafcc_0099_2c45_b1ce, 61_175),
+    (0xd561_1166_b7ae_59cd, 80_788),
+    (0x72c6_90e0_b475_6beb, 42_034),
+    (0xe27e_90f3_2b5a_007a, 61_483),
 ];
 
 /// Eight blades with eight shorter ones between them (22.5 degrees apart, 1.2 mm thick, a 2 mm
@@ -431,6 +434,9 @@ fn twenty_degree_pitch_wraps_its_own_ends() {
 /// Six blades with six shorter ones 24 degrees round from each (channels of 24 and 36 degrees,
 /// their floors at different heights): from the plus side at offsets of 4 and 6 mm the short ends
 /// are wrapped, the levels down to the lowest within the wrapped channel's own span (no gouge).
+/// Not evenly at 6 mm: five of the six like blades keep under 0.05 mm, one 0.106 mm (80% of its
+/// points over 0.02 mm, 15% of all), and which one turns on the last bit of the part's corners.
+/// The limits are over that, far under the 1.0 mm of an end that is not wrapped.
 #[test]
 fn uneven_channels_wrap_within_their_own() {
     let (mesh, short) = with_splitters(6, 0.4, 0.6);
@@ -443,7 +449,7 @@ fn uneven_channels_wrap_within_their_own() {
         let n = wrap_moves(&tps);
         eprintln!("uneven channels, plus, offset {y}: left {left:?}, {n} wrap moves");
         assert!(
-            n > 0 && left.0 < 0.12 && left.1 < 0.12,
+            n > 0 && left.0 < 0.12 && left.1 < 0.16,
             "offset {y}: {left:?}"
         );
     }

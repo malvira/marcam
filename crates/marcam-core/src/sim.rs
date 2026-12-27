@@ -812,7 +812,7 @@ fn sample_rotary(
 /// How far the tool goes from `p` to `q` (machine X, Y, Z) with A turning `da` degrees, at most.
 fn turned_len(p: [f64; 3], q: [f64; 3], da: f64) -> f64 {
     let len = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2)).sqrt();
-    let arc = p[1].hypot(p[2]).max(q[1].hypot(q[2])) * da.to_radians().abs();
+    let arc = p[1].dhypot(p[2]).max(q[1].dhypot(q[2])) * da.to_radians().abs();
     if arc > 0.0 {
         len.max(arc)
     } else {

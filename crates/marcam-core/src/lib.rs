@@ -659,7 +659,7 @@ fn lead_ins_over_the_bar(moves: &mut Vec<Move>, bar_r: f64, lead: f64, ball: f64
             .find(|m| !matches!(m, Move::Comment { .. }))
             .cloned()
     };
-    let yz = |p: [f64; 3]| p[1].hypot(p[2]);
+    let yz = |p: [f64; 3]| p[1].dhypot(p[2]);
     let mut out: Vec<Move> = Vec::with_capacity(moves.len());
     let mut r: Option<f64> = None;
     let mut pose: Option<([f64; 3], [f64; 3])> = None;
@@ -704,7 +704,7 @@ fn lead_ins_over_the_bar(moves: &mut Vec<Move>, bar_r: f64, lead: f64, ball: f64
                         let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
                         let s = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
                         let off = [d[0] - s * axis[0], d[1] - s * axis[1], d[2] - s * axis[2]];
-                        (s, off[0].hypot(off[1]).hypot(off[2]) < 1e-6)
+                        (s, off[0].dhypot(off[1]).dhypot(off[2]) < 1e-6)
                     };
                     let (s_now, on_line) = along(tip, q);
                     let (s_was, was_on) = along(pt, q);
@@ -6417,11 +6417,11 @@ fn guard_pose_descents(
     // the stock over a sphere of radius `r` round `c`: the map's highest over its X and angles
     let over = |st: &sim::RadialMap, c: [f64; 3]| {
         let g = st.grid;
-        let rho = c[1].hypot(c[2]);
-        let half = (r / rho.max(r)).min(1.0).asin();
+        let rho = c[1].dhypot(c[2]);
+        let half = (r / rho.max(r)).min(1.0).dasin();
         let cell = TAU / g.na as f64;
         let col = |x: f64| ((x - g.x0) / g.dx).floor().clamp(0.0, (g.nx - 1) as f64) as usize;
-        let jc = (c[2].atan2(c[1]).rem_euclid(TAU) / cell).floor() as i64;
+        let jc = (c[2].datan2(c[1]).rem_euclid(TAU) / cell).floor() as i64;
         let dj = (half / cell).ceil() as i64 + 1;
         let mut top = 0.0f64;
         for i in col(c[0] - r)..=col(c[0] + r) {
@@ -6654,7 +6654,7 @@ fn relax_descents_bar(job: &Job, dx: &mut dexel::Dexel, tp: &mut Toolpath) {
                         let u = u.map(|k| k / un);
                         let v = mesh::cross(dir, u);
                         spots.iter().any(|&(i, j)| {
-                            let up = c.height(i.hypot(j)) + allow;
+                            let up = c.height(i.dhypot(j)) + allow;
                             dx.solid_at(std::array::from_fn(|k| {
                                 tip[k] + u[k] * i + v[k] * j + dir[k] * up
                             }))

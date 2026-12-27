@@ -8,6 +8,7 @@
 //! fast to just above the stock and feeds in at the plunge feed. The strategy's own rapids are
 //! not kept: they may have counted on stock cut away by a part now left out.
 
+use crate::det::Det;
 use crate::toolpath::Move;
 
 /// Whether `a` (any number of turns) is within the window `[a0, a0 + w]`, taken round the turn.
@@ -58,7 +59,7 @@ fn spans(p: f64, q: f64, a0: f64, w: f64) -> Vec<[f64; 2]> {
 
 /// The angle (degrees) round the axis of a point in the part frame: A 0 on top (+Z), 90 towards +Y.
 fn angle_of(p: [f64; 3]) -> f64 {
-    p[1].atan2(p[2]).to_degrees()
+    p[1].datan2(p[2]).to_degrees()
 }
 
 fn lerp3(p: [f64; 3], q: [f64; 3], t: f64) -> [f64; 3] {
@@ -288,7 +289,7 @@ pub fn clip(
 
 /// A pose's tip moved out along its axis until its radius is `r` (at once if it is already).
 fn out_to(tip: [f64; 3], axis: [f64; 3], r: f64) -> [f64; 3] {
-    let rad = |p: [f64; 3]| p[1].hypot(p[2]);
+    let rad = |p: [f64; 3]| p[1].dhypot(p[2]);
     if rad(tip) >= r {
         return tip;
     }

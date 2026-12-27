@@ -21,6 +21,7 @@
 //! The moves between two points interpolate the lean ([`Facing::lean_between`]).
 
 use super::facing::{Facing, Pose4, YAt};
+use crate::det::Det;
 
 /// The leans tried at a point, this far apart (degrees).
 pub const STEP_DEG: f64 = 2.0;
@@ -209,7 +210,7 @@ pub fn average(pts: &[Choices], chosen: &Chosen) -> Vec<f64> {
 /// The part's frame's angle (degrees) of the tool's axis at `a`.
 fn axis_angle(a: f64) -> f64 {
     let u = crate::kinematics::to_part([0.0, 0.0, 1.0], a);
-    u[2].atan2(u[1]).to_degrees()
+    u[2].datan2(u[1]).to_degrees()
 }
 
 impl Facing<'_> {
@@ -219,7 +220,7 @@ impl Facing<'_> {
     /// clear).
     fn turned(&self, x: f64, c: [f64; 3], f: f64, a: f64) -> Option<Pose4> {
         let u = f.to_radians();
-        let a1 = crate::kinematics::solve_a([0.0, u.cos(), u.sin()], a).ok()?;
+        let a1 = crate::kinematics::solve_a([0.0, u.dcos(), u.dsin()], a).ok()?;
         let m = crate::kinematics::to_machine(c, a1);
         let z = m[2] - self.ball + self.leave;
         if m[1].abs() > self.most
@@ -247,10 +248,10 @@ impl Facing<'_> {
         let Some((_, _, n)) = self.near.nearest(c) else {
             return f0;
         };
-        if n[1].hypot(n[2]) < 0.3 {
+        if n[1].dhypot(n[2]) < 0.3 {
             return f0;
         }
-        let fn_ = n[2].atan2(n[1]).to_degrees();
+        let fn_ = n[2].datan2(n[1]).to_degrees();
         let off = wrapd(f0 - fn_);
         let lean = super::facing::WALL_LEAN;
         if off.abs() <= lean {
@@ -269,7 +270,7 @@ impl Facing<'_> {
         for (i, q) in pts.iter().enumerate() {
             let base = [q[0], y(q[0]), q[1], q[2]];
             let c = self.centre(base);
-            let phi = c[2].atan2(c[1]).to_degrees();
+            let phi = c[2].datan2(c[1]).to_degrees();
             let ds = last_c.map_or(0.0, |p| {
                 (0..3).map(|k| (c[k] - p[k]).powi(2)).sum::<f64>().sqrt()
             });
@@ -357,12 +358,12 @@ impl Facing<'_> {
         let base = [m[0], y, m[1], m[2]];
         let lean = |p: Pose4| {
             let c = self.centre(p);
-            axis_angle(p[3]) - c[2].atan2(c[1]).to_degrees()
+            axis_angle(p[3]) - c[2].datan2(c[1]).to_degrees()
         };
         let (l0, l1) = (lean(p0), lean(p1));
         let l = l0 + wrapd(l1 - l0) * t;
         let c = self.centre(base);
-        let phi = c[2].atan2(c[1]).to_degrees();
+        let phi = c[2].datan2(c[1]).to_degrees();
         let f0 = axis_angle(m[2]);
         let mut d = wrapd(phi + l - f0);
         for _ in 0..4 {

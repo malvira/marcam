@@ -17,6 +17,7 @@
 
 use super::facing::{Facing, Pose4};
 use super::rotary_wall::upright;
+use crate::det::Det;
 use crate::dropcutter::Cutter;
 use crate::field::{FieldMesh, LevelPt};
 use crate::job::{FlowPasses, RotaryFlowline};
@@ -180,7 +181,7 @@ pub fn field_finish(
         feeds: (
             op.feed,
             op.plunge_feed,
-            op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
+            op.ramp_angle.clamp(0.0, 89.0).to_radians().dtan(),
         ),
         clear: None,
         smooth: op.lean == crate::job::Lean::Smooth,
@@ -195,7 +196,7 @@ pub fn field_finish(
     let point = |p: [f64; 3], f: usize, a: f64| -> Option<[f64; 3]> {
         let (n, _) = fm.normal(f);
         let c = [0, 1, 2].map(|k| p[k] + ball * n[k]);
-        let rho = c[1].hypot(c[2]);
+        let rho = c[1].dhypot(c[2]);
         if rho < 1e-9 {
             return None;
         }
@@ -281,7 +282,7 @@ pub fn field_finish(
             fc.feed(&mut out, w[0], w[1], 0);
         }
         for q in &poses {
-            lowest = lowest.min(q[1].hypot(q[2]));
+            lowest = lowest.min(q[1].dhypot(q[2]));
         }
         at = poses.last().copied();
     }

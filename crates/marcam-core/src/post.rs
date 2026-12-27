@@ -130,7 +130,7 @@ fn fit_arc_xz(p0: [f64; 2], a: f64, moves: &[Move], tol: f64) -> Option<Arc> {
                 let q = pts[pts.len() - 1];
                 let (dx, dz) = (x - q[0], r - q[1]);
                 // (a descent the plunge cap would slow: as its own move)
-                if dz < 0.0 && -dz / plunge_cap > dx.hypot(dz) / f {
+                if dz < 0.0 && -dz / plunge_cap > dx.dhypot(dz) / f {
                     break;
                 }
                 feed = Some(*f);
@@ -329,7 +329,7 @@ pub fn offset_pose(x: f64, r: f64, a: f64, y: f64, ball_r: f64) -> ([f64; 3], [f
     let rho = r + ball_r;
     // (no farther off than the centre's radius: at worst beside it)
     let y = y.clamp(-0.999 * rho.abs(), 0.999 * rho.abs());
-    let a1 = a - (y / rho).asin().to_degrees();
+    let a1 = a - (y / rho).dasin().to_degrees();
     let zc = (rho * rho - y * y).sqrt();
     let tip = crate::kinematics::to_part([x, y, zc - ball_r], a1);
     let axis = crate::kinematics::to_part([0.0, 0.0, 1.0], a1);
@@ -366,7 +366,7 @@ pub fn offset_poses(moves: &[Move], ramp_angle: Option<f64>) -> Vec<Move> {
         .unwrap_or(0.0)
         .clamp(0.0, 89.0)
         .to_radians()
-        .tan();
+        .dtan();
     let mut out = Vec::with_capacity(moves.len());
     let (mut x, mut r, mut a) = (None::<f64>, None::<f64>, 0.0f64);
     let mut off: Option<(f64, f64)> = None;
@@ -379,7 +379,7 @@ pub fn offset_poses(moves: &[Move], ramp_angle: Option<f64>) -> Vec<Move> {
         let y = y.clamp(-0.999 * rho.abs(), 0.999 * rho.abs());
         let zc = (rho * rho - y * y).sqrt();
         let z = if rapid { (zc - br).max(r) } else { zc - br };
-        [x, y, z, a - (y / rho).asin().to_degrees()]
+        [x, y, z, a - (y / rho).dasin().to_degrees()]
     };
     let pose_of = |m: [f64; 4], feed: Option<f64>| Move::Pose {
         tip: crate::kinematics::to_part([m[0], m[1], m[2]], m[3]),
@@ -393,7 +393,7 @@ pub fn offset_poses(moves: &[Move], ramp_angle: Option<f64>) -> Vec<Move> {
             if let Some(p) = *last {
                 let dz = m[2] - p[2];
                 if dz < 0.0 && plunge.is_finite() {
-                    let radius = 0.5 * (p[1].hypot(p[2]) + m[1].hypot(m[2]));
+                    let radius = 0.5 * (p[1].dhypot(p[2]) + m[1].dhypot(m[2]));
                     let arc = radius.max(0.5) * (m[3] - p[3]).to_radians();
                     let across = ((m[0] - p[0]).powi(2) + (m[1] - p[1]).powi(2) + arc * arc).sqrt();
                     if !crate::toolpath::gentle_descent(-dz, across, ramp_tan) {

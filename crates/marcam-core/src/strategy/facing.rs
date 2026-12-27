@@ -7,6 +7,7 @@
 //! Used by rotary flowline on blade sides and rotary wall finishing.
 
 use super::rotary_wall::{upright, MAX_DA};
+use crate::det::Det;
 use crate::left3d::Near;
 use crate::toolpath::Move;
 
@@ -82,11 +83,11 @@ impl Facing<'_> {
             return base;
         };
         // (the wall's normal round the axis; along X it is not a wall to turn to)
-        if n[1].hypot(n[2]) < 0.3 {
+        if n[1].dhypot(n[2]) < 0.3 {
             return base;
         }
         let u0 = crate::kinematics::to_part([0.0, 0.0, 1.0], a);
-        let (fn_, f0) = (n[2].atan2(n[1]), u0[2].atan2(u0[1]));
+        let (fn_, f0) = (n[2].datan2(n[1]), u0[2].datan2(u0[1]));
         let off = wrap(f0 - fn_);
         let lean = WALL_LEAN.to_radians();
         if off.abs() <= lean {
@@ -95,7 +96,7 @@ impl Facing<'_> {
         let want = wrap(fn_ + off.signum() * lean - f0);
         for t in [1.0, 0.75, 0.5, 0.25] {
             let u = f0 + want * t;
-            let Ok(a1) = crate::kinematics::solve_a([0.0, u.cos(), u.sin()], a) else {
+            let Ok(a1) = crate::kinematics::solve_a([0.0, u.dcos(), u.dsin()], a) else {
                 continue;
             };
             let m = crate::kinematics::to_machine(c, a1);
@@ -203,7 +204,7 @@ impl Facing<'_> {
                 crate::kinematics::to_machine([0, 1, 2].map(|k| c0[k] + (c1[k] - c0[k]) * t), a);
             [m[0], m[1], m[2] - self.ball + self.leave, a]
         };
-        let long = (p1[0] - p0[0]).hypot(p1[2] - p0[2]) > 2.0 * self.sample
+        let long = (p1[0] - p0[0]).dhypot(p1[2] - p0[2]) > 2.0 * self.sample
             || (p1[1] - p0[1]).abs() > self.sample;
         let checks: &[f64] = if long { &[0.25, 0.5, 0.75] } else { &[0.5] };
         // (a turn of more than MAX_DA is split whether or not the part rises: the drops asked
@@ -245,9 +246,9 @@ pub(super) fn pose_feed(p0: Pose4, p1: Pose4, feeds: (f64, f64, f64)) -> f64 {
     if dz >= 0.0 {
         return feed;
     }
-    let radius = 0.5 * (p0[1].hypot(p0[2]) + p1[1].hypot(p1[2]));
+    let radius = 0.5 * (p0[1].dhypot(p0[2]) + p1[1].dhypot(p1[2]));
     let arc = radius.max(0.5) * (p1[3] - p0[3]).to_radians();
-    let across = (p1[0] - p0[0]).hypot(p1[1] - p0[1]).hypot(arc);
+    let across = (p1[0] - p0[0]).dhypot(p1[1] - p0[1]).dhypot(arc);
     if crate::toolpath::gentle_descent(-dz, across, ramp_tan) {
         return feed;
     }
