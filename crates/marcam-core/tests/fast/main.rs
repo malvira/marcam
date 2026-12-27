@@ -24,6 +24,7 @@ mod gouge_touch;
 mod in_process;
 mod left_walls;
 mod nc_sanity;
+mod plan_pins;
 mod pocket_corner_clear;
 mod post_full_position;
 mod post_roundtrip;
