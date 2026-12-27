@@ -217,6 +217,13 @@ Steps 3, 5 and 6 wait for Mar.
   to the lead-in over the finished surface, through the bar as it came: 2 to 16 a setup in the
   reviewer's runs on a 70 m bar, 24 with `pass_spacing: on_surface` on twisted blades (down to 4.27 mm
   off the axis). One way keeps its over the bar (`lead_ins_over_the_bar`); zigzag could do the same, as its own fix.
+- **Edge wrap over the axis on blades off the axis's plane** (low; found in the review of the fix for
+  edge wrap on sides off the axis, 2026-12-27): a side over the axis (Y 0, typed or worked out)
+  takes the wrap's origin at the channel's edge as it is (with Wrap the blades' end faces, its highest
+  within 12 degrees), kept so for programs to stay the same to the byte. A blade whose middle plane does
+  not pass through the axis is not centred under that edge, so its levels can start under its top; only a
+  side off the axis walks to the blade's top (such blades 1.5 mm off the plane, from the plus side at
+  offsets of 4 and 6 mm, left out on efcf559a, are wrapped since that fix's third version).
 - **Tiny flowline pieces with a full way in each** (low; found in review item C4, 2026-12-26): a
   piece of a single move still gets its own retract, rapid over, rapid down and plunge. On Mar's
   impeller-13 with Wrap the blades' end faces, op 4 (the 1 mm ball) gains 20 such pieces, 4 a blade
