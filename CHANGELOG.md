@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Test fix: the browser tests serve the app as :8000 does, and wait for the page after a reload (2026-12-27)
+
+- full-48 on Windows: e2e's page stayed at "Loading engine..." for a minute after a reload, and four checks after it failed. The page's scripts never ran: one script held back gives the same numbers here (left 400, side 180, the view 591). The probable cause, not proven (the job's whole log was not read): the tests served the app with Python's own `http.server`, a new connection for each file and a queue of 5, and a burst past it can be refused on Windows, as `scripts/serve.py` was mended for before. They use `scripts/serve.py` now
+- e2e's two reloads took the old page, still there and ready, for the new one: they wait for the new one, and if it does not come, say which files did not load. The app is unchanged
+- Files: `web/tests/harness.mjs`, `e2e.mjs`, `stress.mjs`
+
 ### Test fix: usereye scrolls to rotary flowline's Passes before it says whether it is shown (2026-12-27)
 
 - full-48 on Linux: "field passes: Passes in rotary flowline's form" failed, every time. The form has grown (blade tip lands, the blades' end faces, the tolerance both ways), and Passes was 27 px above the window when the check looked. It scrolls to it first, as a person does. The app is unchanged

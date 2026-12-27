@@ -36,7 +36,9 @@ Before a feature merges: the fast suite and its own user-eye check. After it is 
 user-eye check against `:8000` ([release.md](release.md)).
 
 The browser suites need the engine built (`sh scripts/build-wasm.sh`, which `check.sh` does) and
-Chrome, Edge or Chromium. They use no npm packages.
+Chrome, Edge or Chromium. They use no npm packages. Each serves the checkout to itself with
+`scripts/serve.py`, as :8000 is served (Python's own `http.server` queues 5 connections, and a burst past them can
+lose a script on Windows).
 
 ## The fast suite (the gate)
 

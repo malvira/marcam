@@ -121,7 +121,9 @@ export async function startApp(opts = {}) {
   let url = opts.url;
   if (!url) {
     const port = await freePort();
-    children.push(spawn(process.platform === "win32" ? "python" : "python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "--directory", serveRoot], { stdio: "ignore" }));
+    // (scripts/serve.py, as :8000 is served: Python's own http.server queues 5 connections, and on Windows a burst past
+    // them can be refused: a script lost, the page left at "Loading engine..." (probably what full-48 met on Windows))
+    children.push(spawn(process.platform === "win32" ? "python" : "python3", [join(root, "scripts", "serve.py"), String(port), serveRoot], { stdio: "ignore" }));
     url = `http://127.0.0.1:${port}/web/`;
   }
   await waitFor(() => httpOk(url), "the web server", 15000);

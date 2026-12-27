@@ -130,7 +130,9 @@ function check(name, ok, detail = "") {
 let url = argUrl;
 if (!url) {
   const port = await freePort();
-  const py = spawn(process.platform === "win32" ? "python" : "python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "--directory", root], { stdio: "ignore" });
+  // (scripts/serve.py, as :8000 is served: Python's own http.server queues 5 connections, and on Windows a burst past
+  // them can be refused: a script lost, the page left at "Loading engine..." (probably what full-48 met on Windows))
+  const py = spawn(process.platform === "win32" ? "python" : "python3", [join(root, "scripts", "serve.py"), String(port), root], { stdio: "ignore" });
   children.push(py);
   url = `http://127.0.0.1:${port}/web/`;
   await waitFor(() => httpOk(url), "the web server", 60000);
@@ -173,6 +175,16 @@ async function shot(name) {
   writeFileSync(join(shots, `${name}.png`), Buffer.from(data, "base64"));
 }
 const state = () => js("document.body.dataset.state");
+/** The page reloaded and ready: the new page, not the old one still there (it is ready too). */
+const reload = async () => {
+  await js("window.__oldPage = true");
+  await S("Page.reload");
+  await waitFor(() => js("!window.__oldPage && document.body.dataset.state === 'ready'"), "the page after reload", 60000).catch(async (e) => {
+    // (a script lost leaves the page as its HTML has it, with no error of its own: which one)
+    const lost = await js("(() => { const all = performance.getEntriesByType('resource'); return `${all.length} files asked for, not loaded: ${all.filter((r) => r.responseStatus !== 200 && r.responseStatus !== 304).map((r) => `${r.name.split('/').pop()} ${r.responseStatus}`).join(', ') || 'none said'}`; })()").catch(() => "");
+    throw new Error(`${lost}; ${e.message}`);
+  });
+};
 // Generate, once it can be pressed: a project just loaded may not have enabled it yet (on a
 // slow machine the click came first and was lost)
 async function clickGenerate() {
@@ -487,8 +499,7 @@ try {
   const tbTool = await js("JSON.parse(document.getElementById('job').value).tools.find(t => t.kind === 'tapered_ball')");
   check("a tapered ball tool is edited and joins the job", /tapered ball tip Ø1 5°/.test(tbRow) && tbTool && tbTool.tip_diameter === 1 && tbTool.taper_angle === 5 && tbTool.diameter === 3.175, `${tbRow.replace(/\s+/g, " ")} ${JSON.stringify(tbTool)}`);
   await shot("07_tool_library");
-  await S("Page.reload");
-  await waitFor(async () => (await state()) === "ready", "reload", 30000);
+  await reload();
   const kept = await js("[...document.getElementById('library').options].map(o => o.value).join(',') + ' / ' + JSON.stringify(JSON.parse(localStorage.getItem('marcam.libraries')).find(l => l.id === 'fusion-tool-library').tools[0].name)");
   check("tool libraries persist across reloads", /fusion-tool-library/.test(kept) && /Edited Flat 3\.0/.test(kept), kept);
   await js("document.getElementById('example').value = 'knob'; document.getElementById('loadExample').click(); true");
@@ -1128,8 +1139,7 @@ try {
   await sleep(100);
   const L2 = (await rect("left"))[2];
   check("arrow keys move a focused bar", L2 === L1 + 10, `${L1}->${L2}`);
-  await S("Page.reload");
-  await waitFor(async () => (await state()) === "ready", "reload", 30000);
+  await reload();
   await sleep(500);
   const sizes = [(await rect("left"))[2], (await rect("side"))[3]];
   check("pane sizes survive a reload", sizes[0] === L2 && sizes[1] === s1, `left ${sizes[0]}, side ${sizes[1]}`);
