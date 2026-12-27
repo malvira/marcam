@@ -8,6 +8,7 @@
 //! `depth` on each leg. An edge whose top no face looks out from the axis it cannot reach is
 //! left; so is a stretch where the cone over it would meet the part elsewhere first.
 
+use crate::det::Det;
 use crate::dropcutter::DropCutter;
 use crate::job::RotaryDeburr;
 use crate::mesh::Mesh;
@@ -73,7 +74,7 @@ fn edges_and_walls(
         if mid[0] < x0 - 1e-9 || mid[0] > x1 + 1e-9 {
             return None;
         }
-        let rho = mid[1].hypot(mid[2]);
+        let rho = mid[1].dhypot(mid[2]);
         if rho < 1e-6 {
             return None;
         }
@@ -117,8 +118,8 @@ fn sharp_edges_walled(
             edges.entry(k).or_default().push(i);
         }
     }
-    let cos_turn = min_angle.to_radians().cos();
-    let cos_out = 35f64.to_radians().cos();
+    let cos_turn = min_angle.to_radians().dcos();
+    let cos_out = 35f64.to_radians().dcos();
     let centroid = |t: &[[f64; 3]; 3]| [0, 1, 2].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
     let mut sharp: Vec<(VKey, VKey)> = Vec::new();
     let mut wall: HashMap<(VKey, VKey), [f64; 3]> = HashMap::new();
@@ -250,7 +251,7 @@ pub fn rotary_deburr(
         // and the cone cut a V-groove there, a slot across a blade's top where it turns steeply
         // down, not a chamfer; on the wall, the cone's other side clears it)
         let tip = |p: [f64; 3], n: [f64; 3]| -> [f64; 3] {
-            let rho = p[1].hypot(p[2]).max(1e-9);
+            let rho = p[1].dhypot(p[2]).max(1e-9);
             let out = [0.0, p[1] / rho, p[2] / rho];
             let up = dot(n, out);
             let h = [n[0] - up * out[0], n[1] - up * out[1], n[2] - up * out[2]];
@@ -268,7 +269,7 @@ pub fn rotary_deburr(
         // amount: a run of its own each side, not the bit cut straight across the corner)
         let mut corner: Vec<bool> = vec![false];
         for (i, (w, &n)) in chain.windows(2).zip(walls).enumerate() {
-            let turned = i > 0 && dot(walls[i - 1], n) < CORNER_TURN.to_radians().cos() && {
+            let turned = i > 0 && dot(walls[i - 1], n) < CORNER_TURN.to_radians().dcos() && {
                 let (t0, t1) = (tip(w[0], walls[i - 1]), tip(w[0], n));
                 dot(sub(t1, t0), sub(t1, t0)).sqrt() > CORNER_JUMP
             };
@@ -298,7 +299,7 @@ pub fn rotary_deburr(
             if turn {
                 flush(&mut runs, &mut run);
             }
-            let (t_rho, theta) = (t[1].hypot(t[2]), t[2].atan2(t[1]).to_degrees());
+            let (t_rho, theta) = (t[1].dhypot(t[2]), t[2].datan2(t[1]).to_degrees());
             let mut a = 90.0 - theta;
             if let Some(q) = a_prev {
                 a += 360.0 * ((q - a) / 360.0).round();
@@ -328,7 +329,7 @@ pub fn rotary_deburr(
     if tour && runs.len() > 1 {
         let gap = |p: (f64, f64), q: (f64, f64)| {
             let da = (q.1 - p.1) - ((q.1 - p.1) / 360.0).round() * 360.0;
-            (q.0 - p.0).hypot(da)
+            (q.0 - p.0).dhypot(da)
         };
         let end = |r: &(f64, f64, f64)| (r.0, r.2);
         let pieces: Vec<super::order::Piece<(f64, f64)>> = runs

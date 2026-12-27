@@ -128,7 +128,8 @@ impl Det for f32 {
 mod tests {
     /// Rotary flowline and rotary wall finishing take no transcendental function from the
     /// platform: one last bit of glibc's `hypot` moved flowline's edge wrap (GitHub's Linux and
-    /// Windows wrote other G-code than chug).
+    /// Windows wrote other G-code than chug). Nor does rotary deburring: which of two edges as
+    /// near as each other a tour starts from turned on such a bit.
     #[test]
     fn the_blade_strategies_use_no_platform_maths() {
         for (name, text) in [
@@ -145,6 +146,8 @@ mod tests {
             ),
             ("field_finish", include_str!("strategy/field_finish.rs")),
             ("facing", include_str!("strategy/facing.rs")),
+            ("rotary_deburr", include_str!("strategy/rotary_deburr.rs")),
+            ("order", include_str!("strategy/order.rs")),
             ("lean", include_str!("strategy/lean.rs")),
             ("awindow", include_str!("awindow.rs")),
             ("post", include_str!("post.rs")),

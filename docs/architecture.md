@@ -10,7 +10,7 @@ The supported API is [api.md](api.md); embedding it, per language, is [embedding
    versioned; nothing in the core assumes a host. Everything [api.md](api.md) does not name is
    internal.
 2. **The same G-code everywhere.** Planning is deterministic: transcendental math comes from `libm`
-   (`det.rs`; several operations, rotary deburring among them, still call the system's), order never depends on hashing or threads, and no GPU result reaches a toolpath
+   (`det.rs`; several operations, rotary pocket among them, still call the system's), order never depends on hashing or threads, and no GPU result reaches a toolpath
    ([gpu.md](gpu.md)).
 3. **Data, not code, for machines, tools and posts.** Operations describe themselves.
 4. **Checked.** Every program is verified, gouge-checked, collision-checked, simulated and timed.

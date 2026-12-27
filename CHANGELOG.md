@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: rotary deburring writes the same G-code on every system (2026-12-27)
+
+- On `tests/fixtures/studded_bar` in a tour (`order = "tour"`) the command line's program and the web app's were not the same: one began at A 347.334, the other at A 12.666, and went round the bar the other way. Both cut right: the same 288 runs along the edges at the same X, depth and angle, in the same time (6 min 09 s), the holder and the rapids clear in both. The bar is the same either side of its top, the two edges nearest the start are as near as each other, and the last bit of the system's `atan2` picked one (with it alone put off, the command line wrote the web app's program)
+- `rotary_deburr.rs` takes `hypot`, `atan2` and `cos` from `det.rs` now (the fix below, for this operation). Of the 182 programs of the examples, the fixtures and Mar's impeller-13 the web app's build writes every one as before, `marcam run` on chug all but this one, and the two now agree on all 182 to the byte; with the system's maths put off by up to two last bits none of them changes. Where it is cleared against the stock earlier operations leave, those with calls to the system's maths can in principle still move the end of a run; not seen in any of them
+- Tests: `tests/rotary/order.rs`'s `the_studded_bars_tour_is_the_same_on_every_system` (the program's hash), and `rotary_deburr.rs` and `order.rs` in `det.rs`'s `the_blade_strategies_use_no_platform_maths`
+
 ### Fix: rotary flowline and rotary wall finishing write the same G-code on every system (2026-12-27)
 
 - full-49 failed on GitHub's Linux and Windows and passed on chug: `over_the_axis_as_before` pins flowline's G-code by hash. `rotary_flowline.rs` and what it works with took `hypot`, `atan2`, `sin` and the like from the system's own C library, not the engine's (`det.rs`), and their last bits differ from one library to another: where two heights or angles tie, that bit picks another level or point. With chug's `hypot` replaced by the plain square root of the squares, chug wrote the line counts GitHub had. The web app's build has one maths of its own, the same in every browser but not quite `det.rs`'s either: the command line tool, the Python and C libraries, the CAD plugins and the web app could each write another program

@@ -217,3 +217,32 @@ studded tour:    {n1} moves, rapids {:.0} mm {:.1} s, total {:.1} s",
         e0.total_s
     );
 }
+
+/// The studded bar's tour, the G-code's FNV-1a hash and line count: the same on every system. Two
+/// edges either side of the top are as near the start as each other, and a last bit of the
+/// platform's `atan2` picked one: the command line began at A 347.334 and the web app at A 12.666,
+/// the same 288 cuts round the bar the other way.
+#[test]
+fn the_studded_bars_tour_is_the_same_on_every_system() {
+    let op = "type = \"rotary_deburr\"
+tool = 2
+x_range = [-38.0, -2.0]
+depth = 0.2
+order = \"tour\"";
+    let (job, mesh) = job_on("studded_bar/studded_bar.stl", -40.0, 8.0, op);
+    let tps = marcam::plan_with_mesh(&job, mesh.as_ref()).unwrap();
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let g = marcam::post(&tps[0], &profile.post);
+    let hash = g.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
+    });
+    let first = g
+        .lines()
+        .find(|l| l.starts_with("G0") && l.contains(" A"))
+        .unwrap_or("");
+    eprintln!(
+        "studded tour: {hash:#x}, {} lines, {first}",
+        g.lines().count()
+    );
+    assert_eq!((hash, g.lines().count()), (0x751a_34f7_f9be_201e, 1_742));
+}
