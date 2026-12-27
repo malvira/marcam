@@ -3160,83 +3160,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         }
         // (Mar, 2026-12-09) a rotary operation that cuts all the way round, given an A window:
         // its moves cut to it, the tool lifted between
-        if let Some(window) = op.a_window() {
-            let tail = b.moves.split_off(op_start);
-            let (kept, (x, r, a)) =
-                awindow::clip(tail, window, rot_before, safe_r, job.stock.radius);
-            b.moves.extend(kept);
-            (b.x, b.r, b.a) = (x, r, a);
-        }
+        clip_a_window(&cx, &mut b, op_start, rot_before);
         // (Mar, 2026-12-17) a rotary flowline's Y range: whatever of it is still outside, cut out,
         // the tool lifted over it
-        if let Operation::RotaryFlowline(o) = op {
-            if o.y_range.is_some() {
-                let tail = b.moves.split_off(op_start);
-                let (kept, cuts) = ywindow::clip(tail, o.y_lim(), safe_r, o.plunge_feed);
-                b.moves.extend(kept);
-                if cuts > 0 {
-                    b.warnings.push(format!(
-                        "rotary flowline: {cuts} stretch{} left out where the tool would go outside its Y range",
-                        if cuts == 1 { "" } else { "es" }
-                    ));
-                }
-            }
-        }
+        clip_y_range(&cx, &mut b, op_start);
         // (Mar's knob3: an outside contour 5 mm out and 10 mm down cut 8.9 mm into the knob's
         // wider body below its picked edge, said only by the simulation's numbers) a vise's
         // 2.5D cuts checked against the part: one into it is the operation's error, with
         // where and how deep
-        if three
-            && op.index_a().unwrap_or(0.0) == 0.0
-            && matches!(
-                op,
-                Operation::Contour(_)
-                    | Operation::Outline(_)
-                    | Operation::Pocket(_)
-                    | Operation::Face(_)
-            )
-        {
-            if let (Some(mesh), Ok(c)) = (ctx.mesh, cutter_for(number, tool.shape)) {
-                // (survey item 49: the moves out to corner reliefs cut past the walls as asked)
-                let kept: Vec<Move>;
-                let moves = if b.reliefs.len() == relief_from {
-                    &b.moves[op_start..]
-                } else {
-                    let tip = |x: f64, y: f64| {
-                        b.reliefs[relief_from..]
-                            .iter()
-                            .any(|t| (t[2] - x).abs() < 1e-6 && (t[3] - y).abs() < 1e-6)
-                    };
-                    kept = b.moves[op_start..]
-                        .iter()
-                        .filter(|m| !matches!(m, Move::Line3 { x, y, .. } if tip(*x, *y)))
-                        .cloned()
-                        .collect();
-                    &kept
-                };
-                if let Some((x, y, z, top)) = gouge_of(moves, mesh, c) {
-                    let hint = match op {
-                        Operation::Contour(_) => {
-                            "a smaller boundary offset, or less depth: the part is wider lower down"
-                        }
-                        _ => "less depth, or a smaller region",
-                    };
-                    // (planned on, as asked: it may be meant, a model short of the finished
-                    // part; the app shows it as an error)
-                    // (its number in the plan: the app names it by its id in the project)
-                    let n = b.moves.iter().rev().find_map(|m| match m {
-                        Move::Operation { id, .. } => Some(*id),
-                        _ => None,
-                    });
-                    b.warnings.push(format!(
-                        "GOUGE: {} [op#{}] cuts {:.2} mm into the part at X{x:.2} Y{y:.2}, down to Z{z:.2} where the part is at Z{top:.2}: {hint}",
-                        op_name(op),
-                        n.map_or("?".to_string(), |n| n.to_string()),
-                        top - z
-                    ));
-                }
-            }
-        }
+        vise_gouge_check(&cx, ctx.mesh, &mut b, op_start, relief_from);
         // rotary operations and engravings: smoothed here (3-axis ones above)
         if smooth_tol > 0.0 && !is_three_axis(op) {
             let mut tail = b.moves.split_off(op_start);
@@ -3246,24 +3178,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         // (Mar's impeller-6: the parting after a flowline began with 58 turns of A in the air,
         // 18 min) a pose solves its own A, as the machine turns to it: the builder's A after
         // poses is where the machine is, not where it was before them
-        if b.moves[op_start..]
-            .iter()
-            .any(|m| matches!(m, Move::Pose { .. }))
-        {
-            let mut a = a_before;
-            for m in &b.moves[op_start..] {
-                match *m {
-                    Move::Rapid { a: Some(v), .. } | Move::Cut { a: v, .. } => a = v,
-                    Move::Pose { axis, .. } => {
-                        if let Ok(na) = kinematics::solve_a(axis, a) {
-                            a = na;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            b.a = a;
-        }
+        settle_pose_a(&mut b, op_start, a_before);
         // (Mar's finish test, a dome cell boxed off the block: "nothing to cut in its area", yet its
         // tool change and the moves to the safe height were in the program, 63 s) an operation
         // with no cutting move: only its marker kept (the page says it cuts nothing), no tool
@@ -3383,6 +3298,137 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .reduce(f64::max)
             .filter(|&r| r > 0.0),
     })
+}
+
+/// (Mar, 2026-12-09) A rotary operation that cuts all the way round, given an A window: its moves
+/// from `op_start` cut to it, the tool lifted between (`rot_before`: where it was before them).
+fn clip_a_window(
+    cx: &OpCx,
+    b: &mut Builder,
+    op_start: usize,
+    rot_before: (Option<f64>, Option<f64>, f64),
+) {
+    let OpCx {
+        job, op, safe_r, ..
+    } = *cx;
+    if let Some(window) = op.a_window() {
+        let tail = b.moves.split_off(op_start);
+        let (kept, (x, r, a)) = awindow::clip(tail, window, rot_before, safe_r, job.stock.radius);
+        b.moves.extend(kept);
+        (b.x, b.r, b.a) = (x, r, a);
+    }
+}
+
+/// (Mar, 2026-12-17) A rotary flowline's Y range: whatever of its moves from `op_start` is still
+/// outside, cut out, the tool lifted over it.
+fn clip_y_range(cx: &OpCx, b: &mut Builder, op_start: usize) {
+    let OpCx { op, safe_r, .. } = *cx;
+    if let Operation::RotaryFlowline(o) = op {
+        if o.y_range.is_some() {
+            let tail = b.moves.split_off(op_start);
+            let (kept, cuts) = ywindow::clip(tail, o.y_lim(), safe_r, o.plunge_feed);
+            b.moves.extend(kept);
+            if cuts > 0 {
+                b.warnings.push(format!(
+                    "rotary flowline: {cuts} stretch{} left out where the tool would go outside its Y range",
+                    if cuts == 1 { "" } else { "es" }
+                ));
+            }
+        }
+    }
+}
+
+/// A vise's 2.5D cuts (the moves from `op_start`) checked against the part (`mesh`): one into it is
+/// the operation's warning, with where and how deep (the moves out to corner reliefs from
+/// `relief_from` left out).
+fn vise_gouge_check(
+    cx: &OpCx,
+    mesh: Option<&Mesh>,
+    b: &mut Builder,
+    op_start: usize,
+    relief_from: usize,
+) {
+    let OpCx {
+        op,
+        tool,
+        number,
+        three,
+        ..
+    } = *cx;
+    if three
+        && op.index_a().unwrap_or(0.0) == 0.0
+        && matches!(
+            op,
+            Operation::Contour(_)
+                | Operation::Outline(_)
+                | Operation::Pocket(_)
+                | Operation::Face(_)
+        )
+    {
+        if let (Some(mesh), Ok(c)) = (mesh, cutter_for(number, tool.shape)) {
+            // (survey item 49: the moves out to corner reliefs cut past the walls as asked)
+            let kept: Vec<Move>;
+            let moves = if b.reliefs.len() == relief_from {
+                &b.moves[op_start..]
+            } else {
+                let tip = |x: f64, y: f64| {
+                    b.reliefs[relief_from..]
+                        .iter()
+                        .any(|t| (t[2] - x).abs() < 1e-6 && (t[3] - y).abs() < 1e-6)
+                };
+                kept = b.moves[op_start..]
+                    .iter()
+                    .filter(|m| !matches!(m, Move::Line3 { x, y, .. } if tip(*x, *y)))
+                    .cloned()
+                    .collect();
+                &kept
+            };
+            if let Some((x, y, z, top)) = gouge_of(moves, mesh, c) {
+                let hint = match op {
+                    Operation::Contour(_) => {
+                        "a smaller boundary offset, or less depth: the part is wider lower down"
+                    }
+                    _ => "less depth, or a smaller region",
+                };
+                // (planned on, as asked: it may be meant, a model short of the finished
+                // part; the app shows it as an error)
+                // (its number in the plan: the app names it by its id in the project)
+                let n = b.moves.iter().rev().find_map(|m| match m {
+                    Move::Operation { id, .. } => Some(*id),
+                    _ => None,
+                });
+                b.warnings.push(format!(
+                    "GOUGE: {} [op#{}] cuts {:.2} mm into the part at X{x:.2} Y{y:.2}, down to Z{z:.2} where the part is at Z{top:.2}: {hint}",
+                    op_name(op),
+                    n.map_or("?".to_string(), |n| n.to_string()),
+                    top - z
+                ));
+            }
+        }
+    }
+}
+
+/// The builder's A after the operation's poses (from `op_start`; `a_before`: its A before them):
+/// where the machine is, each pose solving its own A as it turns to it.
+fn settle_pose_a(b: &mut Builder, op_start: usize, a_before: f64) {
+    if b.moves[op_start..]
+        .iter()
+        .any(|m| matches!(m, Move::Pose { .. }))
+    {
+        let mut a = a_before;
+        for m in &b.moves[op_start..] {
+            match *m {
+                Move::Rapid { a: Some(v), .. } | Move::Cut { a: v, .. } => a = v,
+                Move::Pose { axis, .. } => {
+                    if let Ok(na) = kinematics::solve_a(axis, a) {
+                        a = na;
+                    }
+                }
+                _ => {}
+            }
+        }
+        b.a = a;
+    }
 }
 
 /// Thread milling, in the block `sb` (indexed to `index`).
