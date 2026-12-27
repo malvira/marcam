@@ -3385,6 +3385,634 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
     })
 }
 
+/// Thread milling, in the block `sb` (indexed to `index`).
+fn t3_thread_mill(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::ThreadMill,
+    sb: &job::StockBox,
+    index: f64,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        tool,
+        three,
+        safe_r,
+        ..
+    } = *cx;
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    use strategy::three_axis as t3;
+    // the thread mill's radius at its tip: a single-form one's diameter
+    let r = match tool.shape {
+        ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(0.0) / 2.0,
+        ToolShape::Flat { diameter } => diameter / 2.0,
+        _ => unreachable!("checked above"),
+    };
+    if r <= 0.0 {
+        return Err(err(
+            "thread mill: the tool needs a diameter (its cutting width)".to_string(),
+        ));
+    }
+    // (its library's pitches: another pitch's profile is not its teeth's)
+    if let Some([lo, hi]) = tool.pitch {
+        if !(o.pitch >= lo - 1e-9 && o.pitch <= hi + 1e-9) {
+            return Err(err(format!(
+                "thread mill: T{} cuts pitches {lo} to {hi} mm, not {}",
+                tool.number, o.pitch
+            )));
+        }
+    }
+    // its helices written as G2/G3 arcs on a vise
+    if let Some(Move::Operation { arcs, .. }) = b
+        .moves
+        .iter_mut()
+        .rev()
+        .find(|m| matches!(m, Move::Operation { .. }))
+    {
+        *arcs = Some(0.005);
+    }
+    // (round a boss: the part's top under the tool, for the side it goes
+    // in on)
+    let dc3 = if o.internal {
+        None
+    } else {
+        ctx.surface(&prog.name).ok().map(|m| {
+            t3::DropCutter3::new(
+                &m.rotated_x(index),
+                crate::dropcutter::Cutter::Flat { radius: r },
+            )
+        })
+    };
+    // (op test parts, bug 1: round op_block's boss on its shoulder the
+    // tool went in and out on +X, open on the part, but through the
+    // block the outline's contour had not cut yet: the holder check
+    // flagged 3 moves, 4 mm) and on a vise, the block as the operations
+    // before it left it: a side open on the part but not yet cut is not
+    // open
+    let rest = if dc3.is_some() && three && index == 0.0 {
+        let cell = (r / 4.0).clamp(0.1, 0.5);
+        cut_heightmap(job, &ctx.prior, &b.moves, sb, cell, r, "thread milling")
+            .ok()
+            .map(|hm| t3::RestMap::new(&hm, r))
+    } else {
+        None
+    };
+    let floor = sb.min[2] - 1.0;
+    let part_z = dc3.as_ref().map(|d| {
+        let rest = rest.as_ref();
+        move |x: f64, y: f64| {
+            let z = d.z_at(x, y, floor);
+            // (clear of the block by the tool's radius: nothing)
+            rest.map_or(z, |m| {
+                let (x1, y1) = (m.x0 + m.nx as f64 * m.cell, m.y0 + m.ny as f64 * m.cell);
+                if x < m.x0 - r || y < m.y0 - r || x > x1 + r || y > y1 + r {
+                    z
+                } else {
+                    z.max(m.at(x, y))
+                }
+            })
+        }
+    });
+    strategy::edges::thread_mill(
+        b,
+        r,
+        sb,
+        safe_r,
+        o,
+        part_z.as_ref().map(|f| f as &dyn Fn(f64, f64) -> f64),
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// 3-axis adaptive finishing, in the block `sb` (indexed to `index`).
+fn t3_adaptive_finish(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::AdaptiveFinish,
+    sb: &job::StockBox,
+    index: f64,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        tool,
+        cutter,
+        three,
+        safe_r,
+        ..
+    } = *cx;
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    use strategy::three_axis as t3;
+    // the material the operations before left: rapids go just over it
+    let left = if three {
+        // (coarsely: only to fly over it)
+        let r = cutter.expect("set above").radius();
+        let cell = (r / 4.0).clamp(0.1, 0.5);
+        let hm = cut_heightmap(job, &ctx.prior, &b.moves, sb, cell, r, "adaptive finishing")
+            .map_err(err)?;
+        Some((t3::RestMap::new(&hm, r), hm))
+    } else {
+        None
+    };
+    let mesh: &Mesh = if three {
+        ctx.mesh.ok_or_else(|| {
+            Error::Invalid(format!(
+                "program {}: adaptive finishing needs part.mesh",
+                prog.name
+            ))
+        })?
+    } else {
+        ctx.surface(&prog.name)?
+    };
+    let turned = (index != 0.0).then_some(index);
+    let c = cutter.expect("set above");
+    // (survey item 41) a flat tool with a corner radius: a bull nose
+    let c = match (c, job.tool(o.tool).and_then(|t| t.corner_radius)) {
+        (Cutter::Flat { radius }, Some(cr)) if cr > 0.0 => Cutter::Bull {
+            radius,
+            corner: cr.min(radius),
+        },
+        (c, _) => c,
+    };
+    let c = c.grown(o.leave_xy).ok_or_else(|| {
+        err(format!(
+            "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
+            o.leave_xy
+        ))
+    })?;
+    let dc = index_cache::dc3(mesh, turned, c);
+    let sel = if o.faces.is_empty() {
+        None
+    } else {
+        Some(faces_up(mesh, &o.faces, index).map_err(err)?)
+    };
+    let mut o = o.clone();
+    if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
+        // the passes need cover only the faces, and the tool beside them
+        let r = c.radius();
+        let clip =
+            |v: [f64; 2], a: f64, b: f64| [v[0].min(v[1]).max(a - r), v[0].max(v[1]).min(b + r)];
+        o.x_range = clip(o.x_range, lo[0], hi[0]);
+        o.y_range = clip(o.y_range, lo[1], hi[1]);
+    }
+    // the feed and the splits the tool's finish profile gives
+    let profile = tool.finish.as_deref().filter(|_| !o.no_profile);
+    if let Some(p) = profile {
+        let at = p.point(o.finish, 1.0);
+        o.feed = p.feed_for(at.feed, o.feed, job.spindle_rpm as f64);
+        (o.slope_shallow, o.slope_steep) = p.splits(o.slope_shallow, o.slope_steep);
+    }
+    let seld = sel.as_ref().map(|s| index_cache::dc3(s, None, c));
+    let sum = strategy::adaptive_finish::plan(
+        b,
+        &dc,
+        &c,
+        seld.as_deref(),
+        left.as_ref().map(|l| &l.0),
+        left.as_ref().map(|l| &l.1),
+        sb.max[2],
+        safe_r,
+        &o,
+        profile,
+    )
+    .map_err(err)?;
+    if sum == Default::default() && !budget::over() {
+        b.warnings
+            .push("adaptive finishing: nothing to cut in its area".to_string());
+    }
+    Ok(())
+}
+
+/// An outline round the part, in the block `sb` (indexed to `index`).
+fn t3_outline(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::Outline,
+    sb: &job::StockBox,
+    index: f64,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        cutter,
+        three,
+        safe_r,
+        op_label,
+        ..
+    } = *cx;
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    let mesh: &Mesh = if three {
+        ctx.mesh
+            .ok_or_else(|| err("outline needs the part's model".to_string()))?
+    } else {
+        ctx.surface(&prog.name)?
+    };
+    let turned = (index != 0.0).then_some(index);
+    let tool = cutter.expect("set above");
+    let r = tool.radius();
+    // (the walls' stock to leave: the tool wider by it)
+    let c = tool.grown(o.leave_xy).ok_or_else(|| {
+        err(format!(
+            "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
+            o.leave_xy
+        ))
+    })?;
+    let dc = index_cache::dc3(mesh, turned, c);
+    let part = match turned {
+        Some(a) => mesh.rotated_x(a).bounds(),
+        None => mesh.bounds(),
+    }
+    .ok_or_else(|| err("outline: the part's model is empty".to_string()))?;
+    // (full-35: on the knob's bar the default bottom, the part's lowest
+    // point, took the holder 6 mm into the stock) no Bottom set: no lower
+    // than the tool reaches from the top, said when the part goes lower
+    let o = &outline_within_reach(job, o, sb, part, &mut b.warnings);
+    // (K8, Mar: "yes", a note) the setup's tabs asked for, on an outline
+    // that would leave them but stops above the part's bottom (on a block
+    // fitted tight, the jaws' top, see ops.rs): it does not cut the part
+    // free, and leaves none of them; said, not left silently
+    let low = o.bottom.unwrap_or(part.0[2]);
+    if three
+        && turned.is_none()
+        && o.tabs == 0
+        && o.side != "inside"
+        && job.tabs.as_ref().is_some_and(|t| t.any())
+        && !cuts_free(mesh, low)
+    {
+        let jaw_top = job.jaws.map(|g| sb.min[2] + g);
+        let why = match jaw_top {
+            Some(j) if (low - j).abs() < 0.011 => format!(
+                "stops at the vise jaws' top (Z{low:.3}), the block being within a tool of the part"
+            ),
+            _ => format!(
+                "stops at Z{low:.3}, above the part's bottom (Z{:.3})",
+                part.0[2]
+            ),
+        };
+        b.warnings.push(format!(
+            "{op_label}: {why}, so it does not cut the part free and the setup's tabs are not left: give the block more room round the part, or set Bottom down to the part's bottom (Z{:.3})",
+            part.0[2]
+        ));
+    }
+    // (K8) the setup's tabs, on an outline with none of its own that
+    // cuts the part free round its outside
+    let tabbed;
+    let o = match setup_tab_points(job, mesh).filter(|_| {
+        three
+            && turned.is_none()
+            && o.tabs == 0
+            && o.side != "inside"
+            && cuts_free(mesh, o.bottom.unwrap_or(part.0[2]))
+    }) {
+        Some((pts, w, hgt)) => {
+            let mut c = o.clone();
+            c.tab_points = pts;
+            c.tab_width = w;
+            c.tab_height = hgt;
+            tabbed = c;
+            &tabbed
+        }
+        None => o,
+    };
+    strategy::outline::outline(b, &dc, r + o.leave_xy, part, sb, safe_r, &tool, o).map_err(err)?;
+    Ok(())
+}
+
+/// 3D raster, roughing and waterline, in the block `sb` (indexed to `index`): rest roughing, a
+/// bull nose's stepover, a target roughness, picks.
+fn t3_raster(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::Raster3d,
+    sb: &job::StockBox,
+    index: f64,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        op,
+        cutter,
+        three,
+        safe_r,
+        bar_x,
+        ..
+    } = *cx;
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    use strategy::three_axis as t3;
+    let adaptive = o.pattern == "adaptive";
+    if adaptive && !matches!(op, Operation::Rough3d(_)) {
+        return Err(err(
+            "the adaptive pattern is for 3D roughing only".to_string()
+        ));
+    }
+    if adaptive && !three {
+        return Err(err(
+            "adaptive roughing needs a 3-axis vise setup".to_string()
+        ));
+    }
+    // rest roughing: only where the moves before it left material (and
+    // in a setup whose stock the one before left: always)
+    let carried_rough = three && job.carried.is_some() && matches!(op, Operation::Rough3d(_));
+    let rest = if (o.rest || carried_rough) && !adaptive {
+        if !matches!(op, Operation::Rough3d(_)) {
+            return Err(err("rest is for 3D roughing only".to_string()));
+        }
+        if !three {
+            return Err(err("rest roughing needs a 3-axis vise setup".to_string()));
+        }
+        let c = cutter.expect("set above");
+        Some(rest_map(job, &ctx.prior, &b.moves, sb, &c).map_err(err)?)
+    } else {
+        None
+    };
+    let mesh: &Mesh = if three {
+        ctx.mesh.ok_or_else(|| {
+            Error::Invalid(format!("program {}: raster3d needs part.mesh", prog.name))
+        })?
+    } else {
+        ctx.surface(&prog.name)?
+    };
+    let turned = (index != 0.0).then_some(index);
+    let c = cutter.expect("set above");
+    // (survey item 41) a flat tool with a corner radius: a bull nose
+    let c = match (c, job.tool(o.tool).and_then(|t| t.corner_radius)) {
+        (Cutter::Flat { radius }, Some(cr)) if cr > 0.0 => Cutter::Bull {
+            radius,
+            corner: cr.min(radius),
+        },
+        (c, _) => c,
+    };
+    // (the walls' stock to leave: the tool wider by it)
+    let c = c.grown(o.leave_xy).ok_or_else(|| {
+        err(format!(
+            "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
+            o.leave_xy
+        ))
+    })?;
+    let dc = index_cache::dc3(mesh, turned, c);
+    let part_bounds = mesh.bounds();
+    // (K8) the setup's tabs, which the roughing's cut-out cannot leave
+    let cut_out_tabs = if o.cut_out && three {
+        job.tabs
+            .as_ref()
+            .filter(|t| t.any())
+            .map(|_| ((), part_bounds.map(|b| b.0[2])))
+    } else {
+        None
+    };
+    // (survey item 40) a target roughness: the scallop from it
+    let ra_o;
+    let o = if o.ra > 0.0 && matches!(op, Operation::Raster3d(_)) {
+        let fz = roughness::feed_per_tooth(o.feed, job.spindle_rpm as f64);
+        let h = roughness::scallop_for_ra(&c, o.ra, fz).ok_or_else(|| {
+            err(format!(
+                "Ra {} um: the feed marks alone are rougher at {} mm/min, or the tool is flat (no scallop to set)",
+                o.ra, o.feed
+            ))
+        })?;
+        let mut a = o.clone();
+        a.scallop = h;
+        ra_o = a;
+        if let Some(r) = roughness::roughness(&c, t3::raster_stepover(&ra_o, &c), fz) {
+            b.comment(format!(
+                "surface estimate: scallop {:.2} um + feed marks {:.2} um: Rz {:.2} um, Ra {:.2} um",
+                r.scallop_um, r.feed_mark_um, r.rz_um, r.ra_um
+            ));
+        }
+        &ra_o
+    } else {
+        o
+    };
+    // (survey item 41) a bull nose's stepover for its scallop, by
+    // dropping it on the part: the floors' D_f + 2 sqrt(2 r h) at most;
+    // faces picked, measured on them (over their box, as the passes)
+    let bull_o;
+    let o = if matches!(c, Cutter::Bull { .. })
+        && o.scallop > 0.0
+        && matches!(op, Operation::Raster3d(_))
+    {
+        let mut a = o.clone();
+        let sel = if o.faces.is_empty() {
+            None
+        } else {
+            let sub = faces_up(mesh, &o.faces, index).map_err(err)?;
+            if let Some((lo, hi)) = sub.bounds() {
+                let r = c.radius();
+                let clip = |range: [f64; 2], l: f64, h: f64| {
+                    let (a, b) = (range[0].min(range[1]), range[0].max(range[1]));
+                    [a.max(l - r), b.min(h + r)]
+                };
+                a.x_range = clip(o.x_range, lo[0], hi[0]);
+                a.y_range = clip(o.y_range, lo[1], hi[1]);
+            }
+            Some(index_cache::dc3(&sub, None, c))
+        };
+        a.stepover = t3::bull_stepover(&dc, sel.as_deref(), &a);
+        (a.x_range, a.y_range) = (o.x_range, o.y_range);
+        a.scallop = 0.0;
+        bull_o = a;
+        &bull_o
+    } else {
+        o
+    };
+    // 3D roughing in a vise: a range that ends at the part's outline
+    // clears on to the block's edges
+    // (K3) inside the part's outline only: not on to the block's edges
+    let wide =
+        (three && matches!(op, Operation::Rough3d(_)) && o.faces.is_empty() && !o.inside_only)
+            .then(|| mesh.bounds())
+            .flatten()
+            .and_then(|part| {
+                let jaws = job.jaws.map(|g| sb.min[2] + g);
+                t3::ToBlock::of(o, part, sb, jaws, job.jaw_orient())
+            });
+    // (Kiri:Moto set, K3) the stock outside the part's outline, or over its
+    // through-holes, left as it is
+    let keep = if matches!(op, Operation::Rough3d(_)) && three {
+        t3::Keep::of(&dc, sb, o.inside_only, o.omit_through)
+    } else {
+        None
+    };
+    // rest finishing: the earlier finish's tool, to find where it could not reach
+    let bigger = if o.rest_tool > 0 && matches!(op, Operation::Raster3d(_)) {
+        let t = job.tool(o.rest_tool).ok_or_else(|| {
+            err(format!(
+                "rest_tool {}: the project has no such tool",
+                o.rest_tool
+            ))
+        })?;
+        let gc = cutter_for(o.rest_tool, t.shape)?;
+        let big_dc = index_cache::dc3(mesh, turned, gc);
+        let point = index_cache::dc3(mesh, turned, Cutter::Flat { radius: 1e-4 });
+        Some(t3::RestFinish::new(
+            &big_dc,
+            &point,
+            o.x_range,
+            o.y_range,
+            gc.radius(),
+            c.radius(),
+            o.floor,
+        ))
+    } else {
+        None
+    };
+    // faces picked, for the adaptive and the waterline (the raster's below),
+    // on the same tool as the part's
+    let picked = if (adaptive || matches!(op, Operation::Waterline(_))) && !o.faces.is_empty() {
+        Some(faces_up(mesh, &o.faces, index).map_err(err)?)
+    } else {
+        None
+    };
+    let picked = picked.as_ref().map(|s| index_cache::dc3(s, None, c));
+    if adaptive {
+        // the material's top: the stock, or what the moves before left
+        let c = cutter.expect("set above");
+        let hm = if o.rest || carried_rough {
+            rest_heightmap(job, &ctx.prior, &b.moves, sb, &c).map_err(err)?
+        } else {
+            sim3::Heightmap3::of_job(job, sb, (c.radius() / 8.0).clamp(0.02, 0.25))
+        };
+        // (a block carried over: its other side's cuts below)
+        let bots = job.carried.as_ref().map(|k| k.bottoms(&hm));
+        let bottom = |x: f64, y: f64| match &bots {
+            Some(bs) => {
+                let i = (((x - hm.x0) / hm.cell).max(0.0) as usize).min(hm.nx - 1);
+                let j = (((y - hm.y0) / hm.cell).max(0.0) as usize).min(hm.ny - 1);
+                bs[j * hm.nx + i]
+            }
+            None => f64::NEG_INFINITY,
+        };
+        t3::adaptive_rough(
+            b,
+            &dc,
+            &|x, y| hm.at(x, y),
+            &bottom,
+            sb,
+            bar_x,
+            safe_r,
+            o,
+            wide.as_ref(),
+            picked.as_deref(),
+            job.jaws.filter(|_| three).map(|g| sb.min[2] + g),
+            job.jaw_orient(),
+            keep.as_ref(),
+        )
+        .map_err(err)?
+    } else if matches!(op, Operation::Waterline(_)) {
+        t3::waterline(b, &dc, picked.as_deref(), sb, safe_r, o).map_err(err)?
+    } else if o.faces.is_empty() {
+        t3::raster3d_on(
+            b,
+            &dc,
+            None,
+            rest.as_ref(),
+            bigger.as_ref(),
+            sb,
+            safe_r,
+            o,
+            matches!(op, Operation::Rough3d(_)),
+            wide.as_ref(),
+            keep.as_ref(),
+        )
+        .map_err(err)?
+    } else {
+        let sub = faces_up(mesh, &o.faces, index).map_err(err)?;
+        // the passes need cover only the faces, and the tool beside them
+        let mut o = o.clone();
+        if let Some((lo, hi)) = sub.bounds() {
+            let r = c.radius();
+            let clip = |range: [f64; 2], a: f64, b: f64| {
+                let (l, h) = (range[0].min(range[1]), range[0].max(range[1]));
+                let (l, h) = (l.max(a - r), h.min(b + r));
+                if range[0] <= range[1] {
+                    [l, h]
+                } else {
+                    [h, l]
+                }
+            };
+            o.x_range = clip(o.x_range, lo[0], hi[0]);
+            o.y_range = clip(o.y_range, lo[1], hi[1]);
+        }
+        let seld = index_cache::dc3(&sub, None, c);
+        t3::raster3d_on(
+            b,
+            &dc,
+            Some(&seld),
+            rest.as_ref(),
+            bigger.as_ref(),
+            sb,
+            safe_r,
+            &o,
+            matches!(op, Operation::Rough3d(_)),
+            None,
+            keep.as_ref(),
+        )
+        .map_err(err)?
+    }
+    // (Kiri:Moto set, K3) the roughing's closing pass round the part's
+    // outside, at its levels, its stock to leave
+    if o.cut_out && three && matches!(op, Operation::Rough3d(_)) {
+        let part =
+            part_bounds.ok_or_else(|| err("cut-out: the part's model is empty".to_string()))?;
+        let tool = cutter.expect("set above");
+        let bottom = rough_cut_out_bottom(job, sb, part, &tool, o.floor);
+        let ol = job::Outline {
+            tool: o.tool,
+            index_a: 0.0,
+            side: "outside".into(),
+            omit_through: o.omit_through,
+            omit_pockets: true,
+            wide: 0,
+            wide_stepover: tool.radius(),
+            direction: Some(o.direction.clone()),
+            step_down: o.step_down,
+            top: None,
+            bottom: Some(bottom),
+            leave_xy: o.leave_xy,
+            leave_z: o.leave_z,
+            ramp: 3.0,
+            tabs: 0,
+            tab_width: 4.0,
+            tab_height: 1.0,
+            sample: 0.0,
+            tab_points: Vec::new(),
+            feed: o.feed,
+            plunge_feed: o.plunge_feed,
+            smoothing: None,
+            in_process: true,
+        };
+        // (K8) the setup's tabs are not left here: the roughing's passes
+        // clear the stock beside the part down to its floor, tabs and all
+        // (keeping them out of the tabs' way to the block's edge: not yet)
+        if cut_out_tabs
+            .as_ref()
+            .is_some_and(|(_, lo)| lo.is_some_and(|lo| bottom <= lo + 0.05))
+        {
+            b.warnings.push(
+                "the setup's tabs are not left by 3D roughing (its passes clear beside the part to the floor): cut the part free with an outline or a contour, which leave them".into(),
+            );
+        }
+        strategy::outline::outline(
+            b,
+            &dc,
+            tool.radius() + o.leave_xy,
+            part,
+            sb,
+            safe_r,
+            &tool,
+            &ol,
+        )
+        .map_err(err)?
+    }
+    Ok(())
+}
+
 /// A 3-axis operation (`op3`, of a tool of `shape`), on a vise or indexed on the 4th axis (3+1):
 /// planned in the machine frame, again from the material in its way with in-process stock,
 /// smoothed (`smooth_tol`), and on the 4th axis rewritten as general moves. Past the budget it is
@@ -3407,8 +4035,6 @@ fn plan_three_axis(
         three,
         safe_r,
         stock_box,
-        bar_x,
-        op_label,
         over_rim,
         aware,
         ..
@@ -3688,168 +4314,10 @@ fn plan_three_axis(
                 strategy::edges::chamfer(b, half, sb, safe_r, o).map_err(err)?
             }
             Operation::ThreadMill(o) => {
-                // the thread mill's radius at its tip: a single-form one's diameter
-                let r = match tool.shape {
-                    ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(0.0) / 2.0,
-                    ToolShape::Flat { diameter } => diameter / 2.0,
-                    _ => unreachable!("checked above"),
-                };
-                if r <= 0.0 {
-                    return Err(err(
-                        "thread mill: the tool needs a diameter (its cutting width)".to_string(),
-                    ));
-                }
-                // (its library's pitches: another pitch's profile is not its teeth's)
-                if let Some([lo, hi]) = tool.pitch {
-                    if !(o.pitch >= lo - 1e-9 && o.pitch <= hi + 1e-9) {
-                        return Err(err(format!(
-                            "thread mill: T{} cuts pitches {lo} to {hi} mm, not {}",
-                            tool.number, o.pitch
-                        )));
-                    }
-                }
-                // its helices written as G2/G3 arcs on a vise
-                if let Some(Move::Operation { arcs, .. }) = b
-                    .moves
-                    .iter_mut()
-                    .rev()
-                    .find(|m| matches!(m, Move::Operation { .. }))
-                {
-                    *arcs = Some(0.005);
-                }
-                // (round a boss: the part's top under the tool, for the side it goes
-                // in on)
-                let dc3 = if o.internal {
-                    None
-                } else {
-                    ctx.surface(&prog.name).ok().map(|m| {
-                        t3::DropCutter3::new(
-                            &m.rotated_x(index),
-                            crate::dropcutter::Cutter::Flat { radius: r },
-                        )
-                    })
-                };
-                // (op test parts, bug 1: round op_block's boss on its shoulder the
-                // tool went in and out on +X, open on the part, but through the
-                // block the outline's contour had not cut yet: the holder check
-                // flagged 3 moves, 4 mm) and on a vise, the block as the operations
-                // before it left it: a side open on the part but not yet cut is not
-                // open
-                let rest = if dc3.is_some() && three && index == 0.0 {
-                    let cell = (r / 4.0).clamp(0.1, 0.5);
-                    cut_heightmap(job, &ctx.prior, &b.moves, sb, cell, r, "thread milling")
-                        .ok()
-                        .map(|hm| t3::RestMap::new(&hm, r))
-                } else {
-                    None
-                };
-                let floor = sb.min[2] - 1.0;
-                let part_z = dc3.as_ref().map(|d| {
-                    let rest = rest.as_ref();
-                    move |x: f64, y: f64| {
-                        let z = d.z_at(x, y, floor);
-                        // (clear of the block by the tool's radius: nothing)
-                        rest.map_or(z, |m| {
-                            let (x1, y1) =
-                                (m.x0 + m.nx as f64 * m.cell, m.y0 + m.ny as f64 * m.cell);
-                            if x < m.x0 - r || y < m.y0 - r || x > x1 + r || y > y1 + r {
-                                z
-                            } else {
-                                z.max(m.at(x, y))
-                            }
-                        })
-                    }
-                });
-                strategy::edges::thread_mill(
-                    b,
-                    r,
-                    sb,
-                    safe_r,
-                    o,
-                    part_z.as_ref().map(|f| f as &dyn Fn(f64, f64) -> f64),
-                )
-                .map_err(err)?
+                t3_thread_mill(cx, ctx, b, o, sb, index)?;
             }
             Operation::AdaptiveFinish(o) => {
-                // the material the operations before left: rapids go just over it
-                let left = if three {
-                    // (coarsely: only to fly over it)
-                    let r = cutter.expect("set above").radius();
-                    let cell = (r / 4.0).clamp(0.1, 0.5);
-                    let hm =
-                        cut_heightmap(job, &ctx.prior, &b.moves, sb, cell, r, "adaptive finishing")
-                            .map_err(err)?;
-                    Some((t3::RestMap::new(&hm, r), hm))
-                } else {
-                    None
-                };
-                let mesh: &Mesh = if three {
-                    ctx.mesh.ok_or_else(|| {
-                        Error::Invalid(format!(
-                            "program {}: adaptive finishing needs part.mesh",
-                            prog.name
-                        ))
-                    })?
-                } else {
-                    ctx.surface(&prog.name)?
-                };
-                let turned = (index != 0.0).then_some(index);
-                let c = cutter.expect("set above");
-                // (survey item 41) a flat tool with a corner radius: a bull nose
-                let c = match (c, job.tool(o.tool).and_then(|t| t.corner_radius)) {
-                    (Cutter::Flat { radius }, Some(cr)) if cr > 0.0 => Cutter::Bull {
-                        radius,
-                        corner: cr.min(radius),
-                    },
-                    (c, _) => c,
-                };
-                let c = c.grown(o.leave_xy).ok_or_else(|| {
-                    err(format!(
-                        "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
-                        o.leave_xy
-                    ))
-                })?;
-                let dc = index_cache::dc3(mesh, turned, c);
-                let sel = if o.faces.is_empty() {
-                    None
-                } else {
-                    Some(faces_up(mesh, &o.faces, index).map_err(err)?)
-                };
-                let mut o = o.clone();
-                if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
-                    // the passes need cover only the faces, and the tool beside them
-                    let r = c.radius();
-                    let clip = |v: [f64; 2], a: f64, b: f64| {
-                        [v[0].min(v[1]).max(a - r), v[0].max(v[1]).min(b + r)]
-                    };
-                    o.x_range = clip(o.x_range, lo[0], hi[0]);
-                    o.y_range = clip(o.y_range, lo[1], hi[1]);
-                }
-                // the feed and the splits the tool's finish profile gives
-                let profile = tool.finish.as_deref().filter(|_| !o.no_profile);
-                if let Some(p) = profile {
-                    let at = p.point(o.finish, 1.0);
-                    o.feed = p.feed_for(at.feed, o.feed, job.spindle_rpm as f64);
-                    (o.slope_shallow, o.slope_steep) = p.splits(o.slope_shallow, o.slope_steep);
-                }
-                let seld = sel.as_ref().map(|s| index_cache::dc3(s, None, c));
-                let sum = strategy::adaptive_finish::plan(
-                    b,
-                    &dc,
-                    &c,
-                    seld.as_deref(),
-                    left.as_ref().map(|l| &l.0),
-                    left.as_ref().map(|l| &l.1),
-                    sb.max[2],
-                    safe_r,
-                    &o,
-                    profile,
-                )
-                .map_err(err)?;
-                if sum == Default::default() && !budget::over() {
-                    b.warnings
-                        .push("adaptive finishing: nothing to cut in its area".to_string());
-                }
+                t3_adaptive_finish(cx, ctx, b, o, sb, index)?;
             }
             // (Kiri's Trace: picked edges followed, at any heights)
             Operation::Trace(o) => {
@@ -3858,389 +4326,10 @@ fn plan_three_axis(
             }
             // (Kiri's Outline: the part's walls at every level, nothing picked)
             Operation::Outline(o) => {
-                let mesh: &Mesh = if three {
-                    ctx.mesh
-                        .ok_or_else(|| err("outline needs the part's model".to_string()))?
-                } else {
-                    ctx.surface(&prog.name)?
-                };
-                let turned = (index != 0.0).then_some(index);
-                let tool = cutter.expect("set above");
-                let r = tool.radius();
-                // (the walls' stock to leave: the tool wider by it)
-                let c = tool.grown(o.leave_xy).ok_or_else(|| {
-                    err(format!(
-                        "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
-                        o.leave_xy
-                    ))
-                })?;
-                let dc = index_cache::dc3(mesh, turned, c);
-                let part = match turned {
-                    Some(a) => mesh.rotated_x(a).bounds(),
-                    None => mesh.bounds(),
-                }
-                .ok_or_else(|| err("outline: the part's model is empty".to_string()))?;
-                // (full-35: on the knob's bar the default bottom, the part's lowest
-                // point, took the holder 6 mm into the stock) no Bottom set: no lower
-                // than the tool reaches from the top, said when the part goes lower
-                let o = &outline_within_reach(job, o, sb, part, &mut b.warnings);
-                // (K8, Mar: "yes", a note) the setup's tabs asked for, on an outline
-                // that would leave them but stops above the part's bottom (on a block
-                // fitted tight, the jaws' top, see ops.rs): it does not cut the part
-                // free, and leaves none of them; said, not left silently
-                let low = o.bottom.unwrap_or(part.0[2]);
-                if three
-                    && turned.is_none()
-                    && o.tabs == 0
-                    && o.side != "inside"
-                    && job.tabs.as_ref().is_some_and(|t| t.any())
-                    && !cuts_free(mesh, low)
-                {
-                    let jaw_top = job.jaws.map(|g| sb.min[2] + g);
-                    let why = match jaw_top {
-                        Some(j) if (low - j).abs() < 0.011 => format!(
-                            "stops at the vise jaws' top (Z{low:.3}), the block being within a tool of the part"
-                        ),
-                        _ => format!("stops at Z{low:.3}, above the part's bottom (Z{:.3})", part.0[2]),
-                    };
-                    b.warnings.push(format!(
-                        "{op_label}: {why}, so it does not cut the part free and the setup's tabs are not left: give the block more room round the part, or set Bottom down to the part's bottom (Z{:.3})",
-                        part.0[2]
-                    ));
-                }
-                // (K8) the setup's tabs, on an outline with none of its own that
-                // cuts the part free round its outside
-                let tabbed;
-                let o = match setup_tab_points(job, mesh).filter(|_| {
-                    three
-                        && turned.is_none()
-                        && o.tabs == 0
-                        && o.side != "inside"
-                        && cuts_free(mesh, o.bottom.unwrap_or(part.0[2]))
-                }) {
-                    Some((pts, w, hgt)) => {
-                        let mut c = o.clone();
-                        c.tab_points = pts;
-                        c.tab_width = w;
-                        c.tab_height = hgt;
-                        tabbed = c;
-                        &tabbed
-                    }
-                    None => o,
-                };
-                strategy::outline::outline(b, &dc, r + o.leave_xy, part, sb, safe_r, &tool, o)
-                    .map_err(err)?
+                t3_outline(cx, ctx, b, o, sb, index)?;
             }
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => {
-                let adaptive = o.pattern == "adaptive";
-                if adaptive && !matches!(op, Operation::Rough3d(_)) {
-                    return Err(err(
-                        "the adaptive pattern is for 3D roughing only".to_string()
-                    ));
-                }
-                if adaptive && !three {
-                    return Err(err(
-                        "adaptive roughing needs a 3-axis vise setup".to_string()
-                    ));
-                }
-                // rest roughing: only where the moves before it left material (and
-                // in a setup whose stock the one before left: always)
-                let carried_rough =
-                    three && job.carried.is_some() && matches!(op, Operation::Rough3d(_));
-                let rest = if (o.rest || carried_rough) && !adaptive {
-                    if !matches!(op, Operation::Rough3d(_)) {
-                        return Err(err("rest is for 3D roughing only".to_string()));
-                    }
-                    if !three {
-                        return Err(err("rest roughing needs a 3-axis vise setup".to_string()));
-                    }
-                    let c = cutter.expect("set above");
-                    Some(rest_map(job, &ctx.prior, &b.moves, sb, &c).map_err(err)?)
-                } else {
-                    None
-                };
-                let mesh: &Mesh = if three {
-                    ctx.mesh.ok_or_else(|| {
-                        Error::Invalid(format!("program {}: raster3d needs part.mesh", prog.name))
-                    })?
-                } else {
-                    ctx.surface(&prog.name)?
-                };
-                let turned = (index != 0.0).then_some(index);
-                let c = cutter.expect("set above");
-                // (survey item 41) a flat tool with a corner radius: a bull nose
-                let c = match (c, job.tool(o.tool).and_then(|t| t.corner_radius)) {
-                    (Cutter::Flat { radius }, Some(cr)) if cr > 0.0 => Cutter::Bull {
-                        radius,
-                        corner: cr.min(radius),
-                    },
-                    (c, _) => c,
-                };
-                // (the walls' stock to leave: the tool wider by it)
-                let c = c.grown(o.leave_xy).ok_or_else(|| {
-                    err(format!(
-                        "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
-                        o.leave_xy
-                    ))
-                })?;
-                let dc = index_cache::dc3(mesh, turned, c);
-                let part_bounds = mesh.bounds();
-                // (K8) the setup's tabs, which the roughing's cut-out cannot leave
-                let cut_out_tabs = if o.cut_out && three {
-                    job.tabs
-                        .as_ref()
-                        .filter(|t| t.any())
-                        .map(|_| ((), part_bounds.map(|b| b.0[2])))
-                } else {
-                    None
-                };
-                // (survey item 40) a target roughness: the scallop from it
-                let ra_o;
-                let o = if o.ra > 0.0 && matches!(op, Operation::Raster3d(_)) {
-                    let fz = roughness::feed_per_tooth(o.feed, job.spindle_rpm as f64);
-                    let h = roughness::scallop_for_ra(&c, o.ra, fz).ok_or_else(|| {
-                        err(format!(
-                            "Ra {} um: the feed marks alone are rougher at {} mm/min, or the tool is flat (no scallop to set)",
-                            o.ra, o.feed
-                        ))
-                    })?;
-                    let mut a = o.clone();
-                    a.scallop = h;
-                    ra_o = a;
-                    if let Some(r) = roughness::roughness(&c, t3::raster_stepover(&ra_o, &c), fz) {
-                        b.comment(format!(
-                            "surface estimate: scallop {:.2} um + feed marks {:.2} um: Rz {:.2} um, Ra {:.2} um",
-                            r.scallop_um, r.feed_mark_um, r.rz_um, r.ra_um
-                        ));
-                    }
-                    &ra_o
-                } else {
-                    o
-                };
-                // (survey item 41) a bull nose's stepover for its scallop, by
-                // dropping it on the part: the floors' D_f + 2 sqrt(2 r h) at most;
-                // faces picked, measured on them (over their box, as the passes)
-                let bull_o;
-                let o = if matches!(c, Cutter::Bull { .. })
-                    && o.scallop > 0.0
-                    && matches!(op, Operation::Raster3d(_))
-                {
-                    let mut a = o.clone();
-                    let sel = if o.faces.is_empty() {
-                        None
-                    } else {
-                        let sub = faces_up(mesh, &o.faces, index).map_err(err)?;
-                        if let Some((lo, hi)) = sub.bounds() {
-                            let r = c.radius();
-                            let clip = |range: [f64; 2], l: f64, h: f64| {
-                                let (a, b) = (range[0].min(range[1]), range[0].max(range[1]));
-                                [a.max(l - r), b.min(h + r)]
-                            };
-                            a.x_range = clip(o.x_range, lo[0], hi[0]);
-                            a.y_range = clip(o.y_range, lo[1], hi[1]);
-                        }
-                        Some(index_cache::dc3(&sub, None, c))
-                    };
-                    a.stepover = t3::bull_stepover(&dc, sel.as_deref(), &a);
-                    (a.x_range, a.y_range) = (o.x_range, o.y_range);
-                    a.scallop = 0.0;
-                    bull_o = a;
-                    &bull_o
-                } else {
-                    o
-                };
-                // 3D roughing in a vise: a range that ends at the part's outline
-                // clears on to the block's edges
-                // (K3) inside the part's outline only: not on to the block's edges
-                let wide = (three
-                    && matches!(op, Operation::Rough3d(_))
-                    && o.faces.is_empty()
-                    && !o.inside_only)
-                    .then(|| mesh.bounds())
-                    .flatten()
-                    .and_then(|part| {
-                        let jaws = job.jaws.map(|g| sb.min[2] + g);
-                        t3::ToBlock::of(o, part, sb, jaws, job.jaw_orient())
-                    });
-                // (Kiri:Moto set, K3) the stock outside the part's outline, or over its
-                // through-holes, left as it is
-                let keep = if matches!(op, Operation::Rough3d(_)) && three {
-                    t3::Keep::of(&dc, sb, o.inside_only, o.omit_through)
-                } else {
-                    None
-                };
-                // rest finishing: the earlier finish's tool, to find where it could not reach
-                let bigger = if o.rest_tool > 0 && matches!(op, Operation::Raster3d(_)) {
-                    let t = job.tool(o.rest_tool).ok_or_else(|| {
-                        err(format!(
-                            "rest_tool {}: the project has no such tool",
-                            o.rest_tool
-                        ))
-                    })?;
-                    let gc = cutter_for(o.rest_tool, t.shape)?;
-                    let big_dc = index_cache::dc3(mesh, turned, gc);
-                    let point = index_cache::dc3(mesh, turned, Cutter::Flat { radius: 1e-4 });
-                    Some(t3::RestFinish::new(
-                        &big_dc,
-                        &point,
-                        o.x_range,
-                        o.y_range,
-                        gc.radius(),
-                        c.radius(),
-                        o.floor,
-                    ))
-                } else {
-                    None
-                };
-                // faces picked, for the adaptive and the waterline (the raster's below),
-                // on the same tool as the part's
-                let picked =
-                    if (adaptive || matches!(op, Operation::Waterline(_))) && !o.faces.is_empty() {
-                        Some(faces_up(mesh, &o.faces, index).map_err(err)?)
-                    } else {
-                        None
-                    };
-                let picked = picked.as_ref().map(|s| index_cache::dc3(s, None, c));
-                if adaptive {
-                    // the material's top: the stock, or what the moves before left
-                    let c = cutter.expect("set above");
-                    let hm = if o.rest || carried_rough {
-                        rest_heightmap(job, &ctx.prior, &b.moves, sb, &c).map_err(err)?
-                    } else {
-                        sim3::Heightmap3::of_job(job, sb, (c.radius() / 8.0).clamp(0.02, 0.25))
-                    };
-                    // (a block carried over: its other side's cuts below)
-                    let bots = job.carried.as_ref().map(|k| k.bottoms(&hm));
-                    let bottom = |x: f64, y: f64| match &bots {
-                        Some(bs) => {
-                            let i = (((x - hm.x0) / hm.cell).max(0.0) as usize).min(hm.nx - 1);
-                            let j = (((y - hm.y0) / hm.cell).max(0.0) as usize).min(hm.ny - 1);
-                            bs[j * hm.nx + i]
-                        }
-                        None => f64::NEG_INFINITY,
-                    };
-                    t3::adaptive_rough(
-                        b,
-                        &dc,
-                        &|x, y| hm.at(x, y),
-                        &bottom,
-                        sb,
-                        bar_x,
-                        safe_r,
-                        o,
-                        wide.as_ref(),
-                        picked.as_deref(),
-                        job.jaws.filter(|_| three).map(|g| sb.min[2] + g),
-                        job.jaw_orient(),
-                        keep.as_ref(),
-                    )
-                    .map_err(err)?
-                } else if matches!(op, Operation::Waterline(_)) {
-                    t3::waterline(b, &dc, picked.as_deref(), sb, safe_r, o).map_err(err)?
-                } else if o.faces.is_empty() {
-                    t3::raster3d_on(
-                        b,
-                        &dc,
-                        None,
-                        rest.as_ref(),
-                        bigger.as_ref(),
-                        sb,
-                        safe_r,
-                        o,
-                        matches!(op, Operation::Rough3d(_)),
-                        wide.as_ref(),
-                        keep.as_ref(),
-                    )
-                    .map_err(err)?
-                } else {
-                    let sub = faces_up(mesh, &o.faces, index).map_err(err)?;
-                    // the passes need cover only the faces, and the tool beside them
-                    let mut o = o.clone();
-                    if let Some((lo, hi)) = sub.bounds() {
-                        let r = c.radius();
-                        let clip = |range: [f64; 2], a: f64, b: f64| {
-                            let (l, h) = (range[0].min(range[1]), range[0].max(range[1]));
-                            let (l, h) = (l.max(a - r), h.min(b + r));
-                            if range[0] <= range[1] {
-                                [l, h]
-                            } else {
-                                [h, l]
-                            }
-                        };
-                        o.x_range = clip(o.x_range, lo[0], hi[0]);
-                        o.y_range = clip(o.y_range, lo[1], hi[1]);
-                    }
-                    let seld = index_cache::dc3(&sub, None, c);
-                    t3::raster3d_on(
-                        b,
-                        &dc,
-                        Some(&seld),
-                        rest.as_ref(),
-                        bigger.as_ref(),
-                        sb,
-                        safe_r,
-                        &o,
-                        matches!(op, Operation::Rough3d(_)),
-                        None,
-                        keep.as_ref(),
-                    )
-                    .map_err(err)?
-                }
-                // (Kiri:Moto set, K3) the roughing's closing pass round the part's
-                // outside, at its levels, its stock to leave
-                if o.cut_out && three && matches!(op, Operation::Rough3d(_)) {
-                    let part = part_bounds
-                        .ok_or_else(|| err("cut-out: the part's model is empty".to_string()))?;
-                    let tool = cutter.expect("set above");
-                    let bottom = rough_cut_out_bottom(job, sb, part, &tool, o.floor);
-                    let ol = job::Outline {
-                        tool: o.tool,
-                        index_a: 0.0,
-                        side: "outside".into(),
-                        omit_through: o.omit_through,
-                        omit_pockets: true,
-                        wide: 0,
-                        wide_stepover: tool.radius(),
-                        direction: Some(o.direction.clone()),
-                        step_down: o.step_down,
-                        top: None,
-                        bottom: Some(bottom),
-                        leave_xy: o.leave_xy,
-                        leave_z: o.leave_z,
-                        ramp: 3.0,
-                        tabs: 0,
-                        tab_width: 4.0,
-                        tab_height: 1.0,
-                        sample: 0.0,
-                        tab_points: Vec::new(),
-                        feed: o.feed,
-                        plunge_feed: o.plunge_feed,
-                        smoothing: None,
-                        in_process: true,
-                    };
-                    // (K8) the setup's tabs are not left here: the roughing's passes
-                    // clear the stock beside the part down to its floor, tabs and all
-                    // (keeping them out of the tabs' way to the block's edge: not yet)
-                    if cut_out_tabs
-                        .as_ref()
-                        .is_some_and(|(_, lo)| lo.is_some_and(|lo| bottom <= lo + 0.05))
-                    {
-                        b.warnings.push(
-                            "the setup's tabs are not left by 3D roughing (its passes clear beside the part to the floor): cut the part free with an outline or a contour, which leave them".into(),
-                        );
-                    }
-                    strategy::outline::outline(
-                        b,
-                        &dc,
-                        tool.radius() + o.leave_xy,
-                        part,
-                        sb,
-                        safe_r,
-                        &tool,
-                        &ol,
-                    )
-                    .map_err(err)?
-                }
+                t3_raster(cx, ctx, b, o, sb, index)?;
             }
             _ => unreachable!(),
         }
