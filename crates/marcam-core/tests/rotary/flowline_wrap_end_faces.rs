@@ -224,10 +224,12 @@ fn an_end_near_the_parts_end_is_wrapped() {
 /// An end face that leans back 20 degrees (1.5 mm behind the part's front at the hub, 3.7 at
 /// the tip, looking along +X and up), measured up to 0.1 mm under the tip. With the offset worked
 /// out (here over the axis) the side passes come down it and finish it, the option off or on.
-/// With a 2 mm offset typed unset it is not wrapped and 45% of it keeps up to 1 mm; on, it is
+/// With a 2 mm offset typed unset it is not wrapped and 38% of it keeps up to 1 mm (45% when this
+/// test was written); on, it is
 /// finished to the tip: the wrap's levels start at the blade's own top, on its middle plane round
-/// the origin's A (from the origin itself, as the default wrap takes it, 15% kept up to 0.27 mm,
-/// the band under the tip unwrapped).
+/// the origin's A (from the origin itself, as the default wrap took them before the fix for
+/// offsets of 4 mm and more, 15% kept up to 0.27 mm, the band under the tip unwrapped; off the
+/// axis the default wrap now walks to the blade's top too).
 #[test]
 fn a_leaning_end_face_is_wrapped() {
     let tan = 20f64.to_radians().tan();
