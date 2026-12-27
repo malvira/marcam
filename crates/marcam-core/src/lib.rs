@@ -2823,6 +2823,7 @@ struct OpCx<'a> {
     aware: bool,
     /// In-process stock: the first operation whose cuts it planned around.
     on_stock_from: Option<u32>,
+    prog: &'a Program,
 }
 
 fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Toolpath, Error> {
@@ -2983,6 +2984,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             over_rim,
             aware,
             on_stock_from,
+            prog,
         };
         let key = ctx
             .cache
@@ -3066,151 +3068,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 strategy::rotary_turning(&mut b, geom, diameter, job.stock.radius, safe_r, o)
             }
             (Operation::HelicalKnurl(o), ToolShape::Vbit { angle, diameter }) => {
-                // (its radial stock to leave: the body it knurls that much bigger)
-                let mut o = o.clone();
-                o.body_back[1] += o.leave_radial;
-                o.body_front[1] += o.leave_radial;
-                // (Mar's walkthrough: a knurl on a Ø25 step next to the square base ran out into
-                // the base, the holder 2.7 mm into it) an end at a shoulder of the part: no run
-                // out there, and the tool's widest kept off the shoulder's face
-                let top = 0.5 * diameter.unwrap_or(0.0);
-                let body = o.body_back[1].max(o.body_front[1]) + 0.05;
-                let mut runout = [o.runout, o.runout];
-                if let Some(m) = ctx.mesh {
-                    // what stands above the tip, nearest first: the V-bit's widest, the shank
-                    // (above the flutes), the holder (above the stickout); each kept off a
-                    // shoulder that rises to its height (the holder: from the tool's data, else
-                    // the usual 20 mm collet 5 mm above the flutes)
-                    let tb = collision::ToolBody::of(tool);
-                    let tip = o.body_back[1].min(o.body_front[1]) - 2.0;
-                    let zones = [
-                        (top, 0.0),
-                        (tb.shank_radius, tb.flute_length),
-                        (tb.holder_radius, tb.stickout),
-                    ];
-                    let inset = |side: f64, x: f64| -> f64 {
-                        let mut need = 0.0f64;
-                        for (i, &(zr, from)) in zones.iter().enumerate() {
-                            let reach = if i == 0 { o.runout + zr } else { zr };
-                            let (a, b) = if side < 0.0 {
-                                (x - reach, x - 1e-3)
-                            } else {
-                                (x + 1e-3, x + reach)
-                            };
-                            let rise = part_radius_over(m, a, b);
-                            if rise > body && (i == 0 || rise > tip + from) {
-                                need = need.max(zr + 0.25);
-                            }
-                        }
-                        need
-                    };
-                    let back = inset(-1.0, o.body_back[0]);
-                    if back > 0.0 {
-                        runout[0] = 0.0;
-                        o.body_back[0] += back;
-                    }
-                    let front = inset(1.0, o.body_front[0]);
-                    if front > 0.0 {
-                        runout[1] = 0.0;
-                        o.body_front[0] -= front;
-                    }
-                    if back > top + 0.25 + 1e-9 || front > top + 0.25 + 1e-9 {
-                        b.warnings.push(format!(
-                            "the knurl stops {:.1} mm short of the part's shoulder: the tool's holder (Ø{:.0} from {:.1} mm above the tip) would touch it; a longer stickout in the tool's data lets it go nearer",
-                            back.max(front),
-                            2.0 * tb.holder_radius,
-                            tb.stickout
-                        ));
-                    }
-                    if o.body_front[0] <= o.body_back[0] + 0.5 {
-                        return Err(Error::Invalid(format!(
-                            "program {}: the knurl's body is too short once kept off the part's shoulders (the tool's holder)",
-                            prog.name
-                        )));
-                    }
-                }
-                // (the walkthrough: the knurl came in at its body's radius + 0.5 into a step
-                // the roughing had left 1 mm proud; the holder hit it 280 times) on a carried
-                // bar: its approach from the bar as it is, and said when the bar stands above
-                // the body (it was to be turned or finished first)
-                // (and on a bar not turned down first, as the knob's knurl on its own: it came
-                // in by rapids 6 mm into the Ø25 bar, 13 times) from the bar as the moves
-                // before left it, where each groove's rapid comes down (its start, the
-                // V-bit's width round it); said when the bar stands above the body
-                {
-                    let (xa, xb) = (o.body_back[0] - runout[0], o.body_front[0] + runout[1]);
-                    let m = bar_after(job, &ctx.prior, &b.moves, xa - top, xb + top);
-                    let body = o.body_back[1].max(o.body_front[1]);
-                    // (a carried bar: from it whenever it stands above the body anywhere, as
-                    // before; a bar cut here: where the rapid comes down, when it would end
-                    // within a tenth of a mm of it)
-                    let carried = matches!(job.carried.as_deref(), Some(carry::Carried::Bar(_)));
-                    let raise = if carried {
-                        let t = map_top(&m, xa, xb);
-                        (t > body + 1e-6).then_some(t)
-                    } else {
-                        let t = map_top(&m, xa - top - 0.25, xa + top + 0.25);
-                        (t + 0.1 > body + o.approach_clearance).then_some(t)
-                    };
-                    if let Some(t) = raise {
-                        o.approach_clearance = o.approach_clearance.max(t - body + 0.5);
-                    }
-                    let over = map_top(&m, o.body_back[0], o.body_front[0]);
-                    if over > body + 0.1 {
-                        let w = format!(
-                            "the stock is up to {:.2} mm above the knurl's body (X {:.1}..{:.1}): turn or finish it first",
-                            over - body,
-                            o.body_back[0],
-                            o.body_front[0]
-                        );
-                        if !b.warnings.contains(&w) {
-                            b.warnings.push(w);
-                        }
-                    }
-                }
-                strategy::helical_knurl(&mut b, angle, safe_r, &o, runout)
-                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?
+                plan_helical_knurl(&cx, ctx, &mut b, o, angle, diameter)?;
             }
             (Operation::RotaryThread(o), ToolShape::Vbit { angle, diameter }) => {
-                let tool_r = 0.5 * diameter.unwrap_or(f64::INFINITY);
-                if (angle - 60.0).abs() > 0.5 {
-                    b.warnings.push(format!(
-                        "the thread's flanks are the V-bit's, {angle:.0}° apart: an ISO metric thread's are 60°"
-                    ));
-                }
-                let r_major = 0.5 * o.diameter;
-                let depth = strategy::rotary_thread::depth_of(o, angle);
-                let half = depth * (angle / 2.0).to_radians().dtan();
-                let (lo, hi) = (o.x_start.min(o.x_end), o.x_start.max(o.x_end));
-                // a shoulder at an end: the part standing above the major radius just past it,
-                // as far as the V's half-width and the runout reach
-                let mut ends = strategy::ThreadEnds::default();
-                if let Some(m) = ctx.mesh {
-                    let reach = half + o.runout.max(0.0) + 0.05;
-                    let rise = |a: f64, b: f64| {
-                        let r = part_radius_over(m, a, b);
-                        (r > r_major + 1e-3).then_some(r - r_major)
-                    };
-                    ends.lo = rise(lo - reach, lo - 0.05);
-                    ends.hi = rise(hi + 0.05, hi + reach);
-                }
-                // the bar as the moves before left it: come down onto it, and said when it stands
-                // above the thread's major diameter (turn it to that first)
-                let m = bar_after(job, &ctx.prior, &b.moves, lo - half - 1.0, hi + half + 1.0);
-                let top = map_top(&m, lo - half - 1.0, hi + half + 1.0);
-                let over = map_top(&m, lo, hi);
-                if over > r_major + 0.05 {
-                    let w = format!(
-                        "the bar is up to {:.2} mm above the thread's major diameter (X {lo:.1}..{hi:.1}): turn it to Ø{} first",
-                        over - r_major,
-                        o.diameter
-                    );
-                    if !b.warnings.contains(&w) {
-                        b.warnings.push(w);
-                    }
-                }
-                strategy::rotary_thread(&mut b, angle, tool_r, safe_r, top + 0.5, o, ends)
-                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?
+                plan_rotary_thread(&cx, ctx, &mut b, o, angle, diameter)?;
             }
             (Operation::FlankChamfer(o), ToolShape::Vbit { angle, .. }) => {
                 // (its radial stock to leave: on every pass)
@@ -3221,51 +3082,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 strategy::flank_chamfer(&mut b, angle, safe_r, &o)
             }
             (Operation::Parting(o), shape) => {
-                let t = match shape {
-                    ToolShape::Vbit { angle, .. } => strategy::PartingTool::Vbit {
-                        half_angle: angle / 2.0,
-                    },
-                    ToolShape::Flat { diameter } => strategy::PartingTool::Flat {
-                        radius: diameter / 2.0,
-                    },
-                    _ => unreachable!("tool shape validated above"),
-                };
-                // (its axial stock to leave: cut that much further from the front, the part
-                // longer)
-                let mut o = o.clone();
-                o.x += match o.side {
-                    job::PartingSide::Right => o.leave_axial,
-                    _ => -o.leave_axial,
-                };
-                // (what the operations before left over its groove, the tool's edges with it: from
-                // there, not from the bar)
-                let [xa, xb] = strategy::parting_groove(t, job.stock.radius, &o);
-                let (xa, xb) = (xa - 0.5, xb + 0.5);
-                // (over the bar: the map is full past its ends)
-                let (xa, xb) = (xa.max(-job.stock.length), xb.min(0.0));
-                let left = if xa < xb {
-                    left_over(job, &ctx.prior, &b.moves, xa, xb)
-                } else {
-                    0.0
-                };
-                // (straight into uncut stock no deeper than PLUNGE_MAX of the tool's diameter,
-                // Mar 2026-12-08: "do 0.3 of tool diameter")
-                let plunge_max = strategy::PARTING_PLUNGE_MAX
-                    * match shape {
-                        ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(3.175),
-                        ToolShape::Flat { diameter } => diameter,
-                        _ => unreachable!("tool shape validated above"),
-                    };
-                strategy::parting(
-                    &mut b,
-                    t,
-                    job.stock.radius,
-                    safe_r,
-                    &o,
-                    Some(left),
-                    plunge_max,
-                )
-                .map_err(|e| Error::Invalid(format!("program {}: parting: {e}", prog.name)))?;
+                plan_parting(&cx, ctx, &mut b, o, shape)?;
             }
             (Operation::RotaryWall(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
@@ -5570,6 +5387,236 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .reduce(f64::max)
             .filter(|&r| r > 0.0),
     })
+}
+
+/// Helical knurling (a V-bit of `angle` and `diameter`): its body kept off the part's shoulders,
+/// its approach from the bar as the moves before left it.
+fn plan_helical_knurl(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::HelicalKnurl,
+    angle: f64,
+    diameter: Option<f64>,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        tool,
+        safe_r,
+        ..
+    } = *cx;
+    // (its radial stock to leave: the body it knurls that much bigger)
+    let mut o = o.clone();
+    o.body_back[1] += o.leave_radial;
+    o.body_front[1] += o.leave_radial;
+    // (Mar's walkthrough: a knurl on a Ø25 step next to the square base ran out into
+    // the base, the holder 2.7 mm into it) an end at a shoulder of the part: no run
+    // out there, and the tool's widest kept off the shoulder's face
+    let top = 0.5 * diameter.unwrap_or(0.0);
+    let body = o.body_back[1].max(o.body_front[1]) + 0.05;
+    let mut runout = [o.runout, o.runout];
+    if let Some(m) = ctx.mesh {
+        // what stands above the tip, nearest first: the V-bit's widest, the shank
+        // (above the flutes), the holder (above the stickout); each kept off a
+        // shoulder that rises to its height (the holder: from the tool's data, else
+        // the usual 20 mm collet 5 mm above the flutes)
+        let tb = collision::ToolBody::of(tool);
+        let tip = o.body_back[1].min(o.body_front[1]) - 2.0;
+        let zones = [
+            (top, 0.0),
+            (tb.shank_radius, tb.flute_length),
+            (tb.holder_radius, tb.stickout),
+        ];
+        let inset = |side: f64, x: f64| -> f64 {
+            let mut need = 0.0f64;
+            for (i, &(zr, from)) in zones.iter().enumerate() {
+                let reach = if i == 0 { o.runout + zr } else { zr };
+                let (a, b) = if side < 0.0 {
+                    (x - reach, x - 1e-3)
+                } else {
+                    (x + 1e-3, x + reach)
+                };
+                let rise = part_radius_over(m, a, b);
+                if rise > body && (i == 0 || rise > tip + from) {
+                    need = need.max(zr + 0.25);
+                }
+            }
+            need
+        };
+        let back = inset(-1.0, o.body_back[0]);
+        if back > 0.0 {
+            runout[0] = 0.0;
+            o.body_back[0] += back;
+        }
+        let front = inset(1.0, o.body_front[0]);
+        if front > 0.0 {
+            runout[1] = 0.0;
+            o.body_front[0] -= front;
+        }
+        if back > top + 0.25 + 1e-9 || front > top + 0.25 + 1e-9 {
+            b.warnings.push(format!(
+                "the knurl stops {:.1} mm short of the part's shoulder: the tool's holder (Ø{:.0} from {:.1} mm above the tip) would touch it; a longer stickout in the tool's data lets it go nearer",
+                back.max(front),
+                2.0 * tb.holder_radius,
+                tb.stickout
+            ));
+        }
+        if o.body_front[0] <= o.body_back[0] + 0.5 {
+            return Err(Error::Invalid(format!(
+                "program {}: the knurl's body is too short once kept off the part's shoulders (the tool's holder)",
+                prog.name
+            )));
+        }
+    }
+    // (the walkthrough: the knurl came in at its body's radius + 0.5 into a step
+    // the roughing had left 1 mm proud; the holder hit it 280 times) on a carried
+    // bar: its approach from the bar as it is, and said when the bar stands above
+    // the body (it was to be turned or finished first)
+    // (and on a bar not turned down first, as the knob's knurl on its own: it came
+    // in by rapids 6 mm into the Ø25 bar, 13 times) from the bar as the moves
+    // before left it, where each groove's rapid comes down (its start, the
+    // V-bit's width round it); said when the bar stands above the body
+    {
+        let (xa, xb) = (o.body_back[0] - runout[0], o.body_front[0] + runout[1]);
+        let m = bar_after(job, &ctx.prior, &b.moves, xa - top, xb + top);
+        let body = o.body_back[1].max(o.body_front[1]);
+        // (a carried bar: from it whenever it stands above the body anywhere, as
+        // before; a bar cut here: where the rapid comes down, when it would end
+        // within a tenth of a mm of it)
+        let carried = matches!(job.carried.as_deref(), Some(carry::Carried::Bar(_)));
+        let raise = if carried {
+            let t = map_top(&m, xa, xb);
+            (t > body + 1e-6).then_some(t)
+        } else {
+            let t = map_top(&m, xa - top - 0.25, xa + top + 0.25);
+            (t + 0.1 > body + o.approach_clearance).then_some(t)
+        };
+        if let Some(t) = raise {
+            o.approach_clearance = o.approach_clearance.max(t - body + 0.5);
+        }
+        let over = map_top(&m, o.body_back[0], o.body_front[0]);
+        if over > body + 0.1 {
+            let w = format!(
+                "the stock is up to {:.2} mm above the knurl's body (X {:.1}..{:.1}): turn or finish it first",
+                over - body,
+                o.body_back[0],
+                o.body_front[0]
+            );
+            if !b.warnings.contains(&w) {
+                b.warnings.push(w);
+            }
+        }
+    }
+    strategy::helical_knurl(b, angle, safe_r, &o, runout)
+        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    Ok(())
+}
+
+/// A thread turned with a V-bit of `angle` and `diameter`, stopped short of a shoulder at an end.
+fn plan_rotary_thread(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::RotaryThread,
+    angle: f64,
+    diameter: Option<f64>,
+) -> Result<(), Error> {
+    let OpCx {
+        job, prog, safe_r, ..
+    } = *cx;
+    let tool_r = 0.5 * diameter.unwrap_or(f64::INFINITY);
+    if (angle - 60.0).abs() > 0.5 {
+        b.warnings.push(format!(
+            "the thread's flanks are the V-bit's, {angle:.0}° apart: an ISO metric thread's are 60°"
+        ));
+    }
+    let r_major = 0.5 * o.diameter;
+    let depth = strategy::rotary_thread::depth_of(o, angle);
+    let half = depth * (angle / 2.0).to_radians().dtan();
+    let (lo, hi) = (o.x_start.min(o.x_end), o.x_start.max(o.x_end));
+    // a shoulder at an end: the part standing above the major radius just past it,
+    // as far as the V's half-width and the runout reach
+    let mut ends = strategy::ThreadEnds::default();
+    if let Some(m) = ctx.mesh {
+        let reach = half + o.runout.max(0.0) + 0.05;
+        let rise = |a: f64, b: f64| {
+            let r = part_radius_over(m, a, b);
+            (r > r_major + 1e-3).then_some(r - r_major)
+        };
+        ends.lo = rise(lo - reach, lo - 0.05);
+        ends.hi = rise(hi + 0.05, hi + reach);
+    }
+    // the bar as the moves before left it: come down onto it, and said when it stands
+    // above the thread's major diameter (turn it to that first)
+    let m = bar_after(job, &ctx.prior, &b.moves, lo - half - 1.0, hi + half + 1.0);
+    let top = map_top(&m, lo - half - 1.0, hi + half + 1.0);
+    let over = map_top(&m, lo, hi);
+    if over > r_major + 0.05 {
+        let w = format!(
+            "the bar is up to {:.2} mm above the thread's major diameter (X {lo:.1}..{hi:.1}): turn it to Ø{} first",
+            over - r_major,
+            o.diameter
+        );
+        if !b.warnings.contains(&w) {
+            b.warnings.push(w);
+        }
+    }
+    strategy::rotary_thread(b, angle, tool_r, safe_r, top + 0.5, o, ends)
+        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+    Ok(())
+}
+
+/// Parting off with a flat or a V-bit (`shape`), from what the operations before left over its
+/// groove.
+fn plan_parting(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::Parting,
+    shape: ToolShape,
+) -> Result<(), Error> {
+    let OpCx {
+        job, prog, safe_r, ..
+    } = *cx;
+    let t = match shape {
+        ToolShape::Vbit { angle, .. } => strategy::PartingTool::Vbit {
+            half_angle: angle / 2.0,
+        },
+        ToolShape::Flat { diameter } => strategy::PartingTool::Flat {
+            radius: diameter / 2.0,
+        },
+        _ => unreachable!("tool shape validated above"),
+    };
+    // (its axial stock to leave: cut that much further from the front, the part
+    // longer)
+    let mut o = o.clone();
+    o.x += match o.side {
+        job::PartingSide::Right => o.leave_axial,
+        _ => -o.leave_axial,
+    };
+    // (what the operations before left over its groove, the tool's edges with it: from
+    // there, not from the bar)
+    let [xa, xb] = strategy::parting_groove(t, job.stock.radius, &o);
+    let (xa, xb) = (xa - 0.5, xb + 0.5);
+    // (over the bar: the map is full past its ends)
+    let (xa, xb) = (xa.max(-job.stock.length), xb.min(0.0));
+    let left = if xa < xb {
+        left_over(job, &ctx.prior, &b.moves, xa, xb)
+    } else {
+        0.0
+    };
+    // (straight into uncut stock no deeper than PLUNGE_MAX of the tool's diameter,
+    // Mar 2026-12-08: "do 0.3 of tool diameter")
+    let plunge_max = strategy::PARTING_PLUNGE_MAX
+        * match shape {
+            ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(3.175),
+            ToolShape::Flat { diameter } => diameter,
+            _ => unreachable!("tool shape validated above"),
+        };
+    strategy::parting(b, t, job.stock.radius, safe_r, &o, Some(left), plunge_max)
+        .map_err(|e| Error::Invalid(format!("program {}: parting: {e}", prog.name)))?;
+    Ok(())
 }
 
 /// An operation planned before with everything the same, from `cache`: its moves (renumbered
