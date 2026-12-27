@@ -2828,6 +2828,11 @@ struct OpCx<'a> {
     cutter: Option<Cutter>,
     /// The operation's name as the job has it, for [`wrong_shape`].
     shape_op: &'static str,
+    /// A bar on the 4th axis: the stock along all its length.
+    bar_x: Option<[f64; 2]>,
+    /// Where the operation is, for the progress: operation `op_at` of `op_total`.
+    op_at: u32,
+    op_total: usize,
 }
 
 fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Toolpath, Error> {
@@ -2991,6 +2996,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             prog,
             cutter,
             shape_op,
+            bar_x,
+            op_at,
+            op_total,
         };
         let key = ctx
             .cache
@@ -3112,84 +3120,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 plan_rotary_rough(&cx, ctx, &mut b, o)?;
             }
             (Operation::Engrave(_) | Operation::Vcarve(_), shape) => {
-                use strategy::engrave as eg;
-                let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
-                // (survey item 44) projected onto the part: where the tool rests on it
-                let projected = matches!(op, Operation::Engrave(o) if o.project)
-                    || matches!(op, Operation::Vcarve(o) if o.project);
-                let drop = if projected {
-                    if !three {
-                        return Err(err("projecting onto the part is for a vise setup".into()));
-                    }
-                    let c = match cutter {
-                        Some(c) => c,
-                        None => cutter_for(op.tool(), shape).map_err(|e| err(e.to_string()))?,
-                    };
-                    let mesh = ctx.surface(&prog.name)?.clone();
-                    Some(strategy::three_axis::DropCutter3::new(&mesh, c))
-                } else {
-                    None
-                };
-                let floor = stock_box.map_or(-1e3, |sb| sb.min[2]);
-                let z_on = |x: f64, y: f64| drop.as_ref().map_or(0.0, |d| d.z_at(x, y, floor));
-                let top_of = |t: Option<f64>| match stock_box {
-                    Some(_) if drop.is_some() => eg::Surface::Projected { z: &z_on },
-                    Some(sb) if three => eg::Surface::Flat {
-                        top: t.unwrap_or(sb.max[2]),
-                    },
-                    _ => eg::Surface::Wrapped {
-                        top: t.unwrap_or(job.stock.radius),
-                    },
-                };
-                // wrapped cuts start on the axis centreline from the rotary state
-                if !three && b.p3.is_some_and(|p| p[1] != 0.0) {
-                    b.rapid3(None, None, Some(safe_r));
-                    b.rapid3(None, Some(0.0), None);
-                }
-                // (survey item 27) links that stay down: hops just over the stock's top
-                let hop = |link: job::Link| match stock_box {
-                    Some(sb) if three && link == job::Link::StayDown => {
-                        Some(sb.max[2] + strategy::HOP).filter(|h| *h < safe_r)
-                    }
-                    _ => None,
-                };
-                match op {
-                    Operation::Engrave(o) => {
-                        eg::engrave(&mut b, top_of(o.top), safe_r, o, hop(o.link)).map_err(err)?
-                    }
-                    Operation::Vcarve(o) => {
-                        let ToolShape::Vbit { angle, diameter } = shape else {
-                            unreachable!("checked above")
-                        };
-                        // (survey item 32) a male plug deeper than the bit's V: its shank
-                        // rubs the plug's walls
-                        if let Some(dia) = diameter.filter(|_| o.inlay == "male") {
-                            let v = 0.5 * dia / (angle / 2.0).to_radians().dtan();
-                            let deep = o.start_depth + o.max_depth;
-                            if deep > v + 1e-6 {
-                                b.warnings.push(format!(
-                                    "vcarve (#{}): the male plug goes {deep:.2} mm deep (start depth and carve depth), deeper than the bit's {v:.2} mm of V: its shank would rub the plug's walls; lower the start depth or the carve depth",
-                                    *next_op
-                                ));
-                            }
-                        }
-                        eg::vcarve(
-                            &mut b,
-                            top_of(o.top),
-                            safe_r,
-                            (angle / 2.0).to_radians(),
-                            o,
-                            hop(o.link),
-                        )
-                        .map_err(err)?
-                    }
-                    _ => unreachable!(),
-                }
-                if three {
-                    b.x = None;
-                } else {
-                    b.p3 = None;
-                }
+                plan_engrave(&cx, ctx, &mut b, shape, *next_op)?;
             }
             // (Mar's impeller) roughing on the 4th axis at several angles in turn: at each, the
             // part turned to it, the stock as the angles before left it, cleared adaptively
@@ -3197,261 +3128,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::Rough3d(o), _)
                 if !three && (!o.indexes.is_empty() || o.index_count > 0) =>
             {
-                let sb = *stock_box.as_ref().expect("set above");
-                let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
-                let c = cutter.expect("set above");
-                let mesh = ctx.surface(&prog.name)?.clone();
-                let angles = if o.indexes.is_empty() {
-                    // (over the part, as the browser's workers look for them: not the bar past its
-                    // ends the block takes in, or the two found other angles)
-                    let (x0, x1) = part_x(job, ctx.mesh);
-                    gap_angles(&mesh, c, o.index_count, x0, x1)
-                } else {
-                    o.indexes.clone()
-                };
-                let cg = c.grown(o.leave_xy).ok_or_else(|| {
-                    err(format!(
-                        "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
-                        o.leave_xy
-                    ))
-                })?;
-                // (the bar as cut so far: the programs before simulated once, then each
-                // angle's moves on top as they come)
-                let picked = if o.faces.is_empty() {
-                    None
-                } else {
-                    Some(face_subset(&mesh, &o.faces).map_err(err)?)
-                };
-                let mut bar = indexed_bar(job, &ctx.prior);
-                let mut stock3d = indexed_dexel(job, &ctx.prior);
-                let mut applied = 0;
-                let n_angles = angles.len();
-                let body = job.tool(o.tool).map(collision::ToolBody::of);
-                // (two passes. First every angle as deep as the shank and the holder clear the
-                // highest stock anywhere at it, as before. Then, at each angle that held it
-                // back, deeper, region by region, as far as they clear the stock round them
-                // as it stands, on what every angle's first pass left: cut deep at one angle,
-                // what the next would have taken anyway cost the impeller-v4 4 minutes. And
-                // only where it is worth the time: a region taking the stock slower than the
-                // rest roughing after it would is left to it)
-                let mut deep: Vec<(f64, f64)> = Vec::new();
-                let mut queue: std::collections::VecDeque<(f64, Option<f64>)> =
-                    angles.iter().map(|&a| (a, None)).collect();
-                let mut k_angle = 0;
-                while let Some((index, cap)) = queue.pop_front() {
-                    // (and within it, angle k of m: each angle twice at most)
-                    plan_phase(format!(
-                        "planning {} ({}) [op {op_at}/{op_total}] [angle {}/{}]",
-                        op_name(op),
-                        prog.name,
-                        k_angle + 1,
-                        2 * n_angles
-                    ));
-                    k_angle += 1;
-                    // (each angle its own share of the work: one is a 3-axis roughing)
-                    budget::start(budget::OP_LIMIT);
-                    // (the part binned for the tool at this angle: most of an angle's time on a
-                    // fine part, then the cuts so far on its stock, then that stock seen from
-                    // here: told as they go; each angle's index made once: the deep pass and the
-                    // gouge check ask for it again)
-                    step_span(Some((0, 600)));
-                    let dc = index_cache::dc3(&mesh, Some(index), cg);
-                    step_span(None);
-                    let seld = picked
-                        .as_ref()
-                        .map(|s| index_cache::dc3(s, Some(index), cg));
-                    let cell = (c.radius() / 4.0).clamp(0.1, 0.5);
-                    let (hm, bots) = match stock3d.as_mut() {
-                        Some(dx) => {
-                            indexed_stock_dexel(job, dx, &mut applied, &b.moves, &sb, cell, index)
-                        }
-                        None => {
-                            indexed_stock(job, &mut bar, &mut applied, &b.moves, &sb, cell, index)
-                                .map_err(err)?
-                        }
-                    };
-                    let bottom = |x: f64, y: f64| {
-                        let i = (((x - hm.x0) / hm.cell).max(0.0) as usize).min(hm.nx - 1);
-                        let j = (((y - hm.y0) / hm.cell).max(0.0) as usize).min(hm.ny - 1);
-                        bots[j * hm.nx + i]
-                    };
-                    let mut oi = o.clone();
-                    oi.index_a = index;
-                    oi.pattern = "adaptive".into();
-                    // (Mar's impeller on a 24 mm bar, roughed at each angle to Z 0 with a
-                    // 3.175 x 12 tool: its holder, 17 mm up the tool, went 6.7 mm into the bar
-                    // round the pocket, 6845 moves) the first pass: no deeper than the flutes
-                    // reach (and the holder clears) from the highest stock at this angle, by
-                    // twice the near-miss margin
-                    let (reach, material) = match cap {
-                        None => {
-                            if let Some(body) = body {
-                                let top =
-                                    hm.z.iter()
-                                        .copied()
-                                        .filter(|z| z.is_finite())
-                                        .fold(f64::NEG_INFINITY, f64::max);
-                                let lowest = top - body.stickout.min(body.flute_length)
-                                    + 2.0 * collision::NEAR_MISS;
-                                if top.is_finite() && oi.floor < lowest {
-                                    oi.floor = lowest;
-                                    deep.push((index, lowest));
-                                }
-                            }
-                            (None, None)
-                        }
-                        // the deep pass: below the cap, region by region
-                        Some(cap) => {
-                            let reach = body.map(|body| {
-                                let mut parts = vec![(body.holder_radius, body.stickout)];
-                                if body.flute_length < body.stickout {
-                                    parts.push((body.shank_radius, body.flute_length));
-                                }
-                                strategy::three_axis::Reach {
-                                    parts,
-                                    clear: 2.0 * collision::NEAR_MISS,
-                                    min_rate: DEEP_RATE.with(|r| r.get()).unwrap_or(DEEP_MIN_RATE),
-                                }
-                            });
-                            (reach, Some(cap))
-                        }
-                    };
-                    let indexed_from = b.moves.len();
-                    // (planned in the machine frame, rewritten below: told once it is)
-                    b.hold = true;
-                    let before = (b.x, b.r, b.a, b.p3);
-                    let indexed_start = [b.x.unwrap_or(sb.min[0]), 0.0, safe_r];
-                    b.rapid_r(safe_r);
-                    b.rapid(None, None, Some(index));
-                    b.p3 = Some(indexed_start);
-                    let turned_at = b.moves.len();
-                    let warned = b.warnings.len();
-                    let deep_pass = cap.is_some();
-                    let reach_guard = strategy::three_axis::ReachGuard::set(reach);
-                    {
-                        let _below = strategy::three_axis::MaterialGuard::set(material);
-                        strategy::three_axis::adaptive_rough(
-                            &mut b,
-                            &dc,
-                            &|x, y| hm.at(x, y),
-                            &bottom,
-                            &sb,
-                            bar_x,
-                            safe_r,
-                            &oi,
-                            None,
-                            seld.as_deref(),
-                            None,
-                            job::JawOrient::default(),
-                            None,
-                        )
-                        .map_err(err)?;
-                    }
-                    let (kept_from, lowest, slow) = reach_guard.left();
-                    drop(reach_guard);
-                    let mut said: Option<String> = None;
-                    if deep_pass && (kept_from > 0 || slow > 0) {
-                        if let Some(body) = body {
-                            let what = if body.flute_length < body.stickout {
-                                format!(
-                                    "the shank, above T{}'s {:.1} mm of flutes,",
-                                    o.tool, body.flute_length
-                                )
-                            } else {
-                                format!("the holder, {:.1} mm up T{},", body.stickout, o.tool)
-                            };
-                            let reached = if lowest.is_finite() {
-                                format!(" (down to Z {lowest:.2} where it clears)")
-                            } else {
-                                String::new()
-                            };
-                            let slow_said = if slow > 0 {
-                                format!("; {slow} region(s) left as quicker for the rest roughing")
-                            } else {
-                                String::new()
-                            };
-                            said = Some(format!(
-                                "indexed roughing at A {index:.1}: below Z {:.2} only where {what} keeps {:.1} mm from the stock round it{reached}{slow_said}; the rest is left for the operations after",
-                                cap.unwrap_or(0.0),
-                                2.0 * collision::NEAR_MISS
-                            ));
-                        }
-                    }
-                    if budget::over() {
-                        break;
-                    }
-                    // (a deep pass with nothing to cut: not even its turn of A)
-                    let cut_any = b.moves[turned_at..]
-                        .iter()
-                        .any(|m| matches!(m, Move::Line3 { .. }));
-                    if deep_pass && !cut_any {
-                        // (what it left said all the same; its own warnings, of moves gone, not)
-                        b.moves.truncate(indexed_from);
-                        b.hold = false;
-                        b.warnings.truncate(warned);
-                        b.warnings.extend(said);
-                        (b.x, b.r, b.a, b.p3) = before;
-                        if queue.is_empty() && !deep.is_empty() {
-                            queue.extend(deep.drain(..).map(|(a, cap)| (a, Some(cap))));
-                        }
-                        continue;
-                    }
-                    b.warnings.extend(said);
-                    b.rapid3(None, None, Some(safe_r));
-                    b.rapid3(None, Some(0.0), None);
-                    b.x = b.p3.map(|p| p[0]);
-                    b.r = Some(safe_r);
-                    let tail = b.moves.split_off(indexed_from);
-                    b.moves.extend(general_moves(tail, indexed_start, index));
-                    // (each angle's cuts drawn as soon as it is done)
-                    b.hold = false;
-                    b.tell(None, true);
-                    // (the first pass done at every angle: the deep one, angle by angle)
-                    if queue.is_empty() && !deep_pass {
-                        queue.extend(deep.drain(..).map(|(a, cap)| (a, Some(cap))));
-                    }
-                }
+                plan_indexed_rough3d(&cx, ctx, &mut b, o)?;
             }
             (Operation::Custom(o) | Operation::ImportNc(o), _) => {
-                let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
-                let plan_from = b.moves.len();
-                let known: Vec<u32> = job.tools.iter().map(|t| t.number).collect();
-                let by_tool =
-                    matches!(op, Operation::ImportNc(_)).then(|| strategy::custom::ByTool {
-                        start: number,
-                        known: &known,
-                        rpm: job.spindle_rpm,
-                    });
-                let (own, hand) =
-                    strategy::custom::plan_by_tool(&mut b, o, three, safe_r, by_tool.as_ref())
-                        .map_err(err)?;
                 // (the tool the program left in hand: the next operation changes from it)
-                current = Some(hand);
-                // (verbatim: its own lines posted for its moves; see post)
-                if let Some((lines, at)) = own {
-                    // (each move's line: counted from the move after the operation's marker)
-                    let marker = b.moves[..op_start]
-                        .iter()
-                        .rposition(|m| matches!(m, Move::Operation { .. }));
-                    if let Some(k) = marker {
-                        let mut from_marker = vec![0; plan_from.saturating_sub(k + 1)];
-                        from_marker.extend(at);
-                        if let Move::Operation {
-                            verbatim,
-                            verbatim_at,
-                            ..
-                        } = &mut b.moves[k]
-                        {
-                            *verbatim = Some(Box::new(lines));
-                            *verbatim_at = Some(Box::new(from_marker));
-                        }
-                    }
-                }
-                if three {
-                    b.x = None;
-                } else {
-                    b.p3 = None;
-                }
+                current = Some(plan_custom(&cx, &mut b, o, op_start)?);
             }
             (op3, shape) if is_three_axis(op3) => {
                 let sb = stock_box.as_ref().expect("set above");
@@ -4639,6 +4320,390 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .reduce(f64::max)
             .filter(|&r| r > 0.0),
     })
+}
+
+/// Engraving and V-carving: flat on a vise, wrapped round the bar, or projected onto the part
+/// (`next_op`: the number of the operation after this one, which the male plug's warning names).
+fn plan_engrave(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    shape: ToolShape,
+    next_op: u32,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        op,
+        cutter,
+        three,
+        safe_r,
+        stock_box,
+        ..
+    } = *cx;
+    use strategy::engrave as eg;
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    // (survey item 44) projected onto the part: where the tool rests on it
+    let projected = matches!(op, Operation::Engrave(o) if o.project)
+        || matches!(op, Operation::Vcarve(o) if o.project);
+    let drop = if projected {
+        if !three {
+            return Err(err("projecting onto the part is for a vise setup".into()));
+        }
+        let c = match cutter {
+            Some(c) => c,
+            None => cutter_for(op.tool(), shape).map_err(|e| err(e.to_string()))?,
+        };
+        let mesh = ctx.surface(&prog.name)?.clone();
+        Some(strategy::three_axis::DropCutter3::new(&mesh, c))
+    } else {
+        None
+    };
+    let floor = stock_box.map_or(-1e3, |sb| sb.min[2]);
+    let z_on = |x: f64, y: f64| drop.as_ref().map_or(0.0, |d| d.z_at(x, y, floor));
+    let top_of = |t: Option<f64>| match stock_box {
+        Some(_) if drop.is_some() => eg::Surface::Projected { z: &z_on },
+        Some(sb) if three => eg::Surface::Flat {
+            top: t.unwrap_or(sb.max[2]),
+        },
+        _ => eg::Surface::Wrapped {
+            top: t.unwrap_or(job.stock.radius),
+        },
+    };
+    // wrapped cuts start on the axis centreline from the rotary state
+    if !three && b.p3.is_some_and(|p| p[1] != 0.0) {
+        b.rapid3(None, None, Some(safe_r));
+        b.rapid3(None, Some(0.0), None);
+    }
+    // (survey item 27) links that stay down: hops just over the stock's top
+    let hop = |link: job::Link| match stock_box {
+        Some(sb) if three && link == job::Link::StayDown => {
+            Some(sb.max[2] + strategy::HOP).filter(|h| *h < safe_r)
+        }
+        _ => None,
+    };
+    match op {
+        Operation::Engrave(o) => {
+            eg::engrave(b, top_of(o.top), safe_r, o, hop(o.link)).map_err(err)?
+        }
+        Operation::Vcarve(o) => {
+            let ToolShape::Vbit { angle, diameter } = shape else {
+                unreachable!("checked above")
+            };
+            // (survey item 32) a male plug deeper than the bit's V: its shank
+            // rubs the plug's walls
+            if let Some(dia) = diameter.filter(|_| o.inlay == "male") {
+                let v = 0.5 * dia / (angle / 2.0).to_radians().dtan();
+                let deep = o.start_depth + o.max_depth;
+                if deep > v + 1e-6 {
+                    b.warnings.push(format!(
+                        "vcarve (#{}): the male plug goes {deep:.2} mm deep (start depth and carve depth), deeper than the bit's {v:.2} mm of V: its shank would rub the plug's walls; lower the start depth or the carve depth",
+                        next_op
+                    ));
+                }
+            }
+            eg::vcarve(
+                b,
+                top_of(o.top),
+                safe_r,
+                (angle / 2.0).to_radians(),
+                o,
+                hop(o.link),
+            )
+            .map_err(err)?
+        }
+        _ => unreachable!(),
+    }
+    if three {
+        b.x = None;
+    } else {
+        b.p3 = None;
+    }
+    Ok(())
+}
+
+/// (Mar's impeller) Roughing on the 4th axis at several angles in turn: at each, the part turned
+/// to it, the stock as the angles before left it, cleared adaptively with the tool upright; then
+/// at each angle that held back, deeper, region by region.
+fn plan_indexed_rough3d(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &mut Builder,
+    o: &job::Raster3d,
+) -> Result<(), Error> {
+    let OpCx {
+        job,
+        prog,
+        op,
+        cutter,
+        safe_r,
+        stock_box,
+        bar_x,
+        op_at,
+        op_total,
+        ..
+    } = *cx;
+    let sb = *stock_box.as_ref().expect("set above");
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    let c = cutter.expect("set above");
+    let mesh = ctx.surface(&prog.name)?.clone();
+    let angles = if o.indexes.is_empty() {
+        // (over the part, as the browser's workers look for them: not the bar past its
+        // ends the block takes in, or the two found other angles)
+        let (x0, x1) = part_x(job, ctx.mesh);
+        gap_angles(&mesh, c, o.index_count, x0, x1)
+    } else {
+        o.indexes.clone()
+    };
+    let cg = c.grown(o.leave_xy).ok_or_else(|| {
+        err(format!(
+            "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
+            o.leave_xy
+        ))
+    })?;
+    // (the bar as cut so far: the programs before simulated once, then each
+    // angle's moves on top as they come)
+    let picked = if o.faces.is_empty() {
+        None
+    } else {
+        Some(face_subset(&mesh, &o.faces).map_err(err)?)
+    };
+    let mut bar = indexed_bar(job, &ctx.prior);
+    let mut stock3d = indexed_dexel(job, &ctx.prior);
+    let mut applied = 0;
+    let n_angles = angles.len();
+    let body = job.tool(o.tool).map(collision::ToolBody::of);
+    // (two passes. First every angle as deep as the shank and the holder clear the
+    // highest stock anywhere at it, as before. Then, at each angle that held it
+    // back, deeper, region by region, as far as they clear the stock round them
+    // as it stands, on what every angle's first pass left: cut deep at one angle,
+    // what the next would have taken anyway cost the impeller-v4 4 minutes. And
+    // only where it is worth the time: a region taking the stock slower than the
+    // rest roughing after it would is left to it)
+    let mut deep: Vec<(f64, f64)> = Vec::new();
+    let mut queue: std::collections::VecDeque<(f64, Option<f64>)> =
+        angles.iter().map(|&a| (a, None)).collect();
+    let mut k_angle = 0;
+    while let Some((index, cap)) = queue.pop_front() {
+        // (and within it, angle k of m: each angle twice at most)
+        plan_phase(format!(
+            "planning {} ({}) [op {op_at}/{op_total}] [angle {}/{}]",
+            op_name(op),
+            prog.name,
+            k_angle + 1,
+            2 * n_angles
+        ));
+        k_angle += 1;
+        // (each angle its own share of the work: one is a 3-axis roughing)
+        budget::start(budget::OP_LIMIT);
+        // (the part binned for the tool at this angle: most of an angle's time on a
+        // fine part, then the cuts so far on its stock, then that stock seen from
+        // here: told as they go; each angle's index made once: the deep pass and the
+        // gouge check ask for it again)
+        step_span(Some((0, 600)));
+        let dc = index_cache::dc3(&mesh, Some(index), cg);
+        step_span(None);
+        let seld = picked
+            .as_ref()
+            .map(|s| index_cache::dc3(s, Some(index), cg));
+        let cell = (c.radius() / 4.0).clamp(0.1, 0.5);
+        let (hm, bots) = match stock3d.as_mut() {
+            Some(dx) => indexed_stock_dexel(job, dx, &mut applied, &b.moves, &sb, cell, index),
+            None => indexed_stock(job, &mut bar, &mut applied, &b.moves, &sb, cell, index)
+                .map_err(err)?,
+        };
+        let bottom = |x: f64, y: f64| {
+            let i = (((x - hm.x0) / hm.cell).max(0.0) as usize).min(hm.nx - 1);
+            let j = (((y - hm.y0) / hm.cell).max(0.0) as usize).min(hm.ny - 1);
+            bots[j * hm.nx + i]
+        };
+        let mut oi = o.clone();
+        oi.index_a = index;
+        oi.pattern = "adaptive".into();
+        // (Mar's impeller on a 24 mm bar, roughed at each angle to Z 0 with a
+        // 3.175 x 12 tool: its holder, 17 mm up the tool, went 6.7 mm into the bar
+        // round the pocket, 6845 moves) the first pass: no deeper than the flutes
+        // reach (and the holder clears) from the highest stock at this angle, by
+        // twice the near-miss margin
+        let (reach, material) = match cap {
+            None => {
+                if let Some(body) = body {
+                    let top =
+                        hm.z.iter()
+                            .copied()
+                            .filter(|z| z.is_finite())
+                            .fold(f64::NEG_INFINITY, f64::max);
+                    let lowest =
+                        top - body.stickout.min(body.flute_length) + 2.0 * collision::NEAR_MISS;
+                    if top.is_finite() && oi.floor < lowest {
+                        oi.floor = lowest;
+                        deep.push((index, lowest));
+                    }
+                }
+                (None, None)
+            }
+            // the deep pass: below the cap, region by region
+            Some(cap) => {
+                let reach = body.map(|body| {
+                    let mut parts = vec![(body.holder_radius, body.stickout)];
+                    if body.flute_length < body.stickout {
+                        parts.push((body.shank_radius, body.flute_length));
+                    }
+                    strategy::three_axis::Reach {
+                        parts,
+                        clear: 2.0 * collision::NEAR_MISS,
+                        min_rate: DEEP_RATE.with(|r| r.get()).unwrap_or(DEEP_MIN_RATE),
+                    }
+                });
+                (reach, Some(cap))
+            }
+        };
+        let indexed_from = b.moves.len();
+        // (planned in the machine frame, rewritten below: told once it is)
+        b.hold = true;
+        let before = (b.x, b.r, b.a, b.p3);
+        let indexed_start = [b.x.unwrap_or(sb.min[0]), 0.0, safe_r];
+        b.rapid_r(safe_r);
+        b.rapid(None, None, Some(index));
+        b.p3 = Some(indexed_start);
+        let turned_at = b.moves.len();
+        let warned = b.warnings.len();
+        let deep_pass = cap.is_some();
+        let reach_guard = strategy::three_axis::ReachGuard::set(reach);
+        {
+            let _below = strategy::three_axis::MaterialGuard::set(material);
+            strategy::three_axis::adaptive_rough(
+                b,
+                &dc,
+                &|x, y| hm.at(x, y),
+                &bottom,
+                &sb,
+                bar_x,
+                safe_r,
+                &oi,
+                None,
+                seld.as_deref(),
+                None,
+                job::JawOrient::default(),
+                None,
+            )
+            .map_err(err)?;
+        }
+        let (kept_from, lowest, slow) = reach_guard.left();
+        drop(reach_guard);
+        let mut said: Option<String> = None;
+        if deep_pass && (kept_from > 0 || slow > 0) {
+            if let Some(body) = body {
+                let what = if body.flute_length < body.stickout {
+                    format!(
+                        "the shank, above T{}'s {:.1} mm of flutes,",
+                        o.tool, body.flute_length
+                    )
+                } else {
+                    format!("the holder, {:.1} mm up T{},", body.stickout, o.tool)
+                };
+                let reached = if lowest.is_finite() {
+                    format!(" (down to Z {lowest:.2} where it clears)")
+                } else {
+                    String::new()
+                };
+                let slow_said = if slow > 0 {
+                    format!("; {slow} region(s) left as quicker for the rest roughing")
+                } else {
+                    String::new()
+                };
+                said = Some(format!(
+                    "indexed roughing at A {index:.1}: below Z {:.2} only where {what} keeps {:.1} mm from the stock round it{reached}{slow_said}; the rest is left for the operations after",
+                    cap.unwrap_or(0.0),
+                    2.0 * collision::NEAR_MISS
+                ));
+            }
+        }
+        if budget::over() {
+            break;
+        }
+        // (a deep pass with nothing to cut: not even its turn of A)
+        let cut_any = b.moves[turned_at..]
+            .iter()
+            .any(|m| matches!(m, Move::Line3 { .. }));
+        if deep_pass && !cut_any {
+            // (what it left said all the same; its own warnings, of moves gone, not)
+            b.moves.truncate(indexed_from);
+            b.hold = false;
+            b.warnings.truncate(warned);
+            b.warnings.extend(said);
+            (b.x, b.r, b.a, b.p3) = before;
+            if queue.is_empty() && !deep.is_empty() {
+                queue.extend(deep.drain(..).map(|(a, cap)| (a, Some(cap))));
+            }
+            continue;
+        }
+        b.warnings.extend(said);
+        b.rapid3(None, None, Some(safe_r));
+        b.rapid3(None, Some(0.0), None);
+        b.x = b.p3.map(|p| p[0]);
+        b.r = Some(safe_r);
+        let tail = b.moves.split_off(indexed_from);
+        b.moves.extend(general_moves(tail, indexed_start, index));
+        // (each angle's cuts drawn as soon as it is done)
+        b.hold = false;
+        b.tell(None, true);
+        // (the first pass done at every angle: the deep one, angle by angle)
+        if queue.is_empty() && !deep_pass {
+            queue.extend(deep.drain(..).map(|(a, cap)| (a, Some(cap))));
+        }
+    }
+    Ok(())
+}
+
+/// A custom toolpath or an imported .nc (`op_start`: where the operation's moves start in `b`):
+/// the tool the program left in hand, which the next operation changes from.
+fn plan_custom(cx: &OpCx, b: &mut Builder, o: &job::Custom, op_start: usize) -> Result<u32, Error> {
+    let OpCx {
+        job,
+        prog,
+        op,
+        number,
+        three,
+        safe_r,
+        ..
+    } = *cx;
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    let plan_from = b.moves.len();
+    let known: Vec<u32> = job.tools.iter().map(|t| t.number).collect();
+    let by_tool = matches!(op, Operation::ImportNc(_)).then(|| strategy::custom::ByTool {
+        start: number,
+        known: &known,
+        rpm: job.spindle_rpm,
+    });
+    let (own, hand) =
+        strategy::custom::plan_by_tool(b, o, three, safe_r, by_tool.as_ref()).map_err(err)?;
+    // (verbatim: its own lines posted for its moves; see post)
+    if let Some((lines, at)) = own {
+        // (each move's line: counted from the move after the operation's marker)
+        let marker = b.moves[..op_start]
+            .iter()
+            .rposition(|m| matches!(m, Move::Operation { .. }));
+        if let Some(k) = marker {
+            let mut from_marker = vec![0; plan_from.saturating_sub(k + 1)];
+            from_marker.extend(at);
+            if let Move::Operation {
+                verbatim,
+                verbatim_at,
+                ..
+            } = &mut b.moves[k]
+            {
+                *verbatim = Some(Box::new(lines));
+                *verbatim_at = Some(Box::new(from_marker));
+            }
+        }
+    }
+    if three {
+        b.x = None;
+    } else {
+        b.p3 = None;
+    }
+    Ok(hand)
 }
 
 /// Rotary wall finishing: waterlines on the walls, over the axis, off it (facing the walls), or
