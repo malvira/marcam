@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: Replace model leaves the operations of setups with another part alone (2026-12-28)
+
+- With setups that have parts of their own, Replace model on one put the picked operations of the others in error ("Pocket 20.00 x 14.00 ...: not on the new model"), and they were not planned until picked again. The engine looked for every operation's picks on the new part, also of the setups whose part is another file. So did a setup's part changed to another file, a render of an OpenSCAD or SolidCraft part, and `marcam mcp`'s `replace_model`, which give the engine the new part alone. `marcam replace-model` reads each setup's own file, and did not
+- Now only the setups whose part is the replaced file have their picks found again; the others stay as they were and are not in the report (`replace_model_alone` in `crates/marcam-core/src/replace.rs`)
+- Tests: `replace_model_and_the_other_setups_part` (`crates/marcam-cli/tests/mcp.rs`), `another_setups_part_replaced_leaves_the_picks_alone` (`crates/marcam-fixtures/src/replace_tests.rs`), and the usereye section "the picks kept, the setups with parts of their own" (`web/tests/usereye/files.mjs`)
+
 ### Fix: a setup given another part has its picks looked for on it (2026-12-28)
 
 - A setup given another file, or another setup's part, in its form: when it had shared its part with another setup, every operation of it on picked features went in error, "not found where the part is now: pick it again", though the features are on the new part. The page looked for the old file's faces on the new one (`picksFollow` in `web/app.js`). Now the picks are looked for on the new part, and only an operation whose feature it does not have says so ("not on the new model") and is not planned. The other setup keeps its part

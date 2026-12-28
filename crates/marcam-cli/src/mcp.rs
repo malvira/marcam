@@ -361,7 +361,7 @@ impl Server {
                 engine("pickables", &p.json, &opts, &p.mesh)
             }
             "replace_model" => {
-                let p = self.project(a)?;
+                let mut p = self.project(a)?;
                 let file = a["file"].as_str().ok_or("file: the new model's path")?;
                 let fpath = self.path(file, false)?;
                 let bytes = std::fs::read(&fpath).map_err(|e| format!("{file}: {e}"))?;
@@ -373,6 +373,18 @@ impl Server {
                         .unwrap_or_else(|_| fpath.to_string_lossy().replace('\\', "/")),
                     None => file.to_string(),
                 };
+                // (the same file made again, and named another way by another model: that one's
+                // operations are on the new part too)
+                if let (Some(d), Some(ms)) = (&p.dir, p.json["models"].as_array_mut()) {
+                    for m in ms.iter_mut() {
+                        let same = m["file"].as_str().is_some_and(|f| {
+                            std::fs::canonicalize(d.join(f)).is_ok_and(|x| x == fpath)
+                        });
+                        if same {
+                            m["file"] = json!(rel);
+                        }
+                    }
+                }
                 let mut opts = json!({"file": rel});
                 if !a["model"].is_null() {
                     opts["model"] = a["model"].clone();

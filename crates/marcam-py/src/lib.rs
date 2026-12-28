@@ -196,8 +196,9 @@ fn to_toml(py: Python<'_>, project: &Bound<'_, PyAny>) -> PyResult<String> {
 }
 
 /// Replace a mesh model with a new part (`mesh`: its bytes or a path; `file`: the name the
-/// project gives it): placement, setups, tools and operations kept, every operation's picks
-/// found again. Returns `{"project": {...}, "operations": [{"setup", "op", "ok", "error"}]}`;
+/// project gives it): placement, setups, tools and operations kept, the picks
+/// of every operation on it found again (setups whose part is another file stay as they are).
+/// Returns `{"project": {...}, "operations": [{"setup", "op", "ok", "error"}]}`;
 /// operations whose features are gone are in error in the project (left out of the G-code).
 /// A part built from a SolidCraft design (`solidcraft_build`): `names` its result's `info` (picks
 /// found by their faces' names first) and `solidcraft` {"file", "values", "configuration"?}, kept

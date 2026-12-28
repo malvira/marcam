@@ -3322,7 +3322,8 @@ pub mod api {
 
     /// Replace a mesh model with a new part (`mesh`: its bytes; `opts` = {model?, file,
     /// libraries?, names?, solidcraft?}; the model defaults to the project's first mesh model): its
-    /// placement, setups, tools and operations kept, every operation's picks found again on it
+    /// placement, setups, tools and operations kept, the picks of every operation on it found again (setups whose part is
+    /// another file stay as they are)
     /// (`names`: {face_names, inferred} of a part built from a CAD design, picks that kept their
     /// faces' names found by them first; `solidcraft`: {file, values, configuration?}, the design
     /// and values it was built at, kept in the model). Returns {project, operations: [{setup, op,
@@ -3351,7 +3352,8 @@ pub mod api {
         // (a part built from a CAD design: its faces' names, picks found by them first)
         let names: Option<marcam::replace::FaceNames> =
             serde_json::from_value(o["names"].clone()).ok();
-        match marcam::replace::replace_model_named(
+        // (`mesh` is the new part's bytes, whatever file is asked for)
+        match marcam::replace::replace_model_alone(
             &project,
             &model,
             file,

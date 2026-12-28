@@ -5,7 +5,7 @@
 
 use crate::{grip, prism};
 use marcam::pickables::{apply, pickables, ApplyContext, Frame, Pickable};
-use marcam::replace::{inline_tool_diameter, replace_model};
+use marcam::replace::{inline_tool_diameter, replace_model, replace_model_alone};
 use marcam::Mesh;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -190,6 +190,52 @@ fn the_grip_block_with_an_oval_removed_and_back() {
     assert!(rep2.iter().all(|x| x.ok), "{rep2:?}");
     assert!(q2["setups"][0]["operations"][1].get("error").is_none());
     assert_eq!(programs(&q2, &dir).len(), 4);
+}
+
+/// Two setups with parts of their own: one's replaced by a caller that has the new part alone (the
+/// web app and the MCP server give its bytes for whatever file is asked for), the other's
+/// operations stay as they are. Two models of one file, its bytes made again: both setups follow.
+#[test]
+fn another_setups_part_replaced_leaves_the_picks_alone() {
+    let fs = feats(&grip::mesh());
+    let pocket = fs
+        .iter()
+        .find(|p| p.kind == "pocket" && p.data["outline"][0][0].as_f64().unwrap() > 30.0)
+        .unwrap();
+    let base = json!({"tool": 2, "depth": 1.0, "step_down": 0.5, "stepover": 0.5, "feed": 800.0, "plunge_feed": 200.0});
+    let stock = json!({"shape": "box", "min": [-5.0, -5.0, -8.5], "max": [65.0, 35.0, 0.5]});
+    let one = with_ops(
+        project("a.stl", stock, serde_json::from_str(TOOLS).unwrap()),
+        vec![op("op1", "pocket", base, &[pocket], 0.5, 3.175)],
+    );
+    // (a second setup with a model of its own, and the same pocket)
+    let two = |file: &str| {
+        let mut p = one.clone();
+        let mut m = p["models"][0].clone();
+        m["id"] = json!("part2");
+        m["file"] = json!(file);
+        p["models"].as_array_mut().unwrap().push(m);
+        let mut s = p["setups"][0].clone();
+        s["id"] = json!("vise2");
+        s["part"] = json!(["part2"]);
+        s["operations"][0]["id"] = json!("op2");
+        s["outputs"][0]["operations"] = json!(["op2"]);
+        s["outputs"][0]["name"] = json!("f_op2");
+        p["setups"].as_array_mut().unwrap().push(s);
+        p
+    };
+    let put = |p: &Value, file: &str| {
+        let new = grip::mesh_with(&[grip::OVALS[0]]);
+        let mesh_of = |_: &marcam::job::MeshSource| Ok(new.clone());
+        replace_model_alone(p, "part2", file, &mesh_of, &inline_tool_diameter, None).unwrap()
+    };
+    let p = two("b.stl");
+    let (q, rep) = put(&p, "one_oval.stl");
+    assert_eq!(q["setups"][0], p["setups"][0], "{rep:?}");
+    assert_eq!(rep.len(), 1, "{rep:?}");
+    assert!(rep[0].op == "op2" && !rep[0].ok, "{rep:?}");
+    let (_, rep) = put(&two("a.stl"), "a.stl");
+    assert!(rep.len() == 2 && rep.iter().all(|r| !r.ok), "{rep:?}");
 }
 
 #[test]

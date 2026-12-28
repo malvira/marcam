@@ -266,12 +266,34 @@ pub fn resolve_named(
     tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
     names: Option<(&str, &FaceNames)>,
 ) -> Result<(Value, Vec<OpReport>), String> {
+    resolve_on(project, mesh_of, tool_diameter, names, None)
+}
+
+/// [`resolve_named`], on the setups whose part is read from `file` alone (None: all of them). The
+/// other setups' parts are as they were, and so are their operations.
+fn resolve_on(
+    project: &Value,
+    mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
+    tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
+    names: Option<(&str, &FaceNames)>,
+    file: Option<&str>,
+) -> Result<(Value, Vec<OpReport>), String> {
+    use crate::project::ModelKind;
     let (p, _) = crate::project::Project::from_json_any(&project.to_string())?;
+    let on = |sid: &str| {
+        file.is_none_or(|f| {
+            setup_model(&p, sid).is_some_and(|id| {
+                p.models
+                    .iter()
+                    .any(|m| m.id == id && matches!(&m.kind, ModelKind::Mesh(src) if src.file == f))
+            })
+        })
+    };
     let mut out = project.clone();
     let mut report = Vec::new();
     // (survey item 44) the features, each found once: (id, its picks or why not)
     let mut feats: Vec<(String, Result<Vec<Pickable>, String>)> = Vec::new();
-    for f in &p.features {
+    for f in p.features.iter().filter(|f| on(&f.setup)) {
         let found = (|| {
             let (_, part, frame) =
                 pickables::setup_part(&p, Some(&f.setup), None, f.index_a, mesh_of)?;
@@ -314,6 +336,9 @@ pub fn resolve_named(
         .ok_or("the project has no setups")?;
     for s in setups.iter_mut() {
         let sid = s["id"].as_str().unwrap_or("").to_string();
+        if !on(&sid) {
+            continue;
+        }
         let Some(ops) = s["operations"].as_array_mut() else {
             continue;
         };
@@ -321,6 +346,10 @@ pub fn resolve_named(
         let mut cache: Vec<(f64, String, Vec<Pickable>)> = Vec::new();
         for op in ops.iter_mut() {
             if let Some(fid) = op["feature"].as_str().map(str::to_string) {
+                // (another setup's feature, whose part is as it was)
+                if p.features.iter().any(|f| f.id == fid && !on(&f.setup)) {
+                    continue;
+                }
                 // its picks the feature's, found once above
                 let id = op["id"].as_str().unwrap_or("").to_string();
                 let ty = op["type"].as_str().unwrap_or("").to_string();
@@ -863,9 +892,9 @@ fn setup_model(p: &crate::project::Project, setup: &str) -> Option<String> {
         .cloned()
 }
 
-/// Replace a model's file (its placement, setups, tools and operations kept) and find every
-/// operation's picks again on it: the project with the model's `file` set to `file`, and
-/// the report. `mesh_of` reads mesh files (the new one among them).
+/// Replace a model's file (its placement, setups, tools and operations kept) and find the picks
+/// of every operation again: the project with the model's `file` set to `file`, and the report.
+/// `mesh_of` reads mesh files, the new one among them, each by its name.
 pub fn replace_model(
     project: &Value,
     model: &str,
@@ -886,6 +915,28 @@ pub fn replace_model_named(
     tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
     names: Option<&FaceNames>,
 ) -> Result<(Value, Vec<OpReport>), String> {
+    let p = with_file(project, model, file)?;
+    resolve_named(&p, mesh_of, tool_diameter, names.map(|n| (file, n)))
+}
+
+/// [`replace_model_named`] for a caller with the new file alone (its bytes, given by `mesh_of` for
+/// any name): the operations of the setups whose part is `file` now. The setups whose part is
+/// another file stay as they are, their operations not in the report.
+pub fn replace_model_alone(
+    project: &Value,
+    model: &str,
+    file: &str,
+    mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
+    tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
+    names: Option<&FaceNames>,
+) -> Result<(Value, Vec<OpReport>), String> {
+    let p = with_file(project, model, file)?;
+    let names = names.map(|n| (file, n));
+    resolve_on(&p, mesh_of, tool_diameter, names, Some(file))
+}
+
+/// The project with mesh model `model`'s file set to `file`.
+fn with_file(project: &Value, model: &str, file: &str) -> Result<Value, String> {
     let mut p = project.clone();
     let m = p["models"]
         .as_array_mut()
@@ -912,7 +963,7 @@ pub fn replace_model_named(
             o.remove("image");
         }
     }
-    resolve_named(&p, mesh_of, tool_diameter, names.map(|n| (file, n)))
+    Ok(p)
 }
 
 /// A project's inline tool's diameter (library tools: unknown here).

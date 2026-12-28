@@ -503,3 +503,66 @@ G1 X20 F300
     assert!(name.starts_with("1-T1-") && !name.contains(' '), "{name}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `replace_model` with setups that have parts of their own: the other setup's picks stay as they
+/// are; the same file named another way by the other's model, and made again: both are looked at.
+#[test]
+fn replace_model_and_the_other_setups_part() {
+    let dir = work("replace-other");
+    let fx = root().join("tests/fixtures/picking");
+    for f in ["oval_grip.stl", "bracket.stl"] {
+        std::fs::copy(fx.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(root().join("examples/plate/dome.stl"), dir.join("dome.stl")).unwrap();
+    let path = dir.join("two.project.json");
+    let mut p: Value =
+        serde_json::from_str(&std::fs::read_to_string(fx.join("oval_grip.project.json")).unwrap())
+            .unwrap();
+    std::fs::write(&path, p.to_string()).unwrap();
+    let mut m = Client::start(&["--allow", dir.to_str().unwrap()], None);
+    let list = m
+        .tool("pickables", json!({"path": path.to_str().unwrap()}))
+        .unwrap();
+    // (the right oval's, gone from the other grip)
+    let pocket = list["pickables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["kind"] == "pocket" && x["data"]["outline"][0][0].as_f64().unwrap() > 30.0)
+        .unwrap()["signature"]
+        .clone();
+    let op = |id: &str| json!([{"id": id, "type": "pocket", "tool": 2, "rect": [1.0, 1.0, 5.0, 5.0], "depth": 1.0, "step_down": 0.5, "stepover": 0.5, "feed": 800.0, "plunge_feed": 200.0, "picks": [pocket]}]);
+    p["setups"][0]["operations"] = op("op1");
+    p["setups"][0]["outputs"] = json!([]);
+    let (mut m2, mut s2) = (p["models"][0].clone(), p["setups"][0].clone());
+    m2["id"] = json!("part2");
+    s2["id"] = json!("vise2");
+    s2["part"] = json!(["part2"]);
+    s2["operations"] = op("op2");
+    p["models"].as_array_mut().unwrap().push(m2);
+    p["setups"].as_array_mut().unwrap().push(s2);
+    let mut reports = |other: &str, model: &str, file: &str| {
+        let mut q = p.clone();
+        q["models"][1]["file"] = json!(other);
+        std::fs::write(&path, q.to_string()).unwrap();
+        let a = json!({"path": path.to_str().unwrap(), "model": model, "file": dir.join(file).to_str().unwrap()});
+        let r = m.tool("replace_model", a).unwrap();
+        r["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| format!("{} {}", o["op"].as_str().unwrap(), o["ok"]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        reports("bracket.stl", "part2", "dome.stl"),
+        ["op2 false"],
+        "the first setup's part is another file"
+    );
+    std::fs::copy(fx.join("oval_grip_one_oval.stl"), dir.join("oval_grip.stl")).unwrap();
+    assert_eq!(
+        reports("./oval_grip.stl", "part", "oval_grip.stl"),
+        ["op1 false", "op2 false"],
+        "both setups' part is the file made again"
+    );
+}

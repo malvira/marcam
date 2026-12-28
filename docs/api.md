@@ -345,13 +345,14 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     face ids). An operation keeps the signatures of what was picked for it in `picks` (`[]`: every pick was removed: a pocket, contour, drill, bore, chamfer or thread mill is then left out of the plan, its coordinates or not, until picked again; absent: never picked or not known, planned by its coordinates);
   - `replaceModel(doc, {model, file}, mesh)` replaces a mesh model with a new part (`mesh`:
     its bytes; `file`: the name the project gives it). Its placement, the setups, tools and
-    operations stay. Every operation's `picks` are looked for on the new part (within
-    0.05 mm, or 1 % of a size). Found: the operation is derived from them again. Not found,
+    operations stay. The `picks` of every operation on it are looked for on the new part (within
+    0.05 mm, or 1 % of a size); the setups whose part is another file stay as they are. Found: the operation is derived from them again. Not found,
     or more than one match: it gets an `error` naming the feature, stays in the project and
     is left out of planning until it is picked again or its type is changed. Returns
     `{project, operations: [{setup, op, ok, picks, error}]}`. Python:
     `marcam.replace_model(project, mesh, file, model=None, names=None, solidcraft=None)`; Rust:
-    `marcam::replace::replace_model`; CLI: `marcam replace-model`;
+    `marcam::replace::replace_model` (`replace_model_alone` when only the new file can be read);
+    CLI: `marcam replace-model`;
     A part built from a SolidCraft design: `{model, file, names: {face_names, inferred},
     solidcraft: {file, values, configuration}}`. `names` are its faces' names (face `s<n>` is
     `face_names[n-1]`): a pick that kept its faces' names (`names` beside its numbers) is found by

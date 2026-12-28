@@ -196,11 +196,13 @@ export default async function (shared) {
   // ---------------------------------------------------------------- the picks kept, the setups with parts of their own
   // (found 2026-12-28) the grip's setup, its three operations on picked features, beside a setup on the same part and one
   // with a part of its own. The first setup's part made another one (a file, or the third's part): its picks were looked
-  // for between the two files, or, in the same place, not at all. Each change leaves the picked operations of every setup
+  // for between the two files, or, in the same place, not at all. Another setup's part replaced, and every one of the grip's
+  // operations said its feature was "not on the new model". Each change leaves the picked operations of every setup
   // whose features are there as they are, planned, and marks the others
   if (want("the picks kept, the setups with parts of their own")) {
     const fx = join(root, "tests", "fixtures", "picking");
     const dir = mkdtempSync(join(tmpdir(), "marcam-picks-"));
+    writeFileSync(join(dir, "new_dome.stl"), readFileSync(join(root, "examples", "plate", "dome.stl")));
     writeFileSync(join(dir, "one_oval.stl"), readFileSync(join(fx, "oval_grip_one_oval.stl")));
     const GONE = "1Pocket 20.00 x 14.00, 1.50 deep, 1 island: not on the new model";
     const bytes = { "oval_grip.stl": readFileSync(join(fx, "oval_grip.stl")), "bracket.stl": readFileSync(join(fx, "bracket.stl")), "grip_too.stl": readFileSync(join(fx, "oval_grip_one_oval.stl")) };
@@ -235,6 +237,18 @@ export default async function (shared) {
     };
     for (const [what, second, act, files, first] of [
       ["Replace model on the first setup, its part its own", "part2", () => give("#replaceModelFile", "one_oval.stl"), ["one_oval.stl", "bracket.stl", "grip_too.stl"], ["1", GONE, "1"]],
+      ["Replace model on the second setup, its part another file", "part2", async () => {
+        await click('#tree .tree-setup[data-setup="setup2"] [data-act=setup]');
+        await waitFor(() => read("window.__marcam.state.tree.setup === 'setup2'"), "the second setup", 30000 * SLACK);
+        await settled();
+        await give("#replaceModelFile", "new_dome.stl");
+      }, ["oval_grip.stl", "new_dome.stl", "grip_too.stl"], ["1", "1", "1"]],
+      ["the first setup's part, shared with the second, another file in its form", "part", async () => {
+        await form();
+        await give("#sdModelFile", "one_oval.stl");
+        await waitFor(() => read("document.getElementById('sdModel').value === 'picked'"), "the file read", 30000 * SLACK);
+        await read("document.getElementById('sdOk').click(); true");
+      }, ["one_oval.stl", "oval_grip.stl", "grip_too.stl"], ["1", GONE, "1"]],
       ["the first setup's part, shared with the second, the third's in its form", "part", async () => {
         await form();
         await read("(() => { const s = document.getElementById('sdModel'); s.value = 'setup:setup3'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('sdOk').click(); return true; })()");
