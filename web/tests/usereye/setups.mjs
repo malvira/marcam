@@ -1,6 +1,6 @@
 // usereye: a setup's details: its work zero (WCS), material and G-code output, a new 4th-axis setup
 // with a slow .scad, SolidCraft parts, a new vise setup's default zero, the plaque's setup form (a
-// relief from an image).
+// relief from an image) and its Fit to part, + Add setup, File in inches and Import model.
 // Run by web/tests/usereye.mjs, in its order (after the views before it); the harness (the browser,
 // check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
 // before it come in `shared`.
@@ -979,6 +979,174 @@ export default async function (shared) {
     const [lo5, hi5] = p5.b;
     check("the dome's setup given the relief setup's part in its form: applied with its image (not read as an STL), no red error; the relief placed 79.33 x 59.33 x 3, its top at Z-1", !f5.error && p5.file === "plaque.png" && p5.image && Math.abs(hi5[0] - lo5[0] - 79.333) < 0.01 && Math.abs(hi5[1] - lo5[1] - 59.333) < 0.01 && Math.abs(hi5[2] - lo5[2] - 3) < 0.01 && Math.abs(hi5[2] + 1) < 0.01, JSON.stringify({ f5, p5 }));
     await clean("a relief's setup form, two setups");
+  }
+
+  // (2026-12-28) in a project whose part is a relief from an image (the plaque: plaque.png), Fit to
+  // part, + Add setup, a setup made independent, File in inches and Import model each read the image
+  // as an STL: nothing happened (Fit, Add setup, independent: "not an STL file" in the console),
+  // "Scale the part: not an STL file" in red, an import adding to the part stayed on "Importing...",
+  // and one replacing it kept the image settings on the STL. Now each takes the relief as the engine
+  // makes it (an STL part as before).
+  if (want("a relief from an image: fit, add setup, inches, import")) {
+    const errOf = () => read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return vis(e) ? e.textContent.trim() : ''; })()`);
+    const job = async () => JSON.parse(await read("document.getElementById('job').value"));
+    // the part of setup `sid` as the engine places it (its box), the setup's stock and model
+    const placed = (sid) => read(`(async () => { const M = window.__marcam; const doc = JSON.parse(document.getElementById('job').value); const s = doc.setups.find((x) => x.id === ${JSON.stringify(sid)}); const r = (await M.engine('meshTriangles', doc, { setup: s.id, max_triangles: 1 }, M.meshesWith())).result; const m = doc.models.find((x) => s.part.includes(x.id) && x.kind === 'mesh'); return { b: r.bounds.map((p) => p.map((v) => Math.round(v * 1000) / 1000)), stock: s.stock, file: m?.file, image: m?.image ?? null }; })()`);
+    const size = (p) => [0, 1, 2].map((k) => +(p.b[1][k] - p.b[0][k]).toFixed(2));
+    const inBox = (p) => p.stock.shape === "box" && [0, 1, 2].every((k) => p.b[0][k] >= p.stock.min[k] - 1e-3 && p.b[1][k] <= p.stock.max[k] + 1e-3);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => !/pending|planning/.test(e.dataset.state))"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const plaque = async (confirm = true) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read(`(() => { window.confirm = () => ${confirm}; const s = document.getElementById('example'); s.value = 'plaque'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()`);
+      await waitFor(() => read("/plaque\\.png/.test(document.getElementById('meshInfo').textContent) && document.querySelectorAll('#tree .tree-op').length >= 3"), "the plaque", 60000 * SLACK);
+      await planned();
+      // (its setup's form made: the relief read once)
+      await waitFor(() => read("/^Part 79\\.33/.test(document.getElementById('sdInfo')?.textContent || '')"), "the plaque's setup form", 60000 * SLACK).catch(() => {});
+    };
+    const pane = async (act) => {
+      await waitFor(() => where(`#tree .tree-setup.active [data-act=${act}]`), "the setup row", 60000 * SLACK);
+      await click(`#tree .tree-setup.active [data-act=${act}]`);
+      await settled();
+    };
+    // (each action is quick once the relief is made, which loading the plaque did: a wait for one
+    // that failed is not stretched by SLACK)
+    const QUICK = 45000;
+    const importStl = async (file) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    };
+
+    // Fit to part, in the relief's Stock: the 90 x 90 x 15 block fitted round the relief (2 mm round it)
+    await plaque();
+    await pane("stock");
+    await waitFor(() => where("#stFit"), "Fit to part", 30000);
+    await click("#stFit");
+    await sleep(1500);
+    await planned();
+    const p1 = await placed("vise1");
+    const st1 = [0, 1, 2].map((k) => +(p1.stock.max[k] - p1.stock.min[k]).toFixed(2));
+    const e1 = await errOf();
+    check("the plaque's Fit to part: the stock fitted round the relief (83.33 x 63.33, the relief inside it), no red error", !e1 && Math.abs(st1[0] - 83.33) < 0.02 && Math.abs(st1[1] - 63.33) < 0.02 && inBox(p1) && p1.image, JSON.stringify({ st1, p1, e1 }));
+
+    // + Add setup (3-axis, independent): a second setup on the relief, its own block round it
+    // (independent: a setup continuing from the plaque's starts from its cut result, slow to make
+    // in software GL and beside the point here)
+    await read("(() => { const k = document.getElementById('treeAddKind'); k.value = 'vise'; const f = document.getElementById('treeAddFrom'); if (f) f.value = 'own'; return true; })()");
+    await click("#treeAddSetup");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups.length === 2"), "the second setup", QUICK).catch(() => {});
+    await planned();
+    const d2 = await job();
+    const e2 = await errOf();
+    const s2 = d2.setups[1];
+    const p2 = s2 ? await placed(s2.id).catch((e) => ({ err: String(e) })) : null;
+    check("the plaque's + Add setup (independent): a second setup, its part the relief (with its image) inside its own block, no red error", !e2 && d2.setups.length === 2 && s2.stock?.shape === "box" && p2?.file === "plaque.png" && !!p2?.image && Math.abs(size(p2)[0] - 79.33) < 0.02 && inBox(p2), JSON.stringify({ e2, setups: d2.setups.map((s) => [s.id, s.stock, s.part]), p2 }));
+
+    await shot("plaque_fit_add");
+    await clean("a relief from an image: fit, add setup");
+
+    // a second setup continuing from the relief's (written into the plaque's project as an edit, as
+    // a project file may hold it; not by + Add setup), made independent: its own block, fitted round
+    // its own part (the relief, taken from the setup before)
+    await plaque();
+    // (the plaque's operations off: the setup's start, the plaque's cut result, is then its block)
+    await read(`(async () => { await window.__marcam.tree.edit((doc) => { for (const o of doc.setups[0].operations) o.enabled = false; doc.setups.push({ id: "setup2", name: "Setup 2", kind: "vise", stock: { shape: "from_previous" }, holding: { kind: "vise" }, clearance: 3, part: [], spindle_rpm: 12000, operations: [], outputs: [] }); return "a second setup"; }); return true; })()`);
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2"), "the two setups", QUICK);
+    await settled();
+    await read(`(() => { document.querySelector('#tree .tree-setup[data-setup="setup2"] [data-act=setup]').click(); return true; })()`);
+    await waitFor(() => read("window.__marcam.state.tree.setup === 'setup2'"), "the second setup", 10000);
+    await settled();
+    // (Starts, in the setup's details)
+    await waitFor(() => where("#stSource"), "where it starts", 30000);
+    await read("(() => { const s = document.getElementById('stSource'); s.value = 'own'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(async () => (await job()).setups[1].stock?.shape !== "from_previous", "independent", QUICK).catch(() => {});
+    await settled();
+    const p3 = await placed("setup2").catch((e) => ({ err: String(e) }));
+    const e3 = await errOf();
+    const st3 = p3.stock?.shape === "box" ? [0, 1, 2].map((k) => +(p3.stock.max[k] - p3.stock.min[k]).toFixed(2)) : null;
+    check("a second setup on the relief made independent: its own block fitted round the relief (83.33 x 63.33, the relief inside it), no red error", !e3 && !p3.err && p3.file === "plaque.png" && !!p3.image && Math.abs(st3?.[0] - 83.33) < 0.02 && Math.abs(st3?.[1] - 63.33) < 0.02 && inBox(p3), JSON.stringify({ e3, p3, st3 }));
+    await shot("plaque_independent");
+    await clean("a relief from an image: a setup made independent");
+
+    // File in inches (x25.4): the relief 25.4 times bigger, from the same image; with a second setup
+    // added on the relief (its model a copy, the same file and image), as an STL's file written again
+    // makes every setup's part bigger, both are (one model alone made bigger, the other not, was a
+    // part 25.4 times smaller in setup 2 than an STL's)
+    const widths = async () => (await job()).models.filter((m) => m.file === "plaque.png").map((m) => [m.id, m.image?.width]);
+    await plaque();
+    await read("(() => { const k = document.getElementById('treeAddKind'); k.value = 'vise'; const f = document.getElementById('treeAddFrom'); if (f) f.value = 'own'; return true; })()");
+    await click("#treeAddSetup");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups.length === 2"), "the second setup", QUICK).catch(() => {});
+    await settled();
+    await read(`(() => { document.querySelector('#tree .tree-setup[data-setup="vise1"] [data-act=setup]').click(); return true; })()`);
+    await waitFor(() => read("window.__marcam.state.tree.setup === 'vise1'"), "the plaque's setup", 10000).catch(() => {});
+    await settled();
+    await pane("part");
+    await waitFor(() => where("#ptInch"), "the Part pane", 30000);
+    const w0 = await widths();
+    await click("#ptInch");
+    await waitFor(async () => (await job()).models[0].image?.width > 100 || !!(await errOf()), "the part scaled", QUICK).catch(() => {});
+    await planned();
+    const p4 = await placed("vise1");
+    const e4 = await errOf();
+    const z4 = size(p4);
+    // (a plan of the 2 m relief may say an operation is set too fine for it: the plaque's own, kept)
+    check("the plaque's File in inches: the relief 25.4 times bigger (2015.07 x 1507.07 x 76.2 mm), still from plaque.png, no error but the plan's", !/Scale the part|not an STL/.test(e4) && p4.file === "plaque.png" && p4.image?.width === 2032 && p4.image?.height === 1524 && Math.abs(z4[0] - 2015.07) < 0.05 && Math.abs(z4[1] - 1507.07) < 0.05 && Math.abs(z4[2] - 76.2) < 0.01, JSON.stringify({ e4, z4, p4 }));
+    const w1 = await widths();
+    const q4 = await placed("setup2").catch((e) => ({ err: String(e) }));
+    check("the plaque's File in inches with a second setup on the relief: both setups' relief 25.4 times bigger (each model of plaque.png 2032 wide; setup 2's placed 2015.07 x 1507.07 x 76.2), as an STL's would be", w0.length === 2 && w0.every(([, w]) => w === 80) && w1.length === 2 && w1.every(([, w]) => w === 2032) && !q4.err && Math.abs(size(q4)[0] - 2015.07) < 0.05 && Math.abs(size(q4)[2] - 76.2) < 0.01, JSON.stringify({ w0, w1, q4 }));
+    await key("z", 2);
+    await sleep(2500);
+    await settled();
+    const p4u = await placed("vise1");
+    const w2 = await widths();
+    check("the plaque's File in inches undone (Ctrl+Z): the relief as before (79.33 x 59.33 x 3), in both setups", p4u.image?.width === 80 && Math.abs(size(p4u)[0] - 79.33) < 0.02 && Math.abs(size(p4u)[2] - 3) < 0.01 && w2.length === 2 && w2.every(([, w]) => w === 80), JSON.stringify({ p4u, w2 }));
+    await key("y", 2);
+    await sleep(2500);
+    await settled();
+    const p4r = await placed("vise1");
+    const q4r = await placed("setup2").catch((e) => ({ err: String(e) }));
+    const w3 = await widths();
+    check("the plaque's File in inches redone (Ctrl+Y): both setups' relief 25.4 times bigger again", w3.length === 2 && w3.every(([, w]) => w === 2032) && Math.abs(size(p4r)[0] - 2015.07) < 0.05 && !q4r.err && Math.abs(size(q4r)[0] - 2015.07) < 0.05, JSON.stringify({ w3, p4r, q4r }));
+    // (undone again for the checks of the page after it: the plan's own error on the 2 m relief gone)
+    await key("z", 2);
+    await sleep(2500);
+    await settled();
+    await clean("a relief from an image: File in inches");
+
+    // Import model into the plaque, Cancel to the question: the dome added to the relief (one STL of
+    // both: the relief's triangles as the engine made them and the dome's, the part as tall as the dome)
+    const domeFile = join(root, "examples", "plate", "dome.stl");
+    const domeTris = readFileSync(domeFile).readUInt32LE(80);
+    await plaque(false);
+    const reliefTris = await read("(async () => { const d = JSON.parse(document.getElementById('job').value); const m = d.models.find((x) => x.file === 'plaque.png'); return (await window.__marcam.project.modelTris(d, m)).length / 9; })()");
+    await importStl(domeFile);
+    await waitFor(async () => (await job()).models.some((m) => m.file === "dome.stl") || !!(await errOf()), "the import", QUICK).catch(() => {});
+    await planned();
+    const d5 = await job();
+    const p5 = await placed("vise1");
+    const e5 = await errOf();
+    const status5 = await read("document.getElementById('status').textContent");
+    const merged5 = await read("(() => { const b = window.__marcam.meshFor('dome.stl'); return b ? new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(80, true) : 0; })()");
+    check("Import model into the plaque, added to the part (Cancel): one STL of the relief and the dome (the relief's triangles and the dome's, 79.33 x 59.33 by the relief, 4 high by the dome), no image settings, no red error, not left importing", !e5 && !/Importing/.test(status5) && d5.models.filter((m) => m.kind === "mesh").every((m) => m.file === "dome.stl" && !m.image) && !p5.image && reliefTris > 0 && merged5 === reliefTris + domeTris && Math.abs(size(p5)[0] - 79.33) < 0.02 && Math.abs(size(p5)[1] - 59.33) < 0.02 && Math.abs(size(p5)[2] - 4) < 0.01, JSON.stringify({ e5, status5, reliefTris, domeTris, merged5, models: d5.models, p5 }));
+    await clean("a relief from an image: import, added to it");
+
+    // Import model into the plaque, OK: the dome in place of the relief, planned
+    await plaque(true);
+    await importStl(domeFile);
+    await waitFor(async () => (await job()).models.some((m) => m.file === "dome.stl") || !!(await errOf()), "the import", QUICK).catch(() => {});
+    await planned();
+    const d6 = await job();
+    const p6 = await placed("vise1").catch((e) => ({ err: String(e) }));
+    const e6 = await errOf();
+    check("Import model into the plaque, in place of it (OK): the dome (12 x 12 x 4) as the part, no image settings left on it, planned, no red error", !e6 && !p6.err && d6.models.filter((m) => m.kind === "mesh").every((m) => m.file === "dome.stl" && !m.image) && Math.abs(size(p6)[0] - 12) < 0.02 && Math.abs(size(p6)[2] - 4) < 0.01, JSON.stringify({ e6, models: d6.models, p6 }));
+    await clean("a relief from an image: import in place of it");
   }
 
   // ---------------------------------------------------------------- each part file its own bytes

@@ -1073,6 +1073,14 @@ try {
   const qmean = parseFloat((qsim.match(/mean ([0-9.]+)/) || [])[1]);
   check("plaque simulated: finished to the relief, no gouge, no rapids through stock", /deepest gouge 0\.00\d mm; 0 rapid/.test(qsim) && qmean < 0.05, qsim);
   await shot("11_plaque_simulated");
+  // (2026-12-28) Fit to part read its image as an STL too: nothing was fitted
+  await js("document.querySelector('#tree .tree-setup.active [data-act=stock]').click(); true");
+  await waitFor(() => js("!!document.getElementById('stFit')"), "the plaque's Stock", 30000);
+  await js("document.getElementById('stFit').click(); true");
+  const qbox = "(() => { const s = JSON.parse(document.getElementById('job').value).setups[0].stock; return s.shape === 'box' ? [0, 1].map((k) => +(s.max[k] - s.min[k]).toFixed(2)).join(' x ') : s.shape; })()";
+  await waitFor(async () => (await js(qbox)) === "83.33 x 63.33", "the plaque's stock fitted", 30000).catch(() => {});
+  const qfit = await js(`JSON.stringify({ box: ${qbox}, error: document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent })`);
+  check("plaque: Fit to part fits its block round the relief (83.33 x 63.33), no red error", JSON.parse(qfit).box === "83.33 x 63.33" && !JSON.parse(qfit).error, qfit);
 
   // 8e. wrapped engraving on the Z1: grooves, text round the bar and a V-carved band
   await js("document.getElementById('example').value = 'ring'; document.getElementById('loadExample').click(); true");

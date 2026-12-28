@@ -2873,8 +2873,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const m = meshModelOf(t.doc, s);
       const bytes = m && window.__marcam.meshFor?.(m.file);
       if (!bytes) return;
-      const { parseStl } = await import("./project.js");
-      const label = fitStock(t.doc, s, parseStl(bytes).tris, t.stMargin ?? (s.kind === "vise" || s.holding?.kind === "vise" ? 2 : 0.5), { z: true });
+      // (the part as read: an STL's triangles, or a relief from an image as the engine makes it;
+      // the plaque's image read as an STL threw, and nothing was fitted)
+      const tris = await window.__marcam.project.modelTris(t.doc, m);
+      // (the setup or its part changed while the relief was made: not fitted to the old one)
+      const s1 = t.doc.setups.find((x) => x.id === s.id);
+      const m1 = s1 && meshModelOf(t.doc, s1);
+      if (!m1 || m1.file !== m.file || JSON.stringify(m1.image) !== JSON.stringify(m.image) || window.__marcam.meshFor?.(m1.file) !== bytes) return;
+      const label = fitStock(t.doc, s1, tris, t.stMargin ?? (s1.kind === "vise" || s1.holding?.kind === "vise" ? 2 : 0.5), { z: true });
       if (label) {
         staleFitWarning();
         await commit({ label });
