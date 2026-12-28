@@ -1385,6 +1385,10 @@ operation planned with no gouge, the simulation, the work zero, the rest check a
 answered, played to the end with the bar's radius behind the
 knob, saved and opened again: usereye's "a stock from a file, the part with no file".
 
+The part replaced while the stock is from a file (Replace model on the knob, Import part on the knob and the plate):
+the operations that fit kept and planned, the stock where it was, picked features found again on the new part, a stock
+turned with a part drawn along another axis said: usereye's "the part replaced, its stock from a file".
+
 Setups with parts of their own, one setup's part changed: the operations on picked features stay as they are, planned,
 and those whose feature the new part does not have say so: usereye's "the picks kept, the setups with parts of their
 own".

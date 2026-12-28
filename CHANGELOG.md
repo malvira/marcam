@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: Import part and Replace model keep the operations when the stock is from a file (2026-12-28)
+
+- With a stock from a file, File > Import part over the part there removed every operation of the setup ("removed (they do not fit this setup)": the plate's six), and so did Replace model on a part that is not a file (the knob's profile). Undo brought them back. Two causes: with more than one part file the engine is given them by name, and the new part went in under the old one's name, so the new project's part was not found (also with setups that have parts of their own); and the new part was placed on the stock's file as on a bar with no size, its place not a number
+- Now the new part is given under its own name beside the others (`meshesWith` with `files`, in `web/project.js`), and it is placed on the stock's box as on a block or a bar of that size. The stock stays where it was, as any stock does when a part is imported: a stock from a file is placed by the part, so its Offset takes up what the part moved (`stockStays`). The engine turns a stock's file as its part's: a new part drawn along another axis, or not turned as the old one was, turns the stock too, and the page now says so
+- A part imported with the name of a stock's file is given another name, and no longer takes the stock's place
+- The kept operations' picks are looked for on the new part. When the engine cannot look for them, they say so and are not planned
+- Test: the usereye section "the part replaced, its stock from a file" (`web/tests/usereye/files.mjs`), also with operations on picked features
+
 ### Fix: Replace model leaves the operations of setups with another part alone (2026-12-28)
 
 - With setups that have parts of their own, Replace model on one put the picked operations of the others in error ("Pocket 20.00 x 14.00 ...: not on the new model"), and they were not planned until picked again. The engine looked for every operation's picks on the new part, also of the setups whose part is another file. So did a setup's part changed to another file, a render of an OpenSCAD or SolidCraft part, and `marcam mcp`'s `replace_model`, which give the engine the new part alone. `marcam replace-model` reads each setup's own file, and did not

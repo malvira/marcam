@@ -633,6 +633,8 @@ async function picksFollow(doc, mesh = state.mesh, renamed = null, imported = nu
     return result.project;
   } catch (e) {
     console.warn(`picks after the part moved: ${e.message}`);
+    // (on another part, not looked for: said, and not planned as if they were there)
+    for (const s of doc.setups) if (setupsGiven.includes(s.id)) for (const o of s.operations || []) if (picked(o)) o.error ??= `its picks could not be looked for on the new part (${e.message}): pick them again`;
     return doc;
   } finally {
     // (the caller writes the project in the same turn as this returns: after it, a plan

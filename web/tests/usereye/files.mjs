@@ -193,6 +193,145 @@ export default async function (shared) {
     check("a stock from a file, the part with no file: saved and opened again, planned the same", good(back), JSON.stringify(back));
     await clean("a stock from a file, the part with no file");
   }
+  // ---------------------------------------------------------------- the part replaced, its stock from a file
+  // (found 2026-12-28) with a stock from a file, a part given in the place of the old one lost every operation: the
+  // engine was given the new part under the old one's name (or none), and the part was placed on the stock's file as on
+  // a bar with no size. The knob (its part a profile) and the plate, each with its stock from a file: Replace model and
+  // Import part keep the operations that fit, planned, and the stock where it was
+  if (want("the part replaced, its stock from a file")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-replace-"));
+    const N = 72, bar = [], at = (x, k) => [x, 13 * Math.cos((2 * Math.PI * k) / N), 13 * Math.sin((2 * Math.PI * k) / N)];
+    for (let k = 0; k < N; k++) bar.push([at(-60, k), at(0, k + 1), at(0, k)], [at(-60, k), at(-60, k + 1), at(0, k + 1)], [[0, 0, 0], at(0, k), at(0, k + 1)], [[-60, 0, 0], at(-60, k + 1), at(-60, k)]);
+    writeFileSync(join(dir, "bar.stl"), stl({ triangles: () => bar }));
+    const c = (i) => [i & 1 ? 60 : 0, i & 2 ? 40 : 0, i & 4 ? 0 : -10];
+    const block = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([i, j, k, l]) => [[c(i), c(j), c(k)], [c(i), c(k), c(l)]]);
+    writeFileSync(join(dir, "block.stl"), stl({ triangles: () => block }));
+    writeFileSync(join(dir, "new_knob.stl"), readFileSync(join(root, "examples", "knob", "knob.stl")));
+    writeFileSync(join(dir, "new_dome.stl"), readFileSync(join(root, "examples", "plate", "dome.stl")));
+    const give = async (selector, file) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+      await S("DOM.setFileInputFiles", { files: [join(dir, file)], nodeId });
+    };
+    const now = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const d = JSON.parse(document.getElementById('job').value), s = d.setups?.[0];
+      return { file: d.models?.find((m) => s?.part.includes(m.id))?.file || '', ops: (s?.operations || []).map((o) => o.type), box: [s?.stock.min, s?.stock.max], shape: s?.stock.shape,
+        states: [...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => e.dataset.state), state: document.body.dataset.state,
+        tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent),
+        error: vis(document.getElementById('error')) ? document.getElementById('error').textContent.trim() : '' };
+    })()`);
+    const done = async (is) => {
+      await waitFor(async () => { const n = await now(); return is(n) && n.state !== "busy" && (n.error || n.states.every((x) => x === "planned")); }, "the part in", 60000 * SLACK).catch(() => {});
+      await settled();
+      return now();
+    };
+    // (the note of the operation that does not fit, a profile's turning, comes a moment after the plan: read before or after)
+    const said = (n) => n.error.replace(/^Setup changed: removed \(they do not fit this setup\): op1 \(rotary_turning: [^)]*\)$/, "");
+    // (each done on the example with its own stock as well: the same operations, programs and issues. The plate's dome is
+    // put in the middle of the block, under the pocket, which then cuts into it: an issue on either stock)
+    for (const [example, stock, what, selector, file, ops] of [
+      ["knob", "bar.stl", "Replace model", "#replaceModelFile", "new_knob.stl", "helical_knurl,flank_chamfer"],
+      ["knob", "bar.stl", "Import part", "#importStlFile", "new_knob.stl", "helical_knurl,flank_chamfer"],
+      ["plate", "block.stl", "Import part", "#importStlFile", "new_dome.stl", "face,pocket,drill,contour,raster3d,bore"],
+    ]) {
+      const got = [];
+      let a = null;
+      for (const own of [true, false]) {
+        await S("Page.navigate", { url });
+        await appUp();
+        await sleep(1000);
+        await read(`(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = '${example}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+        await click("#loadExample");
+        await settled();
+        if (!own) {
+          await give("#stockFile", stock);
+          a = await done((n) => n.shape === "file" && n.tabs.length > 0);
+        }
+        await give(selector, file);
+        got.push(await done((n) => n.file === file));
+      }
+      const [w, b] = got;
+      check(`the part replaced, its stock from a file: ${what} on the ${example} keeps the operations that fit, planned as with its own stock, and the stock where it was`,
+        w.ops.join() === ops && w.tabs.length > 0 && a.shape === "file" && b.shape === "file" && b.file === file && b.ops.join() === ops && b.states.length > 0 && b.states.every((x) => x === "planned") &&
+        JSON.stringify([b.tabs, said(b)]) === JSON.stringify([w.tabs, said(w)]) && JSON.stringify(a.box) === JSON.stringify(b.box), JSON.stringify({ own: w, before: a, after: b }));
+    }
+    // (the engine turns the stock's file as the part's is: a part drawn along Z turns the bar, and that is said)
+    {
+      const b = readFileSync(join(dir, "new_knob.stl")), n = b.readUInt32LE(80);
+      for (let t = 0; t < n; t++) for (let v = 0; v < 4; v++) {
+        const o = 84 + 50 * t + 12 * v, [x, y, z] = [0, 4, 8].map((k) => b.readFloatLE(o + k));
+        [y, z, x].forEach((q, k) => b.writeFloatLE(q, o + 4 * k));
+      }
+      writeFileSync(join(dir, "knob_up.stl"), b);
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      await give("#stockFile", "bar.stl");
+      await done((n) => n.shape === "file" && n.tabs.length > 0);
+      await give("#importStlFile", "knob_up.stl");
+      await waitFor(async () => (await now()).file === "knob_up.stl", "the part in", 60000 * SLACK).catch(() => {});
+      await settled();
+      // (the note comes a moment after the plan)
+      await waitFor(() => read("/is turned with its part/.test(document.getElementById('error').textContent)"), "the note", 20000 * SLACK).catch(() => {});
+      const said = await read("[...document.querySelectorAll('#error, #status, #setupNote')].map((e) => e.textContent).join(' | ')");
+      check("the part replaced, its stock from a file: a part drawn along another axis: the stock turned with it is said", /bar\.stl is turned with its part/.test(said), said);
+    }
+    // picked operations (the grip: an oval's face, the other oval's pocket, the outline): Replace model with the grip
+    // that has one oval keeps two and names the third, and Import part with the same grip under another name keeps all,
+    // with the block as it is and from a file
+    const fx = join(root, "tests", "fixtures", "picking");
+    const proj = JSON.parse(readFileSync(join(fx, "oval_grip.project.json"), "utf8"));
+    const g = proj.setups[0], { min, max } = g.stock;
+    const cg = (i) => [(i & 1 ? max : min)[0], (i & 2 ? max : min)[1], (i & 4 ? max : min)[2]];
+    writeFileSync(join(dir, "grip_block.stl"), stl({ triangles: () => [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([i, j, k, l]) => [[cg(i), cg(j), cg(k)], [cg(i), cg(k), cg(l)]]) }));
+    writeFileSync(join(dir, "one_oval.stl"), readFileSync(join(fx, "oval_grip_one_oval.stl")));
+    writeFileSync(join(dir, "same_grip.stl"), readFileSync(join(fx, "oval_grip.stl")));
+    const cut = { tool: 2, step_down: 1.5, feed: 800, plunge_feed: 200 };
+    g.operations = [{ id: "op1", type: "face", ...cut, depth: 0.1, stepover: 0.6 }, { id: "op2", type: "pocket", ...cut, rect: [1, 1, 5, 5], depth: 0.1, stepover: 0.5 }, { id: "op3", type: "contour", ...cut, path: [[1, 1], [5, 1], [5, 5]], side: "outside", depth: 0.1 }];
+    g.outputs = [{ name: "grip", title: "grip", operations: ["op1", "op2", "op3"] }];
+    const text = JSON.stringify({ format: "marcam-project", version: 1, project: proj, meshes: { "oval_grip.stl": readFileSync(join(fx, "oval_grip.stl")).toString("base64") } });
+    for (const [what, selector, file, wanted] of [["Replace model", "#replaceModelFile", "one_oval.stl", [0, 1, 0]], ["Import part", "#importStlFile", "same_grip.stl", [0, 0, 0]]]) {
+      const got = [];
+      for (const own of [true, false]) {
+        await S("Page.navigate", { url });
+        await appUp();
+        await sleep(1000);
+        await read(`(async () => {
+          window.confirm = () => true;
+          const M = window.__marcam;
+          await M.project.openText(${JSON.stringify(text)}, "oval_grip.marcam.json");
+          const d = JSON.parse(document.getElementById('job').value), s = d.setups[0];
+          const list = (await M.engine('pickables', d, { setup: s.id }, M.state.mesh)).result;
+          const all = list.pickables ?? list;
+          const at = [all.find((x) => x.kind === 'flat_face' && x.data.z < -1.4 && x.data.cx < 30), all.find((x) => x.kind === 'pocket' && x.data.outline[0][0] > 30), all.find((x) => x.kind === 'outline')];
+          for (const [k, o] of s.operations.entries()) {
+            const r = (await M.engine('applyPicks', d, { type: o.type, ids: [at[k].id], setup: s.id, tool: 2, op: o }, M.state.mesh)).result;
+            Object.assign(o, r.params, { picks: r.params.picks ?? [at[k].signature] });
+            delete o.rect;
+          }
+          await M.project.openText(JSON.stringify({ ...${text}, project: d }), "oval_grip.marcam.json");
+          return true;
+        })()`);
+        await settled();
+        if (!own) {
+          await give("#stockFile", "grip_block.stl");
+          await waitFor(async () => (await now()).shape === "file", "the block in", 60000 * SLACK).catch(() => {});
+          await settled();
+        }
+        await give(selector, file);
+        await waitFor(async () => (await now()).file === file, "the part in", 60000 * SLACK).catch(() => {});
+        await settled();
+        got.push(await read("(() => { const s = JSON.parse(document.getElementById('job').value).setups[0]; return { shape: s.stock.shape, ops: s.operations.map((o) => [o.type, o.picks?.length || 0, o.error || '']) }; })()"));
+      }
+      check(`the part replaced, its stock from a file: ${what} with operations on picked features: found again on the new part, with the block as it is and from a file`,
+        got[1].shape === "file" && got.every((x) => x.ops.length === 3 && x.ops.every(([, n, e], k) => n === 1 && !!e === !!wanted[k] && (!e || /not on the new model/.test(e)))), JSON.stringify(got));
+    }
+    await clean("the part replaced, its stock from a file");
+  }
   // ---------------------------------------------------------------- the picks kept, the setups with parts of their own
   // (found 2026-12-28) the grip's setup, its three operations on picked features, beside a setup on the same part and one
   // with a part of its own. The first setup's part made another one (a file, or the third's part): its picks were looked

@@ -1478,6 +1478,24 @@ export function setupProject(ctx) {
     return copy;
   }
 
+  /** Setup `s`'s stock from a file left where it is (its `min` and `max`) once its part is another one: the file is
+   *  placed by the part (as in its file, or on it), so its offset takes up what the part's place moved it by. `mesh`:
+   *  the part files as the engine is given them. */
+  async function stockStays(doc, s, mesh) {
+    const st = s.stock;
+    if (!st.min || !st.max || st.max.every((v, k) => v === st.min[k])) return;
+    try {
+      const { result } = await engine("carriedMesh", { ...doc, setups: [{ ...s, operations: [], outputs: [] }] }, { setup: s.id, bounds_only: true }, mesh);
+      const by = st.min.map((v, k) => r3(v - result.bounds[0][k]));
+      if (by.every((v) => !v)) return;
+      const offset = by.map((v, k) => r3(v + (st.offset?.[k] ?? 0)));
+      if (offset.some((v) => v)) st.offset = offset;
+      else delete st.offset;
+    } catch (e) {
+      console.warn(`the stock's place from ${st.file}: ${e.message}`);
+    }
+  }
+
   /**
    * Apply a setup configuration from the dialog to setup `s`: kind, machine, holding, the
    * part placed again and the stock sized (when there is a mesh), the operations that do not
@@ -1532,7 +1550,10 @@ export function setupProject(ctx) {
     if (cfg.keep && s.stock && s.stock.shape !== "from_previous" && model && tris) {
       // (Mar: "importing a model shouldn't change the stock") the stock and how it is held
       // stay as they are; the part goes in it, placed as Center/Top flush would place it
-      const st = s.stock;
+      // (a stock from a file: by its box, a block's in the vise, a bar's from its front end on the 4th axis)
+      const file = s.stock.shape === "file" ? s.stock : null;
+      const [bl, bh] = [file?.min ?? [0, 0, 0], file?.max ?? [0, 0, 0]];
+      const st = !file ? s.stock : kind === "vise" ? { shape: "box", min: bl, max: bh } : { shape: "cylinder", radius: stockRadius(file), length: bh[0] - bl[0] };
       const at0 = { kind, axis: cfg.axis, up: cfg.axis, along: held?.along, stock: { ...stockSpecOf(st), mode: "given" }, rotate: cfg.rotate, scale: model.scale };
       let place = placePart(tris, at0);
       // (a block only just taller than the part: its top flush rather than through the bottom)
@@ -1541,14 +1562,18 @@ export function setupProject(ctx) {
       if (cfg.rotate?.some((v) => v)) model.rotate = cfg.rotate.map((v) => Math.round(v * 1e4) / 1e4);
       else delete model.rotate;
       // (a block where it is: the placement was against one at the origin)
-      const at = st.shape === "box" ? [st.min[0], st.min[1], st.max[2]] : [0, 0, 0];
+      const at = st.shape === "box" ? [st.min[0], st.min[1], st.max[2]] : [file ? bh[0] : 0, 0, 0];
       model.translate = place.translate.map((v, k) => r3(v + at[k]));
+      if (file) await stockStays(doc, s, opts.mesh ?? state.mesh);
+      // (the engine turns a stock's file as its part's is: a part drawn along another axis turns the stock too)
+      const way = (m) => JSON.stringify([m?.axis ?? "x", (m?.rotate ?? [0, 0, 0]).map((v) => ((v % 360) + 360) % 360)]);
+      if (file && way(oldModel) !== way(model)) warn = `the stock from ${file.name || file.file} is turned with its part, and this part is drawn another way than the one before: check the stock`;
       if (held && (held.kind === "vise") === (kind === "vise")) s.holding = { ...held, tailstock: s.holding.tailstock };
       const sz = place.size;
-      const big = st.shape === "box"
+      const big = file ? file.min && file.max && !file.max.every((v, k) => v === file.min[k]) && sz.some((v, k) => v > bh[k] - bl[k] + 1e-6) : st.shape === "box"
         ? sz[0] > st.max[0] - st.min[0] + 1e-6 || sz[1] > st.max[1] - st.min[1] + 1e-6 || sz[2] > st.max[2] - st.min[2] + 1e-6
         : (st.length != null && sz[0] > st.length + 1e-6) || Math.max(sz[1], sz[2]) / 2 > stockRadius(st) + 1e-6;
-      if (big) warn = `the part (${sz.map((v) => +v.toFixed(2)).join(" x ")} mm) is bigger than the stock (${describeStock(st)}): Fit to part in its Stock makes the stock fit it`;
+      if (big) warn = `${warn ? `${warn}; ` : ""}the part (${sz.map((v) => +v.toFixed(2)).join(" x ")} mm) is bigger than the stock (${describeStock(s.stock)}): Fit to part in its Stock makes the stock fit it`;
     } else if (cfg.carry) {
       // what the setup before left: the engine turns the part and the stock together
       s.stock = { shape: "from_previous" };
@@ -1703,12 +1728,16 @@ export function setupProject(ctx) {
     const step = cfg.step && tris === cfg.tris ? cfg.step : null;
     const scad = cfg.scad && tris === cfg.tris ? cfg.scad : null;
     const sc = cfg.sc && tris === cfg.tris ? cfg.sc : null;
-    const meshFile = `${slug(cfg.file.name)}.${step ? "step" : "stl"}`;
+    let meshFile = `${slug(cfg.file.name)}.${step ? "step" : "stl"}`;
+    // (a stock's file of the same name is another file: the part's bytes took its place, and the part was its own stock)
+    for (let k = 2; doc.setups?.some((s) => s.stock?.shape === "file" && s.stock.file === meshFile); k++) meshFile = `${slug(cfg.file.name)}_${k}.${step ? "step" : "stl"}`;
     const bytes = step ? step.stl : sc && cfg.scStl ? cfg.scStl : encodeStl(tris, `marcam: ${cfg.file.name}`);
     const what = step || scad || sc ? partSummary({ tris, step, scad, sc }) : `${cfg.ascii ? "ASCII" : "binary"} STL${cfg.units === "inch" ? ", inch" : ""}, ${tris.length / 9} triangles`;
     // (the new part is given to the engine, and put in place once the project is written: changed meanwhile, the part
     // stays as it is)
-    const mesh = window.__marcam.meshesWith({ main: bytes });
+    // (under its own name, beside the page's: with a stock from a file, or setups with parts of their own, the files are
+    // given by name, and the new part under the old one's was not found; every operation was removed)
+    const mesh = window.__marcam.meshesWith({ files: { [meshFile]: bytes } });
     const name0 = p.name;
     let report;
     if (fresh) {
@@ -1740,7 +1769,7 @@ export function setupProject(ctx) {
       for (const s of doc.setups.filter((x) => x !== active)) {
         const carry = s.stock?.shape === "from_previous" ? { carry: { from: s.stock.from, turn: s.stock.turn, offset: s.stock.offset, rotate: s.stock.rotate } } : {};
         const r = await applySetup(doc, s, { kind: kindOf(s), machine: s.machine, axis: kindOf(s) === "vise" ? "z" : "x", tailstock: s.holding?.tailstock, keep: true, ...carry }, tris, { newPart: true, mesh });
-        if (r.warn && !report.warn) report.warn = `${s.name || s.id}: ${r.warn}`;
+        if (r.warn) report.warn = `${report.warn ? `${report.warn}; ` : ""}${s.name || s.id}: ${r.warn}`;
         // (what the other setups lost or were given, by their names)
         for (const k of ["removed", "added"]) report[k].push(...r[k].map((x) => `${s.name || s.id}: ${x}`));
       }
@@ -2013,8 +2042,6 @@ export function setupProject(ctx) {
     // (its name: one no other part file has, as the project is when the engine is asked)
     let name = `${slug(file.name)}.${part.step ? "step" : "stl"}`;
     const bytes = partStl(part, file.name);
-    // (the part as the engine is given it, in place of the page's, which is changed once the project is written)
-    const mesh = window.__marcam.meshesWith({ main: bytes });
     // (the project as it is now: an OpenSCAD part can take minutes, what was edited meanwhile stays; and what is
     // edited while the engine answers: it is asked again on the project as it is then)
     let done;
@@ -2025,6 +2052,9 @@ export function setupProject(ctx) {
         const here = doc.setups.find((x) => x.id === hereId) ?? doc.setups[0];
         const model = doc.models?.find((m) => m.kind === "mesh" && here?.part?.includes(m.id)) ?? doc.models?.find((m) => m.kind === "mesh" && m.file === wanted) ?? doc.models?.find((m) => m.kind === "mesh");
         name = replacementName(slug(file.name), !!part.step, doc, state, model);
+        // (the part as the engine is given it, under the name the project written then has for it, beside the page's part
+        // files, which are changed once the project is written)
+        const mesh = window.__marcam.meshesWith({ files: { [name]: bytes } });
         if (!model && here) {
           // (Mar: "the replace model button doesn't work" on the knurled knob: its part is a
           // revolved profile, not a mesh) the file becomes the setup's part: a mesh model in the
@@ -2051,8 +2081,6 @@ export function setupProject(ctx) {
           // (a SolidCraft design: picks that kept their faces' names found by them first)
           const names = part.sc?.built ? { face_names: part.sc.built.face_names, inferred: part.sc.built.inferred } : undefined;
           const was = JSON.stringify(doc, null, 2);
-          // (the new part under its own name: its setups' picks are looked for on it by that)
-          const mesh = window.__marcam.meshesWith({ files: { [name]: bytes } });
           return { result: (await engine("replaceModel", doc, { model: model.id, file: name, ...(names ? { names } : {}) }, bytes)).result, was, mesh };
         } catch (e) {
           throw Object.assign(e, { replaceFailed: true });
