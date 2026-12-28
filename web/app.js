@@ -153,6 +153,12 @@ function startWorker(which = "main") {
     // (the rest material check's: its call fails, the warning of the plan before is taken off)
     if (which === "rest") return void dropRest("the rest material worker failed");
     setStatus(`Engine failed to start: ${ev.message || "see console"}`, "error");
+    // (at the page's start: what waits on it is told, or the start, and a file given meanwhile, waited for ever)
+    if (startOk === null) for (const [id, p] of [...pending]) if (p.worker === which) {
+      pending.delete(id);
+      simCallDone(p.cmd);
+      p.reject(new Error(`the engine failed to start: ${ev.message || "see console"}`));
+    }
   };
   workers[which] = w;
 }
@@ -470,6 +476,50 @@ const state = {
 /** The engine calls not answered yet: command, worker and seconds waited (for diagnostics). */
 const inFlight = () => [...pending.values()].map((p) => ({ cmd: p.cmd, worker: p.worker, s: Math.round((performance.now() - p.t0) / 100) / 10, ...(p.phase ? { phase: p.phase, phaseS: Math.round((performance.now() - p.phaseT) / 100) / 10 } : {}) }));
 window.__marcam = { state, engine, calls, cancelEngine, simRing, inFlight, restPage, callBusy: TEST_CALL_BUSY, callPanic: TEST_CALL_PANIC };
+/** The page's own start (the engine up, its first example in): null while it is under way, true once done, false when it
+ *  failed. The menus are up at once, the engine seconds later on a slow computer, and the start clears the project and
+ *  its part as it goes: a file, a New or an example given meanwhile was lost. `whenReady(act)`: `act` now, once the
+ *  start is over; before that when it is done, one after another as they were given (New, then a part: the part goes in
+ *  the new project); one given while others still wait goes after them. A start that failed says why, and says
+ *  it again to each `act`: nothing is done then, nor what waited (no engine). Resolves with what `act` does. (`act` itself must not wait
+ *  on another `whenReady`: that one would wait behind it.) */
+let startOk = null, startWhy = "";
+const early = [];
+function whenReady(act) {
+  if (startOk === false) return Promise.resolve(showError(startWhy));
+  if (startOk && !early.length) return act();
+  return new Promise((resolve) => early.push({ act, resolve }));
+}
+window.__marcam.whenReady = whenReady;
+async function startOver(ok) {
+  startOk = ok;
+  if (!ok) return early.splice(0).forEach((w) => w.resolve());
+  if (!early.length) return;
+  // (the example's own plan, due in a moment, waits for them: it would clear what is said of a file that cannot be read)
+  clearTimeout(autoTimer);
+  autoTimer = null;
+  const projectNo = state.projectNo, job = $("job").value;
+  while (early.length) {
+    const w = early.shift();
+    try {
+      w.resolve(await w.act());
+    } catch (e) {
+      showError(e.message);
+      w.resolve();
+    }
+  }
+  // (nothing came of them, the example as it was: planned after all, and what was said said again)
+  if (state.projectNo !== projectNo || $("job").value !== job) return;
+  let ops = false;
+  try {
+    ops = hasEnabledOps(readJob());
+  } catch {}
+  if (!autoOn() || !ops || state.result || state.planning || autoTimer || autoPending) return;
+  const said = $("error").textContent;
+  await generate({ auto: true });
+  // (not over another project, or a part given while it was planned)
+  if (said && state.projectNo === projectNo && $("job").value === job && !$("error").textContent) showError(said);
+}
 
 function setStatus(text, mode = "") {
   $("status").textContent = text;
@@ -3753,11 +3803,14 @@ function simMesh(THREE, sim, s, opts = {}) {
 
 // ---------------------------------------------------------------- wiring
 $("loadExample").addEventListener("click", () => {
-  if (!window.__marcam.project.mayDiscard("Load the example")) return;
-  loadExample($("example").value).catch((e) => {
-    console.error(e);
-    showError(e.message);
-    setStatus("Loading failed", "error");
+  const name = $("example").value;
+  whenReady(() => {
+    if (!window.__marcam.project.mayDiscard("Load the example")) return;
+    return loadExample(name).catch((e) => {
+      console.error(e);
+      showError(e.message);
+      setStatus("Loading failed", "error");
+    });
   });
 });
 $("job").addEventListener("input", () => window.__marcam.project.changed({ typing: true }));
@@ -3800,7 +3853,7 @@ $("summary").addEventListener("click", (ev) => {
   }
   if (ev.target.id === "staleRegen") generate();
   if (ev.target.dataset?.empty === "import") $("importStlFile").click();
-  if (ev.target.dataset?.empty === "add") window.__marcam.project.addSetup({ kind: "vise" });
+  if (ev.target.dataset?.empty === "add") whenReady(() => window.__marcam.project.addSetup({ kind: "vise" }));
   if (ev.target.dataset?.empty === "open") $("projectOpen").click();
   if (ev.target.dataset?.empty === "generate") generate();
 });
@@ -3830,39 +3883,41 @@ $("machine").addEventListener("change", () => {
     window.__marcam.project?.changed();
   }
 });
-$("mesh").addEventListener("change", async () => {
+$("mesh").addEventListener("change", () => {
   const f = $("mesh").files[0];
-  if (f) {
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    // (the page's part file; with none, one the project names that the page has no bytes for, never a setup's own)
-    let file = state.meshFile || undefined, named = false;
-    if (!file) {
-      try {
-        file = attachedPartName(readJob(), state, f.name);
-        named = true;
-      } catch {}
-    }
-    try {
-      const { isStep } = await import("./step.js");
-      if (isStep(bytes, f.name)) {
-        const { readPart } = await import("./project.js");
-        const part = await readPart(bytes, f.name);
-        // (a STEP put in a file of its own: saved as the STEP it is, under that name)
-        setMesh(part.step.stl, f.name, { name: named ? file : f.name, bytes }, file);
-      } else if (/\.scad$/i.test(f.name)) {
-        const { readPart, encodeStl } = await import("./project.js");
-        setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name, null, file);
-      } else {
-        // (an ASCII STL: as a binary one, read in a worker)
-        const { binaryPartFile } = await import("./project.js");
-        setMesh(await binaryPartFile(bytes, f.name), f.name, null, file);
-      }
-    } catch (e) {
-      return showError(`${f.name}: ${e.message}`);
-    }
-    window.__marcam.project.changed();
-  }
+  if (f) whenReady(() => attachMesh(f));
 });
+/** The part file an opened project names, attached as it is (the advanced panel's field). */
+async function attachMesh(f) {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  // (the page's part file; with none, one the project names that the page has no bytes for, never a setup's own)
+  let file = state.meshFile || undefined, named = false;
+  if (!file) {
+    try {
+      file = attachedPartName(readJob(), state, f.name);
+      named = true;
+    } catch {}
+  }
+  try {
+    const { isStep } = await import("./step.js");
+    if (isStep(bytes, f.name)) {
+      const { readPart } = await import("./project.js");
+      const part = await readPart(bytes, f.name);
+      // (a STEP put in a file of its own: saved as the STEP it is, under that name)
+      setMesh(part.step.stl, f.name, { name: named ? file : f.name, bytes }, file);
+    } else if (/\.scad$/i.test(f.name)) {
+      const { readPart, encodeStl } = await import("./project.js");
+      setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name, null, file);
+    } else {
+      // (an ASCII STL: as a binary one, read in a worker)
+      const { binaryPartFile } = await import("./project.js");
+      setMesh(await binaryPartFile(bytes, f.name), f.name, null, file);
+    }
+  } catch (e) {
+    return showError(`${f.name}: ${e.message}`);
+  }
+  window.__marcam.project.changed();
+}
 $("scrub").addEventListener("input", () => {
   updateScrubLabel();
   drawSide();
@@ -3889,8 +3944,11 @@ window.addEventListener("resize", drawSide);
     }
   } catch (e) {
     setStatus("Engine failed to load", "error");
-    showError(`${e.message}\nBuild it first: scripts/build-wasm.sh (or .ps1)`);
+    startWhy = `${e.message}\nBuild it first: scripts/build-wasm.sh (or .ps1)`;
+    showError(startWhy);
+    return startOver(false);
   }
+  startOver(true);
 })();
 
 // ---------------------------------------------------------------- machines and tool libraries

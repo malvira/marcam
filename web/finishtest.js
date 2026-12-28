@@ -308,7 +308,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
         if (!window.__marcam.project.mayDiscard("Make the finish test")) return;
         wiz.close();
         const stl = plate ? plate.stl : typeof result.stl === "string" ? Uint8Array.from(atob(result.stl), (c) => c.charCodeAt(0)) : result.stl;
-        await window.__marcam.project.openParsed({ project: result.project, mesh: stl, meshName: result.file, view: null, ...(plate ? { scad: plate.scad } : {}) }, null);
+        await window.__marcam.whenReady(() => window.__marcam.project.openParsed({ project: result.project, mesh: stl, meshName: result.file, view: null, ...(plate ? { scad: plate.scad } : {}) }, null));
         if (result.notes?.length) showError(result.notes.join("; "));
         // planned at once, its layout shown meanwhile
         $("generate").click();

@@ -2986,7 +2986,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       t.addingSetup = true;
       for (const id of ADD_CONTROLS) if ($(id)) $(id).disabled = true;
       try {
-        await window.__marcam.project.addSetup({ kind, independent });
+        await window.__marcam.whenReady(() => window.__marcam.project.addSetup({ kind, independent }));
       } finally {
         t.addingSetup = false;
         for (const id of ADD_CONTROLS) if ($(id)) $(id).disabled = false;

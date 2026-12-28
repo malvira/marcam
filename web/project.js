@@ -2416,12 +2416,14 @@ export function setupProject(ctx) {
   }
 
   // ------------------------------------------------------------ wiring
-  $("projectNew").addEventListener("click", () => newProject());
+  // (each way in waits for the page's own start, which clears the project: `whenReady` in app.js)
+  const whenReady = (act) => window.__marcam.whenReady(act);
+  $("projectNew").addEventListener("click", () => whenReady(() => newProject()));
   $("projectOpen").addEventListener("click", () => $("projectOpenFile").click());
   $("projectOpenFile").addEventListener("change", async () => {
     const f = $("projectOpenFile").files[0];
     $("projectOpenFile").value = "";
-    if (f) await openFile(f);
+    if (f) await whenReady(() => openFile(f));
   });
   $("projectSave").addEventListener("click", () => save(false));
   $("projectSaveAs").addEventListener("click", () => save(true));
@@ -2431,7 +2433,7 @@ export function setupProject(ctx) {
   $("importStlFile").addEventListener("change", async () => {
     const f = $("importStlFile").files[0];
     $("importStlFile").value = "";
-    if (f) await importMesh(f);
+    if (f) await whenReady(() => importMesh(f));
   });
   $("undoBar").addEventListener("click", (ev) => {
     if (ev.target.id === "undoSetup") undo();
@@ -2446,11 +2448,14 @@ export function setupProject(ctx) {
   document.addEventListener("dragleave", (ev) => {
     if (!ev.relatedTarget) document.body.classList.remove("dropping");
   });
-  document.addEventListener("drop", async (ev) => {
+  document.addEventListener("drop", (ev) => {
     const f = ev.dataTransfer?.files?.[0];
     document.body.classList.remove("dropping");
     if (!f) return;
     ev.preventDefault();
+    whenReady(() => dropped(f));
+  });
+  async function dropped(f) {
     // (Mar) a part dropped on the page: the selected setup's part, or a new setup when there
     // is none
     if (/\.(stl|step|stp|sc|solidcraft|solvecraft)$/i.test(f.name) || (/\.json$/i.test(f.name) && (await import("./solidcraft.js")).isSolidCraft(new Uint8Array(await f.slice(0, 4096).arrayBuffer()), f.name))) {
@@ -2463,7 +2468,7 @@ export function setupProject(ctx) {
     }
     else if (/\.(marcam|toml|json)$/i.test(f.name)) await openFile(f);
     else showError(`${f.name}: drop an .stl, a .step, a .scad or a SolidCraft design (.sc) to import it, or a .marcam (or .marcam.toml, .json) project to open it`);
-  });
+  }
   window.addEventListener("beforeunload", (ev) => {
     if (p.dirty) {
       ev.preventDefault();
@@ -2475,13 +2480,12 @@ export function setupProject(ctx) {
   $("replaceModelFile").addEventListener("change", async (ev) => {
     const f = ev.target.files?.[0];
     ev.target.value = "";
-    if (f) await replaceModel(f);
+    if (f) await whenReady(() => replaceModel(f));
   });
   $("stockFile").addEventListener("change", async (ev) => {
     const f = ev.target.files?.[0];
     ev.target.value = "";
-    const id = state.tree?.setup;
-    if (f && id) await importStockFile(id, f);
+    if (f) await whenReady(() => state.tree?.setup && importStockFile(state.tree.setup, f));
   });
 
   /**
