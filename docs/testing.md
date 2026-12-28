@@ -1747,6 +1747,21 @@ Mar's parts are run the same way from the local fixtures folder; their numbers a
 - `cargo test -p marcam-core --test project surface_finish::` also has `rest_material_beside_a_thin_fin_is_uncut_not_a_cusp` (a
   thin fin 1.5 mm tall, rest material 0.1 mm from its wall with cut valleys either side: both sites uncut, not a 0.30 mm
   cusp), and `surface_finish.rs` has `a_valley_beside_a_wall_reads_the_open_sides_hill_however_short_the_walled_side`.
+- An open relief (a surface, not a solid) is measured from the side the tool comes from: `cargo test -p marcam-core
+  --test vise the_plaques_open_relief` (`examples/plaque`, its heights below Z0: over 90% of the sites measured, the median
+  scallop under 0.02 mm, an overcut only within 1.5 mm of its open edges) and `--test vise a_cut_into_the_plaques_open_relief`
+  (a cut 0.5 mm into it is a gouge in the block's simulation, `simulate_block_job`); `left3d.rs`'s
+  `an_open_relief_faces_out_by_its_setup` (`left3d::out_sign`: in a vise's block by the volume under the faces, a relief up
+  or down at Z -4, 0 and 6; round the rotary axis by the volume about it, a patch of a bar facing out from the top round
+  to under the axis; a closed box turned and not, by both). Material left, Surface finish, `surface-finish`, `left3d`,
+  coverage, the rest check and the gouge checks' 3D confirmation (`sim::Confirm`) take that sign. The rotary's wiring:
+  `--test vise an_open_patch_under_the_axis` (an open patch of a bar under the axis on a rotary job: a ball cut 0.5 mm into
+  it at A 180 a gouge in `simulate_job`, `out_sign_for` +1, `left_in_3d`'s reported volume positive; it fails with
+  `Confirm::new(m, true)` in `sim.rs` or with the block rule in `out_sign_for`). In the app: usereye's "an open relief in
+  the vise" (GPU only, as "material left in the vise"; the plaque loaded, Material left on: the exact view's part sign +1
+  and, read back from the cast's buffer, no overcut pixel more than 2 mm in from the relief's open edges; Surface finish
+  on: the legend not waiting, and the finish picture read back measured, mostly 0.02 mm or less, little uncut), and
+  e2e's plaque block (the engine's `exactJob` part sign +1, no pixels).
 - `node web/tests/finish_pack.mjs` (no browser): the part's normal packed in the cast's normal texture (exact, within 8
   degrees, never code 0, the operation kept) and the finish pass's rule for a pixel whose nearest part is another face.
 - `web/tests/finish_perf.mjs` (a probe, GPU, inside the PC lock): per part and mode the toggle's hold,

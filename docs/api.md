@@ -455,7 +455,10 @@ The CLI covers the same features:
   deepest cut under the stock to leave into a face not picked; exits 1 when one is off, when one
   gouges (except deburr and chamfer operations, which cut beside a picked edge), when an
   operation with picks has no feed moves to check, or a setup with such operations has no mesh
-  (each said on stderr as "not checked"); `--step` must be above 0;
+  (each said on stderr as "not checked"); `--step` must be above 0; its faces' outward side is
+  told by the mesh's volume about the origin (`MeshCheck::out_sign`), not by
+  `left3d::out_sign`'s setup rule, on purpose: it warns on stderr where the mesh is open, wound
+  inconsistently or inside out;
 - `work-zero <project>` (where a setup's work zero is and the points it can be put at; `--set`,
   `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);

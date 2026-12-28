@@ -473,7 +473,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   gouges leave them out; `exact_job`'s `intended`, the w of their colour in `exOps`). The operation that cut a place last decides: an
   overcut a knurl later cuts over is drawn as the knurl's, not fuchsia (the summary's deepest gouge,
   counted as each move cuts, still says it). `exLeftAt` keeps the sign (negative
-  inside the part, by the same nearest-point test as the ramp); the point's w keeps it as the
+  inside the part, by the same nearest-point test as the ramp; the faces' winding turned outward by `exPartSign`, `exact_job`'s `part_sign`, from `left3d::out_sign_for`: in a vise's block by the volume under the faces down to their lowest point, so an open relief facing up reads outward below Z0 too; on a rotary by the volume about the axis, so an open patch facing away from it reads outward on any side of it); the point's w keeps it as the
   distance 14.25 (`EX_OVERCUT_TAG`), so a moved sample, the mesh while the view moves, the playback
   and a vise's block show it alike. Deeper than the part is looked for (`exLeftR`, 2 to 10 mm) a
   point is not known to be inside. The tri-dexel's stock (no GPU) shows an overcut deeper than its
