@@ -3654,7 +3654,7 @@ try {
     const b64 = (p) => readFileSync(p).toString("base64");
     const made = await js(`await (async () => { const f = (name, b) => ({ name, bytes: Uint8Array.from(atob(b), (c) => c.charCodeAt(0)) }); return (await window.__marcam.engine("bundleWrite", ${JSON.stringify(project)}, [f("box.step", "${b64(join(root, "tests", "fixtures", "step", "box_with_hole.step"))}"), f("dome.stl", "${b64(join(root, "examples", "plate", "dome.stl"))}")])).result.bytes; })()`);
     const openIt = async (bytes, what) => {
-      await js(`(() => { window.confirm = () => true; const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${Buffer.from(bytes).toString("base64")}"), (c) => c.charCodeAt(0))], "step_and_dome.marcam")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${Buffer.from(bytes).toString("base64")}"), (c) => c.charCodeAt(0))], "step_and_dome.marcam")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
       await waitFor(() => js("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 3 && /^Open/.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), what, 60000).catch(() => {});
       await settle();
     };
@@ -3731,7 +3731,7 @@ try {
     const info = JSON.stringify({ version: 1, part: "part.stl", file: "part.scad", values: {}, params: [] });
     const made = await js(`await (async () => { const t = (name, text) => ({ name, bytes: new TextEncoder().encode(text) }); return (await window.__marcam.engine("bundleWrite", ${JSON.stringify(project)}, [{ name: "part.stl", bytes: Uint8Array.from(atob("${readFileSync(join(root, "examples", "plate", "dome.stl")).toString("base64")}"), (c) => c.charCodeAt(0)) }, t("part.scad", "sphere(6);\\n"), t("part.scad.json", ${JSON.stringify(info)})])).result.bytes; })()`);
     const openIt = async (bytes, what) => {
-      await js(`(() => { window.confirm = () => true; const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${Buffer.from(bytes).toString("base64")}"), (c) => c.charCodeAt(0))], "scad_part.marcam")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${Buffer.from(bytes).toString("base64")}"), (c) => c.charCodeAt(0))], "scad_part.marcam")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
       await waitFor(() => js("JSON.parse(document.getElementById('job').value).name === 'scad part' && /^Open/.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), what, 60000).catch(() => {});
       await settle();
     };
@@ -3770,7 +3770,7 @@ try {
       setups: [["vise1", "part"], ["setup2", "setup2_part"]].map(([id, m]) => ({ ...s0, id, name: id, part: [m], operations: [], outputs: [] })),
     };
     const fileIn = (id, name, path) => js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${readFileSync(path).toString("base64")}"), (c) => c.charCodeAt(0))], ${JSON.stringify(name)})); const i = document.getElementById('${id}'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await js(`(() => { window.confirm = () => true; const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(JSON.stringify(project))}], "no_part.marcam.json")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(JSON.stringify(project))}], "no_part.marcam.json")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await waitFor(() => js("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2 && /part\\.stl/.test(document.getElementById('error').textContent)"), "the project without its part", 60000).catch(() => {});
     await settle();
     await js(`document.querySelector('#tree .tree-setup[data-setup="vise1"] [data-act=setup]').click(); true`);

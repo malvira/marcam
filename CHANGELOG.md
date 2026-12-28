@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Test fix: e2e's checks of deleting a setup see its question again (2026-12-28)
+
+- The full e2e failed on "deleting a setup" and "deleting the last setup" ("asked 0"), the page as it should be: the three newest checks before them (a STEP part beside another, a scaled OpenSCAD part, a part attached) answered the page's questions by replacing `window.confirm`, and left it so for the ones after. They now have their questions answered as every other check does (`web/tests/e2e.mjs`)
+
 ### Fix: a scaled main part is saved at its new size (STEP, OpenSCAD, SolidCraft) (2026-12-28)
 
 - When the project's first part was scaled, the page kept the file it was read from beside it, unscaled, and File > Save wrote that file in place of the scaled part: the part was placed and planned at its new size, but opened again it was back at its old size while the setup's placement and operations were the scaled part's. A STEP part scaled with the Part pane's File in inches (x25.4) was saved as the STEP at its old size. An OpenSCAD or SolidCraft part was saved as the STL it was last rendered or built as, at its old size; the Part pane offers File in inches for an STL or a STEP only, so only a scale asked through the page's script (`window.__marcam.project.scalePart`) reached them
