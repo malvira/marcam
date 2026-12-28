@@ -392,5 +392,27 @@ console.log("project.js OK");
     assert.equal(isStep(MAIN), false);
     assert.equal(isStep(MAIN, "a.step"), true, "by its name when asked");
   }
+  // the legacy Attach mesh input (`#mesh`) with no main part in the page: a project opened without its part.stl (vise1's
+  // and setup2's), vise1 then given knob.stl in its form (a setup's own): the file attached fills part.stl, never
+  // knob.stl (it took knob.stl's name, and setMesh dropped the knob's own bytes: vise1 planned on the attached part)
+  {
+    assert.equal(typeof P.attachedPartName, "function", "attachedPartName: the file the Attach mesh input fills");
+    const doc = { schema_version: "0.2", models: [{ id: "part", kind: "mesh", file: "knob.stl" }, { id: "s2", kind: "mesh", file: "part.stl" }], setups: [{ id: "vise1", part: ["part"] }, { id: "setup2", part: ["s2"] }] };
+    const st = { mesh: null, meshFile: null, extraMeshes: new Map([["knob.stl", { bytes: DOME }]]) };
+    assert.equal(P.meshFileOf(doc), "knob.stl");
+    assert.equal(P.attachedPartName(doc, st, "dome.stl"), "part.stl", "the file the project names and the page has not");
+    // (each named file in the page: a name of its own, never a setup's)
+    doc.models[1].file = "knob.stl";
+    assert.equal(P.attachedPartName(doc, st, "knob.stl"), "knob_2.stl");
+    assert.equal(P.attachedPartName(doc, st, "Dome.STL"), "dome.stl");
+    // (as before: the project's first part file, not in the page)
+    assert.equal(P.attachedPartName(doc, { ...st, extraMeshes: new Map() }, "dome.stl"), "knob.stl");
+    // (a STEP in a file of its own: .step, saved as the STEP it is, as Replace model names it)
+    assert.equal(P.attachedPartName(doc, st, "Box.STEP"), "box.step");
+    assert.equal(P.attachedPartName({ schema_version: "0.2", models: [], setups: [{ id: "vise1", part: [] }] }, { mesh: null, meshFile: null, extraMeshes: new Map() }, "box.stp"), "box.step");
+    // (a missing file only a model no setup uses names: not the one filled)
+    const orphan = { schema_version: "0.2", models: [{ id: "old", kind: "mesh", file: "old.stl" }, { id: "part", kind: "mesh", file: "knob.stl" }, { id: "s2", kind: "mesh", file: "part.stl" }], setups: [{ id: "vise1", part: ["part"] }, { id: "setup2", part: ["s2"] }] };
+    assert.equal(P.attachedPartName(orphan, st, "dome.stl"), "part.stl", "the file setup2 uses, not the orphan model's");
+  }
   console.log("each part file keeps its own bytes OK");
 }

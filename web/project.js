@@ -878,6 +878,17 @@ export function freePartName(stem, ext, project, extraMeshes, replaced = null) {
   return name;
 }
 
+/** The part file a part attached by the legacy Attach mesh input (`#mesh`, `fileName`) is put in when the page has no
+ *  main part (`st.mesh`): the first part file a setup of `project` uses that the page holds no bytes for (an opened
+ *  project's part file it did not have), never a setup's own (`st.extraMeshes`: its bytes are that setup's part) nor a
+ *  file only a model no setup uses names; else a name no part file has (freePartName; `.step` for a STEP, saved as it
+ *  came, as replacementName). */
+export function attachedPartName(project, st, fileName) {
+  const used = (project?.setups || []).flatMap((s) => (project.models || []).filter((m) => m.kind === "mesh" && m.file && s.part?.includes(m.id)).map((m) => m.file));
+  const missing = [meshFileOf(project), ...used].find((f) => f && used.includes(f) && !st.extraMeshes?.has(f));
+  return missing ?? freePartName(slug(fileName), /\.(step|stp)$/i.test(fileName) ? "step" : "stl", project, st.extraMeshes);
+}
+
 /** The file name for the part that replaces model `replaced` (null: a setup's profile) of `project`, from `stem`: free
  *  (freePartName); a STEP's `.step` only when it becomes the page's main part (`st`), which is saved as it came, else
  *  `.stl`: beside the main part its STL is kept and saved (putPart). */

@@ -3705,6 +3705,41 @@ try {
       twice(before, scaled) && scaled === scaledOpened.size && !scaledOpened.error, JSON.stringify({ before, scaled, save3: save3.head, scaledOpened }));
   }
 
+  // (each part file its own bytes) the legacy Attach mesh input (`#mesh`, hidden) with no part in the page: a project
+  // opened without its part.stl (vise1's and setup2's), vise1 given the knob in its form (its own part file), then the
+  // dome attached: it fills part.stl, setup2 on the dome, vise1 still on the knob (it took knob.stl's name: vise1 on the
+  // dome)
+  {
+    await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");
+    await waitFor(() => js("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+    await settle();
+    const plate = JSON.parse(await js("document.getElementById('job').value"));
+    const m0 = plate.models.find((m) => m.kind === "mesh"), s0 = plate.setups[0];
+    const project = {
+      ...plate, name: "no part yet",
+      models: [{ ...m0, id: "part", name: "part.stl", file: "part.stl" }, { ...m0, id: "setup2_part", name: "part.stl", file: "part.stl" }],
+      setups: [["vise1", "part"], ["setup2", "setup2_part"]].map(([id, m]) => ({ ...s0, id, name: id, part: [m], operations: [], outputs: [] })),
+    };
+    const fileIn = (id, name, path) => js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${readFileSync(path).toString("base64")}"), (c) => c.charCodeAt(0))], ${JSON.stringify(name)})); const i = document.getElementById('${id}'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await js(`(() => { window.confirm = () => true; const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(JSON.stringify(project))}], "no_part.marcam.json")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await waitFor(() => js("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2 && /part\\.stl/.test(document.getElementById('error').textContent)"), "the project without its part", 60000).catch(() => {});
+    await settle();
+    await js(`document.querySelector('#tree .tree-setup[data-setup="vise1"] [data-act=setup]').click(); true`);
+    await waitFor(() => js("document.getElementById('setupDialog').open"), "vise1's form", 30000);
+    await fileIn("sdModelFile", "knob.stl", join(root, "examples", "knob", "knob.stl"));
+    await waitFor(() => js("document.getElementById('sdModel').value === 'picked'"), "the knob read", 30000);
+    await js("document.getElementById('sdOk').click(); true");
+    await settle();
+    await waitFor(() => js("window.__marcam.state.extraMeshes.has('knob.stl')"), "vise1 on the knob", 60000).catch(() => {});
+    await fileIn("mesh", "dome.stl", join(root, "examples", "plate", "dome.stl"));
+    await waitFor(() => js("!!window.__marcam.state.mesh"), "the dome attached", 60000).catch(() => {});
+    await settle();
+    const size = (sid) => js(`await (async () => { const M = window.__marcam; const doc = JSON.parse(document.getElementById('job').value); const b = (await M.engine('meshTriangles', doc, { setup: '${sid}', max_triangles: 1 }, M.meshesWith())).result.bounds; return [0, 1, 2].map((k) => Math.round((b[1][k] - b[0][k]) * 100) / 100).sort((p, q) => p - q).join(' x '); })()`);
+    const got = { vise1: await size("vise1"), setup2: await size("setup2").catch((e) => e.message), knob: await js("window.__marcam.state.extraMeshes.get('knob.stl')?.bytes.length ?? null") };
+    check("the hidden Attach mesh input with no part in the page: the dome fills the missing part.stl (setup2 on the dome, 4 x 12 x 12), never vise1's own knob.stl (still 20 x 20 x 21.7)",
+      got.vise1 === "20 x 20 x 21.7" && got.setup2 === "4 x 12 x 12", JSON.stringify(got));
+  }
+
   // (Mar) the work zero (WCS): a preset on the stock, the G-code written from it
   {
     await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");

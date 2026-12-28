@@ -9,7 +9,7 @@ import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
 import { startUiScale } from "./uiscale.js";
 import { cleared, setupTree } from "./tree.js";
-import { jawGrip, lyingBar, meshFileOf, migrateOperations, partBytesOf, partFiles, setupProject, withMainPart } from "./project.js";
+import { attachedPartName, jawGrip, lyingBar, meshFileOf, migrateOperations, partBytesOf, partFiles, setupProject, withMainPart } from "./project.js";
 import { CHUCK_D, stockHandleMode } from "./stockpane.js";
 import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
@@ -3834,19 +3834,28 @@ $("mesh").addEventListener("change", async () => {
   const f = $("mesh").files[0];
   if (f) {
     const bytes = new Uint8Array(await f.arrayBuffer());
+    // (the page's part file; with none, one the project names that the page has no bytes for, never a setup's own)
+    let file = state.meshFile || undefined, named = false;
+    if (!file) {
+      try {
+        file = attachedPartName(readJob(), state, f.name);
+        named = true;
+      } catch {}
+    }
     try {
       const { isStep } = await import("./step.js");
       if (isStep(bytes, f.name)) {
         const { readPart } = await import("./project.js");
         const part = await readPart(bytes, f.name);
-        setMesh(part.step.stl, f.name, { name: f.name, bytes }, state.meshFile || undefined);
+        // (a STEP put in a file of its own: saved as the STEP it is, under that name)
+        setMesh(part.step.stl, f.name, { name: named ? file : f.name, bytes }, file);
       } else if (/\.scad$/i.test(f.name)) {
         const { readPart, encodeStl } = await import("./project.js");
-        setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name, null, state.meshFile || undefined);
+        setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name, null, file);
       } else {
         // (an ASCII STL: as a binary one, read in a worker)
         const { binaryPartFile } = await import("./project.js");
-        setMesh(await binaryPartFile(bytes, f.name), f.name, null, state.meshFile || undefined);
+        setMesh(await binaryPartFile(bytes, f.name), f.name, null, file);
       }
     } catch (e) {
       return showError(`${f.name}: ${e.message}`);

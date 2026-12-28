@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: the Attach mesh input never takes another setup's part file (2026-12-28)
+
+- With no part in the page (a project opened without its part file, `part.stl` for vise1 and setup2) and a setup given a part file of its own (vise1 given `knob.stl` in its form), a part attached by the hidden legacy Attach mesh input (`#mesh`, never shown on the page) took the name of the project's first part file, `knob.stl`, and its bytes replaced the knob: vise1 was placed and planned on the attached part, and Save wrote it as `knob.stl`; `part.stl` stayed missing
+- Now the part attached fills the first part file a setup uses that the page has no bytes for (`part.stl`: setup2 on it), never a setup's own nor a file only an unused model names. When the page has every file the setups use, it gets a name of its own (`.step` for a STEP, saved as the STEP it is); no setup uses it then, so the next edit of the project leaves it out and it is not saved. As before when the project's first part file is the missing one
+- Tests: `web/tests/project.test.mjs` (`attachedPartName`: the missing file, a STEP's `.step`, an unused model's file passed over), a check in `e2e.mjs` before "the work zero" (without the fix vise1 placed on the dome, 4 x 12 x 12, not the knob). Files: `web/app.js`, `web/project.js`
+
 ### Fix: a STEP part kept beside another setup's is saved as the STEP it is (2026-12-28)
 
 - In a project whose first part is a STEP (`box.step`, used by vise1 and setup3) with another setup on its own part (`dome.stl`), giving vise1 the dome's part (its form or the Part pane) kept the STEP beside the dome, as it should, but File > Save wrote its STL under the name `box.step`. Opened again, nothing showed; once the STEP was the project's first part again (vise1 given setup3's part) and the project saved and opened once more, it said in red "box.step: not a STEP file (no ISO-10303-21 header)" and the part was not read as a STEP. A bundle with a STEP's own bytes among the setups' part files gave the engine those bytes, which it does not read in the browser
