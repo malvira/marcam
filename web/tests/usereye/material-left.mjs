@@ -1046,4 +1046,72 @@ export default async function (shared) {
       }
     }
   }
+
+  // ---------------------------------------------------------------- an open relief in the vise
+  // (review item C1, 2026-12-27: the plaque example's relief is an open surface, not a solid, its heights
+  // below Z0 in the vise; its faces were turned outward by the volume about the origin, negative there: read
+  // inside out, Material left drew the stock over it as an overcut and Surface finish never coloured it) the
+  // plaque loaded, Material left then Surface finish: the exact view's part sign +1, no overcut pixel on the
+  // relief away from its open edges (from the picture's own buffer: each pixel's point and distance), and the
+  // finish picture measured on it (its scallop, not uncut)
+  if (want("an open relief in the vise")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const soft = await softDrawn();
+    if (soft) console.log(`      (skipped: ${soft}; MARCAM_E2E_GPU=1 for it)`);
+    else {
+      const press = async (title, on = true) => {
+        const b = await read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${title}/.test(b.title)); if (!b) return null; const r = b.getBoundingClientRect(); return (b.getAttribute('aria-pressed') === 'true') === ${on} ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        if (b) await drag(b, b, 1);
+      };
+      await read("(() => { window.__confirm0 = window.confirm; window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plaque'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "the plaque planned", 300000 * SLACK).catch(() => {});
+      await press("Simulated stock");
+      for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+        const pb = await where(".view-toggles button[data-v=paths]");
+        if (pb) await drag(pb, pb, 1);
+        await sleep(300);
+      }
+      await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      await press("Material left");
+      const left = await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && !!m.exact.complete && m.exact.quad.visible; })()"), "material left whole", 120000 * SLACK).catch(() => false);
+      await sleep(800);
+      await shot("open_relief_material_left");
+      // (the relief's interior: X 7 to 83, Y 7 to 63, 2 mm in from its open edges, in the setup's frame)
+      // (the part sign the exact view turns the relief's faces by: set when its stock is built, drawn or not)
+      const sign = await waitFor(() => read("window.__marcam.machining.state.exact?.uniforms.exPartSign?.value ?? null"), "the exact view's part sign", 120000 * SLACK).catch(() => null);
+      check("the plaque in its vise, Material left: its open relief turned outward (the exact view's part sign +1)", sign === 1, JSON.stringify({ sign, whole: left }));
+      if (!left) console.log("      (the sharp picture never whole on this GPU: its pixels not read; the part sign checked alone)");
+      else {
+        // (the cast's picture read back: each stock pixel's point (xyz) and its distance code (w), as
+        // "material left in the vise" reads it; an overcut's code is 14.25)
+        const over = await read(`(() => { const v = window.__marcam.state.three, r = v.renderer, e = window.__marcam.machining.state.exact, gl = r.getContext(); const rt = e.prev.rt, W = rt.width, H = rt.height; const pv = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, r.properties.get(rt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); const px = new Float32Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv);
+          const o = { stock: 0, over: 0, inner: 0, at: null, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] };
+          for (let k = 3; k < px.length; k += 4) { const c = px[k]; if (c <= 0.5 || c > 2.75) continue; o.stock++; for (let a = 0; a < 3; a++) { o.lo[a] = Math.min(o.lo[a], px[k - 3 + a]); o.hi[a] = Math.max(o.hi[a], px[k - 3 + a]); } const base = c < 1.125 ? 1 : c < 1.3125 ? 1.25 : c < 1.5 ? 1.375 : 2; const d = (c - base) * 512; if (d < 14.125 || d >= 14.5) continue; o.over++;
+            const [x, y, z] = [px[k - 3], px[k - 2], px[k - 1]]; if (x > 7 && x < 83 && y > 7 && y < 63) { o.inner++; o.at = o.at || [+x.toFixed(1), +y.toFixed(1), +z.toFixed(2)]; } }
+          o.lo = o.lo.map((v) => +v.toFixed(1)); o.hi = o.hi.map((v) => +v.toFixed(1)); return o; })()`);
+        check("the plaque in its vise, Material left: no overcut on the relief more than 2 mm in from its open edges", over.stock > 1000 && over.inner === 0, JSON.stringify(over));
+      }
+      await press("Surface finish");
+      const fin = await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && m.exact.quadMat.uniforms.uFinish.value === 1 && !!m.exact.complete && m.exact.quad.visible; })()"), "the surface finish whole", 120000 * SLACK).catch(() => false);
+      if (!fin) console.log("      (the sharp picture never whole on this GPU: the surface finish not read)");
+      else {
+        const shown = await waitFor(() => read("document.getElementById('finishBar')?.classList.contains('waiting') === false"), "the finish shown", 60000 * SLACK).catch(() => false);
+        await sleep(800);
+        await shot("open_relief_surface_finish");
+        // (the finish picture read back: each pixel's scallop in mm, -1 off the part, 1e3 uncut)
+        const sc = await read(`(() => { const v = window.__marcam.state.three, f = window.__marcam.machining.state.exact?.fin; const rt = f?.rts?.[f.cur]; if (!rt) return null; const px = new Float32Array(rt.width * rt.height * 4); v.renderer.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, px);
+          const o = { measured: 0, fine: 0, uncut: 0 }; for (let k = 3; k < px.length; k += 4) { const h = px[k]; if (h < 0) continue; if (h >= 999) o.uncut++; else { o.measured++; if (h <= 0.02) o.fine++; } } return o; })()`);
+        check("the plaque in its vise, Surface finish: the relief coloured by its scallop (the legend not waiting, the finish picture measured, mostly 0.02 mm or less, little uncut)",
+          !!shown && !!sc && sc.measured > 5000 && sc.fine > 0.8 * sc.measured && sc.uncut < 0.1 * sc.measured, JSON.stringify({ shown, sc }));
+      }
+      await press("Material left");
+      await press("Material left", false);
+      await read("(() => { if (window.__confirm0) { window.confirm = window.__confirm0; delete window.__confirm0; } return true; })()");
+    }
+    await clean("an open relief in the vise");
+  }
 }

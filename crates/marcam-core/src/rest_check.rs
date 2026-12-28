@@ -205,7 +205,7 @@ fn found_in(
     let Ok(scene) = Scene::of_job(job, tps) else {
         return Vec::new();
     };
-    let sign = surface_finish::winding(part);
+    let sign = surface_finish::winding(part, job.stock_box.is_some());
     let near = surface_finish::near_of(part);
     let mut out = Vec::new();
     for (p, id, op) in todo {

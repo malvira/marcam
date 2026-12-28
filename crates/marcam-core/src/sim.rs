@@ -1294,17 +1294,12 @@ impl<'a> Confirm<'a> {
     /// The furthest a gouge is looked for in 3D (mm); deeper, the radial depth stands.
     const REACH: f64 = 3.0;
 
-    pub(crate) fn new(mesh: &'a Mesh) -> Confirm<'a> {
-        let mut volume = 0.0;
-        for t in &mesh.triangles {
-            let (a, b, c) = (t[0], t[1], t[2]);
-            volume += a[0] * (b[1] * c[2] - b[2] * c[1])
-                + a[1] * (b[2] * c[0] - b[0] * c[2])
-                + a[2] * (b[0] * c[1] - b[1] * c[0]);
-        }
+    /// `block`: the part in a vise's block (3-axis), else round the rotary axis: how its faces'
+    /// winding is turned outward ([`crate::left3d::out_sign`]).
+    pub(crate) fn new(mesh: &'a Mesh, block: bool) -> Confirm<'a> {
         Confirm {
             near: crate::left3d::Near::new(mesh, 1.0, Self::REACH),
-            out: if volume < 0.0 { -1.0 } else { 1.0 },
+            out: crate::left3d::out_sign(mesh, block),
         }
     }
 
@@ -1408,7 +1403,7 @@ pub fn deviation_with(
             let mut gouge = if cut { lo - s } else { (lo - s).min(0.0) };
             if gouge > GOUGE_CONFIRM {
                 if let Some(m) = &part.mesh {
-                    let c = confirm.get_or_insert_with(|| Confirm::new(m));
+                    let c = confirm.get_or_insert_with(|| Confirm::new(m, false));
                     let (sn, cs) = g.phi(j).dsin_cos();
                     // (the radial depth, from the part's lowest across the cell to the stock: a
                     // surface lies within it plus the cell's half length)
@@ -1436,7 +1431,7 @@ pub fn deviation_with(
             if radial <= d.max_left {
                 break;
             }
-            let c = confirm.get_or_insert_with(|| Confirm::new(m));
+            let c = confirm.get_or_insert_with(|| Confirm::new(m, false));
             let (s, (sn, cs)) = (stock.at(i, j), g.phi(j).dsin_cos());
             d.max_left = d.max_left.max(c.left([g.x(i), s * cs, s * sn], radial));
         }

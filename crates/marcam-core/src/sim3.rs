@@ -431,7 +431,7 @@ pub fn deviation3_mesh_reliefs(
     mesh: Option<&crate::Mesh>,
     relief: &[bool],
 ) -> Deviation {
-    let confirm = mesh.map(crate::sim::Confirm::new);
+    let confirm = mesh.map(|m| crate::sim::Confirm::new(m, true));
     let mut d = Deviation {
         cells: 0,
         max_left: 0.0,

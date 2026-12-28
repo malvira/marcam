@@ -2607,12 +2607,9 @@ pub mod api {
             Some(m) => {
                 let (pn, pt) = marcam::exact::part_bvh(&m.triangles);
                 let b = m.bounds().map(|(lo, hi)| [lo[0], hi[0]]);
-                // (its triangles' winding: outward normals, or inward)
-                let sign = if marcam::left3d::check_mesh(m).volume < 0.0 {
-                    -1.0
-                } else {
-                    1.0
-                };
+                // (its triangles' winding: outward normals, or inward; an open relief in a vise's
+                // block by the volume under it, wherever it is placed)
+                let sign = marcam::left3d::out_sign_for(&job, m);
                 (pn, pt, b, sign)
             }
             None => (Vec::new(), Vec::new(), None, 1.0),

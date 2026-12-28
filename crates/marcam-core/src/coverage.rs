@@ -1245,7 +1245,7 @@ pub fn report_scene_kinds(
 ) -> Result<Report, String> {
     let mut notes = vec![GOUGE_NOTE.to_string()];
     notes.extend(check_notes(mesh, o)?);
-    let sign = surface_finish::winding(mesh);
+    let sign = surface_finish::winding(mesh, !rotary);
     let area = surface_finish::area_of(mesh, None);
     let sites = surface_finish::sites(mesh, None, o.spacing, sign);
     if sites.is_empty() {

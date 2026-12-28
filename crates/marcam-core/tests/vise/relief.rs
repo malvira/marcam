@@ -252,6 +252,213 @@ fn plaque_from_an_image_roughs_then_finishes_to_the_relief() {
     );
 }
 
+/// The plaque's relief is an open surface facing up, below Z0 in its vise: its finish (the CLI's
+/// `surface-finish`, the reference the app's Surface finish view matches) is measured from above,
+/// not read inside out (its winding was told by the volume about the origin, negative for a
+/// surface under Z0: every site read uncut, and the view's Material left drew the stock over
+/// it as an overcut).
+#[test]
+fn the_plaques_open_relief_is_measured_from_above() {
+    let (job, mesh) = plaque();
+    assert!(marcam::left3d::check_mesh(&mesh).open_edges > 0);
+    assert_eq!(marcam::left3d::out_sign_for(&job, &mesh), 1.0);
+    let tps = plan_with_mesh(&job, Some(&mesh)).unwrap();
+    let o = marcam::surface_finish::Opts {
+        spacing: 2.0,
+        ..Default::default()
+    };
+    let f = marcam::surface_finish::measure(&job, &tps, &mesh, &[], &o).unwrap();
+    let (lo, hi) = mesh.bounds().unwrap();
+    let edge = |p: [f64; 3]| (0..2).any(|k| p[k] < lo[k] + 1.5 || p[k] > hi[k] - 1.5);
+    let inner_over = f
+        .per_site
+        .iter()
+        .filter(|s| s.overcut && !edge(s.at))
+        .count();
+    eprintln!(
+        "plaque finish: {} sites, {} measured, {} uncut, {} overcut ({inner_over} off its edge), p50 {:.4}",
+        f.sites, f.measured, f.uncut, f.overcut, f.p50
+    );
+    // (the 45 degree ball finish at its 0.01 mm scallop target)
+    assert!(f.measured * 10 > f.sites * 9, "{f:?}");
+    assert!(f.uncut * 50 < f.sites, "{f:?}");
+    assert!(f.p50 > 0.001 && f.p50 < 0.02, "{f:?}");
+    // (an overcut only where the ball rolls off the surface's open edge)
+    assert_eq!(inner_over, 0, "{f:?}");
+}
+
+/// A cut 0.5 mm into the plaque's relief is a gouge in the block's simulation (the web app's
+/// Simulated stock line, the CLI's): its 3D confirmation read the open relief below Z0 inside
+/// out, and the gouge as stock over the part (none).
+#[test]
+fn a_cut_into_the_plaques_open_relief_is_a_gouge() {
+    let (job, mesh) = plaque();
+    let mut tps = plan_with_mesh(&job, Some(&mesh)).unwrap();
+    let sim = marcam::simulate_block_job(&job, &tps, Some(&mesh), 0.25, 0.02).unwrap();
+    let clean: Vec<f64> = sim.programs.iter().map(|p| p.deviation.max_gouge).collect();
+    // (the relief's height at its middle, from its nearest vertex)
+    let (x, y) = (45.0, 35.0);
+    let z = mesh
+        .triangles
+        .iter()
+        .flatten()
+        .min_by(|a, b| {
+            let d = |p: &[f64; 3]| (p[0] - x).powi(2) + (p[1] - y).powi(2);
+            d(a).total_cmp(&d(b))
+        })
+        .unwrap()[2];
+    // (at the end of the ball's finish, the second program: not the engraving's, whose cuts into
+    // the part are intended)
+    let fin = 1;
+    assert!(tps[fin].name.contains("finish"), "{}", tps[fin].name);
+    let moves = &mut tps[fin].moves;
+    let (xs, ys) = (x - 3.0, y);
+    moves.push(Move::Rapid3 {
+        x: Some(xs),
+        y: Some(ys),
+        z: Some(5.0),
+    });
+    // (the ball's tip 0.5 mm under the relief, along 6 mm of it)
+    for (px, pz) in [(xs, z - 0.5), (xs + 6.0, z - 0.5), (xs + 6.0, 5.0)] {
+        moves.push(Move::Line3 {
+            x: px,
+            y: ys,
+            z: pz,
+            axis: [0.0, 0.0, 1.0],
+            feed: 300.0,
+        });
+    }
+    let sim = marcam::simulate_block_job(&job, &tps, Some(&mesh), 0.25, 0.02).unwrap();
+    let cut = &sim.programs[fin].deviation;
+    eprintln!(
+        "plaque gouge: clean {clean:?}; cut 0.5 mm in: deepest {:.3} at {:?}, {} cells",
+        cut.max_gouge, cut.gouge_at, cut.gouge_cells
+    );
+    assert!(clean.iter().all(|g| *g < 0.02), "{clean:?}");
+    assert!(cut.max_gouge > 0.3, "{cut:?}");
+    assert!(cut.gouge_cells > 10, "{cut:?}");
+}
+
+/// On a rotary the part's outside is told about the axis, not by the volume under it (a vise's
+/// rule): an open patch of a bar's surface under the axis, facing away from it, keeps its sign
+/// in every consumer a rotary job reaches. A ball cut 0.5 mm into it at A 180 is a gouge in the
+/// simulation's check (its 3D confirmation, `sim::Confirm`, built for the rotary), and `left3d`'s
+/// report gives the volume its sign is taken from as positive. With the vise's rule in either
+/// (`Confirm::new(m, true)` in `sim.rs`, or `out_sign_for` taking the block rule on a rotary)
+/// the patch reads inside out: no gouge, a negative volume.
+#[test]
+fn an_open_patch_under_the_axis_keeps_its_sign_on_the_rotary() {
+    use marcam::toolpath::Move as M;
+    // (radius 8 round X, X -30 to -10 on the bar (X 0 its front), 135 to 225 degrees off the top:
+    // under the axis)
+    let at = |x: f64, deg: f64| {
+        let r = deg.to_radians();
+        [x, 8.0 * r.sin(), 8.0 * r.cos()]
+    };
+    let mut triangles = Vec::new();
+    let n = 36;
+    for k in 0..n {
+        let (a0, a1) = (
+            135.0 + 90.0 * k as f64 / n as f64,
+            135.0 + 90.0 * (k + 1) as f64 / n as f64,
+        );
+        for i in 0..20 {
+            let (x0, x1) = (i as f64 - 30.0, (i + 1) as f64 - 30.0);
+            let (a, b, c, d) = (at(x0, a0), at(x1, a0), at(x1, a1), at(x0, a1));
+            triangles.push([a, b, c]);
+            triangles.push([a, c, d]);
+        }
+    }
+    let patch = Mesh {
+        triangles,
+        faces: Vec::new(),
+    };
+    assert!(marcam::left3d::check_mesh(&patch).open_edges > 0);
+    let dir = std::env::temp_dir().join(format!("marcam-patch-under-axis-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("patch.stl"), patch.to_stl()).unwrap();
+    let doc = serde_json::json!({
+        "schema_version": "0.2", "name": "patch under the axis",
+        "models": [{"id": "patch", "kind": "mesh", "file": "patch.stl"}],
+        "tools": [{"number": 1, "description": "ball 2", "kind": "ball", "diameter": 2.0, "flute_length": 12.0}],
+        "setups": [{"id": "s", "name": "bar", "machine": "makera-z1-4axis",
+                    "stock": {"shape": "cylinder", "radius": 10.0, "length": 40.0}, "clearance": 3.0,
+                    "part": ["patch"], "spindle_rpm": 12000, "operations": [], "outputs": []}]
+    });
+    let libs = marcam::profiles::builtin_libraries();
+    let job = marcam::project::jobs_from_any_with(&doc.to_string(), &libs, &|s| s.load(&dir).ok())
+        .unwrap()
+        .remove(0)
+        .1;
+    let patch = load_mesh(&job, &dir).unwrap().unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(job.stock_box.is_none());
+    assert_eq!(marcam::left3d::out_sign_for(&job, &patch), 1.0);
+    // (a ball, tip at radius 7.5 at A 180 (the part's -Z up), along X -24 to -16)
+    let moves = vec![
+        M::ToolChange {
+            tool: 1,
+            rpm: 12000,
+        },
+        M::Operation {
+            id: 0,
+            kind: "custom".into(),
+            arcs: None,
+            cycle: None,
+            verbatim: None,
+            verbatim_at: None,
+            on_stock_from: None,
+        },
+        M::Rapid {
+            x: Some(-24.0),
+            r: Some(13.0),
+            a: Some(180.0),
+        },
+        M::Plunge {
+            r: 7.5,
+            feed: 100.0,
+        },
+        M::Cut {
+            x: -16.0,
+            r: 7.5,
+            a: 180.0,
+            feed: 300.0,
+            plunge_cap: 100.0,
+        },
+        M::Rapid {
+            x: None,
+            r: Some(13.0),
+            a: None,
+        },
+    ];
+    let tps = vec![Toolpath {
+        name: "t".into(),
+        title: "t".into(),
+        tool: Some((1, "ball".into())),
+        notes: vec![],
+        note_ops: vec![],
+        reset_a: false,
+        safe_r: 13.0,
+        moves,
+        reliefs: vec![],
+        passes: Vec::new(),
+        origin_comment: None,
+        plunge_limit: None,
+        ramp_angle: None,
+        post: None,
+    }];
+    let sim = marcam::simulate_job(&job, &tps, Some(&patch), 0.25, 720, 0.02).unwrap();
+    let d = &sim.programs[0].2;
+    let l = marcam::left3d::left_in_3d(&job, &tps, &patch, 0.25, 1.0);
+    eprintln!(
+        "patch under the axis: deepest gouge {:.3} at {:?}, {} cells; left3d's volume {:.1}",
+        d.max_gouge, d.gouge_at, d.gouge_cells, l.mesh.volume
+    );
+    assert!(d.max_gouge > 0.3, "{d:?}");
+    assert!(d.gouge_cells > 0, "{d:?}");
+    assert!(l.mesh.volume > 0.0, "{:?}", l.mesh);
+}
+
 #[test]
 fn image_wrapped_round_the_bar_roughs_and_finishes_on_the_rotary() {
     use marcam::job::{Operation, Program};
