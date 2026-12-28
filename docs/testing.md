@@ -1379,6 +1379,12 @@ the stock's file out): the plate with its block from a file, bundled by the rele
 `target/release`, built when missing) and opened with File > Open, its stock the file's, drawn, planned
 clean: usereye's "a bundle from the command line with a stock from a file".
 
+A stock from a file when the part has no file of its own (its files are given to the engine in the place of the
+part's file, and there is none): the knob, its part a profile, with a bar from a file 13 mm in radius: every
+operation planned with no gouge, the simulation, the work zero, the rest check and a new operation's defaults
+answered, played to the end with the bar's radius behind the
+knob, saved and opened again: usereye's "a stock from a file, the part with no file".
+
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by

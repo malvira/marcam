@@ -431,8 +431,9 @@ function engineOn(which, cmd, ...args) {
   calls[cmd] = (calls[cmd] || 0) + 1;
   // (the same project every worker planned: the angles found written in)
   if (PLANS.has(cmd) && args[0] && typeof args[0] === "object") args[0] = withKnownAngles(args[0]);
-  // (Mar) setups with their own parts: the part file and theirs, given together
-  if (state.extraMeshes?.size) args = args.map((a) => (a && a === state.mesh ? meshBundle() : a));
+  // (Mar) setups with their own parts, or a stock from a file: the part file and theirs, given together. The project's
+  // part may have no file (a profile, no model): its place, always the third, is null, and the others go there
+  if (state.extraMeshes?.size) args = args.map((a, k) => ((a || k === 2) && (a ?? null) === (state.mesh ?? null) ? meshBundle() : a));
   // the person's tool libraries: their tools' cutting data for new operations' defaults
   // (and every command that reads the project: one of their tools is found in them)
   if (WITH_LIBRARIES.has(cmd) && args[1] && typeof args[1] === "object" && !args[1].libraries) args[1] = { ...args[1], libraries: libraries() };

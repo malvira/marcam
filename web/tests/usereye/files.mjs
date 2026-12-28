@@ -103,6 +103,96 @@ export default async function (shared) {
     check("Stock from a file: a saved project keeps its file, and its stock as it was", bundle.names.includes(bundle.stock.file) && bundle.stock.shape === "file" && bundle.stock.place === "centred", JSON.stringify(bundle));
     await clean("stock from a file");
   }
+  // ---------------------------------------------------------------- a stock from a file, the part with no file
+  // the knob, its part a profile in the project (no part file): the Stock's type "From a file", a bar
+  // picked 13 mm in radius (the example's own is 12.5). The bar never reached the engine ("its stock's
+  // file ... is not given"): the part files are given in place of the part's, and there is none.
+  // Planned, played to the end and an operation added, as on any other stock; saved and opened again
+  if (want("a stock from a file, the part with no file")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    const R = 13, N = 72, T = [];
+    const at = (x, k) => [x, R * Math.cos((2 * Math.PI * k) / N), R * Math.sin((2 * Math.PI * k) / N)];
+    for (let k = 0; k < N; k++) {
+      T.push([at(-60, k), at(0, k), at(0, k + 1)].reverse(), [at(-60, k), at(0, k + 1), at(-60, k + 1)].reverse());
+      T.push([[0, 0, 0], at(0, k), at(0, k + 1)], [[-60, 0, 0], at(-60, k + 1), at(-60, k)]);
+    }
+    const dir = mkdtempSync(join(tmpdir(), "marcam-bar-"));
+    writeFileSync(join(dir, "bar.stl"), stl({ triangles: () => T }));
+    const give = async (selector, file) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    };
+    const now = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = JSON.parse(document.getElementById('job').value).setups[0].stock;
+      const solid = window.__marcam.state.three.groups.stock.children.find((o) => o.userData.carried);
+      return { shape: st.shape, file: st.file, bytes: window.__marcam.state.extraMeshes.get(st.file)?.bytes?.length || 0, part: window.__marcam.state.mesh?.length ?? null, solid: !!solid,
+        ops: [...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => e.dataset.state), state: document.body.dataset.state,
+        tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent),
+        error: vis(document.getElementById('error')) ? document.getElementById('error').textContent.trim() : '' };
+    })()`);
+    const planned = async () => {
+      await waitFor(async () => { const n = await now(); return n.shape === "file" && (n.error || (n.state === "done" && n.tabs.length > 0)); }, "planned", 120000 * SLACK).catch(() => {});
+      await settled();
+      return now();
+    };
+    const good = (n) => n.shape === "file" && n.bytes > 0 && n.part === null && n.solid && !n.error && n.tabs.length > 0 && n.tabs.every((x) => /OK/.test(x)) && n.ops.length > 0 && n.ops.every((x) => x === "planned");
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    await give("#stockFile", join(dir, "bar.stl"));
+    const a = await planned();
+    await shot("stock_file_no_part_file");
+    check("a stock from a file, the part with no file: the bar is the stock, drawn, and every operation is planned from it", good(a), JSON.stringify(a));
+    // each thing the page asks the engine about the project, asked as the page asks it (with the part's file, here none)
+    const asked = await read(`(async () => {
+      const { engine, state } = window.__marcam;
+      const d = () => JSON.parse(document.getElementById('job').value);
+      const s = d().setups[0].id;
+      const out = {};
+      for (const [cmd, a] of [["planAndPost", [null, {}]], ["planPreview", [null, { setup: s }]], ["simGrid", [{ setup: s }]], ["simulate", [{ setup: s }]],
+        ["workZero", [{ setup: s }]], ["carriedMesh", [{ setup: s }]], ["restCheck", [{ setup: s }]], ["opDefaults", [{ type: "rotary_turning", setup: s, machine: null }]]]) {
+        const [first, ...rest] = a;
+        out[cmd] = await engine(cmd, d(), first, state.mesh, ...rest).then(() => "ok", (e) => String(e.message || e).slice(0, 160));
+      }
+      out.gouge = Math.max(...state.result.programs.map((p) => p.gouge?.max_depth ?? 99));
+      return out;
+    })()`);
+    check("a stock from a file, the part with no file: the engine has the bar for the plan, the simulation, the work zero, the rest check and a new operation's defaults, and does not take it for the part (no gouge)",
+      Object.entries(asked).every(([k, x]) => (k === "gouge" ? x < 0.05 : x === "ok")), JSON.stringify(asked));
+    // played to the end: the stock behind the knob still the bar's 13 mm
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
+    await click(".view-toggles button[title^='Play']");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy; })()"), "the playback with its stock", 60000 * SLACK).catch(() => {});
+    if ((await read("!!window.__marcam.machining.state.playing")) && (await where("#simPlay"))) await click("#simPlay");
+    if (await where("#simEnd")) await click("#simEnd");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && !!m.session && m.pos >= m.session.segments; })()"), "the end", 60000 * SLACK).catch(() => {});
+    await sleep(1500);
+    await shot("stock_file_no_part_file_played");
+    // (the stock's radius over its grid, as the playback draws it)
+    const played = await read(`(() => {
+      const m = window.__marcam.machining.state;
+      return { end: !!m.session && m.pos >= m.session.segments, r: +(m.r || []).reduce((a, x) => Math.max(a, x), 0).toFixed(2), least: +(m.r || []).reduce((a, x) => Math.min(a, x), 99).toFixed(2) };
+    })()`);
+    check("a stock from a file, the part with no file: played to the end, the stock behind the knob the bar's 13 mm, the knob cut", played.end && Math.abs(played.r - R) < 0.05 && played.least < 5, JSON.stringify(played));
+    // saved and opened again
+    const zip = await read("(async () => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const e = window.__marcam.state.extraMeshes.get(st.file); return (await window.__marcam.engine('bundleWrite', d, [{ name: st.file, bytes: e.bytes }])).result.bytes; })()");
+    writeFileSync(join(dir, "knob_bar.marcam"), Buffer.from(zip, "base64"));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await give("#projectOpenFile", join(dir, "knob_bar.marcam"));
+    const back = await planned();
+    check("a stock from a file, the part with no file: saved and opened again, planned the same", good(back), JSON.stringify(back));
+    await clean("a stock from a file, the part with no file");
+  }
   // ---------------------------------------------------------------- a CLI bundle with a stock from a file
   // (Mar, 2026-12-10: `marcam convert --bundle` left the stock's file out, and the bundle opened
   // without its stock) the plate with its block from a file, 1 mm taller, bundled by the release

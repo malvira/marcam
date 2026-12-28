@@ -561,18 +561,14 @@ pub mod api {
         }
     }
 
-    /// Mesh bytes (STL or 3MF), placed on the axis as the job's `part.mesh` says.
+    /// Mesh bytes (STL or 3MF), placed on the axis as the job's `part.mesh` says. None when the
+    /// job names no part file (a profile, no part): the files given are then another setup's part
+    /// or a stock's, and taken for this one's part the cut was a gouge into them.
     fn parse_mesh(job: &Job, bytes: &[u8]) -> Result<Option<Mesh>, String> {
-        if bytes.is_empty() {
-            return Ok(None);
+        match &job.part.mesh {
+            Some(src) if !bytes.is_empty() => src.mesh(bytes).map(Some).map_err(|e| e.to_string()),
+            _ => Ok(None),
         }
-        Ok(Some(
-            match &job.part.mesh {
-                Some(src) => src.mesh(bytes),
-                None => Mesh::from_bytes(bytes),
-            }
-            .map_err(|e| e.to_string())?,
-        ))
     }
 
     /// Tool-tip polyline, flattened `[x, r, a, kind, ...]` (kind 0 rapid, 1 feed), thinned
@@ -4543,6 +4539,63 @@ mod tests {
         assert_eq!(st[0]["gouge_cells"], 0);
         let n = s["grid"]["nx"].as_u64().unwrap() * s["grid"]["na"].as_u64().unwrap();
         assert_eq!(st[0]["r"].as_array().unwrap().len() as u64, n);
+    }
+
+    /// (2026-12-28: a stock from a file on the knob, whose part is a profile) the files given with
+    /// a job are its part only where the job names one: the stock's bar, or another setup's part,
+    /// was taken for the part, and the whole cut was a 10 mm gouge into it.
+    #[test]
+    fn a_file_that_is_not_the_part_is_not_taken_for_it() {
+        // a bar 13 mm in radius, X -60 to 0
+        let at = |x: f64, k: usize| {
+            let a = std::f64::consts::TAU * k as f64 / 72.0;
+            [x, 13.0 * a.cos(), 13.0 * a.sin()]
+        };
+        let mut triangles = Vec::new();
+        for k in 0..72 {
+            let (a, b, c, d) = (at(-60.0, k), at(0.0, k), at(0.0, k + 1), at(-60.0, k + 1));
+            triangles.push([a, c, b]);
+            triangles.push([a, d, c]);
+            triangles.push([[0.0; 3], b, c]);
+            triangles.push([[-60.0, 0.0, 0.0], d, a]);
+        }
+        let bar = marcam::Mesh {
+            triangles,
+            ..Default::default()
+        }
+        .to_stl();
+        let mut files = marcam::mesh::BUNDLE_MAGIC.to_vec();
+        files.extend((7u32).to_le_bytes());
+        files.extend(b"bar.stl");
+        files.extend((bar.len() as u32).to_le_bytes());
+        files.extend(&bar);
+        let knob = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/knob/knob.marcam.toml"
+        ))
+        .unwrap()
+        .replace("\r\n", "\n");
+        let from_file = knob.replace(
+            "shape = \"cylinder\"\nradius = 12.5\nlength = 100.0",
+            "shape = \"file\"\nfile = \"bar.stl\"",
+        );
+        assert_ne!(from_file, knob);
+        // (the bar its stock, given with others or alone; the bar given, and not the project's at all)
+        for (what, job, mesh) in [
+            ("its stock", &from_file, &files),
+            ("not its own", &knob, &files),
+            ("not its own, alone", &knob, &bar),
+        ] {
+            let p = api::plan_and_post(job, "", mesh, "");
+            assert!(p.get("error").is_none(), "{what}: {}", p["error"]);
+            for g in p["programs"].as_array().unwrap() {
+                let deep = g["gouge"]["max_depth"].as_f64().unwrap_or(0.0);
+                assert!(deep < 0.05, "{what}: {} gouges {deep} mm", g["name"]);
+            }
+            let s = api::simulate(job, r#"{"dx": 0.2, "na": 90}"#, mesh);
+            assert!(s.get("error").is_none(), "{what}: {}", s["error"]);
+            assert_eq!(s["stocks"][0]["gouge_cells"], 0, "{what}");
+        }
     }
 
     /// (Mar's impeller: its blades' edges ragged where the part was thinned for display) a

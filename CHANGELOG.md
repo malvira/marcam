@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: a stock from a file works when the part has no file of its own (2026-12-28)
+
+- With a part that is not a file (the knob example's profile, a setup with no model), a stock's file picked in the Stock pane ("From a file") was drawn, but nothing was planned: "setup "setup1": its stock's file "..." is not given" on every operation, and the same for the simulation, the playback, the work zero and a new operation's defaults. The page gives the engine the setups' own files in the place of the project's part file, and did not when there is no part file. So since a stock could be a file; the command line plans such a project as it should
+- Now the files are given also when the part has none (`engineOn` in `web/app.js`)
+- And the engine takes a file for the setup's part only when the setup names one (`parse_mesh` in `crates/marcam-wasm/src/lib.rs`). It took the first file given, so the knob's whole cut was a 10 mm gouge into its own stock. The same false gouge was reported before this for a profile setup in a project whose other setup has a part file. `marcam run` and `marcam simulate` had neither
+- So a setup with no part that holds an operation which needs the part's surface (rotary parallel) now says so ("mesh operations need part.mesh or part.profile"), as the command line does; before, in the web app, it was planned on another setup's part file, not placed. Programs that call the engine themselves: part bytes given with a job that names no part file are not used
+- Tests: the usereye section "a stock from a file, the part with no file" (`web/tests/usereye/files.mjs`): the knob with a bar from a file planned with no gouge, played to the end, saved and opened again; and the engine's `a_file_that_is_not_the_part_is_not_taken_for_it`
+
 ### Fix: a .scad dropped on the page is imported (2026-12-28)
 
 - An OpenSCAD file dropped on the page was refused with the message "drop an .stl, a .step, a .scad or ... to import it": the page's list of dropped files that are parts did not have it. Now it is taken as File > Import part takes it: a new setup's part, or the selected setup's part replaced. SVG, G-code and other files dropped are answered as before
