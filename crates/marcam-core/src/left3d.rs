@@ -52,8 +52,9 @@ pub struct Left3d {
     pub max_xyz: Option<[f64; 3]>,
     /// The part's mesh as the measure needs it (outward faces): its edges not shared by
     /// two faces (0: closed), its shared edges whose two faces run them the same way (0:
-    /// consistently wound), and its volume by the faces' winding (negative: inside out, read
-    /// turned the right way round).
+    /// consistently wound), and the volume its faces bound by their winding as the measure takes
+    /// it ([`outward_volume`]: about the axis on a rotary, under the faces in a vise's block;
+    /// negative: inside out, read turned the right way round).
     pub mesh: MeshCheck,
 }
 
@@ -140,6 +141,68 @@ pub fn check_mesh(mesh: &Mesh) -> MeshCheck {
         flipped_edges: flipped,
         volume,
     }
+}
+
+/// The volume a part mesh's faces bound by their winding, as the measures of what is left on it
+/// take it to turn its faces outward (negative: wound inside out). For a closed mesh both rules
+/// give its volume. For an open one (a relief: a surface, not a solid) the rule follows the
+/// setup, the side the tool comes from:
+/// - `block` (a vise's block, 3-axis): the volume under the faces down to their lowest point
+///   (each face's area seen from above, signed by its winding, times its centre's height over
+///   that point), positive for a surface facing up wherever it is placed. About the origin, a
+///   relief facing up below Z0 (the plaque in its vise) read inside out: its stock over it as
+///   cut into it, a cut into it as stock over it.
+/// - else (round a rotary axis, X): the volume about the origin, on that axis, as
+///   [`check_mesh`] gives it: positive for a surface facing away from the axis, a patch of one
+///   too, on whatever side of the axis it lies (under the axis, the rule above reads it inside
+///   out).
+pub fn outward_volume(mesh: &Mesh, block: bool) -> f64 {
+    if !block {
+        return mesh
+            .triangles
+            .iter()
+            .map(|t| {
+                dot(
+                    t[0],
+                    [
+                        t[1][1] * t[2][2] - t[1][2] * t[2][1],
+                        t[1][2] * t[2][0] - t[1][0] * t[2][2],
+                        t[1][0] * t[2][1] - t[1][1] * t[2][0],
+                    ],
+                ) / 6.0
+            })
+            .sum();
+    }
+    let low = mesh
+        .triangles
+        .iter()
+        .flatten()
+        .map(|p| p[2])
+        .fold(f64::INFINITY, f64::min);
+    mesh.triangles
+        .iter()
+        .map(|t| {
+            let (a, b, c) = (t[0], t[1], t[2]);
+            let area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0;
+            area * ((a[2] + b[2] + c[2]) / 3.0 - low)
+        })
+        .sum()
+}
+
+/// The sign that turns a part mesh's winding normals outward for the measures of what is left on
+/// it and of gouges into it (-1: wound inside out): [`outward_volume`]'s.
+pub fn out_sign(mesh: &Mesh, block: bool) -> f64 {
+    if outward_volume(mesh, block) < 0.0 {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+/// [`out_sign`] for a job's part: by the volume under it in a vise's block, about the axis on a
+/// rotary.
+pub fn out_sign_for(job: &Job, mesh: &Mesh) -> f64 {
+    out_sign(mesh, job.stock_box.is_some())
 }
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -448,11 +511,7 @@ pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -
     let per = (left.len() / (moves / 4).max(1)).max(1);
     if let Some(m) = mesh.filter(|m| !m.triangles.is_empty()) {
         let near = Near::new(m, 1.0, 2.0);
-        let out_sign = if check_mesh(m).volume < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
+        let out_sign = out_sign_for(job, m);
         let (lo, hi) = m.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
         let stock = from_solid.as_deref().map(|s| Near::new(s, 1.0, 0.01));
         for (v, l) in left.iter_mut().enumerate() {
@@ -498,9 +557,14 @@ pub fn left_in_3d(job: &Job, tps: &[Toolpath], mesh: &Mesh, h: f64, reach_r: f64
         replay(&mut dx, &segs, &|t| solid(job, t), h, 0.15);
     }
     let near = Near::new(mesh, 1.0, 2.0);
-    let check = check_mesh(mesh);
-    // (a mesh wound inside out: its normals read the other way)
-    let out_sign = if check.volume < 0.0 { -1.0 } else { 1.0 };
+    // (a mesh wound inside out: its normals read the other way; the volume reported, the one the
+    // sign is taken from)
+    let block = job.stock_box.is_some();
+    let check = MeshCheck {
+        volume: outward_volume(mesh, block),
+        ..check_mesh(mesh)
+    };
+    let out_sign = out_sign(mesh, block);
     let (lo, hi) = mesh.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
     let mut out = Left3d {
         points: 0,
@@ -704,11 +768,7 @@ pub fn coverage(
         most
     };
     let near = Near::new(mesh, 1.0, reach_r + 2.0);
-    let out_sign = if check_mesh(mesh).volume < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
+    let out_sign = out_sign_for(job, mesh);
     let n = mesh.triangles.len();
     // the faces: (id, its triangles)
     let groups: Vec<(String, Vec<usize>)> = if faces.is_empty() {
@@ -880,6 +940,114 @@ mod tests {
         Mesh {
             triangles: t,
             faces: Vec::new(),
+        }
+    }
+
+    /// In a vise's block an open relief facing up reads outward wherever it is placed (below Z0
+    /// its volume about the origin is negative: it read inside out), one facing down inward. Round
+    /// the rotary axis an open patch facing away from it reads outward on any side of the axis,
+    /// below it too (where the volume under it would read it inside out). A closed mesh reads as
+    /// its volume says by either rule, turned or not, anywhere.
+    #[test]
+    fn an_open_relief_faces_out_by_its_setup() {
+        let relief = |z0: f64, up: bool| {
+            let h = |x: f64, y: f64| z0 + 0.5 * (x * 0.7).sin() * (y * 0.4).cos();
+            let mut t = Vec::new();
+            for i in 0..20 {
+                for j in 0..20 {
+                    let p = |i: i32, j: i32| {
+                        let (x, y) = (f64::from(i), f64::from(j));
+                        [x, y, h(x, y)]
+                    };
+                    let (a, b, c, d) = (p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1));
+                    if up {
+                        t.extend([[a, b, c], [a, c, d]]);
+                    } else {
+                        t.extend([[a, c, b], [a, d, c]]);
+                    }
+                }
+            }
+            Mesh {
+                triangles: t,
+                faces: Vec::new(),
+            }
+        };
+        for z0 in [-4.0, 0.0, 6.0] {
+            assert_eq!(out_sign(&relief(z0, true), true), 1.0, "up at {z0}");
+            assert_eq!(out_sign(&relief(z0, false), true), -1.0, "down at {z0}");
+        }
+        // (the old rule, by the volume about the origin: the relief below Z0 read inside out)
+        assert_eq!(out_sign(&relief(-4.0, true), false), -1.0);
+        // (a patch of a bar's surface, radius 8, X 0 to 20, facing away from the axis, from
+        // `from` to `to` degrees off the top (+Z) round X)
+        let patch = |from: f64, to: f64, out: bool| {
+            let at = |x: f64, deg: f64| {
+                let (s, c) = deg.to_radians().dsin_cos();
+                [x, 8.0 * s, 8.0 * c]
+            };
+            let mut t = Vec::new();
+            let n = 24;
+            for k in 0..n {
+                let (a0, a1) = (
+                    from + (to - from) * k as f64 / n as f64,
+                    from + (to - from) * (k + 1) as f64 / n as f64,
+                );
+                for x in 0..10 {
+                    let (x0, x1) = (2.0 * x as f64, 2.0 * (x + 1) as f64);
+                    let (a, b, c, d) = (at(x0, a0), at(x1, a0), at(x1, a1), at(x0, a1));
+                    if out {
+                        t.extend([[a, b, c], [a, c, d]]);
+                    } else {
+                        t.extend([[a, c, b], [a, d, c]]);
+                    }
+                }
+            }
+            Mesh {
+                triangles: t,
+                faces: Vec::new(),
+            }
+        };
+        let top = patch(-45.0, 45.0, true);
+        // (the patch on top faces up: (x, 8 sin, 8 cos) with the angle growing towards +Y)
+        let [a, b, c] = top.triangles[0];
+        let (u, v) = (sub(b, a), sub(c, a));
+        assert!(u[0] * v[1] - u[1] * v[0] > 0.0, "{:?}", top.triangles[0]);
+        for (from, to) in [(-45.0, 45.0), (45.0, 135.0), (135.0, 225.0), (200.0, 300.0)] {
+            assert_eq!(
+                out_sign(&patch(from, to, true), false),
+                1.0,
+                "{from} to {to}"
+            );
+            assert_eq!(
+                out_sign(&patch(from, to, false), false),
+                -1.0,
+                "{from} to {to}, turned"
+            );
+        }
+        // (under the axis the volume under it reads the patch inside out: not the rotary's rule)
+        assert_eq!(out_sign(&patch(135.0, 225.0, true), true), -1.0);
+        let square = [[0.0, 0.0], [3.0, 0.0], [3.0, 2.0], [0.0, 2.0]];
+        for tilt in [0.0, 30.0, 170.0] {
+            let mut m = prism(&square, 4.0, tilt);
+            for t in m.triangles.iter_mut().flatten() {
+                t[2] -= 9.0;
+            }
+            for block in [true, false] {
+                assert_eq!(
+                    out_sign(&m, block),
+                    check_mesh(&m).out_sign(),
+                    "tilt {tilt}"
+                );
+                assert_eq!(out_sign(&m, block), 1.0, "tilt {tilt}");
+                assert!(
+                    (outward_volume(&m, block) - 24.0).abs() < 1e-9,
+                    "tilt {tilt}"
+                );
+            }
+            m.triangles.iter_mut().for_each(|t| t.swap(1, 2));
+            for block in [true, false] {
+                assert_eq!(out_sign(&m, block), -1.0, "tilt {tilt}, turned");
+            }
         }
     }
 

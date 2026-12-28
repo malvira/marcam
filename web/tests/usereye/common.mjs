@@ -369,6 +369,7 @@ export const SECTION_S = {
   "an overcut in fuchsia": [0, 0],
   "material left in the vise": [0, 0],
   "the surface finish view": [0, 0],
+  "an open relief in the vise": [0, 0],
 };
 export let shardPlan = null;
 export const shardOf = (heading) => {

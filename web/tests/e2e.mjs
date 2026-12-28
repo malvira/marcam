@@ -1072,6 +1072,12 @@ try {
   const qsim = await js("document.getElementById('summary').innerText.split('\\n').pop()");
   const qmean = parseFloat((qsim.match(/mean ([0-9.]+)/) || [])[1]);
   check("plaque simulated: finished to the relief, no gouge, no rapids through stock", /deepest gouge 0\.00\d mm; 0 rapid/.test(qsim) && qmean < 0.05, qsim);
+  // (review item C1, 2026-12-27: the relief is an open surface below Z0; Material left and Surface finish read it
+  // inside out, by its volume about the origin) the exact view's part sign, as the engine gives it: +1
+  await js("window.__qsign = null; window.__marcam.engine('exactJob', document.getElementById('job').value, '{}', window.__marcam.state.mesh).then((r) => { window.__qsign = String(r.result?.part_sign ?? r.result?.error); }, (e) => { window.__qsign = String(e.message || e); }); true");
+  await waitFor(() => js("window.__qsign !== null"), "the plaque's exact job", 120000);
+  const qsign = await js("window.__qsign");
+  check("plaque: its open relief measured from above in Material left and Surface finish (the exact view's part sign +1)", qsign === "1", qsign);
   await shot("11_plaque_simulated");
   // (2026-12-28) Fit to part read its image as an STL too: nothing was fitted
   await js("document.querySelector('#tree .tree-setup.active [data-act=stock]').click(); true");

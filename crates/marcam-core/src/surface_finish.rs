@@ -549,11 +549,7 @@ pub fn measure(
     o: &Opts,
 ) -> Result<SurfaceFinish, String> {
     let scene = Scene::of_job(job, tps)?;
-    let sign = if crate::left3d::check_mesh(mesh).volume < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
+    let sign = crate::left3d::out_sign_for(job, mesh);
     let on = if faces.is_empty() {
         None
     } else {
@@ -637,19 +633,10 @@ pub(crate) fn near_of(mesh: &Mesh) -> Near<'_> {
     Near::new(mesh, 1.0, 2.0)
 }
 
-/// The sign a part mesh's winding gives its normals (-1 for one wound inside out): from its
-/// signed volume, without the edge checks [`crate::left3d::check_mesh`] makes.
-pub(crate) fn winding(mesh: &Mesh) -> f64 {
-    let v: f64 = mesh
-        .triangles
-        .iter()
-        .map(|t| dot(t[0], cross(t[1], t[2])))
-        .sum();
-    if v < 0.0 {
-        -1.0
-    } else {
-        1.0
-    }
+/// The sign a part mesh's winding gives its normals (-1 for one wound inside out): see
+/// [`crate::left3d::out_sign`] (`block`: a vise's block; else round the rotary axis).
+pub(crate) fn winding(mesh: &Mesh, block: bool) -> f64 {
+    crate::left3d::out_sign(mesh, block)
 }
 
 #[cfg(test)]
