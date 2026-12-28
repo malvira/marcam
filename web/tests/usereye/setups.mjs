@@ -1286,4 +1286,55 @@ export default async function (shared) {
       save2.head === "ISO-10303-21" && !again.error && again.file === "box.step" && /STEP/.test(again.info), JSON.stringify({ save2: save2.head, again }));
     await clean("a STEP part kept beside another, saved and opened");
   }
+
+  // ---------------------------------------------------------------- a STEP part in inches, saved and opened
+  // (opened again, the part was back at its old size: Save wrote the STEP it was read from, not the part scaled) a bundle
+  // with a STEP as its part: the Part pane's File in inches (x25.4), saved and opened: still 25.4 times its size
+  if (want("a STEP part in inches, saved and opened") && existsSync(join(root, "web", "pkg", "marcam_step.wasm"))) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-stepinch-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()");
+    await waitFor(() => read("/dome\\.stl/.test(document.getElementById('meshInfo').textContent) && document.querySelectorAll('#tree .tree-op').length >= 1"), "the plate", 60000 * SLACK);
+    await settled();
+    const plate = JSON.parse(await read("document.getElementById('job').value"));
+    const m0 = plate.models.find((m) => m.kind === "mesh");
+    const project = { ...plate, name: "step in inches", models: [{ ...m0, id: "part", name: "box.step", file: "box.step" }], setups: [{ ...plate.setups[0], id: "vise1", name: "Box", part: ["part"], operations: [], outputs: [] }] };
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-stepinch-in-")), "step_in_inches.marcam");
+    writeFileSync(file, storedZip([["step_in_inches.project.json", Buffer.from(JSON.stringify(project))], ["box.step", readFileSync(join(root, "tests", "fixtures", "step", "box_with_hole.step"))]]));
+    const openIt = async (path, what) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [path], nodeId });
+      await waitFor(() => read("JSON.parse(document.getElementById('job').value).name === 'step in inches' && /^Open/.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), what, 60000 * SLACK).catch(() => {});
+      await settled();
+    };
+    /** vise1's part as the engine places it, its size (sorted, mm). */
+    const size = () => read("(async () => { const M = window.__marcam; const doc = JSON.parse(document.getElementById('job').value); const b = (await M.engine('meshTriangles', doc, { setup: 'vise1', max_triangles: 1 }, M.meshesWith())).result.bounds; return [0, 1, 2].map((k) => Math.round((b[1][k] - b[0][k]) * 100) / 100).sort((p, q) => p - q).join(' x '); })()");
+    await openIt(file, "the STEP part");
+    const before = await size();
+    // the Part pane: File in inches
+    await waitFor(() => where("#tree .tree-setup.active [data-act=part]"), "the setup row", 60000 * SLACK);
+    await click("#tree .tree-setup.active [data-act=part]");
+    await waitFor(() => where("#ptInch"), "the Part pane", 30000 * SLACK);
+    await click("#ptInch");
+    await waitFor(async () => (await size()) !== before, "the part in inches", 120000 * SLACK).catch(() => {});
+    await settled();
+    const inches = await size();
+    for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+    await read("(() => { window.prompt = () => 'step_in_inches_saved.marcam'; document.getElementById('projectSave').click(); return true; })()");
+    const saved = await waitFor(() => readdirSync(dl).find((x) => /\.marcam$/.test(x)), "the saved project", 60000);
+    await sleep(500);
+    const kept = join(mkdtempSync(join(tmpdir(), "marcam-stepinch-1-")), "step_in_inches_saved.marcam");
+    writeFileSync(kept, readFileSync(join(dl, saved)));
+    await openIt(kept, "the STEP part saved in inches");
+    const opened = { size: await size(), error: await read("document.getElementById('error').textContent.trim()") };
+    await shot("step_part_in_inches");
+    const times = (a, b, k) => a.split(" x ").every((v, i) => Math.abs(k * v - b.split(" x ")[i]) < 0.05);
+    check("a STEP part in inches (File in inches, x25.4), saved and opened: still 25.4 times its size, no red error",
+      times(before, inches, 25.4) && opened.size === inches && !opened.error, JSON.stringify({ before, inches, opened }));
+    await clean("a STEP part in inches, saved and opened");
+  }
 }

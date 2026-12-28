@@ -315,6 +315,12 @@ console.log("project.js OK");
     assert.equal(lookup(P.partFiles(doc, scaled), "a.step"), SCALED);
     // (an OpenSCAD part keeps its design when scaled)
     assert.deepEqual(P.scaledExtra({ bytes: MAIN, name: "p.stl", scad: { text: "x" } }, SCALED), { bytes: SCALED, name: "p.stl", scad: { text: "x" } });
+    // (the STEP main part scaled: its scaled STL saved, not the STEP's own bytes at its old size)
+    assert.equal(typeof P.scaledSource, "function", "scaledSource: the main part's source once it is scaled");
+    const big = { ...st, mesh: SCALED, meshSource: P.scaledSource(st.meshSource, SCALED) };
+    assert.equal(lookup(P.partFiles(doc, big, { saved: true }), "a.step"), SCALED, "the STEP main part scaled: its scaled STL saved");
+    assert.deepEqual(P.scaledSource({ name: "p.scad", bytes: MAIN, scad: { text: "x" } }, SCALED), { name: "p.scad", bytes: SCALED, scad: { text: "x" } }, "an OpenSCAD part keeps its design");
+    assert.equal(P.scaledSource(null, SCALED), null);
     doc.setups[0].part = ["a"];
     const again = P.mainPartFollows(doc, kept);
     assert.deepEqual([again.mesh, again.meshFile, again.meshSource?.bytes], [MAIN, "a.step", OTHER]);

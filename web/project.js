@@ -856,6 +856,11 @@ export function scaledExtra(e, bytes) {
   return { ...rest, bytes };
 }
 
+/** The page's main part's source (`src`, state.meshSource) once its STL is `bytes`, scaled: a design's (OpenSCAD,
+ *  SolidCraft) with the scaled STL, as partFiles saves it; none for a STEP (its own bytes, which would be saved in place
+ *  of the scaled part, are the part at its old size). */
+export const scaledSource = (src, bytes) => (src?.scad || src?.sc ? { ...src, bytes } : null);
+
 /** The setups' own part files once `file` is the page's main part: without an entry of that name (an older copy kept
  *  by mainPartFollows); the same Map when it has none. */
 export function withMainPart(extraMeshes, file) {
@@ -2542,7 +2547,7 @@ export function setupProject(ctx) {
       state.extraMeshes.set(file, scaledExtra(state.extraMeshes.get(file), out));
       state.meshesGen++;
     } else {
-      ctx.setMesh(out, state.meshName, state.meshSource, state.meshFile);
+      ctx.setMesh(out, state.meshName, scaledSource(state.meshSource, out), state.meshFile);
     }
     await commitSetupChange(done.doc, report, undoOf, false, true);
   }

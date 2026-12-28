@@ -3703,6 +3703,55 @@ try {
     const twice = (a, b) => a.split(" x ").every((v, k) => Math.abs(2 * v - b.split(" x ")[k]) < 0.02);
     check("setup3's own STEP part scaled x2, saved and opened: still twice its size (its scaled STL saved, not the STEP at its old size)",
       twice(before, scaled) && scaled === scaledOpened.size && !scaledOpened.error, JSON.stringify({ before, scaled, save3: save3.head, scaledOpened }));
+    // (the STEP the first part, vise1's, from the second saved file, scaled x2, saved and opened: still twice its size,
+    // its scaled STL saved, not the STEP at its old size)
+    await openIt(save2.bytes, "saved with the STEP first, again");
+    const mainBefore = await size("vise1");
+    await js("await window.__marcam.project.scalePart('vise1', 2); true");
+    await settle();
+    const mainScaled = await size("vise1");
+    const save4 = await saveIt();
+    await openIt(save4.bytes, "saved with the STEP first part scaled");
+    const mainOpened = { size: await size("vise1"), ...(await look()) };
+    check("the STEP first part (vise1's) scaled x2, saved and opened: still twice its size (its scaled STL saved, not the STEP at its old size)",
+      twice(mainBefore, mainScaled) && mainScaled === mainOpened.size && !mainOpened.error, JSON.stringify({ mainBefore, mainScaled, save4: save4.head, mainOpened }));
+  }
+
+  // (a scaled main part is saved at its new size) an OpenSCAD main part (its STL with its .scad beside it, as Save writes
+  // them; nothing rendered), scaled x2 by the page's scalePart (the Part pane offers File in inches for an STL or a STEP
+  // only), saved and opened: still twice its size, its design still beside it (the STL it was rendered as was saved, at
+  // its old size)
+  {
+    await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");
+    await waitFor(() => js("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+    await settle();
+    const plate = JSON.parse(await js("document.getElementById('job').value"));
+    const m0 = plate.models.find((m) => m.kind === "mesh");
+    const project = { ...plate, name: "scad part", models: [{ ...m0, id: "part", name: "part.scad", file: "part.stl" }], setups: [{ ...plate.setups[0], id: "vise1", name: "vise1", part: ["part"], operations: [], outputs: [] }] };
+    const info = JSON.stringify({ version: 1, part: "part.stl", file: "part.scad", values: {}, params: [] });
+    const made = await js(`await (async () => { const t = (name, text) => ({ name, bytes: new TextEncoder().encode(text) }); return (await window.__marcam.engine("bundleWrite", ${JSON.stringify(project)}, [{ name: "part.stl", bytes: Uint8Array.from(atob("${readFileSync(join(root, "examples", "plate", "dome.stl")).toString("base64")}"), (c) => c.charCodeAt(0)) }, t("part.scad", "sphere(6);\\n"), t("part.scad.json", ${JSON.stringify(info)})])).result.bytes; })()`);
+    const openIt = async (bytes, what) => {
+      await js(`(() => { window.confirm = () => true; const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${Buffer.from(bytes).toString("base64")}"), (c) => c.charCodeAt(0))], "scad_part.marcam")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await waitFor(() => js("JSON.parse(document.getElementById('job').value).name === 'scad part' && /^Open/.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), what, 60000).catch(() => {});
+      await settle();
+    };
+    const size = () => js(`await (async () => { const M = window.__marcam; const doc = JSON.parse(document.getElementById('job').value); const b = (await M.engine('meshTriangles', doc, { setup: 'vise1', max_triangles: 1 }, M.meshesWith())).result.bounds; return [0, 1, 2].map((k) => Math.round((b[1][k] - b[0][k]) * 100) / 100).sort((p, q) => p - q).join(' x '); })()`);
+    await openIt(Buffer.from(made, "base64"), "the OpenSCAD part");
+    const before = { size: await size(), scad: await js("!!window.__marcam.state.meshSource?.scad") };
+    await js("await window.__marcam.project.scalePart('vise1', 2); true");
+    await settle();
+    const scaled = await size();
+    const was = new Set(readdirSync(downloads));
+    await js("document.getElementById('projectSave').click(); true");
+    const savedName = await waitFor(() => readdirSync(downloads).find((x) => !was.has(x) && x.endsWith(".marcam") && !x.endsWith(".crdownload")), "the saved project", 60000);
+    await sleep(300);
+    const saved = readFileSync(join(downloads, savedName));
+    rmSync(join(downloads, savedName), { force: true });
+    await openIt(saved, "the OpenSCAD part saved scaled");
+    const opened = { size: await size(), scad: await js("!!window.__marcam.state.meshSource?.scad"), error: await js("document.getElementById('error').textContent.trim()") };
+    const twice = (a, b) => a.split(" x ").every((v, k) => Math.abs(2 * v - b.split(" x ")[k]) < 0.02);
+    check("an OpenSCAD first part scaled x2, saved and opened: still twice its size, its design beside it (its scaled STL saved, not the one rendered at its old size)",
+      before.scad && twice(before.size, scaled) && opened.size === scaled && opened.scad && !opened.error, JSON.stringify({ before, scaled, opened }));
   }
 
   // (each part file its own bytes) the legacy Attach mesh input (`#mesh`, hidden) with no part in the page: a project

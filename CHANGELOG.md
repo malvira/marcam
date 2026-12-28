@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a scaled main part is saved at its new size (STEP, OpenSCAD, SolidCraft) (2026-12-28)
+
+- When the project's first part was scaled, the page kept the file it was read from beside it, unscaled, and File > Save wrote that file in place of the scaled part: the part was placed and planned at its new size, but opened again it was back at its old size while the setup's placement and operations were the scaled part's. A STEP part scaled with the Part pane's File in inches (x25.4) was saved as the STEP at its old size. An OpenSCAD or SolidCraft part was saved as the STL it was last rendered or built as, at its old size; the Part pane offers File in inches for an STL or a STEP only, so only a scale asked through the page's script (`window.__marcam.project.scalePart`) reached them
+- Now a scaled main part is saved at its new size. A STEP: its scaled STL is saved under its file's name (read by what it holds when opened again; the STEP's own bytes are no longer kept). An OpenSCAD or SolidCraft part: its scaled STL is saved, its design beside it as before; changing a value in its SCAD or SolidCraft pane still rebuilds the part at the design's own size
+- Tests: `web/tests/project.test.mjs` (`scaledSource`: the STEP main part scaled saves its scaled STL; an OpenSCAD part's design kept with the scaled STL), the usereye section "a STEP part in inches, saved and opened" (`web/tests/usereye/setups.mjs`: the real File in inches, saved and opened: 25.4 times its size; on f90654d7 its old size), checks in `e2e.mjs` (the STEP first part scaled x2, and an OpenSCAD first part scaled x2, each saved and opened: twice its size; on f90654d7 its old size). Files: `web/project.js`
+
 ### Fix: the Attach mesh input never takes another setup's part file (2026-12-28)
 
 - With no part in the page (a project opened without its part file, `part.stl` for vise1 and setup2) and a setup given a part file of its own (vise1 given `knob.stl` in its form), a part attached by the hidden legacy Attach mesh input (`#mesh`, never shown on the page) took the name of the project's first part file, `knob.stl`, and its bytes replaced the knob: vise1 was placed and planned on the attached part, and Save wrote it as `knob.stl`; `part.stl` stayed missing
