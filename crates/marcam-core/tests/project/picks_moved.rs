@@ -226,3 +226,67 @@ fn the_knobs_bands_and_painted_faces_follow_it_onto_the_axis() {
             .unwrap();
     assert_eq!(jobs.len(), 1);
 }
+
+/// A setup given another part file, in the same place: a pick whose feature that part does not have
+/// is said, also though nothing moved.
+#[test]
+fn a_setup_given_another_part_in_the_same_place() {
+    let dir = root().join("tests/fixtures/picking");
+    let mut p: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("oval_grip.project.json")).unwrap())
+            .unwrap();
+    let sid = p["setups"][0]["id"].as_str().unwrap().to_string();
+    let fs = features(&p, &sid, &dir);
+    let pocket = |right: bool| {
+        fs.iter()
+            .find(|x| {
+                x.kind == "pocket" && (x.data["outline"][0][0].as_f64().unwrap() > 30.0) == right
+            })
+            .unwrap()
+            .signature
+            .clone()
+    };
+    let op = |id: &str, right| json!({"id": id, "type": "pocket", "tool": 2, "rect": [1.0, 1.0, 5.0, 5.0], "depth": 1.0, "step_down": 0.5, "stepover": 0.5, "feed": 800.0, "plunge_feed": 200.0, "picks": [pocket(right)]});
+    p["setups"][0]["operations"] = json!([op("left", false), op("right", true)]);
+    p["models"][0]["file"] = json!("oval_grip_one_oval.stl");
+    let find = |given: &[&str]| {
+        marcam::replace::moved_given(&p, &p, given, &mesh_of(dir.clone()), &no_tool).unwrap()
+    };
+    let (q, report) = find(&[]);
+    assert!(report.is_empty() && q == p, "{report:?}");
+    let (q, report) = find(&[&sid]);
+    let ok: Vec<(&str, bool)> = report.iter().map(|r| (r.op.as_str(), r.ok)).collect();
+    assert_eq!(ok, [("left", true), ("right", false)], "{report:?}");
+    let e = q["setups"][0]["operations"][1]["error"].as_str().unwrap();
+    assert!(e.contains("not on the new model"), "{e}");
+    // another setup whose part cannot be read stops nothing: its operations as they are, and, given
+    // that part, in error
+    let mut two = p.clone();
+    let mut other = p["setups"][0].clone();
+    other["id"] = json!("other");
+    other["part"] = json!([]);
+    other["operations"][0]["id"] = json!("left2");
+    other["operations"][1]["id"] = json!("right2");
+    two["setups"].as_array_mut().unwrap().insert(0, other);
+    let find = |given: &[&str]| {
+        marcam::replace::moved_given(&two, &two, given, &mesh_of(dir.clone()), &no_tool)
+            .unwrap()
+            .0
+    };
+    let errors = |q: &Value, k: usize| {
+        let ops = q["setups"][k]["operations"].as_array().unwrap();
+        ops.iter()
+            .map(|o| o["error"].is_string())
+            .collect::<Vec<_>>()
+    };
+    let q = find(&[&sid]);
+    assert_eq!(
+        (errors(&q, 0), errors(&q, 1)),
+        (vec![false, false], vec![false, true])
+    );
+    let q = find(&["other", &sid]);
+    assert_eq!(
+        (errors(&q, 0), errors(&q, 1)),
+        (vec![true, true], vec![false, true])
+    );
+}

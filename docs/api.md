@@ -360,10 +360,13 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     worked out from the geometry (`inferred`) counts only when the numbers agree. The picks found
     keep their faces' names as they are now. `solidcraft` is kept in the model (Rust:
     `replace_model_named`, `resolve_named`, `find_by_name`, `FaceNames`);
-  - `picksMoved(before, {after}, mesh)`: the part moved or turned in its setups (`before` the project as it
+  - `picksMoved(before, {after, given?}, mesh)`: the part moved or turned in its setups (`before` the project as it
     was, `after` as it is): every operation's picks and picked faces found again where it is now (a face's
     id says where it is; its triangles do not change), the operations derived from them again; painted faces
-    stay. Returns `{project, operations}` as `replaceModel`. Rust: `marcam::replace::moved`. The page calls
+    stay. `given`: the ids of setups given another part file (`before` with that file already): their picks
+    are looked for on it also where it did not move. A setup whose part cannot be read has its operations left as
+    they are, or, given, put in error; the others are looked for all the same. Returns `{project, operations}` as `replaceModel`. Rust:
+    `marcam::replace::moved`, `moved_given`. The page calls
     it on every edit that moves or turns a part (Center on axis, Fit to part, the handles, the setup's form);
   - `setupFrame(doc, {setup})` reads only the setup's stock, part and frame: an operation's picked or painted
     faces (they need the part's mesh) are not read;

@@ -570,6 +570,20 @@ pub fn moved(
     mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
     tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
 ) -> Result<(Value, Vec<OpReport>), String> {
+    moved_given(before, after, &[], mesh_of, tool_diameter)
+}
+
+/// [`moved`], with setups given another part file (`given`, their ids; `before` has the new file
+/// already): their picks are looked for on it also where it did not move, as they may not be there.
+/// A setup whose part cannot be read stops nothing for the others: its operations stay as they are,
+/// or, given, are put in error.
+pub fn moved_given(
+    before: &Value,
+    after: &Value,
+    given: &[&str],
+    mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
+    tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
+) -> Result<(Value, Vec<OpReport>), String> {
     let (p0, _) = crate::project::Project::from_json_any(&before.to_string())?;
     let (p, _) = crate::project::Project::from_json_any(&after.to_string())?;
     let mut out = after.clone();
@@ -606,8 +620,26 @@ pub fn moved(
             }
             let index_a = op["index_a"].as_f64().unwrap_or(0.0);
             if !cache.iter().any(|c| c.index_a == index_a) {
-                let (_, m0, f0) = pickables::setup_part(&p0, Some(&sid), None, index_a, mesh_of)?;
-                let (_, m1, f1) = pickables::setup_part(&p, Some(&sid), None, index_a, mesh_of)?;
+                let read = |q| pickables::setup_part(q, Some(&sid), None, index_a, mesh_of);
+                let ((_, m0, f0), (_, m1, f1)) = match (read(&p0), read(&p)) {
+                    (Ok(a), Ok(b)) => (a, b),
+                    (Err(e), _) | (_, Err(e)) => {
+                        let e = format!("its picks could not be looked for on the part: {e}");
+                        if given.contains(&sid.as_str()) {
+                            op["error"] = json!(e);
+                        }
+                        report.push(OpReport {
+                            setup: sid.clone(),
+                            op: op["id"].as_str().unwrap_or("").to_string(),
+                            ok: false,
+                            picks: sigs.len(),
+                            error: Some(e),
+                            by_shape: Vec::new(),
+                            feature: None,
+                        });
+                        continue;
+                    }
+                };
                 let turned = m0.triangles != m1.triangles;
                 // (Mar: the finish test's picks to be made again after the stock was resized) the
                 // stock changed, the part where it was: the same features, derived again (a depth
@@ -618,7 +650,7 @@ pub fn moved(
                         .find(|x| x.id == sid)
                         .and_then(|x| serde_json::to_value(&x.stock).ok())
                 };
-                let moved = turned || stock(&p0) != stock(&p);
+                let moved = turned || given.contains(&sid.as_str()) || stock(&p0) != stock(&p);
                 let mut faces = std::collections::HashMap::new();
                 if !turned {
                     let (r0, _) = crate::geometry::face_regions(&m0, 30.0);

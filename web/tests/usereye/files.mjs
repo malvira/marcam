@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { sleep, waitFor } from "../harness.mjs";
 import { stl } from "../open_pockets.mjs";
-import { B, S, SLACK, VISIBLE, appUp, check, clean, click, drag, events, faceAt, key, read, root, shot, testsDir,
-  type, url, viewRect, want, where } from "./common.mjs";
+import { B, S, SLACK, VISIBLE, appUp, check, clean, click, drag, events, faceAt, key, read, root, shot, storedZip,
+  testsDir, type, url, viewRect, want, where } from "./common.mjs";
 
 export default async function (shared) {
   const { settled, typeInto } = shared;
@@ -192,6 +192,183 @@ export default async function (shared) {
     const back = await planned();
     check("a stock from a file, the part with no file: saved and opened again, planned the same", good(back), JSON.stringify(back));
     await clean("a stock from a file, the part with no file");
+  }
+  // ---------------------------------------------------------------- the picks kept, the setups with parts of their own
+  // (found 2026-12-28) the grip's setup, its three operations on picked features, beside a setup on the same part and one
+  // with a part of its own. The first setup's part made another one (a file, or the third's part): its picks were looked
+  // for between the two files, or, in the same place, not at all. Each change leaves the picked operations of every setup
+  // whose features are there as they are, planned, and marks the others
+  if (want("the picks kept, the setups with parts of their own")) {
+    const fx = join(root, "tests", "fixtures", "picking");
+    const dir = mkdtempSync(join(tmpdir(), "marcam-picks-"));
+    writeFileSync(join(dir, "one_oval.stl"), readFileSync(join(fx, "oval_grip_one_oval.stl")));
+    const GONE = "1Pocket 20.00 x 14.00, 1.50 deep, 1 island: not on the new model";
+    const bytes = { "oval_grip.stl": readFileSync(join(fx, "oval_grip.stl")), "bracket.stl": readFileSync(join(fx, "bracket.stl")), "grip_too.stl": readFileSync(join(fx, "oval_grip_one_oval.stl")) };
+    const proj = JSON.parse(readFileSync(join(fx, "oval_grip.project.json"), "utf8"));
+    const cut = { tool: 2, step_down: 1.5, feed: 800, plunge_feed: 200, depth: 0.1 };
+    const outputs = (ops) => (ops.length ? [{ name: `grip_${ops[0].id}`, title: "grip", operations: ops.map((o) => o.id) }] : []);
+    // (the part and the block where the setup's form puts them: another part in it is in the same place)
+    const g = { ...proj.setups[0], stock: { shape: "box", min: [0, 0, -10.5], max: [61, 31, 0] }, operations: [{ id: "op1", type: "face", ...cut, stepover: 0.6 }, { id: "op2", type: "pocket", ...cut, rect: [1, 1, 5, 5], stepover: 0.5 }, { id: "op3", type: "contour", ...cut, path: [[1, 1], [5, 1], [5, 5]], side: "outside" }] };
+    const m = { ...proj.models[0], axis: "x", translate: [0.5, 0.5, -0.5] };
+    /** The grip's setup, a second one (its part `second`) and a third with a part file of its own (the grip with one oval). */
+    const project = (second) => {
+      const own = second !== "part";
+      return {
+        ...proj,
+        models: [m, ...(own ? [{ ...m, id: "part2", file: "bracket.stl", name: "bracket.stl" }] : []), { ...m, id: "part3", file: "grip_too.stl", name: "grip_too.stl" }],
+        setups: [g, { ...g, id: "setup2", name: "Second", part: [own ? "part2" : "part"], operations: own ? [] : g.operations.map((o, k) => ({ ...o, id: `op${k + 4}` })) }, { ...g, id: "setup3", name: "Third", part: ["part3"], operations: [] }].map((s) => ({ ...s, outputs: outputs(s.operations) })),
+      };
+    };
+    const now = () => read(`(() => { const d = JSON.parse(document.getElementById('job').value), e = document.getElementById('error');
+      return { files: d.setups.map((s) => d.models.find((m) => s.part.includes(m.id))?.file), ops: d.setups.map((s) => s.operations.map((o) => (o.picks?.length || 0) + (o.error || ''))), at: d.models.find((m) => d.setups[0].part.includes(m.id))?.translate,
+        states: [...document.querySelectorAll('#tree .tree-op .op-state')].map((x) => x.dataset.state),
+        marked: document.querySelectorAll('#tree .tree-op .op-error').length, error: e.getClientRects().length ? e.textContent.trim() : '' }; })()`);
+    const give = async (selector, file) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+      await S("DOM.setFileInputFiles", { files: [join(dir, file)], nodeId });
+    };
+    /** The first setup's form. */
+    const form = async () => {
+      await read(`(() => { document.querySelector('#tree .tree-setup[data-setup="${g.id}"] [data-act=setup]').click(); return true; })()`);
+      await waitFor(() => read("document.getElementById('setupDialog').open && [...document.getElementById('sdModel').options].some((o) => o.value === 'setup:setup3')"), "the first setup's form", 30000 * SLACK);
+    };
+    for (const [what, second, act, files, first] of [
+      ["Replace model on the first setup, its part its own", "part2", () => give("#replaceModelFile", "one_oval.stl"), ["one_oval.stl", "bracket.stl", "grip_too.stl"], ["1", GONE, "1"]],
+      ["the first setup's part, shared with the second, the third's in its form", "part", async () => {
+        await form();
+        await read("(() => { const s = document.getElementById('sdModel'); s.value = 'setup:setup3'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('sdOk').click(); return true; })()");
+      }, ["grip_too.stl", "oval_grip.stl", "grip_too.stl"], ["1", GONE, "1"]],
+      ["the first setup's part, its own, the third's in its form", "part2", async () => {
+        await form();
+        await read("(() => { const s = document.getElementById('sdModel'); s.value = 'setup:setup3'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('sdOk').click(); return true; })()");
+      }, ["grip_too.stl", "bracket.stl", "grip_too.stl"], ["1", GONE, "1"]],
+    ]) {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      // (each picked operation on its feature, as a click on it makes it)
+      const made = await read(`(async () => {
+        window.confirm = () => true;
+        const M = window.__marcam, d = ${JSON.stringify(project(second))};
+        const grip = Uint8Array.from(atob("${bytes["oval_grip.stl"].toString("base64")}"), (c) => c.charCodeAt(0));
+        const all = (await M.engine('pickables', d, { setup: d.setups[0].id }, grip)).result.pickables;
+        const at = [all.find((x) => x.kind === 'flat_face' && x.data.z < -1.9 && x.data.cx < 30), all.find((x) => x.kind === 'pocket' && x.data.outline[0][0] > 30), all.find((x) => x.kind === 'outline')];
+        for (const s of d.setups) for (const [k, o] of s.operations.entries()) {
+          Object.assign(o, { picks: [at[k].signature] }, (await M.engine('applyPicks', d, { type: o.type, ids: [at[k].id], setup: s.id, tool: 2, op: o }, grip)).result.params);
+          delete o.rect;
+        }
+        return JSON.stringify(d);
+      })()`);
+      writeFileSync(join(dir, "grip.marcam"), storedZip([["grip.project.json", Buffer.from(made)], ...Object.entries(bytes).filter(([f]) => JSON.parse(made).models.some((x) => x.file === f))]));
+      await give("#projectOpenFile", "grip.marcam");
+      await waitFor(async () => (await now()).ops[0]?.length === 3, "the project open", 60000 * SLACK).catch(() => {});
+      await settled();
+      const before = await now();
+      await act();
+      await waitFor(async () => JSON.stringify((await now()).files) === JSON.stringify(files), what, 60000 * SLACK).catch(() => {});
+      await settled();
+      const said = (await now()).error;
+      // (the first setup's operations in the tree, planned)
+      await click(`#tree .tree-setup[data-setup="${g.id}"] [data-act=setup]`);
+      await waitFor(async () => (await now()).states.length === 3, "the first setup's operations", 30000 * SLACK).catch(() => {});
+      await settled();
+      const after = await now();
+      const gone = first.filter((x) => x !== "1").length;
+      check(`the picks kept, the setups with parts of their own: ${what}: the picked operations whose features are there as they were, the others marked`,
+        before.ops[0].join() === "1,1,1" && JSON.stringify(after.files) === JSON.stringify(files) && JSON.stringify(after.ops) === JSON.stringify([first, ...before.ops.slice(1)]) && after.states.length === 3 && after.states.every((x) => x !== "planning") && after.marked === gone && (gone || !said) && JSON.stringify(after.at) === JSON.stringify(before.at), JSON.stringify({ before, after, said }));
+    }
+    await clean("the picks kept, the setups with parts of their own");
+  }
+  // ---------------------------------------------------------------- a changed part imported under its old name
+  // (found 2026-12-28, in review) File > Import part with the part's file, changed and written again under the same name:
+  // nothing had another name or place, so the picks were not looked for, and an operation whose feature was gone stayed
+  // planned with nothing said. The same where the part was a profile (the knob), whatever the file's name. The part as it
+  // was, given again, changes nothing
+  if (want("a changed part imported under its old name")) {
+    const fx = join(root, "tests", "fixtures", "picking");
+    const dirs = ["same", "changed"].map((x) => mkdtempSync(join(tmpdir(), `marcam-import-${x}-`)));
+    const grip = readFileSync(join(fx, "oval_grip.stl"));
+    writeFileSync(join(dirs[0], "oval_grip.stl"), grip);
+    writeFileSync(join(dirs[1], "oval_grip.stl"), readFileSync(join(fx, "oval_grip_one_oval.stl")));
+    const N = 72, bar = [], at = (x, k) => [x, 9 * Math.cos((2 * Math.PI * k) / N), 9 * Math.sin((2 * Math.PI * k) / N)];
+    for (let k = 0; k < N; k++) bar.push([at(-40, k), at(0, k + 1), at(0, k)], [at(-40, k), at(-40, k + 1), at(0, k + 1)], [[0, 0, 0], at(0, k), at(0, k + 1)], [[-40, 0, 0], at(-40, k + 1), at(-40, k)]);
+    writeFileSync(join(dirs[1], "bar.stl"), stl({ triangles: () => bar }));
+    const proj = JSON.parse(readFileSync(join(fx, "oval_grip.project.json"), "utf8")), g = proj.setups[0];
+    const cut = { tool: 2, step_down: 1.5, feed: 800, plunge_feed: 200, depth: 0.1 };
+    g.operations = [{ id: "op1", type: "face", ...cut, stepover: 0.6 }, { id: "op2", type: "pocket", ...cut, rect: [1, 1, 5, 5], stepover: 0.5 }, { id: "op3", type: "contour", ...cut, path: [[1, 1], [5, 1], [5, 5]], side: "outside" },
+      { id: "op4", type: "raster3d", tool: 2, x_range: [0, 60], y_range: [0, 30], stepover: 1, sample: 0.3, step_down: 1.5, floor: -9, feed: 800, plunge_feed: 200, geometry: [{ kind: "faces", model: proj.models[0].id, ids: [`tri:${grip.readUInt32LE(80)}:0.4`] }] }];
+    g.outputs = [{ name: "grip", title: "grip", operations: ["op1", "op2", "op3"] }];
+    const text = JSON.stringify({ format: "marcam-project", version: 1, project: proj, meshes: { "oval_grip.stl": grip.toString("base64") } });
+    const errors = () => read("(JSON.parse(document.getElementById('job').value).setups?.[0]?.operations || []).map((o) => (o.picks?.length || 0) + (o.error || ''))");
+    const info = () => read("document.getElementById('meshInfo').textContent + '|' + (JSON.parse(document.getElementById('job').value).models || []).map((m) => m.kind + ' ' + (m.file || '')).join()");
+    const open = async () => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+    };
+    const give = async (path) => {
+      // (the part put in place is what the import does last before it plans: said by a new `setMesh`)
+      await read("(() => { window.confirm = () => true; window.__bytes = window.__marcam.state.mesh; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [path], nodeId });
+      await waitFor(() => read("window.__marcam.state.mesh !== window.__bytes"), "the part in", 60000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const got = {};
+    for (const [k, dir] of [["same", dirs[0]], ["changed", dirs[1]], ["missing", dirs[0]]]) {
+      await open();
+      await read(`(async () => {
+        const M = window.__marcam;
+        await M.project.openText(${JSON.stringify(text)}, "oval_grip.marcam.json");
+        const d = JSON.parse(document.getElementById('job').value), s = d.setups[0];
+        const all = (await M.engine('pickables', d, { setup: s.id }, M.state.mesh)).result.pickables;
+        const at = [all.find((x) => x.kind === 'flat_face' && x.data.z < -1.4 && x.data.cx < 30), all.find((x) => x.kind === 'pocket' && x.data.outline[0][0] > 30), all.find((x) => x.kind === 'outline')];
+        for (const [k, o] of s.operations.slice(0, 3).entries()) {
+          Object.assign(o, { picks: [at[k].signature] }, (await M.engine('applyPicks', d, { type: o.type, ids: [at[k].id], setup: s.id, tool: 2, op: o }, M.state.mesh)).result.params);
+          delete o.rect;
+        }
+        await M.project.openText(JSON.stringify({ ...${text}, project: d, ...(${k === "missing"} ? { meshes: {} } : {}) }), "oval_grip.marcam.json");
+        return true;
+      })()`);
+      await settled();
+      const before = await errors();
+      await give(join(dir, "oval_grip.stl"));
+      got[k] = { before, after: await errors(), info: await info() };
+    }
+    const as = "1,1,1,0";
+    check("a changed part imported under its old name: the part as it was changes nothing, nor the file a project was saved without; changed, the pocket it does not have and the painted faces are marked, the others as they were",
+      got.same.before.join() === as && got.same.after.join() === as && got.missing.before.join() === as && got.missing.after.join() === as && got.changed.before.join() === as && /mesh oval_grip\.stl$/.test(got.changed.info) && got.changed.after[0] === "1" && /^1Pocket .*: not on the new model$/.test(got.changed.after[1]) && got.changed.after[2] === "1" && /^0its painted faces are on the part before/.test(got.changed.after[3]), JSON.stringify(got));
+    // the knob (its part a profile), its knurl picked on its band, and a plain bar in its place
+    await open();
+    await read(`(() => {
+      window.confirm = () => true;
+      const e = document.getElementById('example');
+      e.value = 'knob'; e.dispatchEvent(new Event('change', { bubbles: true }));
+      document.getElementById('loadExample').click();
+      return true;
+    })()`);
+    await settled();
+    const knurl = await read(`(async () => {
+      const M = window.__marcam;
+      // (the example is a 0.1 job: as a project, for its setup)
+      const d = (await M.engine('checkProject', JSON.parse(document.getElementById('job').value))).result.project, s = d.setups[0], o = s.operations.find((x) => x.type === 'helical_knurl');
+      const all = (await M.engine('pickables', d, { setup: s.id }, null)).result.pickables;
+      const at = all.find((x) => /^Cone X-15/.test(x.label));
+      if (!at) return { none: all.map((x) => x.kind) };
+      Object.assign(o, { picks: [at.signature] }, (await M.engine('applyPicks', d, { type: o.type, ids: [at.id], setup: s.id, tool: o.tool, op: o }, null)).result.params);
+      await M.project.openText(JSON.stringify({ format: "marcam-project", version: 1, project: d, meshes: {} }), "knob.marcam.json");
+      return { at: at.label, model: d.models.map((m) => m.kind).join(), id: o.id };
+    })()`);
+    await settled();
+    const op = () => read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((x) => x.type === 'helical_knurl'); return o ? (o.picks?.length || 0) + (o.error || '') : 'gone'; })()`);
+    const was = await op();
+    await give(join(dirs[1], "bar.stl"));
+    const now = await op(), what = await info();
+    check("a changed part imported under its old name: a file in the place of the knob's profile: its knurl, picked on a band the file does not have, is marked",
+      knurl.model === "profile" && was === "1" && /mesh bar\.stl$/.test(what) && /^1.*: not on the new model$/.test(now), JSON.stringify({ knurl, was, now, what }));
+    await clean("a changed part imported under its old name");
   }
   // ---------------------------------------------------------------- a CLI bundle with a stock from a file
   // (Mar, 2026-12-10: `marcam convert --bundle` left the stock's file out, and the bundle opened

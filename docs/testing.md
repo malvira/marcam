@@ -1385,6 +1385,14 @@ operation planned with no gouge, the simulation, the work zero, the rest check a
 answered, played to the end with the bar's radius behind the
 knob, saved and opened again: usereye's "a stock from a file, the part with no file".
 
+Setups with parts of their own, one setup's part changed: the operations on picked features stay as they are, planned,
+and those whose feature the new part does not have say so: usereye's "the picks kept, the setups with parts of their
+own".
+
+A changed part imported under its old name: the operation whose feature is gone says so, painted faces are to be
+painted again, and the part as it was changes nothing; a file in the place of the knob's profile, its knurl picked on
+a band: usereye's "a changed part imported under its old name".
+
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by

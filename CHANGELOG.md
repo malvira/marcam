@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: a setup given another part has its picks looked for on it (2026-12-28)
+
+- A setup given another file, or another setup's part, in its form: when it had shared its part with another setup, every operation of it on picked features went in error, "not found where the part is now: pick it again", though the features are on the new part. The page looked for the old file's faces on the new one (`picksFollow` in `web/app.js`). Now the picks are looked for on the new part, and only an operation whose feature it does not have says so ("not on the new model") and is not planned. The other setup keeps its part
+- File > Import part with a part of the same size and place, or with the same file changed and written again under its name: an operation whose feature the new part does not have stayed as it was, planned, with nothing said (nothing had moved, so its picks were not looked for). It says so now as well (`moved_given` in `crates/marcam-core/src/replace.rs`). So does an operation picked on a part that is not a file (the knob's profile) when a file takes its place
+- An operation on painted faces kept them after an import, by the triangles' numbers, which are other triangles on another part. With another number of triangles the plan said so; with the same number nothing did. An import now marks the operation, to be painted again; the same part imported again, or the file a project was saved without, keeps them
+- A setup whose part cannot be read no longer stops the picks of the other setups from being looked for
+- Tests: `a_setup_given_another_part_in_the_same_place` (`crates/marcam-core/tests/project/picks_moved.rs`), the usereye sections "the picks kept, the setups with parts of their own" and "a changed part imported under its old name" (`web/tests/usereye/files.mjs`)
+
 ### Fix: a stock from a file works when the part has no file of its own (2026-12-28)
 
 - With a part that is not a file (the knob example's profile, a setup with no model), a stock's file picked in the Stock pane ("From a file") was drawn, but nothing was planned: "setup "setup1": its stock's file "..." is not given" on every operation, and the same for the simulation, the playback, the work zero and a new operation's defaults. The page gives the engine the setups' own files in the place of the project's part file, and did not when there is no part file. So since a stock could be a file; the command line plans such a project as it should

@@ -580,23 +580,45 @@ function writeJob(job, opts = {}) {
  *  says where it is): as the project in the editor was, against `doc`. `doc` itself otherwise. `mesh`: the part as the
  *  engine is given it (see meshesWith) when `doc` has a new one that is not in the page yet; `renamed`: the part files
  *  that are new, which the project as it was is given as they were (file `f` is `BEFORE + f` in it, and in `mesh`: its
- *  picks are found among the part's features as it was, and then the same faces on the new one). */
+ *  picks are found among the part's features as it was, and then the same faces on the new one); `imported`: the part
+ *  was imported into every setup, maybe under its old name ({ same }: its triangles those of the part before). */
 const BEFORE = "__before__";
 window.__marcam.BEFORE = BEFORE;
-async function picksFollow(doc, mesh = state.mesh, renamed = null) {
+async function picksFollow(doc, mesh = state.mesh, renamed = null, imported = null) {
   let was;
   try {
     was = JSON.parse($("job").value);
   } catch {
     return doc;
   }
-  if (doc?.schema_version !== "0.2" || was?.schema_version !== "0.2" || !state.mesh) return doc;
+  if (doc?.schema_version !== "0.2" || was?.schema_version !== "0.2" || (!state.mesh && !mesh && !state.extraMeshes?.size)) return doc;
   // (the setups by id, and a carried stock's source as the setup it names: the order of the setups, with the source kept, moves nothing)
   const placed = (d) => JSON.stringify([(d.models || []).map((m) => [m.id, m.file, m.axis, m.rotate, m.scale, m.turn, m.translate]), (d.setups || []).map((s) => [s.id, s.part, stockByName(d, s), s.stock?.offset, s.stock?.turn, s.kind, s.holding?.along]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))]);
-  if (placed(was) === placed(doc) && !renamed?.length) return doc;
+  if (placed(was) === placed(doc) && !renamed?.length && !imported) return doc;
   // (typed coordinates, no picks: moved and turned with the part in a vise, see follow.js)
   for (const s of doc.setups || []) if (was.setups?.some((x) => x.id === s.id)) carryTyped(was, doc, s);
+  // (a setup whose part is another file now, by an import, Replace model or its form: its picks were found on the new
+  // part already, or are looked for there; between the old part and the new one no face is the same, and every pick was
+  // "not found". By the setup: a part it shared with another one is a model of its own now, with another id)
+  const partOf = (d, s) => (s.part || []).map((id) => (d.models || []).find((x) => x.id === id)).find((x) => x?.kind === "mesh");
+  // (or its part was a profile, or none, and is a file now; or an import, which may have the old file's name)
+  const given = new Map(), setupsGiven = [], main = state.meshFile ?? was.models?.find((m) => m.kind === "mesh")?.file;
+  for (const s of was.setups || []) {
+    const to = doc.setups?.find((x) => x.id === s.id);
+    const m = partOf(was, s), now = to && partOf(doc, to);
+    if (!now || (m?.file === now.file && !imported)) continue;
+    const id = `${BEFORE}${(m ?? now).id}/${now.file}`;
+    setupsGiven.push(s.id);
+    given.set(id, m ? { ...m, id, file: now.file, image: now.image } : { ...now, id });
+    s.part = m ? s.part.map((x) => (x === m.id ? id : x)) : [id];
+    // (painted faces are triangles by their numbers: other ones on another part)
+    if (imported && !(imported.same && m && m.file === main))
+      for (const o of to.operations || []) if (!o.picks?.length && o.geometry?.some((g) => g.kind === "faces" && g.ids?.some((f) => f.startsWith("tri:")))) o.error = "its painted faces are on the part before: paint them again";
+  }
   for (const m of was.models || []) if (renamed?.includes(m.file)) m.file = BEFORE + m.file;
+  was.models = [...(was.models || []), ...given.values()];
+  // (a part that is no file, and stays that: as it is)
+  if (!state.mesh && !setupsGiven.length) return doc;
   const picked = (o) => o.picks?.length || o.geometry?.some((g) => g.kind === "faces");
   if (!doc.setups?.some((s) => s.operations?.some(picked))) return doc;
   // (full-17: Fit to part, then the page said done, idle, for as long as the picks were found
@@ -607,7 +629,7 @@ async function picksFollow(doc, mesh = state.mesh, renamed = null) {
   following++;
   setStatus("Updating the toolpaths...", "busy");
   try {
-    const { result } = await engineOn("main", "picksMoved", was, { after: doc }, mesh);
+    const { result } = await engineOn("main", "picksMoved", was, { after: doc, given: setupsGiven }, mesh);
     return result.project;
   } catch (e) {
     console.warn(`picks after the part moved: ${e.message}`);
@@ -656,7 +678,7 @@ async function fileStockBoxes(doc, mesh = null) {
   }
   return doc;
 }
-window.__marcam.picksFollow = async (doc, mesh, renamed) => fileStockBoxes(await picksFollow(doc, mesh, renamed), mesh);
+window.__marcam.picksFollow = async (doc, mesh, renamed, imported) => fileStockBoxes(await picksFollow(doc, mesh, renamed, imported), mesh);
 
 /** Whether the current setup of `doc`, as planned, differs from the results' (its settings or
  *  any of its operations): what opState calls "pending". */

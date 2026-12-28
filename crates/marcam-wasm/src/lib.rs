@@ -3377,6 +3377,8 @@ pub mod api {
 
     /// The part moved or turned in its setups (`before` the project as it was, `opts.after` as it is
     /// now): every operation's picks found again where the part is now (see marcam::replace::moved).
+    /// `opts.given`: the setups given another part file (`before` has it already): their picks are
+    /// looked for on it also where it did not move.
     /// Returns {project, operations: [{setup, op, ok, picks, error?}]}.
     pub fn picks_moved(before: &str, opts: &str, mesh: &[u8]) -> Value {
         let o: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
@@ -3386,9 +3388,15 @@ pub mod api {
             Err(e) => return err(format!("not JSON: {e}")),
         };
         let libs = libraries(&o).unwrap_or_default();
-        match marcam::replace::moved(
+        match marcam::replace::moved_given(
             &before,
             &o["after"],
+            &o["given"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>(),
             &|src| src.mesh(mesh).map_err(|e| e.to_string()),
             &|p, n| tool_diameter_in(p, n, &libs),
         ) {

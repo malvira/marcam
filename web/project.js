@@ -1746,7 +1746,15 @@ export function setupProject(ctx) {
       }
     }
     // (the picks found again on the new part, before the check)
-    doc = (await window.__marcam.picksFollow?.(doc, mesh)) ?? doc;
+    let old = null;
+    try {
+      old = state.mesh && parseStl(state.mesh).tris;
+    } catch {
+      // (a relief's image: no triangles of its own)
+    }
+    // (no part file in the page: the one that was missing, given)
+    const imported = { same: !state.mesh || (old?.length === tris.length && old.every((v, k) => v === tris[k])) };
+    doc = (await window.__marcam.picksFollow?.(doc, mesh, null, imported)) ?? doc;
     // (changed meanwhile: the part and the name as they were, nothing written)
     if (refuseIfChanged("Import", sig0, gen0)) {
       p.name = name0;
@@ -2043,6 +2051,8 @@ export function setupProject(ctx) {
           // (a SolidCraft design: picks that kept their faces' names found by them first)
           const names = part.sc?.built ? { face_names: part.sc.built.face_names, inferred: part.sc.built.inferred } : undefined;
           const was = JSON.stringify(doc, null, 2);
+          // (the new part under its own name: its setups' picks are looked for on it by that)
+          const mesh = window.__marcam.meshesWith({ files: { [name]: bytes } });
           return { result: (await engine("replaceModel", doc, { model: model.id, file: name, ...(names ? { names } : {}) }, bytes)).result, was, mesh };
         } catch (e) {
           throw Object.assign(e, { replaceFailed: true });
