@@ -797,6 +797,89 @@ export function meshFileOf(project) {
   return m?.file ?? project?.part?.mesh?.file ?? null;
 }
 
+/** The part files the project names, besides the main one (`file` of a mesh model, or a setup's stock from a file). */
+const namedFiles = (project) => new Set([...(project?.models || []).filter((m) => m.kind === "mesh" && m.file).map((m) => m.file), ...(project?.setups || []).filter((s) => s.stock?.shape === "file" && s.stock.file).map((s) => s.stock.file)]);
+
+/** The part files as the page holds them, each name with its own bytes: [{ name, bytes, scad, sc }]. `st`: the main part
+ *  file (`mesh`, an STL, under `meshFile`, made from `meshSource` when it came from a STEP or a design) and the setups'
+ *  own (`extraMeshes`: name -> { bytes, scad, sc }, their STLs; `source`, a STEP's own bytes, only for when it is made
+ *  the main part again, see mainPartFollows). For the engine (`saved` false): every file, as STLs.
+ *  For a saved project (`saved`): the files the project names, the main one always and as it came (a STEP's own
+ *  bytes), the setups' own as their STLs (as an opened project reads them). */
+export function partFiles(project, st, { saved = false } = {}) {
+  const out = [];
+  const main = st.mesh ? st.meshFile || meshFileOf(project) || (saved && st.meshName?.split(" ")[0]) || "part.stl" : null;
+  if (main) {
+    const src = st.meshSource?.name === main ? st.meshSource : null;
+    out.push({ name: main, bytes: saved && src ? src.bytes : st.mesh, scad: src?.scad, sc: src?.sc });
+  }
+  const used = saved ? namedFiles(project) : null;
+  for (const [name, e] of st.extraMeshes || []) {
+    if (name === main || !e?.bytes || (used && !used.has(name))) continue;
+    out.push({ name, bytes: e.bytes, scad: e.scad, sc: e.sc });
+  }
+  return out;
+}
+
+/** The page's part files once `project` is written, when its main part file (meshFileOf) is no longer the one the page
+ *  holds as its main part (`st.meshFile`), as a setup given another's part, no model or deleted leaves it: that file's
+ *  bytes made the main part, the old main part's kept beside them under its own name (named again by a later edit, as a
+ *  model cut and pasted back in the JSON, it is there; a saved project leaves out the files it does not name). Null
+ *  when nothing changes. `st`: { mesh, meshFile, meshName, meshSource, extraMeshes }. */
+export function mainPartFollows(project, st) {
+  const want = meshFileOf(project);
+  if (!st.mesh || !want || want === st.meshFile) return null;
+  const e = st.extraMeshes?.get(want);
+  const keepOld = !!st.meshFile;
+  // (no bytes of its own: the main file renamed, its bytes under the new name, unless the old name is still used)
+  if (!e) return st.meshFile && namedFiles(project).has(st.meshFile) ? null : { mesh: st.mesh, meshFile: want, meshName: st.meshName, meshSource: st.meshSource?.name === st.meshFile ? { ...st.meshSource, name: want } : st.meshSource, extraMeshes: st.extraMeshes };
+  const extraMeshes = new Map(st.extraMeshes);
+  extraMeshes.delete(want);
+  if (keepOld) {
+    const src = st.meshSource?.name === st.meshFile ? st.meshSource : null;
+    extraMeshes.set(st.meshFile, { bytes: st.mesh, name: st.meshName, ...(src?.scad ? { scad: src.scad } : src?.sc ? { sc: src.sc } : src ? { source: src.bytes } : {}) });
+  }
+  const meshSource = e.scad ? { name: want, bytes: e.bytes, scad: e.scad } : e.sc ? { name: want, bytes: e.bytes, sc: e.sc } : e.source ? { name: want, bytes: e.source } : null;
+  return { mesh: e.bytes, meshFile: want, meshName: e.name ?? want, meshSource, extraMeshes };
+}
+
+/** Whether part file `file` is a setup's own (`st.extraMeshes`), not the page's main part (`st.meshFile`): the main
+ *  part's bytes win, as in partFiles. */
+export const isExtra = (st, file) => !!file && file !== st.meshFile && !!st.extraMeshes?.has(file);
+/** The bytes of part file `file` (an STL): a setup's own, else the page's main part. */
+export const partBytesOf = (st, file) => (isExtra(st, file) && st.extraMeshes.get(file).bytes) || st.mesh;
+
+/** The setups' own part files once `file` is the page's main part: without an entry of that name (an older copy kept
+ *  by mainPartFollows); the same Map when it has none. */
+export function withMainPart(extraMeshes, file) {
+  if (!file || !extraMeshes?.has(file)) return extraMeshes;
+  const out = new Map(extraMeshes);
+  out.delete(file);
+  return out;
+}
+
+/** A free name for a setup's new part file, `stem.ext` or `stem_2.ext`, ...: none of the part files `project` names (but
+ *  `replaced`'s own, the model it is for) nor a file the page holds (`extraMeshes`, but `replaced`'s file). */
+export function freePartName(stem, ext, project, extraMeshes, replaced = null) {
+  const taken = new Set([
+    ...(project?.models || []).filter((m) => m.kind === "mesh" && m.file && m.id !== replaced?.id).map((m) => m.file),
+    ...(project?.setups || []).filter((s) => s.stock?.shape === "file" && s.stock.file).map((s) => s.stock.file),
+    ...[...(extraMeshes?.keys() || [])].filter((n) => n !== replaced?.file),
+  ]);
+  let name = `${stem}.${ext}`;
+  for (let k = 2; taken.has(name); k++) name = `${stem}_${k}.${ext}`;
+  return name;
+}
+
+/** The file name for the part that replaces model `replaced` (null: a setup's profile) of `project`, from `stem`: free
+ *  (freePartName); a STEP's `.step` only when it becomes the page's main part (`st`), which is saved as it came, else
+ *  `.stl`: beside the main part its STL is kept and saved (putPart). */
+export function replacementName(stem, step, project, st, replaced = null) {
+  const besides = (project?.models || []).some((x) => x.kind === "mesh" && x.id !== replaced?.id && x.file === st.meshFile) || (project?.setups || []).some((x) => x.stock?.shape === "file" && x.stock.file === st.meshFile);
+  const toMain = !st.mesh || !st.meshFile || !besides;
+  return freePartName(stem, step && toMain ? "step" : "stl", project, st.extraMeshes, replaced);
+}
+
 const slug = (s) => (String(s).toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "part");
 
 // ------------------------------------------------------------------ the workflow
@@ -821,6 +904,7 @@ export function setupProject(ctx) {
   /** Something in the project changed: unsaved, and (unless `stale: false`, a colour or a
    *  name) any results are out of date. Nothing is planned here (see auto-regenerate). */
   function changed({ stale = true, typing = false } = {}) {
+    if (!h.restoring) mainPartFollow();
     record({ typing });
     p.dirty = true;
     show();
@@ -856,7 +940,7 @@ export function setupProject(ctx) {
   const TYPING_MS = 1000;
   const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const h = { undo: [], redo: [], cur: null, loading: true, restoring: false, typingAt: 0, label: null };
-  const snap = () => ({ text: $("job").value, mesh: state.mesh, meshName: state.meshName, meshSource: state.meshSource, extras: new Map(state.extraMeshes) });
+  const snap = () => ({ text: $("job").value, mesh: state.mesh, meshName: state.meshName, meshSource: state.meshSource, meshFile: state.meshFile, extras: new Map(state.extraMeshes) });
   state.history = h;
   /** A project opened, made or reset: no history, this is where it starts. */
   function resetHistory() {
@@ -867,7 +951,23 @@ export function setupProject(ctx) {
   }
   /** The mesh set while a project is being opened is part of where the history starts. */
   function meshSet() {
-    if (h.loading && !h.restoring && h.cur) Object.assign(h.cur, { mesh: state.mesh, meshName: state.meshName, meshSource: state.meshSource, extras: new Map(state.extraMeshes) });
+    if (h.loading && !h.restoring && h.cur) Object.assign(h.cur, { mesh: state.mesh, meshName: state.meshName, meshSource: state.meshSource, meshFile: state.meshFile, extras: new Map(state.extraMeshes) });
+  }
+  /** The project just written names another main part file than the page's part (a setup given another's part, no
+   *  model, or deleted): that file's bytes made the page's part, each file keeping its own (see mainPartFollows). */
+  function mainPartFollow() {
+    let doc;
+    try {
+      doc = readJob();
+    } catch {
+      return;
+    }
+    const next = mainPartFollows(doc, state);
+    if (!next) return;
+    // (the snapshot before the edit keeps the part as it was, for Undo)
+    checkpoint();
+    state.extraMeshes = next.extraMeshes;
+    setMesh(next.mesh, next.meshName, next.meshSource, next.meshFile);
   }
   /** An edit is about to change the mesh (before the text): the snapshot keeps the old one. */
   function checkpoint() {
@@ -934,7 +1034,7 @@ export function setupProject(ctx) {
     try {
       $("job").value = e.text;
       state.extraMeshes = new Map(e.extras || []);
-      setMesh(e.mesh, e.meshName, e.meshSource);
+      setMesh(e.mesh, e.meshName, e.meshSource, e.meshFile);
       changed();
     } finally {
       h.restoring = false;
@@ -1213,7 +1313,7 @@ export function setupProject(ctx) {
       if (project.schema_version === "0.2") project.name = name;
       writeJob(project, { load: true });
     }
-    const src = state.meshSource && state.meshSource.name === meshFileOf(project) ? state.meshSource : null;
+    const src = state.meshSource && state.meshSource.name === (state.meshFile ?? meshFileOf(project)) ? state.meshSource : null;
     // (a SolidCraft part: its entry names the design beside it and the values asked of it; older
     // versions read the STL and leave the key alone)
     const { projectEntry } = await import("./solidcraft.js");
@@ -1222,21 +1322,13 @@ export function setupProject(ctx) {
       if (d) m.solidcraft = projectEntry(m.file, d);
     }
     const files = [];
-    const partBytes = src ? src.bytes : state.mesh;
-    if (partBytes) files.push({ name: meshFileOf(project) || state.meshName.split(" ")[0] || "part.stl", bytes: partBytes });
     const { sidecar } = await import("./scad.js");
     const scSide = (await import("./solidcraft.js")).sidecar;
-    if (src?.scad) files.push(...sidecar(src.name, src.scad));
-    if (src?.sc) files.push(...scSide(src.name, src.sc));
-    // (and the setups' own part files, and their stocks' files)
-    const own = [...(project.models || []).filter((m) => m.kind === "mesh").map((m) => m.file), ...(project.setups || []).filter((s) => s.stock?.shape === "file").map((s) => s.stock.file)];
-    for (const file of own) {
-      const e = file && state.extraMeshes.get(file);
-      if (e && !files.some((f) => f.name === file)) {
-        files.push({ name: file, bytes: e.bytes });
-        if (e.scad) files.push(...sidecar(file, e.scad));
-        if (e.sc) files.push(...scSide(file, e.sc));
-      }
+    // (the part file, and the setups' own part files and their stocks' files: each under its own name)
+    for (const f of partFiles(project, state, { saved: true })) {
+      files.push({ name: f.name, bytes: f.bytes });
+      if (f.scad) files.push(...sidecar(f.name, f.scad));
+      if (f.sc) files.push(...scSide(f.name, f.sc));
     }
     // which toolpaths are hidden (the view): beside the project; (Mar #29) and whether it is saved
     // with its toolpaths, and then each operation's as planned last (toolpaths.json, with the
@@ -1615,7 +1707,7 @@ export function setupProject(ctx) {
       return false;
     }
     checkpoint();
-    setMesh(bytes, `${cfg.file.name} (${what})`, step ? { name: meshFile, bytes: step.bytes } : scad ? { name: meshFile, bytes, scad } : sc ? { name: meshFile, bytes, sc } : null);
+    setMesh(bytes, `${cfg.file.name} (${what})`, step ? { name: meshFile, bytes: step.bytes } : scad ? { name: meshFile, bytes, scad } : sc ? { name: meshFile, bytes, sc } : null, meshFile);
     // an import is a request for toolpaths: planned once
     await commitSetupChange(doc, report, null, true, true);
     return true;
@@ -1706,7 +1798,7 @@ export function setupProject(ctx) {
    *  file's). */
   function partLabel(doc, s) {
     const m = s && doc.models?.find((x) => s.part?.includes(x.id) && x.kind === "mesh");
-    if (!m || m.file === meshFileOf(doc)) return state.meshName;
+    if (!m || m.file === (state.meshFile ?? meshFileOf(doc))) return state.meshName;
     return state.extraMeshes.get(m.file)?.name ?? m.file;
   }
 
@@ -1843,6 +1935,15 @@ export function setupProject(ctx) {
     s.stock = { shape: "file", file: name, name: f.name, ...(was?.place ? { place: was.place } : {}), ...(was?.turn ? { turn: was.turn } : {}), ...(was?.offset ? { offset: was.offset } : {}), min: [0, 0, 0], max: [0, 0, 0] };
     await commitSetupChange(doc, null, { label: `Setup "${s.name || s.id}": its stock from ${f.name}.`, job: before });
   }
+  /** A replaced model's new part file `name` (its STL `bytes`, read from `shown`) put in the page: the page's part, or
+   *  beside it while the project (`doc`, as it is written next) still names the page's part file (another setup's
+   *  part: each file keeps its own bytes, see mainPartFollows). */
+  function putPart(doc, part, name, bytes, shown) {
+    const used = (doc?.models || []).some((m) => m.kind === "mesh" && m.file === state.meshFile) || (doc?.setups || []).some((s) => s.stock?.shape === "file" && s.stock.file === state.meshFile);
+    if (!state.mesh || !state.meshFile || state.meshFile === name || !used) return setMesh(bytes, `${shown} (${partSummary(part)})`, sourceOf(part, name, bytes), name);
+    state.extraMeshes = new Map(state.extraMeshes).set(name, { bytes, name: shown, ...sourceExtra(part) });
+    state.meshesGen++;
+  }
   const sourceOf = (part, name, bytes) => (part.step ? { name, bytes: part.step.bytes } : part.scad ? { name, bytes, scad: part.scad } : part.sc ? { name, bytes, sc: part.sc } : null);
   async function replaceModel(file) {
     showError("");
@@ -1855,7 +1956,8 @@ export function setupProject(ctx) {
       return showError(`${file.name}: ${e.message}`);
     }
     if (!part) return;
-    const name = `${slug(file.name)}.${part.step ? "step" : "stl"}`;
+    // (its name: one no other part file has, as the project is when the engine is asked)
+    let name = `${slug(file.name)}.${part.step ? "step" : "stl"}`;
     const bytes = partStl(part, file.name);
     // (the part as the engine is given it, in place of the page's, which is changed once the project is written)
     const mesh = window.__marcam.meshesWith({ main: bytes });
@@ -1868,6 +1970,7 @@ export function setupProject(ctx) {
         // (the setup worked on's own part first)
         const here = doc.setups.find((x) => x.id === hereId) ?? doc.setups[0];
         const model = doc.models?.find((m) => m.kind === "mesh" && here?.part?.includes(m.id)) ?? doc.models?.find((m) => m.kind === "mesh" && m.file === wanted) ?? doc.models?.find((m) => m.kind === "mesh");
+        name = replacementName(slug(file.name), !!part.step, doc, state, model);
         if (!model && here) {
           // (Mar: "the replace model button doesn't work" on the knurled knob: its part is a
           // revolved profile, not a mesh) the file becomes the setup's part: a mesh model in the
@@ -1909,7 +2012,7 @@ export function setupProject(ctx) {
     const doc = done.doc, got = done.got;
     if (got.profile) {
       const { report, here, was, before } = got.profile;
-      setMesh(bytes, `${file.name} (${partSummary(part)})`, sourceOf(part, name, bytes));
+      putPart(doc, part, name, bytes, file.name);
       await commitSetupChange(doc, report, { label: `Setup "${here.name || here.id}": its part is ${file.name}${was.length ? " (was its revolved profile)" : ""}.`, job: before }, false, true);
       setStatus(`Replaced the model with ${file.name}.`, "done");
       return { project: doc, operations: [] };
@@ -1918,7 +2021,7 @@ export function setupProject(ctx) {
     const result = got.result;
     // undo: the project and the model as they were
     keepUndo(`Replaced the model with ${file.name}.`, got.was);
-    setMesh(bytes, `${file.name} (${partSummary(part)})`, sourceOf(part, name, bytes));
+    putPart(doc, part, name, bytes, file.name);
     const bad = result.operations.filter((o) => !o.ok);
     const found = result.operations.length - bad.length;
     await commitSetupChange(doc, null, null, true, true);
@@ -2339,7 +2442,7 @@ export function setupProject(ctx) {
         m.translate = (m.translate || [0, 0, 0]).map((v) => r3(v * k));
         // (what the new size could not keep is named, as any re-made setup does)
         // (the page's part, or the setup's own, in place of which the engine is given the scaled one)
-        const over = state.extraMeshes.has(m.file) ? { files: { [m.file]: out } } : { main: out };
+        const over = isExtra(state, m.file) ? { files: { [m.file]: out } } : { main: out };
         const mesh = window.__marcam.meshesWith(over);
         // (the picks are found among the features of the part as it was, and then the same faces of the scaled one: the part
         // as it was is given beside it, under another name)
@@ -2360,11 +2463,11 @@ export function setupProject(ctx) {
     // (the part's file changes with the edit: the snapshot before keeps the old one, for Undo)
     checkpoint();
     // (the part's file: the project's own, or a setup's own)
-    if (state.extraMeshes.has(file)) {
+    if (isExtra(state, file)) {
       state.extraMeshes.set(file, { ...state.extraMeshes.get(file), bytes: out });
       state.meshesGen++;
     } else {
-      ctx.setMesh(out, state.meshName, state.meshSource);
+      ctx.setMesh(out, state.meshName, state.meshSource, state.meshFile);
     }
     await commitSetupChange(done.doc, report, { label: `Setup "${s.name || s.id}": its part ${k > 1 ? "in inches (x25.4)" : `scaled x${+k.toFixed(4)}`}.`, job: done.before }, false, true);
   }
@@ -2374,7 +2477,7 @@ export function setupProject(ctx) {
    *  log }, else null. */
   function scadOf(file) {
     if (!file) return null;
-    if (state.extraMeshes.has(file)) return state.extraMeshes.get(file).scad || null;
+    if (isExtra(state, file)) return state.extraMeshes.get(file).scad || null;
     return state.meshSource?.name === file ? state.meshSource.scad || null : null;
   }
   /** The renders going on, by part file: { values (as asked for), ctl, t0, error, said }. */
@@ -2467,10 +2570,10 @@ export function setupProject(ctx) {
       scadRuns.delete(file);
       state.partLook = null;
       checkpoint();
-      if (state.extraMeshes.has(file)) {
+      if (isExtra(state, file)) {
         state.extraMeshes = new Map(state.extraMeshes).set(file, { ...state.extraMeshes.get(file), bytes, scad: next });
         state.meshesGen++;
-      } else setMesh(bytes, `${scad.file} (${partSummary({ tris: parseStl(bytes).tris, scad: next })})`, { name: file, bytes, scad: next });
+      } else setMesh(bytes, `${scad.file} (${partSummary({ tris: parseStl(bytes).tris, scad: next })})`, { name: file, bytes, scad: next }, file);
       const bad = result.operations.filter((o) => !o.ok);
       nameEdit(`${scad.file}: ${name} = ${JSON.stringify(value)}.`);
       await commitSetupChange(project, bad.length ? { warn: `not planned until picked again: ${bad.map((o) => `${o.op} (${o.error})`).join("; ")}` } : null, null);
@@ -2503,7 +2606,7 @@ export function setupProject(ctx) {
    *  params, configurations, configuration, values, built }, else null. */
   function scOf(file) {
     if (!file) return null;
-    if (state.extraMeshes.has(file)) return state.extraMeshes.get(file).sc || null;
+    if (isExtra(state, file)) return state.extraMeshes.get(file).sc || null;
     return state.meshSource?.name === file ? state.meshSource.sc || null : null;
   }
   /** The builds going on, by part file: { sc, values, configuration, t0, error }. */
@@ -2595,10 +2698,10 @@ export function setupProject(ctx) {
       }
       scRuns.delete(file);
       checkpoint();
-      if (state.extraMeshes.has(file)) {
+      if (isExtra(state, file)) {
         state.extraMeshes = new Map(state.extraMeshes).set(file, { ...state.extraMeshes.get(file), bytes, sc: next });
         state.meshesGen++;
-      } else setMesh(bytes, `${sc.file} (${partSummary({ tris: parseStl(bytes).tris, sc: next })})`, { name: file, bytes, sc: next });
+      } else setMesh(bytes, `${sc.file} (${partSummary({ tris: parseStl(bytes).tris, sc: next })})`, { name: file, bytes, sc: next }, file);
       const bad = res.operations.filter((o) => !o.ok);
       const byShape = res.operations.filter((o) => o.ok && o.by_shape?.length);
       nameEdit(label);

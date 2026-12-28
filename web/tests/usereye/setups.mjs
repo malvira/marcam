@@ -980,4 +980,75 @@ export default async function (shared) {
     check("the dome's setup given the relief setup's part in its form: applied with its image (not read as an STL), no red error; the relief placed 79.33 x 59.33 x 3, its top at Z-1", !f5.error && p5.file === "plaque.png" && p5.image && Math.abs(hi5[0] - lo5[0] - 79.333) < 0.01 && Math.abs(hi5[1] - lo5[1] - 59.333) < 0.01 && Math.abs(hi5[2] - lo5[2] - 3) < 0.01 && Math.abs(hi5[2] + 1) < 0.01, JSON.stringify({ f5, p5 }));
     await clean("a relief's setup form, two setups");
   }
+
+  // ---------------------------------------------------------------- each part file its own bytes
+  // (Save wrote the first part's bytes as dome.stl and lost the dome; the plan and the G-code of the dome's setup were
+  // the first part's) a bundle with an STL as its first part (vise1) and the dome as setup2's own: vise1 given setup2's
+  // part in its form, an edit then undone (the page's part files given the engine again): setup2's part is still the
+  // dome, and a Save keeps dome.stl's bytes
+  if (want("each part file its own bytes")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-partfiles-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()");
+    await waitFor(() => read("/dome\\.stl/.test(document.getElementById('meshInfo').textContent) && document.querySelectorAll('#tree .tree-op').length >= 1"), "the plate", 60000 * SLACK);
+    await settled();
+    const plate = JSON.parse(await read("document.getElementById('job').value"));
+    // (a 10 x 10 x 2 block, as a binary STL: not the dome's 12 x 12 x 4)
+    const block = (() => {
+      const v = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 2], [10, 0, 2], [10, 10, 2], [0, 10, 2]];
+      const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+      const b = Buffer.alloc(84 + 50 * f.length);
+      b.writeUInt32LE(f.length, 80);
+      f.forEach((t, i) => t.forEach((k, j) => v[k].forEach((x, c) => b.writeFloatLE(x - (c < 2 ? 5 : 0), 84 + 50 * i + 12 + 12 * j + 4 * c))));
+      return b;
+    })();
+    const dome = readFileSync(join(root, "examples", "plate", "dome.stl"));
+    const m0 = plate.models.find((m) => m.kind === "mesh");
+    const project = {
+      ...plate,
+      name: "block and dome",
+      models: [{ ...m0, id: "part", name: "block.stl", file: "block.stl" }, { ...m0, id: "setup2_part" }],
+      setups: [{ ...plate.setups[0], id: "vise1", name: "Block", part: ["part"], operations: [], outputs: [] }, { ...plate.setups[0], id: "setup2", name: "Dome", part: ["setup2_part"], operations: [], outputs: [] }],
+    };
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-partfiles-in-")), "block_and_dome.marcam");
+    writeFileSync(file, storedZip([["block_and_dome.project.json", Buffer.from(JSON.stringify(project))], ["block.stl", block], ["dome.stl", dome]]));
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2 && /block\\.stl/.test(document.getElementById('meshInfo').textContent)"), "the block and the dome", 60000 * SLACK);
+    await settled();
+    /** Setup `sid`'s part as the engine places it, its size (sorted, mm). */
+    const size = (sid) => read(`(async () => { const M = window.__marcam; const doc = JSON.parse(document.getElementById('job').value); const b = (await M.engine('meshTriangles', doc, { setup: '${sid}', max_triangles: 1 }, M.meshesWith())).result.bounds; return [0, 1, 2].map((k) => Math.round((b[1][k] - b[0][k]) * 100) / 100).sort((p, q) => p - q).join(' x '); })()`);
+    const opened = [await size("vise1"), await size("setup2")];
+    check("a bundle opened, a block (STL) as vise1's part and the dome as setup2's: each placed with its own size", opened[0] === "2 x 10 x 10" && opened[1] === "4 x 12 x 12", JSON.stringify(opened));
+    // vise1's form: its part as setup2's
+    await read(`(() => { document.querySelector('#tree .tree-setup[data-setup="vise1"] [data-act=setup]').click(); return true; })()`);
+    await waitFor(() => read("document.getElementById('sdName').value === 'Block' && [...document.getElementById('sdModel').options].some((o) => o.value === 'setup:setup2')"), "vise1's form, setup2's part to choose", 30000 * SLACK);
+    await read("(() => { const s = document.getElementById('sdModel'); s.value = 'setup:setup2'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(300);
+    await read("(() => { const o = document.getElementById('sdOrigin'); o.value = '1'; o.dispatchEvent(new Event('input', { bubbles: true })); o.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read("(() => { const d = JSON.parse(document.getElementById('job').value); return d.models.find((m) => d.setups[0].part.includes(m.id))?.file === 'dome.stl'; })()"), "vise1 on setup2's part", 30000 * SLACK).catch(() => {});
+    await settled();
+    // an edit (the project's name, typed in its JSON) and Edit > Undo: the page's part files given the engine again
+    await read("(() => { const t = document.getElementById('job'); const j = JSON.parse(t.value); j.name = 'block and dome, edited'; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await sleep(1500);
+    await read("document.getElementById('menuUndo').click(); true");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).name === 'block and dome'"), "the edit undone", 30000 * SLACK).catch(() => {});
+    await settled();
+    const after = { vise1: await size("vise1"), setup2: await size("setup2"), info: await read("document.getElementById('meshInfo').textContent"), error: await read("document.getElementById('error').textContent.trim()") };
+    await shot("part_files_own_bytes");
+    check("vise1 given setup2's part in its form, an edit undone: both setups placed on the dome (12 x 12 x 4), not the block; no red error", after.vise1 === "4 x 12 x 12" && after.setup2 === "4 x 12 x 12" && !after.error, JSON.stringify(after));
+    // Save: the bundle's dome.stl is the dome's bytes (read back by the engine)
+    for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+    await read("(() => { window.prompt = () => 'block_and_dome_saved.marcam'; document.getElementById('projectSave').click(); return true; })()");
+    const saved = await waitFor(() => readdirSync(dl).find((x) => /\.marcam$/.test(x)), "the saved project", 60000);
+    await sleep(500);
+    const back = await read(`(async () => { const b = Uint8Array.from(atob("${readFileSync(join(dl, saved)).toString("base64")}"), (c) => c.charCodeAt(0)); const { result } = await window.__marcam.engine("bundleRead", b); return result.files.filter((f) => /\.stl$/.test(f.name)).map((f) => [f.name, f.bytes]); })()`);
+    const domeSaved = back.find(([n]) => n === "dome.stl")?.[1];
+    check("Save after that: the bundle's dome.stl is the dome's own bytes (not the block's), once", domeSaved === dome.toString("base64") && back.filter(([n]) => n === "dome.stl").length === 1, JSON.stringify(back.map(([n, b]) => [n, b.length])));
+    await clean("each part file its own bytes");
+  }
 }

@@ -3594,6 +3594,29 @@ try {
     await clickGenerate();
     await waitDone("setup 2 planned with its own part", 240000);
     const planned2 = await js("window.__marcam.state.result?.programs?.length >= 0 && document.body.dataset.state === 'done'");
+    // (each part file its own bytes) setup 1, which holds the project's first part, given setup 2's in its form, an edit
+    // then undone (the part files given the engine again): setup 2 still on its own part, the knob, not setup 1's dome;
+    // then both undone
+    const ids = await js("JSON.parse(document.getElementById('job').value).setups.map((s) => s.id)");
+    const size = (sid) => js(`await (async () => { const M = window.__marcam; const doc = JSON.parse(document.getElementById('job').value); const b = (await M.engine('meshTriangles', doc, { setup: '${sid}', max_triangles: 1 }, M.meshesWith())).result.bounds; return [0, 1, 2].map((k) => Math.round((b[1][k] - b[0][k]) * 100) / 100).sort((p, q) => p - q).join(' x '); })()`);
+    await js(`document.querySelector('#tree .tree-setup[data-setup="${ids[0]}"] [data-act=setup]').click(); true`);
+    await waitFor(() => js(`document.getElementById('setupDialog').open && [...document.getElementById('sdModel').options].some((o) => o.value === 'setup:${ids[1]}')`), "setup 1's form", 30000);
+    await js(`(() => { const s = document.getElementById('sdModel'); s.value = 'setup:${ids[1]}'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('sdOk').click(); return true; })()`);
+    await settle();
+    await waitFor(async () => (await js(modelOf(0))) === "knob.stl", "setup 1 on setup 2's part", 60000).catch(() => {});
+    await js(`(() => { const t = document.getElementById('job'); const j = JSON.parse(t.value); j.name = (j.name || '') + ' edited'; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await sleep(1200);
+    await js("window.__marcam.project.undo()");
+    await settle();
+    const own = { setup1: await js(modelOf(0)), size1: await size(ids[0]), size2: await size(ids[1]), file: await js("window.__marcam.state.meshFile") };
+    await js("window.__marcam.project.undo()");
+    await settle();
+    const undone = await js(modelOf(0));
+    check("each part file its own bytes: setup 1 given setup 2's part (the knob), an edit undone: both placed on the knob (20 x 20 x 21.7), the page's part file the knob's; undone, setup 1 on the dome again",
+      own.setup1 === "knob.stl" && own.size1 === "20 x 20 x 21.7" && own.size2 === "20 x 20 x 21.7" && own.file === "knob.stl" && undone === "dome.stl",
+      `${JSON.stringify(own)}; undone: ${undone}`);
+    await js(`document.querySelector('#tree .tree-setup[data-setup="${ids[1]}"] [data-act=setup]').click(); true`);
+    await waitFor(() => js(`document.getElementById('setupDialog').open && [...document.getElementById('sdModel').options].some((o) => o.value === 'setup:${ids[0]}')`), "setup 2's form", 30000);
     // the same part as setup 1 again
     await waitFor(() => js("document.getElementById('setupDialog').classList.contains('embedded') && document.getElementById('setupDialog').open"), "setup 2's form again", 30000);
     const first = await js("JSON.parse(document.getElementById('job').value).setups[0].id");

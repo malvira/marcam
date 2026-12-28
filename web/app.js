@@ -9,7 +9,7 @@ import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
 import { startUiScale } from "./uiscale.js";
 import { cleared, setupTree } from "./tree.js";
-import { jawGrip, lyingBar, meshFileOf, migrateOperations, setupProject } from "./project.js";
+import { jawGrip, lyingBar, meshFileOf, migrateOperations, partBytesOf, partFiles, setupProject, withMainPart } from "./project.js";
 import { CHUCK_D, stockHandleMode } from "./stockpane.js";
 import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
@@ -461,6 +461,7 @@ let colorsGen = 0;
 const state = {
   mesh: null, // Uint8Array
   meshName: "",
+  meshFile: null, // the part file the project names `mesh` by (see setMesh)
   result: null, // planAndPost result
   sim: null, // simulate result
   tab: 0,
@@ -1277,15 +1278,16 @@ let bundled = null;
 /** The project's part file and the setups' own, as one argument for the engine (each model
  *  takes its file from it: see the engine's mesh bundle). */
 function meshBundle(over) {
-  if (!over && bundled?.gen === state.meshesGen && bundled.mesh === state.mesh) return bundled.bytes;
-  let main = "part.stl";
+  if (!over && bundled?.gen === state.meshesGen && bundled.mesh === state.mesh && bundled.file === state.meshFile) return bundled.bytes;
+  let job = null;
   try {
-    main = meshFileOf(readJob()) || main;
+    job = readJob();
   } catch {}
-  // (`over`: part files put in place of the page's, see meshesWith)
-  const extras = new Map([...state.extraMeshes].map(([n, e]) => [n, e.bytes]));
-  for (const [n, b] of Object.entries(over?.files || {})) extras.set(n, b);
-  const files = [[main, over?.main ?? state.mesh], ...extras].filter(([, b]) => b);
+  // (each file under its own name: the main part's is the file it was set for, see setMesh; `over`: part files put in
+  // place of the page's, see meshesWith)
+  const main = over?.main ? { ...state, mesh: over.main, meshSource: null } : state;
+  const files = new Map(partFiles(job, main).map((f) => [f.name, f.bytes]));
+  for (const [n, b] of Object.entries(over?.files || {})) files.set(n, b);
   const enc = new TextEncoder();
   const parts = [enc.encode("MARCAM-MESHES\n")];
   for (const [n, b] of files) {
@@ -1299,7 +1301,7 @@ function meshBundle(over) {
     out.set(p, o);
     o += p.length;
   }
-  if (!over) bundled = { gen: state.meshesGen, mesh: state.mesh, bytes: out };
+  if (!over) bundled = { gen: state.meshesGen, mesh: state.mesh, file: state.meshFile, bytes: out };
   return out;
 }
 /** The part files as the engine is given them (the page's part alone, or with the setups' own, bundled) with some in
@@ -1312,13 +1314,24 @@ function meshesWith(over = {}) {
 }
 window.__marcam.meshesWith = meshesWith;
 /** The bytes of part file `file`: a setup's own, else the project's part. */
-window.__marcam.meshFor = (file) => (file && state.extraMeshes.get(file)?.bytes) || state.mesh;
+window.__marcam.meshFor = (file) => partBytesOf(state, file);
 
 /** The part's mesh (an STL, with face numbers when it came from a STEP); `source`: the file it
- *  was made from, which the project saves instead ({ name, bytes }: a STEP). */
-function setMesh(bytes, name, source = null) {
+ *  was made from, which the project saves instead ({ name, bytes }: a STEP). `file`: the part
+ *  file the project names it by (by default the project's main part file as written now). */
+function setMesh(bytes, name, source = null, file) {
+  if (file === undefined) {
+    try {
+      file = meshFileOf(readJob());
+    } catch {
+      file = null;
+    }
+  }
   state.meshesGen++;
   state.mesh = bytes;
+  state.meshFile = bytes ? file ?? null : null;
+  // (the main part's file is not a setup's own as well: an older copy kept under its name, see mainPartFollows, goes)
+  if (state.extraMeshes) state.extraMeshes = withMainPart(state.extraMeshes, state.meshFile);
   state.meshName = name;
   state.meshSource = source;
   window.__marcam.project?.meshSet?.();
@@ -3826,14 +3839,14 @@ $("mesh").addEventListener("change", async () => {
       if (isStep(bytes, f.name)) {
         const { readPart } = await import("./project.js");
         const part = await readPart(bytes, f.name);
-        setMesh(part.step.stl, f.name, { name: f.name, bytes });
+        setMesh(part.step.stl, f.name, { name: f.name, bytes }, state.meshFile || undefined);
       } else if (/\.scad$/i.test(f.name)) {
         const { readPart, encodeStl } = await import("./project.js");
-        setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name);
+        setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name, null, state.meshFile || undefined);
       } else {
         // (an ASCII STL: as a binary one, read in a worker)
         const { binaryPartFile } = await import("./project.js");
-        setMesh(await binaryPartFile(bytes, f.name), f.name);
+        setMesh(await binaryPartFile(bytes, f.name), f.name, null, state.meshFile || undefined);
       }
     } catch (e) {
       return showError(`${f.name}: ${e.message}`);

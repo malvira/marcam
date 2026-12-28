@@ -206,3 +206,169 @@ console.log("project.js OK");
   assert.deepEqual(migrateOperations({}), {});
   console.log("a retired Rotary finish is migrated OK");
 }
+
+// (each part file its own bytes) the project's first part's file changes with an edit of the setup that holds it: given
+// another setup's part (the setup form, the Part pane), no model, or deleted. The page's part follows the file the
+// project now names first (mainPartFollows, as each write does), and the part files the engine is given and a .marcam
+// saves (partFiles) give dome.stl the dome's bytes, never the first part's (Save wrote the first part's bytes as
+// dome.stl and lost the dome; the engine planned the other setups on the first part)
+{
+  const P = await import("../project.js");
+  const { applyPartField } = await import("../stockpane.js");
+  assert.equal(typeof P.partFiles, "function", "partFiles: the part files, each name with its own bytes");
+  assert.equal(typeof P.mainPartFollows, "function", "mainPartFollows: the page's part follows the project's first part file");
+  assert.equal(typeof P.withMainPart, "function", "withMainPart: the main part's file not a setup's own as well");
+  assert.equal(typeof P.freePartName, "function", "freePartName: a replaced model's file named apart from the others");
+  const MAIN = new Uint8Array([1, 1, 1, 1]), DOME = new Uint8Array([2, 2, 2]), OTHER = new Uint8Array([3, 3]);
+  const used = (doc) => {
+    const ids = new Set(doc.setups.flatMap((x) => x.part));
+    doc.models = doc.models.filter((x) => ids.has(x.id));
+  };
+  const edits = {
+    // (project.js editSetup, model "setup": its own model takes the other's file)
+    "setup form: as setup2": (doc) => {
+      const own = doc.models[0];
+      own.file = doc.models[1].file;
+      delete own.image;
+    },
+    "Part pane: as setup2": (doc) => applyPartField(doc, doc.setups[0], "ptModel", "setup:setup2"),
+    "no model": (doc) => applyPartField(doc, doc.setups[0], "ptModel", "none"),
+    // (tree.js: the setup deleted, the models nothing uses with it)
+    "setup deleted": (doc) => {
+      doc.setups.splice(0, 1);
+      used(doc);
+    },
+  };
+  const lookup = (files, name) => files.find((f) => f.name === name)?.bytes; // the engine: the first of that name
+  for (const [file, image] of [["plaque.stl", null], ["plaque.png", { width: 80 }]]) {
+    const base = () => ({
+      schema_version: "0.2",
+      models: [{ id: "relief", kind: "mesh", file, ...(image ? { image } : {}) }, { id: "setup2_part", kind: "mesh", file: "dome.stl" }],
+      setups: [{ id: "vise1", part: ["relief"], operations: [] }, { id: "setup2", part: ["setup2_part"], operations: [] }],
+    });
+    const page = () => ({ mesh: MAIN, meshFile: file, meshName: `${file} (in the project)`, meshSource: null, extraMeshes: new Map([["dome.stl", { bytes: DOME, name: "dome.stl" }]]) });
+    // as opened: each its own
+    assert.equal(P.mainPartFollows(base(), page()), null);
+    for (const saved of [false, true]) {
+      assert.equal(lookup(P.partFiles(base(), page(), { saved }), file), MAIN);
+      assert.equal(lookup(P.partFiles(base(), page(), { saved }), "dome.stl"), DOME);
+    }
+    for (const [what, edit] of Object.entries(edits)) {
+      const doc = base();
+      edit(doc);
+      assert.equal(P.meshFileOf(doc), "dome.stl", `${file}, ${what}: the first part file is the dome's now`);
+      const st0 = page();
+      const st = P.mainPartFollows(doc, st0) ?? st0;
+      assert.equal(st.meshFile, "dome.stl", `${file}, ${what}: the page's part is the dome`);
+      assert.equal(st.mesh, DOME, `${file}, ${what}: the page's part is the dome's bytes`);
+      assert.equal(st.meshName, "dome.stl", `${file}, ${what}: the Part line names the dome`);
+      for (const saved of [false, true]) {
+        const files = P.partFiles(doc, st, { saved });
+        const at = `${file}, ${what}, ${saved ? "saved" : "the engine's"}`;
+        assert.equal(lookup(files, "dome.stl"), DOME, `${at}: dome.stl is the dome`);
+        // (the Part pane leaves vise1's old model in the project, unused: its file keeps its bytes)
+        assert.ok(files.every((f) => f.bytes !== MAIN || f.name === file), `${at}: the first part's bytes under its own name only`);
+        assert.equal(new Set(files.map((f) => f.name)).size, files.length, `${at}: each name once`);
+      }
+      // (Undo: the page and the project as they were)
+      assert.equal(lookup(P.partFiles(base(), st0), file), MAIN);
+      assert.equal(lookup(P.partFiles(base(), st0), "dome.stl"), DOME);
+    }
+    // the first part still another setup's: kept, under its own name, beside the dome made the page's part
+    const doc = base();
+    doc.models.push({ id: "setup3_part", kind: "mesh", file });
+    doc.setups.push({ id: "setup3", part: ["setup3_part"], operations: [] });
+    edits["setup form: as setup2"](doc);
+    const st = P.mainPartFollows(doc, page());
+    assert.equal(st.mesh, DOME);
+    for (const saved of [false, true]) {
+      assert.equal(lookup(P.partFiles(doc, st, { saved }), file), MAIN, `${file}: still setup3's, kept`);
+      assert.equal(lookup(P.partFiles(doc, st, { saved }), "dome.stl"), DOME);
+    }
+    // and given back once vise1 has it again
+    const back = base();
+    const st2 = P.mainPartFollows(back, st);
+    assert.equal(st2.mesh, MAIN);
+    assert.equal(lookup(P.partFiles(back, st2), "dome.stl"), DOME);
+  }
+  // a saved project: only the files it names; the main part as it came (a STEP's own bytes), the setups' own as their
+  // STLs (an opened project gives the engine those as they are: it reads no STEP)
+  {
+    const doc = { schema_version: "0.2", models: [{ id: "a", kind: "mesh", file: "a.step" }, { id: "b", kind: "mesh", file: "b.stl" }], setups: [{ id: "s1", part: ["a"] }, { id: "s2", part: ["b"] }] };
+    const st = { mesh: MAIN, meshFile: "a.step", meshName: "a.step", meshSource: { name: "a.step", bytes: OTHER }, extraMeshes: new Map([["b.stl", { bytes: DOME }], ["gone.stl", { bytes: new Uint8Array([9]) }]]) };
+    assert.deepEqual(P.partFiles(doc, st, { saved: true }).map((f) => [f.name, f.bytes]), [["a.step", OTHER], ["b.stl", DOME]]);
+    assert.deepEqual(P.partFiles(doc, st).map((f) => f.name), ["a.step", "b.stl", "gone.stl"]);
+    // (the STEP's setup given b's part, its model left: a.step a setup's own, saved as its STL; made the main part again,
+    // its STEP's own bytes saved again)
+    doc.setups[0].part = ["b"];
+    const kept = P.mainPartFollows(doc, st);
+    assert.deepEqual([kept.mesh, kept.meshFile, kept.meshSource], [DOME, "b.stl", null]);
+    assert.deepEqual(P.partFiles(doc, kept, { saved: true }).map((f) => [f.name, f.bytes]), [["b.stl", DOME], ["a.step", MAIN]]);
+    assert.equal(lookup(P.partFiles(doc, kept), "a.step"), MAIN);
+    doc.setups[0].part = ["a"];
+    const again = P.mainPartFollows(doc, kept);
+    assert.deepEqual([again.mesh, again.meshFile, again.meshSource?.bytes], [MAIN, "a.step", OTHER]);
+    assert.deepEqual(P.partFiles(doc, again, { saved: true }).map((f) => [f.name, f.bytes]), [["a.step", OTHER], ["b.stl", DOME]]);
+    // (its model gone too: kept in the page, not saved)
+    doc.setups[0].part = ["b"];
+    used(doc);
+    const unnamed = P.mainPartFollows(doc, st);
+    assert.deepEqual([...unnamed.extraMeshes.keys()].sort(), ["a.step", "gone.stl"]);
+    assert.deepEqual(P.partFiles(doc, unnamed, { saved: true }).map((f) => [f.name, f.bytes]), [["b.stl", DOME]]);
+  }
+  // (a model cut and pasted back in the JSON: two writes) the main part's bytes are there again, under its name
+  {
+    const doc = { schema_version: "0.2", models: [{ id: "relief", kind: "mesh", file: "plaque.stl" }, { id: "d", kind: "mesh", file: "dome.stl" }], setups: [{ id: "vise1", part: ["relief"] }, { id: "setup2", part: ["d"] }] };
+    const st0 = { mesh: MAIN, meshFile: "plaque.stl", meshName: "plaque.stl", meshSource: null, extraMeshes: new Map([["dome.stl", { bytes: DOME, name: "dome.stl" }]]) };
+    const cut = structuredClone(doc);
+    cut.models.shift();
+    cut.setups[0].part = [];
+    const st1 = P.mainPartFollows(cut, st0);
+    assert.equal(st1.mesh, DOME);
+    const st2 = P.mainPartFollows(doc, st1);
+    assert.deepEqual([st2.mesh, st2.meshFile], [MAIN, "plaque.stl"]);
+    assert.equal(lookup(P.partFiles(doc, st2, { saved: true }), "dome.stl"), DOME);
+  }
+  // (setup 1 given setup 2's part, then a revised part.stl imported: the old part.stl, kept beside the dome, is not read
+  // in place of the new one) the main part's bytes win for its file: the form, the stock fit, a setup added, a scale
+  // (meshFor, partBytesOf) and the files given the engine and saved
+  {
+    const NEW = new Uint8Array([7, 7, 7, 7, 7]);
+    const doc = { schema_version: "0.2", models: [{ id: "relief", kind: "mesh", file: "part.stl" }, { id: "d", kind: "mesh", file: "dome.stl" }], setups: [{ id: "vise1", part: ["relief"] }, { id: "setup2", part: ["d"] }] };
+    const st0 = { mesh: MAIN, meshFile: "part.stl", meshName: "part.stl", meshSource: null, extraMeshes: new Map([["dome.stl", { bytes: DOME, name: "dome.stl" }]]) };
+    const swapped = structuredClone(doc);
+    edits["setup form: as setup2"](swapped);
+    const st1 = P.mainPartFollows(swapped, st0);
+    assert.equal(st1.extraMeshes.get("part.stl")?.bytes, MAIN, "the old part kept beside the dome");
+    // (the import: every mesh model on the new file, part.stl, its bytes the page's part)
+    const imported = structuredClone(swapped);
+    for (const m of imported.models) m.file = "part.stl";
+    const st2 = { ...st1, mesh: NEW, meshFile: "part.stl", meshName: "part.stl", extraMeshes: P.withMainPart(st1.extraMeshes, "part.stl") };
+    assert.ok(!st2.extraMeshes.has("part.stl"), "the old copy gone");
+    assert.equal(P.mainPartFollows(imported, st2), null);
+    for (const st of [st2, { ...st2, extraMeshes: st1.extraMeshes }]) {
+      assert.equal(P.isExtra(st, "part.stl"), false);
+      assert.equal(P.partBytesOf(st, "part.stl"), NEW, "the new part read for its file");
+      for (const saved of [false, true]) assert.equal(lookup(P.partFiles(imported, st, { saved }), "part.stl"), NEW);
+    }
+    assert.equal(P.withMainPart(st2.extraMeshes, "part.stl"), st2.extraMeshes, "nothing to take: the same Map");
+  }
+  // Replace model's new file: a name no other part file has (Bracket.STL for setup 2 while setup 1 is on bracket.stl:
+  // bracket_2.stl), its own model's file free to take again
+  {
+    const doc = { schema_version: "0.2", models: [{ id: "part", kind: "mesh", file: "bracket.stl" }, { id: "s2", kind: "mesh", file: "dome.stl" }], setups: [{ id: "vise1", part: ["part"] }, { id: "setup2", part: ["s2"] }] };
+    const extras = new Map([["dome.stl", { bytes: DOME }], ["bracket_2.stl", { bytes: OTHER }]]);
+    assert.equal(P.freePartName("bracket", "stl", doc, extras, doc.models[1]), "bracket_3.stl");
+    assert.equal(P.freePartName("dome", "stl", doc, extras, doc.models[1]), "dome.stl", "its own file");
+    assert.equal(P.freePartName("dome", "stl", doc, extras, doc.models[0]), "dome_2.stl", "another setup's file");
+    assert.equal(P.freePartName("bracket", "stl", doc, new Map(), doc.models[0]), "bracket.stl");
+    assert.equal(P.freePartName("bracket", "step", doc, extras, null), "bracket.step");
+    // (a STEP for setup 2, beside the main part: its STL kept, under an .stl name; for the main part itself, .step)
+    const st = { mesh: MAIN, meshFile: "bracket.stl", extraMeshes: extras };
+    assert.equal(P.replacementName("bracket", true, doc, st, doc.models[1]), "bracket_3.stl");
+    assert.equal(P.replacementName("plate", true, doc, st, doc.models[1]), "plate.stl");
+    assert.equal(P.replacementName("plate", true, doc, st, doc.models[0]), "plate.step");
+    assert.equal(P.replacementName("plate", true, doc, { mesh: null, meshFile: null, extraMeshes: new Map() }, null), "plate.step");
+  }
+  console.log("each part file keeps its own bytes OK");
+}
