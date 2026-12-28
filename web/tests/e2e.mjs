@@ -3637,6 +3637,74 @@ try {
       `${JSON.stringify(m1)} planned ${planned2} -> ${JSON.stringify(m2)}`);
   }
 
+  // (each part file its own bytes) a STEP part, the project's first (vise1's, and setup3's), kept beside the dome once
+  // vise1 takes setup2's part, saved and opened again; vise1 then given setup3's part (the STEP again), saved and opened
+  // again: the STEP read, no red "not a STEP file" (it was saved as its STL under its .step name)
+  if (existsSync(join(root, "web", "pkg", "marcam_step.wasm"))) {
+    await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");
+    await waitFor(() => js("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+    await settle();
+    const plate = JSON.parse(await js("document.getElementById('job').value"));
+    const m0 = plate.models.find((m) => m.kind === "mesh"), s0 = plate.setups[0];
+    const project = {
+      ...plate, name: "step and dome",
+      models: [{ ...m0, id: "part", name: "box.step", file: "box.step" }, { ...m0, id: "setup2_part" }, { ...m0, id: "setup3_part", name: "box.step", file: "box.step" }],
+      setups: [["vise1", "part"], ["setup2", "setup2_part"], ["setup3", "setup3_part"]].map(([id, m]) => ({ ...s0, id, name: id, part: [m], operations: [], outputs: [] })),
+    };
+    const b64 = (p) => readFileSync(p).toString("base64");
+    const made = await js(`await (async () => { const f = (name, b) => ({ name, bytes: Uint8Array.from(atob(b), (c) => c.charCodeAt(0)) }); return (await window.__marcam.engine("bundleWrite", ${JSON.stringify(project)}, [f("box.step", "${b64(join(root, "tests", "fixtures", "step", "box_with_hole.step"))}"), f("dome.stl", "${b64(join(root, "examples", "plate", "dome.stl"))}")])).result.bytes; })()`);
+    const openIt = async (bytes, what) => {
+      await js(`(() => { window.confirm = () => true; const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${Buffer.from(bytes).toString("base64")}"), (c) => c.charCodeAt(0))], "step_and_dome.marcam")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await waitFor(() => js("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 3 && /^Open/.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), what, 60000).catch(() => {});
+      await settle();
+    };
+    const asSetup = async (other) => {
+      await js(`document.querySelector('#tree .tree-setup[data-setup="vise1"] [data-act=setup]').click(); true`);
+      await waitFor(() => js(`document.getElementById('setupDialog').open && [...document.getElementById('sdModel').options].some((o) => o.value === 'setup:${other}')`), "vise1's form", 30000);
+      await js(`(() => { const s = document.getElementById('sdModel'); s.value = 'setup:${other}'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('sdOk').click(); return true; })()`);
+      await settle();
+    };
+    const saveIt = async () => {
+      const before = new Set(readdirSync(downloads));
+      await js("document.getElementById('projectSave').click(); true");
+      const f = await waitFor(() => readdirSync(downloads).find((x) => !before.has(x) && x.endsWith(".marcam") && !x.endsWith(".crdownload")), "the saved project", 60000);
+      await sleep(300);
+      const bytes = readFileSync(join(downloads, f));
+      // (the next save is downloaded under the same name)
+      rmSync(join(downloads, f), { force: true });
+      const head = await js(`await (async () => { const { result } = await window.__marcam.engine("bundleRead", Uint8Array.from(atob("${bytes.toString("base64")}"), (c) => c.charCodeAt(0))); const f = result.files.find((x) => x.name === "box.step"); return f ? atob(f.bytes.slice(0, 24)).slice(0, 12) : null; })()`);
+      return { bytes, head };
+    };
+    const look = () => js("({ error: document.getElementById('error').textContent.trim(), info: document.getElementById('meshInfo').textContent.trim().slice(0, 80), file: window.__marcam.state.meshFile })");
+    await openIt(Buffer.from(made, "base64"), "the STEP and the dome");
+    const opened = await look();
+    await asSetup("setup2");
+    const save1 = await saveIt();
+    await openIt(save1.bytes, "saved with the STEP beside the dome");
+    const reopened = await look();
+    await asSetup("setup3");
+    const save2 = await saveIt();
+    await openIt(save2.bytes, "saved with the STEP first again");
+    const again = await look();
+    check("a STEP first part kept beside the dome (its setup given the dome), saved and opened, then made the first part again, saved and opened: box.step saved as the STEP it is, read as a STEP, no red error",
+      !opened.error && save1.head === "ISO-10303-21" && !reopened.error && reopened.file === "dome.stl" && save2.head === "ISO-10303-21" && !again.error && again.file === "box.step" && /STEP/.test(again.info),
+      JSON.stringify({ opened, save1: save1.head, reopened, save2: save2.head, again }));
+    // (setup3's own box.step, read as a STEP from the first saved file, scaled x2, saved and opened: still twice its
+    // size, its scaled STL saved, not the STEP at its old size)
+    const size = (sid) => js(`await (async () => { const M = window.__marcam; const doc = JSON.parse(document.getElementById('job').value); const b = (await M.engine('meshTriangles', doc, { setup: '${sid}', max_triangles: 1 }, M.meshesWith())).result.bounds; return [0, 1, 2].map((k) => Math.round((b[1][k] - b[0][k]) * 100) / 100).sort((p, q) => p - q).join(' x '); })()`);
+    await openIt(save1.bytes, "saved with the STEP beside the dome, again");
+    const before = await size("setup3");
+    await js("await window.__marcam.project.scalePart('setup3', 2); true");
+    await settle();
+    const scaled = await size("setup3");
+    const save3 = await saveIt();
+    await openIt(save3.bytes, "saved with the STEP scaled");
+    const scaledOpened = { size: await size("setup3"), ...(await look()) };
+    const twice = (a, b) => a.split(" x ").every((v, k) => Math.abs(2 * v - b.split(" x ")[k]) < 0.02);
+    check("setup3's own STEP part scaled x2, saved and opened: still twice its size (its scaled STL saved, not the STEP at its old size)",
+      twice(before, scaled) && scaled === scaledOpened.size && !scaledOpened.error, JSON.stringify({ before, scaled, save3: save3.head, scaledOpened }));
+  }
+
   // (Mar) the work zero (WCS): a preset on the stock, the G-code written from it
   {
     await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");

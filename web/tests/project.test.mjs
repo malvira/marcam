@@ -292,19 +292,29 @@ console.log("project.js OK");
     assert.equal(lookup(P.partFiles(back, st2), "dome.stl"), DOME);
   }
   // a saved project: only the files it names; the main part as it came (a STEP's own bytes), the setups' own as their
-  // STLs (an opened project gives the engine those as they are: it reads no STEP)
+  // STLs, but a STEP main part kept beside the new one as its STEP's own bytes (an opened project reads a STEP among the
+  // setups' own as a STEP, and gives the engine its STL)
   {
     const doc = { schema_version: "0.2", models: [{ id: "a", kind: "mesh", file: "a.step" }, { id: "b", kind: "mesh", file: "b.stl" }], setups: [{ id: "s1", part: ["a"] }, { id: "s2", part: ["b"] }] };
     const st = { mesh: MAIN, meshFile: "a.step", meshName: "a.step", meshSource: { name: "a.step", bytes: OTHER }, extraMeshes: new Map([["b.stl", { bytes: DOME }], ["gone.stl", { bytes: new Uint8Array([9]) }]]) };
     assert.deepEqual(P.partFiles(doc, st, { saved: true }).map((f) => [f.name, f.bytes]), [["a.step", OTHER], ["b.stl", DOME]]);
     assert.deepEqual(P.partFiles(doc, st).map((f) => f.name), ["a.step", "b.stl", "gone.stl"]);
-    // (the STEP's setup given b's part, its model left: a.step a setup's own, saved as its STL; made the main part again,
-    // its STEP's own bytes saved again)
+    // (the STEP's setup given b's part, its model left: a.step a setup's own, the engine given its STL, saved as its STEP's
+    // own bytes: saved as its STL under its .step name, it was read as a STEP once made the main part again, "not a STEP
+    // file"; made the main part again, its STEP's own bytes saved again)
     doc.setups[0].part = ["b"];
     const kept = P.mainPartFollows(doc, st);
     assert.deepEqual([kept.mesh, kept.meshFile, kept.meshSource], [DOME, "b.stl", null]);
-    assert.deepEqual(P.partFiles(doc, kept, { saved: true }).map((f) => [f.name, f.bytes]), [["b.stl", DOME], ["a.step", MAIN]]);
-    assert.equal(lookup(P.partFiles(doc, kept), "a.step"), MAIN);
+    assert.deepEqual(P.partFiles(doc, kept, { saved: true }).map((f) => [f.name, f.bytes]), [["b.stl", DOME], ["a.step", OTHER]], "a.step saved as the STEP it is");
+    assert.equal(lookup(P.partFiles(doc, kept), "a.step"), MAIN, "the engine given its STL");
+    // (a.step, a setup's own, scaled: its scaled STL saved, not the STEP it was read from at its old size)
+    const SCALED = new Uint8Array([4, 4, 4, 4]);
+    assert.equal(typeof P.scaledExtra, "function", "scaledExtra: a setup's own part scaled");
+    const scaled = { ...kept, extraMeshes: new Map(kept.extraMeshes).set("a.step", P.scaledExtra(kept.extraMeshes.get("a.step"), SCALED)) };
+    assert.equal(lookup(P.partFiles(doc, scaled, { saved: true }), "a.step"), SCALED, "a.step scaled: its scaled STL saved");
+    assert.equal(lookup(P.partFiles(doc, scaled), "a.step"), SCALED);
+    // (an OpenSCAD part keeps its design when scaled)
+    assert.deepEqual(P.scaledExtra({ bytes: MAIN, name: "p.stl", scad: { text: "x" } }, SCALED), { bytes: SCALED, name: "p.stl", scad: { text: "x" } });
     doc.setups[0].part = ["a"];
     const again = P.mainPartFollows(doc, kept);
     assert.deepEqual([again.mesh, again.meshFile, again.meshSource?.bytes], [MAIN, "a.step", OTHER]);
@@ -369,6 +379,18 @@ console.log("project.js OK");
     assert.equal(P.replacementName("plate", true, doc, st, doc.models[1]), "plate.stl");
     assert.equal(P.replacementName("plate", true, doc, st, doc.models[0]), "plate.step");
     assert.equal(P.replacementName("plate", true, doc, { mesh: null, meshFile: null, extraMeshes: new Map() }, null), "plate.step");
+  }
+  // a part file is read as a STEP by what it holds (the main part, a setup's own, as the engine's mesh::is_step): its
+  // header found after up to 256 bytes of blank lines, as the engine finds it (a STEP read as an STL: "not an STL file")
+  {
+    const { isStep } = await import("../step.js");
+    const enc = (t) => new TextEncoder().encode(t);
+    assert.equal(isStep(enc("ISO-10303-21;\nHEADER;")), true);
+    assert.equal(isStep(enc(`${"\n".repeat(100)}ISO-10303-21;\nHEADER;`)), true, "after 100 blank lines");
+    assert.equal(isStep(enc(`${" ".repeat(240)}ISO-10303-21;`)), true, "after 240 spaces");
+    assert.equal(isStep(enc(`${" ".repeat(300)}ISO-10303-21;`)), false, "past 256 bytes, as the engine");
+    assert.equal(isStep(MAIN), false);
+    assert.equal(isStep(MAIN, "a.step"), true, "by its name when asked");
   }
   console.log("each part file keeps its own bytes OK");
 }

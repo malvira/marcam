@@ -5,7 +5,7 @@
 // check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
 // before it come in `shared`.
 
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { capWait, sleep, waitFor } from "../harness.mjs";
@@ -1218,5 +1218,72 @@ export default async function (shared) {
     const domeSaved = back.find(([n]) => n === "dome.stl")?.[1];
     check("Save after that: the bundle's dome.stl is the dome's own bytes (not the block's), once", domeSaved === dome.toString("base64") && back.filter(([n]) => n === "dome.stl").length === 1, JSON.stringify(back.map(([n, b]) => [n, b.length])));
     await clean("each part file its own bytes");
+  }
+
+  // ---------------------------------------------------------------- a STEP part kept beside another, saved and opened
+  // (opened again, red "box.step: not a STEP file (no ISO-10303-21 header)": a STEP first part kept beside the dome was
+  // saved as its STL under its .step name) a bundle with a STEP as vise1's and setup3's part and the dome as setup2's:
+  // vise1 given setup2's part, saved, opened; vise1 given setup3's (the STEP), saved, opened: read as the STEP it is
+  if (want("a STEP part kept beside another, saved and opened") && existsSync(join(root, "web", "pkg", "marcam_step.wasm"))) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-steppart-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()");
+    await waitFor(() => read("/dome\\.stl/.test(document.getElementById('meshInfo').textContent) && document.querySelectorAll('#tree .tree-op').length >= 1"), "the plate", 60000 * SLACK);
+    await settled();
+    const plate = JSON.parse(await read("document.getElementById('job').value"));
+    const m0 = plate.models.find((m) => m.kind === "mesh"), s0 = plate.setups[0];
+    const project = {
+      ...plate, name: "step and dome",
+      models: [{ ...m0, id: "part", name: "box.step", file: "box.step" }, { ...m0, id: "setup2_part" }, { ...m0, id: "setup3_part", name: "box.step", file: "box.step" }],
+      setups: [["vise1", "Box"], ["setup2", "Dome"], ["setup3", "Box again"]].map(([id, name], k) => ({ ...s0, id, name, part: [["part", "setup2_part", "setup3_part"][k]], operations: [], outputs: [] })),
+    };
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-steppart-in-")), "step_and_dome.marcam");
+    writeFileSync(file, storedZip([["step_and_dome.project.json", Buffer.from(JSON.stringify(project))], ["box.step", readFileSync(join(root, "tests", "fixtures", "step", "box_with_hole.step"))], ["dome.stl", readFileSync(join(root, "examples", "plate", "dome.stl"))]]));
+    const openIt = async (path, what) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [path], nodeId });
+      await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 3 && /^Open/.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), what, 60000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // vise1's form: its part as `other`'s
+    const asSetup = async (other) => {
+      await read(`(() => { document.querySelector('#tree .tree-setup[data-setup="vise1"] [data-act=setup]').click(); return true; })()`);
+      await waitFor(() => read(`document.getElementById('setupDialog').open && [...document.getElementById('sdModel').options].some((o) => o.value === 'setup:${other}')`), "vise1's form", 30000 * SLACK);
+      await read(`(() => { const s = document.getElementById('sdModel'); s.value = 'setup:${other}'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('sdOk').click(); return true; })()`);
+      await settled();
+    };
+    /** File > Save: the saved file, and the first characters of its box.step (a STEP's "ISO-10303-21"). */
+    const saveIt = async (name) => {
+      for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+      await read(`(() => { window.prompt = () => '${name}'; document.getElementById('projectSave').click(); return true; })()`);
+      const saved = await waitFor(() => readdirSync(dl).find((x) => /\.marcam$/.test(x)), "the saved project", 60000);
+      await sleep(500);
+      const path = join(dl, saved);
+      const head = zipEntries(readFileSync(path)).get("box.step")?.subarray(0, 12).toString("latin1") ?? null;
+      return { path, head };
+    };
+    const look = () => read("({ error: document.getElementById('error').textContent.trim(), info: document.getElementById('meshInfo').textContent.trim().slice(0, 80), file: window.__marcam.state.meshFile })");
+    await openIt(file, "the STEP and the dome");
+    const opened = await look();
+    await asSetup("setup2");
+    const save1 = await saveIt("step_beside_dome.marcam");
+    const kept = join(mkdtempSync(join(tmpdir(), "marcam-steppart-1-")), "step_beside_dome.marcam");
+    writeFileSync(kept, readFileSync(save1.path));
+    await openIt(kept, "saved with the STEP beside the dome");
+    const reopened = await look();
+    await asSetup("setup3");
+    const save2 = await saveIt("step_first_again.marcam");
+    await openIt(save2.path, "saved with the STEP first again");
+    const again = await look();
+    await shot("step_part_kept_beside");
+    check("a STEP first part kept beside the dome (vise1 given the dome), saved and opened: box.step saved as the STEP it is, no red error",
+      !opened.error && save1.head === "ISO-10303-21" && !reopened.error && reopened.file === "dome.stl", JSON.stringify({ opened, save1: save1.head, reopened }));
+    check("then vise1 given setup3's part (the STEP again), saved and opened: read as a STEP, no red \"not a STEP file\"",
+      save2.head === "ISO-10303-21" && !again.error && again.file === "box.step" && /STEP/.test(again.info), JSON.stringify({ save2: save2.head, again }));
+    await clean("a STEP part kept beside another, saved and opened");
   }
 }

@@ -10,7 +10,8 @@ let loading = null;
 /** Whether `bytes` (or a file named `name`) is a STEP file. */
 export function isStep(bytes, name = "") {
   if (/\.(step|stp)$/i.test(name)) return true;
-  const head = dec.decode(bytes.subarray(0, Math.min(bytes.length, 64))).trimStart();
+  // (the first 256 bytes, as the engine's mesh::is_step: a header after leading blank lines is found)
+  const head = dec.decode(bytes.subarray(0, Math.min(bytes.length, 256))).trimStart();
   return head.startsWith("ISO-10303-21");
 }
 

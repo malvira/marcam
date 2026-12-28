@@ -802,10 +802,10 @@ const namedFiles = (project) => new Set([...(project?.models || []).filter((m) =
 
 /** The part files as the page holds them, each name with its own bytes: [{ name, bytes, scad, sc }]. `st`: the main part
  *  file (`mesh`, an STL, under `meshFile`, made from `meshSource` when it came from a STEP or a design) and the setups'
- *  own (`extraMeshes`: name -> { bytes, scad, sc }, their STLs; `source`, a STEP's own bytes, only for when it is made
- *  the main part again, see mainPartFollows). For the engine (`saved` false): every file, as STLs.
- *  For a saved project (`saved`): the files the project names, the main one always and as it came (a STEP's own
- *  bytes), the setups' own as their STLs (as an opened project reads them). */
+ *  own (`extraMeshes`: name -> { bytes, scad, sc, source }, their STLs; `source`, a STEP's own bytes: a STEP main part
+ *  kept beside the new one, see mainPartFollows, or a STEP opened as a setup's own). For the engine (`saved` false):
+ *  every file, as STLs. For a saved project (`saved`): the files the project names, the main one always, each as it
+ *  came (a STEP's own bytes, read as a STEP again when opened), the setups' others as their STLs. */
 export function partFiles(project, st, { saved = false } = {}) {
   const out = [];
   const main = st.mesh ? st.meshFile || meshFileOf(project) || (saved && st.meshName?.split(" ")[0]) || "part.stl" : null;
@@ -816,7 +816,7 @@ export function partFiles(project, st, { saved = false } = {}) {
   const used = saved ? namedFiles(project) : null;
   for (const [name, e] of st.extraMeshes || []) {
     if (name === main || !e?.bytes || (used && !used.has(name))) continue;
-    out.push({ name, bytes: e.bytes, scad: e.scad, sc: e.sc });
+    out.push({ name, bytes: saved && e.source ? e.source : e.bytes, scad: e.scad, sc: e.sc });
   }
   return out;
 }
@@ -848,6 +848,13 @@ export function mainPartFollows(project, st) {
 export const isExtra = (st, file) => !!file && file !== st.meshFile && !!st.extraMeshes?.has(file);
 /** The bytes of part file `file` (an STL): a setup's own, else the page's main part. */
 export const partBytesOf = (st, file) => (isExtra(st, file) && st.extraMeshes.get(file).bytes) || st.mesh;
+
+/** A setup's own part file (`e`, an extraMeshes entry) once its STL is `bytes`, scaled: without the STEP it was read
+ *  from (`source`, which partFiles would save in place of the scaled part). */
+export function scaledExtra(e, bytes) {
+  const { source, ...rest } = e;
+  return { ...rest, bytes };
+}
 
 /** The setups' own part files once `file` is the page's main part: without an entry of that name (an older copy kept
  *  by mainPartFollows); the same Map when it has none. */
@@ -1145,9 +1152,23 @@ export function setupProject(ctx) {
     const all = result.files.map((f) => ({ name: f.name, bytes: un(f.bytes) }));
     const scOf = (name) => sc.fromSidecar(name, all);
     const extras = [];
+    const { isStep } = await import("./step.js");
     for (const f of result.files.filter((f) => others.has(f.name))) {
       const scad = await scadOf(f.name), d = scad ? null : scOf(f.name);
-      extras.push([f.name, { bytes: fileBytes(f), name: f.name, ...(scad ? { scad } : d ? { sc: d } : {}) }]);
+      const bytes = fileBytes(f);
+      // (a STEP, as a STEP main part kept beside the new one is saved: its STL, its own bytes kept to save again; read as
+      // a STEP by what it holds, not its name: one saved as its STL under its .step name is that STL)
+      if (isStep(bytes)) {
+        try {
+          setStatus(`Reading ${f.name} (STEP)...`, "busy");
+          const step = (await readPart(bytes, f.name)).step;
+          extras.push([f.name, { bytes: step.stl, name: f.name, source: bytes }]);
+          continue;
+        } catch {
+          // (not read: given the engine as it is, as before)
+        }
+      }
+      extras.push([f.name, { bytes, name: f.name, ...(scad ? { scad } : d ? { sc: d } : {}) }]);
     }
     await openParsed({ project: result.project, mesh: part ? fileBytes(part) : null, meshName: part?.name || "", view, extras, scad: part && (await scadOf(part.name)), sc: part && scOf(part.name), toolpaths }, fileName);
   }
@@ -1218,7 +1239,9 @@ export function setupProject(ctx) {
     if (mesh) {
       try {
         const { isStep } = await import("./step.js");
-        if (isStep(mesh, meshName)) {
+        // (by what it holds, as the engine reads a part: a STEP kept as its STL beside another main part and saved under
+        // its .step name is that STL)
+        if (isStep(mesh)) {
           setStatus(`Reading ${meshName} (STEP)...`, "busy");
           part = await readPart(mesh, meshName);
         }
@@ -2505,7 +2528,7 @@ export function setupProject(ctx) {
 
     // (the part's file: the project's own, or a setup's own)
     if (isExtra(state, file)) {
-      state.extraMeshes.set(file, { ...state.extraMeshes.get(file), bytes: out });
+      state.extraMeshes.set(file, scaledExtra(state.extraMeshes.get(file), out));
       state.meshesGen++;
     } else {
       ctx.setMesh(out, state.meshName, state.meshSource, state.meshFile);
