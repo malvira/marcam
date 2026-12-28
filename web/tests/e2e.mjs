@@ -1060,6 +1060,11 @@ try {
   await waitDone("plaque generation", 240000);
   const qtabs = await js("[...document.querySelectorAll('#tabs button')].map(b => b.textContent)");
   check("plaque: roughing, finishing and engraving programs verified OK", qtabs.length === 3 && qtabs.every((t) => t.endsWith("OK")), qtabs.join(", "));
+  // (2026-12-27) its image was read as an STL ("not an STL file" in red) and its setup's form never
+  // made: the form of the example before stayed open under the page
+  const qform = await js("JSON.stringify({ error: document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent, inDetails: !!document.querySelector('#setupHost #setupDialog[open]'), name: document.getElementById('sdName').value, info: document.getElementById('sdInfo').textContent })");
+  const qf = JSON.parse(qform);
+  check("plaque: no red error; its Vise setup's form in its details, the relief's size said", !qf.error && qf.inDetails && qf.name === "Vise, relief face" && /^Part 79\.33 x 59\.33 x 3\.00 mm/.test(qf.info), qform);
   await js("document.getElementById('simulate').click()");
   await waitDone("plaque simulation", 240000);
   await js("document.querySelectorAll('#tabs button')[1].click()");

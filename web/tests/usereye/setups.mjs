@@ -1,5 +1,6 @@
 // usereye: a setup's details: its work zero (WCS), material and G-code output, a new 4th-axis setup
-// with a slow .scad, SolidCraft parts, a new vise setup's default zero.
+// with a slow .scad, SolidCraft parts, a new vise setup's default zero, the plaque's setup form (a
+// relief from an image).
 // Run by web/tests/usereye.mjs, in its order (after the views before it); the harness (the browser,
 // check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
 // before it come in `shared`.
@@ -790,5 +791,193 @@ export default async function (shared) {
     const p4 = await pane();
     check("+ Add setup, continuing from the one before: its stock's corner too", p4.at === p0.at, JSON.stringify(p4));
     await clean("a new vise setup's work zero");
+  }
+  // ---------------------------------------------------------------- a relief from an image
+  // (2026-12-27, seen on :8000) the plaque example loaded after the knob: its part, plaque.png, read
+  // as an STL said "not an STL file" in red, and its setup's form was never made: the knob's Rotary
+  // setup form stayed open under the page, full width, at any window size. Now its Vise setup's
+  // form is in its details, the relief's size said, and a change typed in it applies. The relief is
+  // made by the engine, so the form waits for it: what happens meanwhile is driven with the engine's
+  // meshTriangles held (`callBusy`, a few seconds), so each race is hit every time (each waits until the form is waiting before the next step).
+  if (want("the plaque's setup form, a relief from an image")) {
+    const form = () => read(`(() => { const vis = ${VISIBLE}; const d = document.getElementById('setupDialog'); const e = document.getElementById('error'); return { error: vis(e) ? e.textContent.trim() : '', open: d.open, inDetails: !!document.getElementById('setupHost')?.contains(d), hidden: getComputedStyle(d).visibility === 'hidden', name: document.getElementById('sdName').value, kind: d.querySelector('input[name=sdKind]:checked')?.value, info: document.getElementById('sdInfo').textContent }; })()`);
+    // the part of setup `sid` as the engine places it (its box), the setup's stock and model
+    const placed = (sid) => read(`(async () => { const M = window.__marcam; const doc = JSON.parse(document.getElementById('job').value); const s = doc.setups.find((x) => x.id === ${JSON.stringify(sid)}); const r = (await M.engine('meshTriangles', doc, { setup: s.id, max_triangles: 1 }, M.meshesWith())).result; const m = doc.models.find((x) => s.part.includes(x.id) && x.kind === 'mesh'); return { b: r.bounds.map((p) => p.map((v) => Math.round(v * 1000) / 1000)), stock: s.stock, file: m.file, image: !!m.image, translate: m.translate }; })()`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => !/pending|planning/.test(e.dataset.state))"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const typeTop = (v) => read(`(() => { const o = document.getElementById('sdOrigin'); o.value = ${JSON.stringify(v)}; o.dispatchEvent(new Event('input', { bubbles: true })); o.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const fresh = async () => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      // (the knob first, its setup's form in its details: the one that was left behind)
+      await waitFor(() => read("!!document.querySelector('#setupHost #setupDialog[open]')"), "the knob's setup form", 60000 * SLACK);
+    };
+    const pickExample = (ex) => `(() => { const s = document.getElementById('example'); s.value = '${ex}'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()`;
+    await fresh();
+    await read(pickExample("plaque"));
+    await waitFor(() => read("/plaque\\.png/.test(document.getElementById('meshInfo').textContent) && document.querySelectorAll('#tree .tree-op').length >= 3"), "the plaque", 60000 * SLACK);
+    await planned();
+    const f0 = await form();
+    await read("(() => { document.getElementById('setupHost').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(300);
+    await shot("plaque_setup_form");
+    check("the plaque loaded: no red error; its Vise setup's form in its details (not the knob's Rotary setup's under the page), the relief's size said", !f0.error && f0.open && f0.inDetails && !f0.hidden && f0.name === "Vise, relief face" && f0.kind === "vise" && /^Part 79\.33 x 59\.33 x 3\.00 mm/.test(f0.info), JSON.stringify(f0));
+    // a change typed in the form applies: the relief placed again, its top 1 mm below Z0, in its stock
+    await typeTop("1");
+    await sleep(1500);
+    await planned();
+    const f1 = await form();
+    const p1 = await placed("vise1");
+    const [lo1, hi1] = p1.b;
+    const inStock = (p) => p.stock.shape === "box" && [0, 1, 2].every((k) => p.b[0][k] >= p.stock.min[k] - 1e-3 && p.b[1][k] <= p.stock.max[k] + 1e-3);
+    const info1 = await read("document.getElementById('meshInfo').textContent");
+    check("Top below Z0 typed as 1 in the plaque's form: applied, no red error; the relief placed with its top at Z-1, 79.33 x 59.33 x 3, inside its stock; the part's line names plaque.png with its size", /^plaque\.png \(example\): 79\.33 x 59\.33 x 3\.00 mm/.test(info1) && !f1.error && p1.image && Math.abs(hi1[2] + 1) < 0.01 && Math.abs(hi1[0] - lo1[0] - 79.333) < 0.01 && Math.abs(hi1[1] - lo1[1] - 59.333) < 0.01 && Math.abs(hi1[2] - lo1[2] - 3) < 0.01 && inStock(p1), JSON.stringify({ info1, f1, p1 }));
+    await clean("the plaque's setup form");
+
+    // the plaque loaded straight after the plate (both name their setup vise1): its own form, not
+    // the plate's left open for a setup of the same name
+    await fresh();
+    const plateWas = await (async () => {
+      await read(pickExample("plate"));
+      await waitFor(() => read("/dome\\.stl/.test(document.getElementById('meshInfo').textContent) && !!document.querySelector('#setupHost #setupDialog[open]')"), "the plate", 60000 * SLACK);
+      await planned();
+      return placed("vise1");
+    })();
+    await read(pickExample("plaque"));
+    await waitFor(() => read("/plaque\\.png/.test(document.getElementById('meshInfo').textContent)"), "the plaque", 60000 * SLACK);
+    await planned();
+    const g1 = await form();
+    check("the plaque loaded after the plate (both have a setup vise1): the plaque's own form, not the plate's", !g1.error && g1.open && g1.inDetails && !g1.hidden && g1.name === "Vise, relief face" && /^Part 79\.33 x 59\.33 x 3\.00 mm/.test(g1.info), JSON.stringify(g1));
+    // the plate loaded (its project file read by the engine, held 3 s: the load's window): the
+    // plaque's form, moved out of the tree as it is drawn again, is not shown under the page
+    // meanwhile; a change typed into it then (as into what is on the screen) is not applied, to
+    // the plaque or to the plate (both have a vise1)
+    await read("(() => { window.__marcam.callBusy.checkProject = 3000; return true; })()");
+    await read(pickExample("plate"));
+    await sleep(600);
+    const during = await read("(() => { const d = document.getElementById('setupDialog'); const cs = getComputedStyle(d); return { open: d.open, outside: !document.getElementById('tree').contains(d), shown: d.open && cs.display !== 'none' && cs.visibility !== 'hidden', name: document.getElementById('sdName').value, meshInfo: document.getElementById('meshInfo').textContent }; })()");
+    // (typed once the plate's project is in, its tree still reading it: the plaque's form, applied
+    // then, would land on the plate's vise1)
+    await waitFor(() => read("/dome\\.stl/.test(document.getElementById('meshInfo').textContent)"), "the plate's project in", 30000 * SLACK);
+    const typedAt = await read("(() => ({ meshInfo: document.getElementById('meshInfo').textContent, form: document.getElementById('sdName').value, tree: document.getElementById('tree').contains(document.getElementById('setupDialog')) }))()");
+    await typeTop("2");
+    await sleep(3500);
+    await read("(() => { window.__marcam.callBusy.checkProject = 0; return true; })()");
+    await waitFor(() => read("/dome\\.stl/.test(document.getElementById('meshInfo').textContent) && document.getElementById('sdName').value === 'Vise, top side'"), "the plate after the typed change", 60000 * SLACK).catch(() => {});
+    await planned();
+    const g2 = await form();
+    const q2 = await placed("vise1").catch((e) => ({ error: e.message }));
+    check("the plate loading: the plaque's form not shown under the page; a change typed into it then not applied (the plate's part and stock as loaded, its own form), no red error", !(during.outside && during.shown) && !g2.error && g2.open && g2.inDetails && !g2.hidden && g2.name === "Vise, top side" && JSON.stringify(q2) === JSON.stringify(plateWas), JSON.stringify({ during, typedAt, g2, q2, plateWas }));
+    // the plate loaded while the plaque's relief is still being made (the knob's form open
+    // before): the plate's own form, and nothing of the plaque's written onto the plate
+    await read(pickExample("knob"));
+    await waitFor(() => read("/^Rotary/.test(document.getElementById('sdName').value) && !!document.querySelector('#setupHost #setupDialog[open]')"), "the knob", 60000 * SLACK);
+    await planned();
+    await read("(() => { window.__marcam.callBusy.meshTriangles = 4000; return true; })()");
+    await read(pickExample("plaque"));
+    // (the plaque's setup in its details, its form waiting for the relief: the race is on)
+    await waitFor(() => read("/plaque\\.png/.test(document.getElementById('meshInfo').textContent) && window.__marcam.state.tree.setup === 'vise1' && !!document.getElementById('setupHost')?.contains(document.getElementById('setupDialog')) && window.__marcam.project.dialog.held"), "the plaque's form waiting for its relief", 60000 * SLACK);
+    await read(pickExample("plate"));
+    await waitFor(() => read("/dome\\.stl/.test(document.getElementById('meshInfo').textContent)"), "the plate again", 60000 * SLACK);
+    await sleep(6000);
+    await read("(() => { window.__marcam.callBusy.meshTriangles = 0; return true; })()");
+    await planned();
+    const f2 = await form();
+    const p2 = await placed("vise1");
+    check("the plate loaded while the plaque's relief was made: the plate's own form (Vise, top side, the dome's size), shown, no red error, the plate's part and stock as loaded", !f2.error && f2.open && f2.inDetails && !f2.hidden && f2.name === "Vise, top side" && /^Part 12\.00 x 12\.00 x 4\.00 mm/.test(f2.info) && JSON.stringify(p2) === JSON.stringify(plateWas), JSON.stringify({ f2, p2, plateWas }));
+    await clean("the plate after the plaque");
+
+    // two setups, the plate's dome first and the plaque's relief second (a bundle, as File > Save
+    // writes it): one setup's form while the other's relief is made; then the relief as the plate
+    // setup's part (another setup's, chosen in its form)
+    const docs = {};
+    for (const ex of ["plate", "plaque"]) {
+      await read(pickExample(ex));
+      await waitFor(() => read(`/${ex === "plate" ? "dome\\.stl" : "plaque\\.png"}/.test(document.getElementById('meshInfo').textContent)`), ex, 60000 * SLACK);
+      await settled();
+      docs[ex] = JSON.parse(await read("document.getElementById('job').value"));
+    }
+    const plateSetup = { ...docs.plate.setups[0], id: "dome1", name: "Dome", operations: [], outputs: [] };
+    const reliefSetup = { ...docs.plaque.setups[0], id: "relief1", name: "Relief", operations: [], outputs: [] };
+    const two = { ...docs.plate, name: "dome and relief", models: [...docs.plate.models, ...docs.plaque.models], setups: [plateSetup, reliefSetup] };
+    const dir = mkdtempSync(join(tmpdir(), "marcam-relief-"));
+    const bundle = (name, project) => {
+      const file = join(dir, name);
+      writeFileSync(file, storedZip([
+        ["two.project.json", Buffer.from(JSON.stringify(project))],
+        ["dome.stl", readFileSync(join(root, "examples", "plate", "dome.stl"))],
+        ["plaque.png", readFileSync(join(root, "examples", "plaque", "plaque.png"))],
+      ]));
+      return file;
+    };
+    const openTwo = async (file, first, inPlace, before) => {
+      if (!inPlace) await fresh();
+      await before?.();
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2 && document.getElementById('sdName').value === '${first}' && !!document.querySelector('#setupHost #setupDialog[open]')`), `the two setups, the form of ${first}`, 60000 * SLACK);
+      await settled();
+    };
+    const setupClick = (sid) => `document.querySelector('#tree .tree-setup[data-setup="${sid}"] [data-act=setup]').click()`;
+    // opened with the engine's meshTriangles held 8 s: the dome's setup (an STL) shows its form at
+    // once, not after the relief of the other setup's part is made; then the relief's setup
+    // clicked, and the dome's clicked back before the relief is made
+    let t0 = 0;
+    await openTwo(bundle("dome_and_relief.marcam", two), "Dome", false, async () => {
+      await read("(() => { window.__marcam.callBusy.meshTriangles = 8000; return true; })()");
+      t0 = Date.now();
+    });
+    const domeIn = Date.now() - t0;
+    await read(`(() => { ${setupClick("relief1")}; return true; })()`);
+    await waitFor(() => read("window.__marcam.state.tree.setup === 'relief1'"), "the relief's setup", 10000);
+    await sleep(300);
+    await read(`(() => { ${setupClick("dome1")}; return true; })()`);
+    const backIn = Date.now() - t0;
+    await sleep(Math.max(0, 9000 - backIn));
+    await read("(() => { window.__marcam.callBusy.meshTriangles = 0; return true; })()");
+    await settled();
+    check("a project opened with a relief being made: the dome's setup (an STL) shows its form at once (before the relief, held 8 s, is made)", domeIn < 7000, JSON.stringify({ domeIn }));
+    const f3 = await form();
+    const seen3 = await read(`(() => { const vis = ${VISIBLE}; const n = document.getElementById('sdName'); n.scrollIntoView({ block: 'center' }); return vis(n); })()`);
+    check("the relief's setup clicked, then the dome's before the relief was made: the dome's form shown (not left out of sight), no red error", backIn < 8000 && !f3.error && f3.open && f3.inDetails && !f3.hidden && seen3 && f3.name === "Dome", JSON.stringify({ backIn, f3, seen3 }));
+    // and the relief's setup's own form, once made
+    await read(`(() => { ${setupClick("relief1")}; return true; })()`);
+    await waitFor(() => read("document.getElementById('sdName').value === 'Relief'"), "the relief's form", 30000 * SLACK);
+    await settled();
+    const f4 = await form();
+    check("the relief's setup clicked: its own form, the relief's size said, shown", !f4.error && f4.open && f4.inDetails && !f4.hidden && /^Part 79\.33 x 59\.33 x 3\.00 mm/.test(f4.info), JSON.stringify(f4));
+    // the dome's setup takes the relief setup's part (chosen in its form), then a Top typed: applied
+    // (the relief's setup and model first here: the project's own part file is the image; a setup that
+    // holds the project's own part given another's is a fix of its own, STL or image)
+    await openTwo(bundle("relief_and_dome.marcam", { ...two, models: [...docs.plaque.models, ...docs.plate.models], setups: [reliefSetup, plateSetup] }), "Relief", true);
+    await read(`(() => { ${setupClick("dome1")}; return true; })()`);
+    await waitFor(() => read("document.getElementById('sdName').value === 'Dome' && [...document.getElementById('sdModel').options].some((o) => o.value === 'setup:relief1')"), "the dome's form, the relief's part to choose", 30000 * SLACK);
+    // first a Top typed for the dome (an STL) in this project whose first part file is the image
+    await typeTop("1");
+    await sleep(1500);
+    await settled();
+    const f6 = await form();
+    const p6 = await placed("dome1");
+    const info6 = await read("document.getElementById('meshInfo').textContent");
+    check("the dome's setup (an STL) in a project whose first part is an image: Top typed as 1 applied, no red error, the dome placed 12 x 12 x 4, its top at Z-1; the part's line names dome.stl with its size", /^dome\.stl: 12\.00 x 12\.00 x 4\.00 mm/.test(info6) && !f6.error && !p6.image && Math.abs(p6.b[1][0] - p6.b[0][0] - 12) < 0.01 && Math.abs(p6.b[1][2] - p6.b[0][2] - 4) < 0.01 && Math.abs(p6.b[1][2] + 1) < 0.01 && !/Changing the setup/.test(await read("document.getElementById('status').textContent")), JSON.stringify({ info6, f6, p6 }));
+    await waitFor(() => read("document.getElementById('sdName').value === 'Dome' && [...document.getElementById('sdModel').options].some((o) => o.value === 'setup:relief1')"), "the dome's form again", 30000 * SLACK);
+    await read("(() => { const s = document.getElementById('sdModel'); s.value = 'setup:relief1'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(300);
+    await typeTop("1");
+    await sleep(1500);
+    await settled();
+    await waitFor(() => read("(() => { const d = JSON.parse(document.getElementById('job').value); const s = d.setups.find((x) => x.id === 'dome1'); return d.models.some((m) => s.part.includes(m.id) && m.file === 'plaque.png'); })()"), "the dome's setup on the relief", 30000 * SLACK).catch(() => {});
+    await settled();
+    const f5 = await form();
+    const p5 = await placed("dome1");
+    const [lo5, hi5] = p5.b;
+    check("the dome's setup given the relief setup's part in its form: applied with its image (not read as an STL), no red error; the relief placed 79.33 x 59.33 x 3, its top at Z-1", !f5.error && p5.file === "plaque.png" && p5.image && Math.abs(hi5[0] - lo5[0] - 79.333) < 0.01 && Math.abs(hi5[1] - lo5[1] - 59.333) < 0.01 && Math.abs(hi5[2] - lo5[2] - 3) < 0.01 && Math.abs(hi5[2] + 1) < 0.01, JSON.stringify({ f5, p5 }));
+    await clean("a relief's setup form, two setups");
   }
 }

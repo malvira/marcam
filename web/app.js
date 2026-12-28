@@ -1098,6 +1098,12 @@ async function resetProject(msg, actions) {
   state.planning = null;
   window.__marcam.planProgress = null;
   state.epoch = (state.epoch || 0) + 1;
+  // (which project this is: a setup's form open for the one before is not that of a setup of
+  // the same id in this one; the plate and the plaque both have a vise1)
+  state.projectNo = (state.projectNo || 0) + 1;
+  // (the form open for its setup: out of sight while the next is loaded, not left under the
+  // page with its fields to type in)
+  window.__marcam.project?.hideSetupForm?.();
   // (the pauses are the page's, by setup and operation id: the next project's operations of
   // the same ids came up paused, and every one after them held. It starts with none, as a
   // reload does)

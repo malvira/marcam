@@ -473,6 +473,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
    */
   function open(mode, preset = {}, opts = {}) {
     cur?.resolve(null);
+    dlg.style.visibility = dlg.style.display = "";
     // (Mar) a setup's settings in the details below the tree: the form, in `opts.host`;
     // anywhere else (New, Import, Add setup) never shown: its defaults taken at once (Mar: no
     // setup dialogs)
@@ -590,17 +591,40 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
     if (!dlg.classList.contains("embedded") && dlg.isConnected) return;
     if (cur?.embedded) finish(false);
     if (dlg.open) dlg.close();
+    dlg.style.visibility = dlg.style.display = "";
     dlg.classList.remove("embedded");
     document.body.appendChild(dlg);
   }
 
-  /** Whether the form is open in the details for setup `id` (being edited there). */
+  /** While another setup's form is made in `host` (its part read first): the form open there
+   *  (another setup's, or the project's before) kept in `host`, its place kept, not shown; never
+   *  left open under the page. */
+  function hold(host) {
+    if (!dlg.classList.contains("embedded") || !dlg.open) return;
+    if (dlg.parentElement !== host) host.appendChild(dlg);
+    dlg.style.visibility = "hidden";
+    dlg.style.display = "";
+  }
+
+  /** Another project begun (New, Open, an example): the form open for the one before, out of
+   *  the tree while it is drawn again, not shown under the page nor typed in meanwhile; kept
+   *  open (not closed and shown again, which would scroll the panel to it), and taken by the
+   *  new project's form (see hold; its edit is not applied, see projectNo). */
+  function hide() {
+    if (!dlg.classList.contains("embedded") || !dlg.open) return;
+    dlg.style.visibility = "hidden";
+    dlg.style.display = "none";
+  }
+
+  /** Whether the form is open in the details for setup `id` of this project (being edited there). */
   function embeddedFor(id) {
-    return !!(cur?.embedded && cur.preset.setupId === id && dlg.open);
+    return !!(cur?.embedded && cur.preset.setupId === id && cur.preset.projectNo === state.projectNo && dlg.open);
   }
   /** Put the open form back in `host` (the details drawn again): as it was, values and all. */
   function reattach(host, focus) {
     if (dlg.parentElement !== host) host.appendChild(dlg);
+    // (held while another setup's was made, and that one dropped: shown again)
+    dlg.style.visibility = dlg.style.display = "";
     if (focus) {
       const x = dlg.querySelector(`#${CSS.escape(focus.id)}`);
       if (x && document.activeElement !== x) {
@@ -776,5 +800,5 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
     finish(false);
   });
 
-  return { open, close: () => finish(false), preview, embeddedFor, reattach, park, get mode() { return cur?.mode ?? null; } };
+  return { open, close: () => finish(false), preview, embeddedFor, reattach, park, hold, hide, get held() { return dlg.style.visibility === "hidden"; }, get mode() { return cur?.mode ?? null; } };
 }

@@ -832,7 +832,7 @@ export function setupProject(ctx) {
       const s0 = doc.setups?.find((s) => s.id === state.tree?.setup) ?? doc.setups?.[0];
       if (state.mesh && s0 && doc.models) {
         const place = placeInfo(doc, s0);
-        $("meshInfo").textContent = `${state.meshName}${place ? `: ${place}` : ""}`;
+        $("meshInfo").textContent = `${partLabel(doc, s0)}${place ? `: ${place}` : ""}`;
       }
     } catch {}
   }
@@ -1677,7 +1677,7 @@ export function setupProject(ctx) {
     if (undoOf) keepUndo(undoOf.label, undoOf.job);
     const s0 = doc.setups.find((s) => s.id === state.tree?.setup) ?? doc.setups[0];
     const place = state.mesh && s0 ? placeInfo(doc, s0) : "";
-    $("meshInfo").textContent = `${state.meshName}${place ? `: ${place}` : ""}`;
+    $("meshInfo").textContent = `${partLabel(doc, s0)}${place ? `: ${place}` : ""}`;
     const notes = [];
     if (report?.removed?.length) notes.push(`removed (they do not fit this setup): ${report.removed.join(", ")}`);
     if (report?.added?.length) notes.push(`added: ${report.added.join(", ")}`);
@@ -1701,11 +1701,23 @@ export function setupProject(ctx) {
     if (notes.length) showError(`Setup changed: ${notes.join("; ")}`);
   }
 
+  /** The name the part's line gives setup `s`'s part, beside placeInfo's size: the project's
+   *  part file's (as before), or the setup's own file's when it has another (its size is that
+   *  file's). */
+  function partLabel(doc, s) {
+    const m = s && doc.models?.find((x) => s.part?.includes(x.id) && x.kind === "mesh");
+    if (!m || m.file === meshFileOf(doc)) return state.meshName;
+    return state.extraMeshes.get(m.file)?.name ?? m.file;
+  }
+
   /** "21.70 x 20.00 x 20.00 mm, on the rotary axis ..." for a setup's placed part. */
   function placeInfo(doc, s) {
     const m = doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
     if (!m || !state.mesh) return "";
-    const tris = parseStl(state.mesh).tris;
+    // (its own part file: an STL's, or a relief from an image as the engine made it for the
+    // setup's form; the project's first part file may be an image)
+    const tris = modelTrisNow(m);
+    if (!tris) return "";
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < tris.length; i += 3) {
       const q = mapAxis([tris[i], tris[i + 1], tris[i + 2]], m.axis ?? "x");
@@ -1916,16 +1928,73 @@ export function setupProject(ctx) {
     return result;
   }
 
+  /** The newest hostSetup's number: a form being made for an older one (its part's relief
+   *  still being made) is not opened, and does not close the form. */
+  let hostTicket = 0;
   /** Edit a setup: type, machine, stock, origin, holding. A new type converts the setup. */
   /** The setup's settings in the details below the tree (`host`): the form put back as it was
    *  when it is already open there for that setup, else opened there anew. */
   function hostSetup(host, id, focus) {
+    const ticket = ++hostTicket;
     // (Add setup's dialog is up: the details wait, not taking the form from it; CI caught
     // the setup's own details reopening it as an edit of the first setup)
     if (!host) return dialog.park();
     if (dialog.embeddedFor(id)) return dialog.reattach(host, focus);
-    editSetup(id, { host }).catch((e) => showError(e.message));
+    // (the form open for another setup, or the project's before, is not left under the page
+    // while this one's is made: the plaque example, loaded, showed the knob's Rotary setup form
+    // there, full width) held out of sight in the details; not made, it is closed
+    dialog.hold(host);
+    editSetup(id, { host, ticket })
+      .catch((e) => showError(e.message))
+      .finally(() => {
+        if (ticket === hostTicket && dialog.held) dialog.park();
+      });
   }
+
+  /** The reliefs made from images, as read (not placed): part file's bytes -> (file and image
+   *  settings -> { promise, tris once made }). The promise is kept: asked again meanwhile (the
+   *  tree drawn again), the engine is not asked again. */
+  const reliefs = new WeakMap();
+  const reliefKey = (m) => JSON.stringify([m.file, m.image]);
+  /** Model `m`'s part as read from its file, not placed (9 floats a triangle), or null with no
+   *  file: an STL's triangles, or (a model with `image`: its file is a PNG or PGM) a promise of
+   *  the relief the engine makes from the image. (Reading the plaque's image as an STL said "not
+   *  an STL file" and left its setup's form unmade.) */
+  function modelTris(doc, m) {
+    const bytes = m && window.__marcam.meshFor(m.file);
+    if (!bytes) return null;
+    if (!m.image) return parseStl(bytes).tris;
+    const key = reliefKey(m);
+    let per = reliefs.get(bytes);
+    if (!per) reliefs.set(bytes, (per = new Map()));
+    let e = per.get(key);
+    if (!e) {
+      const s = doc.setups.find((x) => x.part?.includes(m.id)) ?? doc.setups[0];
+      if (!s) return null;
+      // the model alone, as in its file, in a plain vise setup of its own (not a setup that
+      // carries the part on, turned and moved with its stock)
+      const asRead = { ...m, axis: "x" };
+      for (const k of ["rotate", "scale", "turn", "translate"]) delete asRead[k];
+      const plain = { ...s, id: "as-read", kind: "vise", part: [m.id], stock: { shape: "box", min: [-1, -1, -1], max: [1, 1, 0] }, holding: { kind: "vise" }, operations: [], outputs: [] };
+      const d = { ...doc, models: [asRead], setups: [plain] };
+      e = { tris: null };
+      e.promise = engine("meshTriangles", d, { setup: plain.id, max_triangles: 1e9 }, window.__marcam.meshesWith()).then(
+        ({ result }) => (e.tris = result.triangles),
+        (err) => {
+          per.delete(key);
+          throw err;
+        },
+      );
+      per.set(key, e);
+    }
+    return e.promise;
+  }
+  /** modelTris with no wait: an STL's, or an image's relief once made (else null). */
+  const modelTrisNow = (m) => {
+    const bytes = m && window.__marcam.meshFor(m.file);
+    if (!bytes) return null;
+    return m.image ? reliefs.get(bytes)?.get(reliefKey(m))?.tris ?? null : parseStl(bytes).tris;
+  };
 
   /** (Mar: "put that cut stock into a 4 axis setup") a bar the setup before held standing up
    *  (or along Y) in the vise goes on the 4th axis along its own axis, the end cut in the vise
@@ -1953,7 +2022,12 @@ export function setupProject(ctx) {
     } catch (e) {
       return showError(e.message);
     }
-    if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
+    // (made for the details: a newer form asked for there meanwhile, this one is not made)
+    const superseded = () => opts.ticket != null && opts.ticket !== hostTicket;
+    if (doc.schema_version !== "0.2") {
+      doc = (await engine("checkProject", doc)).result.project;
+      if (superseded()) return false;
+    }
     let s = doc.setups.find((x) => x.id === (id ?? state.tree?.setup)) ?? doc.setups[0];
     if (!s) return showError("No setup yet: import an STL first.");
     let m = doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
@@ -1967,16 +2041,30 @@ export function setupProject(ctx) {
     }
     const kind = kindOf(s);
     const axis = kind === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m?.axis ?? "x"))?.[0] ?? "z" : m?.axis ?? "x";
+    // the reliefs of the other setups' parts it may take, begun (not waited for; an STL's are
+    // read when taken)
+    for (const om of doc.models) if (om !== m && om.image && om.kind === "mesh") modelTris(doc, om)?.catch?.(() => {});
+    // the part's triangles: an STL's at once, as before; a relief from an image made by the engine
+    let ownTris;
+    if (m?.image) {
+      const sig = projectSig(), projectNo = state.projectNo;
+      ownTris = await modelTris(doc, m);
+      if (superseded()) return false;
+      // (the project changed meanwhile, another opened or an edit: made again from it as it is;
+      // the plate loaded after the plaque has a setup vise1 too)
+      if (projectSig() !== sig || state.projectNo !== projectNo) return (opts.tries ?? 0) < 5 ? editSetup(id, { ...opts, tries: (opts.tries ?? 0) + 1 }) : false;
+    } else ownTris = modelTrisNow(m);
     if (opts.host && !opts.host.isConnected) {
       // (the details drawn again meanwhile: into their new place, if it is this setup's)
       const again = document.getElementById("setupHost");
       if (!again || state.tree?.setup !== s.id) return false;
       opts = { ...opts, host: again };
     }
+    const formNo = state.projectNo;
     const cfg = await dialog.open("edit", {
       kind, machine: s.machine ?? currentMachine()?.id, setupName: s.name, axis, tailstock: !!s.holding?.tailstock, material: s.material,
-      stock: s.stock, chuck: s.holding?.chuck, jaws: s.holding?.jaws, hasMesh: !!(m && window.__marcam.meshFor(m.file)), tris: m && window.__marcam.meshFor(m.file) ? parseStl(window.__marcam.meshFor(m.file)).tris : null, previewTris, post: s.post,
-      canCarry: doc.setups.indexOf(s) > 0, setupId: s.id, rotate: s.stock?.shape === "from_previous" ? s.stock.rotate : m?.rotate, scale: s.stock?.shape === "from_previous" ? undefined : m?.scale,
+      stock: s.stock, chuck: s.holding?.chuck, jaws: s.holding?.jaws, hasMesh: !!(m && window.__marcam.meshFor(m.file)), tris: ownTris, previewTris, post: s.post,
+      canCarry: doc.setups.indexOf(s) > 0, setupId: s.id, projectNo: formNo, rotate: s.stock?.shape === "from_previous" ? s.stock.rotate : m?.rotate, scale: s.stock?.shape === "from_previous" ? undefined : m?.scale,
       // (a setup with no part at all: no model, so any type fits it, a vise too)
       ...(!m && !s.part?.length ? { modelDefault: "none" } : {}),
       // (Mar) this setup's part: its own, another setup's, or another file
@@ -1985,13 +2073,14 @@ export function setupProject(ctx) {
         .concat([{ value: "none", label: "no model" }, { value: "file", label: "another file..." }]) : [],
       trisOf: (id) => {
         const o = doc.setups.find((x) => x.id === id);
-        const om = o && doc.models.find((x) => o.part.includes(x.id) && x.kind === "mesh");
-        const b = om && window.__marcam.meshFor(om.file);
-        return b ? parseStl(b).tris : null;
+        return modelTrisNow(o && doc.models.find((x) => o.part.includes(x.id) && x.kind === "mesh"));
       },
       carrySources: doc.setups.slice(0, doc.setups.indexOf(s)).map((x) => ({ id: x.id, name: x.name || x.id })),
     }, { host: opts.host });
     if (!cfg) return false;
+    // (applied after another project began loading, its form out of sight: not written onto
+    // that project, or the one before over it)
+    if (formNo !== state.projectNo) return false;
     // (the form stays open while the panes beside it are edited: those edits, its stock and work
     // zero, are in the project by now, not in what it was opened with)
     try {
@@ -2032,8 +2121,7 @@ export function setupProject(ctx) {
     }
     // this setup's part: its own (from its file), another setup's, or a new file (its picks
     // found again on it; only this setup's operations)
-    const ownBytes = m && window.__marcam.meshFor(m.file);
-    let tris = ownBytes ? parseStl(ownBytes).tris : null;
+    let tris = m?.image ? await modelTris(doc, m) : modelTrisNow(m);
     let found = null, addedExtra = null;
     if (cfg.model?.kind === "none") {
       // (Mar) no model: its stock and its operations on the stock only
@@ -2048,7 +2136,10 @@ export function setupProject(ctx) {
       if (om) {
         const own = ownModel(doc, doc.setups.find((x) => x.id === s.id));
         own.file = om.file;
-        tris = parseStl(window.__marcam.meshFor(om.file)).tris;
+        // (a relief from an image: its image settings go with it)
+        if (om.image) own.image = structuredClone(om.image);
+        else delete own.image;
+        tris = om.image ? await modelTris(doc, om) : modelTrisNow(om);
       }
     } else if (cfg.model?.kind === "file") {
       const part = cfg.model.parsed;
@@ -2572,5 +2663,5 @@ export function setupProject(ctx) {
     await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s.name || s.id}": ${how === "carry" ? "continues from the setup before" : "independent"}.`, job: before });
   }
 
-  return { changed, clean, mayDiscard, newProject, openParsed, openText, openBundle, openFile, save, importMesh, replaceModel, importStockFile, scadOf, scadState, scadValues, setScad, scOf, scState, scAsked, setSc, editSetup, materialFor, saidMaterial, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
+  return { changed, clean, mayDiscard, newProject, openParsed, openText, openBundle, openFile, save, importMesh, replaceModel, importStockFile, scadOf, scadState, scadValues, setScad, scOf, scState, scAsked, setSc, editSetup, materialFor, saidMaterial, hostSetup, hideSetupForm: () => dialog.hide(), addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
 }
