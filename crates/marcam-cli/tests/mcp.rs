@@ -566,3 +566,132 @@ fn replace_model_and_the_other_setups_part() {
         "both setups' part is the file made again"
     );
 }
+
+/// A stock from a file is the file's, not the part's (found 2026-12-28: the part's file alone was
+/// given to the engine, which took it for the stock's too; with no part file, nothing was given).
+#[test]
+fn simulate_with_a_stock_from_a_file() {
+    let dir = work("file-stock");
+    let ascii = |tris: &[[[f64; 3]; 3]]| {
+        let mut t = String::from("solid s\n");
+        for v in tris {
+            t += "facet normal 0 0 0\nouter loop\n";
+            for p in v {
+                t += &format!("vertex {} {} {}\n", p[0], p[1], p[2]);
+            }
+            t += "endloop\nendfacet\n";
+        }
+        t + "endsolid s\n"
+    };
+    // the plate's own block as a file, and a bar of the knob's own radius (its corners on it)
+    let c = |i: usize| {
+        let pick = |bit: usize, a: f64, b: f64| if i & bit != 0 { b } else { a };
+        [pick(1, 0.0, 60.0), pick(2, 0.0, 40.0), pick(4, -10.0, 0.0)]
+    };
+    let faces = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let block: Vec<_> = faces
+        .iter()
+        .flat_map(|&[i, j, k, l]| [[c(i), c(j), c(k)], [c(i), c(k), c(l)]])
+        .collect();
+    std::fs::write(dir.join("block.stl"), ascii(&block)).unwrap();
+    let at = |x: f64, k: usize| {
+        let a = std::f64::consts::TAU * k as f64 / 720.0;
+        [x, 12.5 * a.cos(), 12.5 * a.sin()]
+    };
+    let bar: Vec<_> = (0..720)
+        .flat_map(|k| {
+            let (a, b, c, d) = (at(-60.0, k), at(0.0, k), at(0.0, k + 1), at(-60.0, k + 1));
+            [
+                [a, c, b],
+                [a, d, c],
+                [[0.0; 3], b, c],
+                [[-60.0, 0.0, 0.0], d, a],
+            ]
+        })
+        .collect();
+    std::fs::write(dir.join("bar.stl"), ascii(&bar)).unwrap();
+    std::fs::copy(root().join("examples/plate/dome.stl"), dir.join("dome.stl")).unwrap();
+    let mut m = Client::start(&["--allow", dir.to_str().unwrap()], None);
+    for (name, own, file) in [
+        (
+            "plate",
+            "shape = \"box\"\nmin = [0.0, 0.0, -10.0]\nmax = [60.0, 40.0, 0.0]",
+            "block.stl",
+        ),
+        (
+            "knob",
+            "shape = \"cylinder\"\nradius = 12.5\nlength = 100.0",
+            "bar.stl",
+        ),
+    ] {
+        let text =
+            std::fs::read_to_string(root().join(format!("examples/{name}/{name}.marcam.toml")))
+                .unwrap()
+                .replace("\r\n", "\n");
+        let with = text.replace(own, &format!("shape = \"file\"\nfile = \"{file}\""));
+        assert_ne!(with, text);
+        std::fs::write(dir.join("own.marcam.toml"), &text).unwrap();
+        std::fs::write(dir.join("file.marcam.toml"), &with).unwrap();
+        let of = |f: &str| dir.join(f).to_str().unwrap().to_string();
+        let own = m
+            .tool(
+                "simulate",
+                json!({"path": of("own.marcam.toml"), "resolution": "coarse"}),
+            )
+            .unwrap();
+        let got = m
+            .tool(
+                "simulate",
+                json!({"path": of("file.marcam.toml"), "resolution": "coarse"}),
+            )
+            .unwrap();
+        let (own, got) = (
+            own["programs"].as_array().unwrap(),
+            got["programs"].as_array().unwrap(),
+        );
+        assert_eq!(own.len(), got.len(), "{name}");
+        for (a, b) in own.iter().zip(got) {
+            for k in ["max_left", "mean_left", "max_gouge"] {
+                let (x, y) = (a[k].as_f64().unwrap(), b[k].as_f64().unwrap());
+                assert!(
+                    (x - y).abs() < 0.05,
+                    "{name} {k}: {x} with its own stock, {y} from the file"
+                );
+            }
+            assert_eq!(b["rapid_hits"], 0, "{name}: {b}");
+        }
+    }
+    // the part's file missing, and the stock's of the same name in another folder: said, not taken for the part
+    std::fs::create_dir_all(dir.join("blanks")).unwrap();
+    std::fs::copy(dir.join("block.stl"), dir.join("blanks/dome.stl")).unwrap();
+    let text = std::fs::read_to_string(root().join("examples/plate/plate.marcam.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("\"dome.stl\"", "\"parts/dome.stl\"")
+        .replace(
+            "shape = \"box\"\nmin = [0.0, 0.0, -10.0]\nmax = [60.0, 40.0, 0.0]",
+            "shape = \"file\"\nfile = \"blanks/dome.stl\"",
+        );
+    assert!(text.contains("file = \"parts/dome.stl\"") && text.contains("blanks/dome.stl"));
+    std::fs::write(dir.join("missing.marcam.toml"), text).unwrap();
+    for tool in ["simulate", "pickables"] {
+        let e = m
+            .tool(
+                tool,
+                json!({"path": dir.join("missing.marcam.toml").to_str().unwrap()}),
+            )
+            .unwrap_err();
+        assert!(
+            e.contains("not read beside the project: parts/dome.stl"),
+            "{tool}: {e}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

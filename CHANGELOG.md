@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: `marcam mcp` simulates a stock from a file (2026-12-28)
+
+- The tool `simulate` gave the engine one file, the part's, and one file alone is taken for every file a project names: with a stock from a file the part was the stock too, with nothing said (the plate, its block from a file: 0.002 mm of material left where there are 3.96). With a part that is not a file (the knob) it answered "its stock's file ... is not given". `pickables` asked for another model than the setup's own gave the setup's part's features. `marcam run` and `marcam simulate` read each file by its name and were right
+- Now the engine is given every part and stock file the project names, by name, as the web app gives them, and an error names the files it could not read (`mesh_bytes` in `crates/marcam-cli/src/mcp.rs`)
+- Test: `simulate_with_a_stock_from_a_file` (`crates/marcam-cli/tests/mcp.rs`): the plate's block and the knob's bar as files, simulated as with their own stocks; a missing part said, not taken from the stock's file of the same name
+
 ### Fix: Import part and Replace model keep the operations when the stock is from a file (2026-12-28)
 
 - With a stock from a file, File > Import part over the part there removed every operation of the setup ("removed (they do not fit this setup)": the plate's six), and so did Replace model on a part that is not a file (the knob's profile). Undo brought them back. Two causes: with more than one part file the engine is given them by name, and the new part went in under the old one's name, so the new project's part was not found (also with setups that have parts of their own); and the new part was placed on the stock's file as on a bar with no size, its place not a number

@@ -334,7 +334,7 @@ impl Server {
                         opts[k] = a[k].clone();
                     }
                 }
-                engine("op_defaults", &p.json, &opts, &p.mesh)
+                p.engine("op_defaults", &opts)
             }
             "plan" => {
                 let p = self.project(a)?;
@@ -358,7 +358,7 @@ impl Server {
                         opts[k] = a[k].clone();
                     }
                 }
-                engine("pickables", &p.json, &opts, &p.mesh)
+                p.engine("pickables", &opts)
             }
             "replace_model" => {
                 let mut p = self.project(a)?;
@@ -477,6 +477,7 @@ impl Server {
                     json: doc.clone(),
                     dir: p.dir.clone(),
                     mesh: p.mesh.clone(),
+                    missing: p.missing.clone(),
                 };
                 let planned = plan(&with, &json!({"setup": setup, "operations": [id]}), None)?;
                 let mut r = json!({"operation": id, "setup": setup, "read": read, "plan": planned});
@@ -517,16 +518,17 @@ impl Server {
             .unwrap_or(text.clone());
         let json: Value =
             serde_json::from_str(&json_text).map_err(|e| format!("not a marcam project: {e}"))?;
-        // the setup's (or first) mesh model's file, for the engine calls that take one
-        let mesh = match &dir {
-            Some(d) => mesh_bytes(&json, a["setup"].as_str(), d),
-            None => Vec::new(),
+        // its part and stock files, for the engine calls that take them
+        let (mesh, missing) = match &dir {
+            Some(d) => mesh_bytes(&json, d),
+            None => Default::default(),
         };
         Ok(Project {
             text,
             json,
             dir,
             mesh,
+            missing,
         })
     }
 
@@ -544,30 +546,57 @@ struct Project {
     json: Value,
     /// The folder its files are in (None: inline, no files).
     dir: Option<PathBuf>,
-    /// Its mesh model's bytes (empty: none).
+    /// Its part and stock files, see [`mesh_bytes`] (empty: none).
     mesh: Vec<u8>,
+    /// Those of them that cannot be read.
+    missing: Vec<String>,
 }
 
-/// The bytes of the mesh model a setup uses (or the project's first mesh model).
-fn mesh_bytes(project: &Value, setup: Option<&str>, dir: &Path) -> Vec<u8> {
-    let models = project["models"].as_array().cloned().unwrap_or_default();
-    let wanted: Option<String> = project["setups"].as_array().and_then(|ss| {
-        ss.iter()
-            .find(|s| setup.is_none_or(|id| s["id"] == id))
-            .and_then(|s| s["part"].as_array())
-            .and_then(|p| p.first())
-            .and_then(Value::as_str)
-            .map(str::to_string)
-    });
-    let model = models
-        .iter()
-        .filter(|m| m["kind"] == "mesh" || m["file"].is_string())
-        .find(|m| wanted.as_deref().is_none_or(|w| m["id"] == w))
-        .or_else(|| models.iter().find(|m| m["file"].is_string()));
-    model
-        .and_then(|m| m["file"].as_str())
-        .and_then(|f| std::fs::read(dir.join(f)).ok())
-        .unwrap_or_default()
+impl Project {
+    /// A call into the engine about this project; an error names its files that cannot be read.
+    fn engine(&self, name: &str, opts: &Value) -> ToolResult {
+        engine(name, &self.json, opts, &self.mesh).map_err(|e| match self.missing.join(", ") {
+            m if m.is_empty() => e,
+            m => format!("{e} (not read beside the project: {m})"),
+        })
+    }
+}
+
+/// The files the project names (its mesh models', its setups' stocks from a file), given together
+/// by name ([`marcam::mesh::BUNDLE_MAGIC`]), as the web app gives them, and those that cannot be
+/// read; empty when none can. (One file's bytes alone are taken for every file the project names:
+/// the part was the stock too. A file that cannot be read is given with no bytes, or another of
+/// the same name in another folder was taken for it.)
+fn mesh_bytes(project: &Value, dir: &Path) -> (Vec<u8>, Vec<String>) {
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let models = list(&project["models"])
+        .into_iter()
+        .map(|m| m["file"].clone());
+    let stocks = list(&project["setups"])
+        .into_iter()
+        .map(|s| s["stock"]["file"].clone());
+    let mut names: Vec<String> = models
+        .chain(stocks)
+        .filter_map(|f| f.as_str().map(str::to_string))
+        .collect();
+    names.sort();
+    names.dedup();
+    let mut out = marcam::mesh::BUNDLE_MAGIC.to_vec();
+    let mut missing = Vec::new();
+    for name in &names {
+        let bytes = std::fs::read(dir.join(name)).unwrap_or_else(|_| {
+            missing.push(name.clone());
+            Vec::new()
+        });
+        for part in [name.as_bytes(), &bytes] {
+            out.extend((part.len() as u32).to_le_bytes());
+            out.extend(part);
+        }
+    }
+    if missing.len() == names.len() {
+        out.clear();
+    }
+    (out, missing)
 }
 
 /// A call into the engine's JSON API (as the web app makes it).
@@ -865,7 +894,7 @@ fn simulate(p: &Project, a: &Value) -> ToolResult {
     if let Some(s) = a["setup"].as_str() {
         opts["setup"] = json!(s);
     }
-    let mut r = engine("simulate", &p.json, &opts, &p.mesh)?;
+    let mut r = p.engine("simulate", &opts)?;
     let mut stocks = Vec::new();
     for s in r["stocks"].as_array_mut().into_iter().flatten() {
         let o = s.as_object_mut().map(std::mem::take).unwrap_or_default();
