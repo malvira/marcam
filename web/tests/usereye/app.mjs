@@ -751,4 +751,28 @@ export default async function (shared) {
     await S("Page.navigate", { url });
     await appUp();
   }
+  // ---------------------------------------------------------------- a .scad dropped on the page
+  // the message for a file it cannot take said a .scad could be dropped, and a dropped .scad was refused with it.
+  // Dropped on a new project: its part, in a setup made for it; another dropped then: the setup's part replaced
+  if (want("a .scad dropped on the page")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await read("(() => { window.confirm = () => true; document.getElementById('projectNew').click(); return true; })()");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup').length === 0 && document.body.dataset.state !== 'busy'"), "the new project", 60000).catch(() => {});
+    await settled();
+    const drop = (name, text) => read(`(() => { const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(text)}], '${name}')); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    const now = () => read("JSON.stringify({ part: window.__marcam.state.meshName, bytes: window.__marcam.state.mesh?.length ?? 0, params: window.__marcam.state.meshSource?.scad?.params?.length ?? null, setups: document.querySelectorAll('#tree .tree-setup').length, line: document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent.trim() || '', error: document.getElementById('error').textContent.slice(0, 200) })").then(JSON.parse);
+    for (const [what, name, text] of [["on a new project", "dropped_block.scad", "w = 20; // width\ncube([w, 12, 6]);\n"], ["on a project with a setup", "dropped_post.scad", "h = 9; // height\ncylinder(h = h, d = 10, $fn = 48);\n"]]) {
+      const file = name.replace(".scad", "");
+      await drop(name, text);
+      await waitFor(async () => { const n = await now(); return n.part.includes(file) || !!n.error; }, "the .scad in", 240000).catch(() => {});
+      await settled();
+      const n = await now();
+      if (/not available here/.test(n.error)) {
+        console.log("SKIP  a .scad dropped: OpenSCAD is not here (scripts/get-openscad.sh)");
+        break;
+      }
+      check(`a .scad dropped ${what}: rendered and made the part, its variables with it, no red error`, n.part.includes(file) && n.bytes > 0 && n.params === 1 && n.setups === 1 && !n.error, JSON.stringify(n));
+    }
+  }
 }

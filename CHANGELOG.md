@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fix: a .scad dropped on the page is imported (2026-12-28)
+
+- An OpenSCAD file dropped on the page was refused with the message "drop an .stl, a .step, a .scad or ... to import it": the page's list of dropped files that are parts did not have it. Now it is taken as File > Import part takes it: a new setup's part, or the selected setup's part replaced. SVG, G-code and other files dropped are answered as before
+- Test: the usereye section "a .scad dropped on the page" (`web/tests/usereye/app.mjs`)
+
 ### Fix: a part or project given before the app is ready waits for it, and is not lost (2026-12-28)
 
 - The page's menus are up at once; the engine and the first example come after, seconds later on a slow computer. That start clears the project and its part as it goes, so a part imported or dropped meanwhile was lost (the knob in its place, or a project with no part: "no mesh given"), and so were a project opened, New and an example chosen. So since the web app's first Import (2026-11-16)

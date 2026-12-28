@@ -2458,7 +2458,7 @@ export function setupProject(ctx) {
   async function dropped(f) {
     // (Mar) a part dropped on the page: the selected setup's part, or a new setup when there
     // is none
-    if (/\.(stl|step|stp|sc|solidcraft|solvecraft)$/i.test(f.name) || (/\.json$/i.test(f.name) && (await import("./solidcraft.js")).isSolidCraft(new Uint8Array(await f.slice(0, 4096).arrayBuffer()), f.name))) {
+    if (/\.(stl|step|stp|scad|sc|solidcraft|solvecraft)$/i.test(f.name) || (/\.json$/i.test(f.name) && (await import("./solidcraft.js")).isSolidCraft(new Uint8Array(await f.slice(0, 4096).arrayBuffer()), f.name))) {
       let has = false;
       try {
         has = !!readJob().setups?.length;
