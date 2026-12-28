@@ -48,6 +48,9 @@ export default async function (shared) {
     // ---- the turn (the knob, on the 4th axis: kept on the axis, its front where it was)
     {
       await S("Page.navigate", { url: busyUrl });
+      // (its start done: until then the start's knob is still to come, and took the place of a part
+      // imported before it, on GitHub's Windows in full-51)
+      await appUp();
       await waitFor(() => where("#menuFile > summary"), "the File menu", 60000);
       const chooser = new Promise((resolve) => {
         const t0 = events.length;

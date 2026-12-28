@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Test fix: usereye imports a part only once the app has started (2026-12-28)
+
+- full-51 was red on GitHub's Windows in one place (usereye 3/4, "no mesh given"); the same check passed there in full-52. The section "a turn and a scale while the part is moved" imported the knob as soon as the File menu was on the page, before the app's own start (its example read from the engine) was done; on a slow machine the start came after the import and cleared its part. With the start held 8 s (a scratch change to the test) it fails so on chug, and passes with the wait
+- The section waits for the app to be up first, as the other sections that import a part do. The app itself is not changed: a part imported in the seconds before it says "Ready" can still be lost there
+
 ### Fix: each part file keeps its own bytes when the first setup's part changes (2026-12-28)
 
 - In a project whose setups have parts of their own (a `.marcam` with the main part and, say, `dome.stl` for setup 2), the page kept the main part's bytes without the file name they belong to and took the name each time from the project: the first mesh model a setup uses. Four edits of the setup that holds the main part moved that name to another setup's file while the bytes stayed the old part's: its part set to another setup's in its form, its Model set to "as setup N" in the Part pane, "no model" in either, or the setup deleted. Then File > Save wrote the old part's bytes as `dome.stl` and left the real dome out (reopened, every setup was on the old part), and once the part files were given the engine again (an Undo or Redo, a part added or scaled, a SCAD or SolidCraft edit) the other setups were placed, planned and written to G-code (Download .nc) on the old part: with an STL main part, silently. The Part line named the old file beside the new part's size
