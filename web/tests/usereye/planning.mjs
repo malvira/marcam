@@ -935,12 +935,15 @@ export default async function (shared) {
       // play pressed: the small button, or the controls' Play
       if (after.play) await click("#vtPlay");
       else if (after.simPlay) await click("#simPlay");
-      await waitFor(() => read("document.body.dataset.playing === 'yes'"), "playing", 120000 * SLACK).catch(() => {});
+      // (the playback's own state: had it been playing as the stock was turned off and on, the page's mark still says
+      // playing, and the playhead was looked at before the new simulation had answered, 2.5 s late here: full-55,
+      // Ubuntu. Its first frame drawn too: until then the slider is where the new playback opened, at the end)
+      await waitFor(() => read("(() => { const m = window.__marcam.state.machining; return !!m.session && !!m.playing && m.head != null; })()"), "playing", 120000 * SLACK).catch(() => {});
       const p0 = await read("+document.getElementById('simScrub').value");
       await sleep(2500);
       const p1 = await read("+document.getElementById('simScrub').value");
       const now = await st();
-      check("play pressed after the cancel: the simulation made again and playing, the playhead moving", now.session && now.playing === "yes" && p1 > p0, JSON.stringify({ after, now, p0, p1 }));
+      check("play pressed after the cancel: the simulation made again and playing, the playhead moving", now.session && now.playing === "yes" && p1 > p0, JSON.stringify({ after, now, p0, p1, of: await read("window.__marcam.state.machining.session?.segments ?? null") }));
       if (now.playing === "yes") await click("#simPlay").catch(() => {});
     }
     await clean("play after the simulation is cancelled from its ring");
