@@ -499,6 +499,16 @@ export const click = async (css, text) => {
   await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
   return p;
 };
+/** A project just opened: more than `n` setups in its tree, the page not busy, and the shown setup's
+ *  "Detected:" line in (the app says "Opened" after it). The page can say done before that, when the
+ *  plan of the project before ends while this one is read; the line then came in between a click's
+ *  aim and its press, the setups under it moved 21 px, and the click hit nothing (full-55, Windows).
+ *  (more setups than the page's start example has, one: else that one passes for the project) */
+export const projectOpened = async (n = 1) => {
+  await waitFor(() => read(`document.querySelectorAll('#tree .tree-setup[data-setup]').length > ${n} && document.body.dataset.state !== 'busy'`), "the project opened", 120000 * SLACK);
+  // (drawn again meanwhile, its line is looked for again)
+  await waitFor(() => read("(async () => { const t = window.__marcam.tree; const d = t.detecting(); if (await Promise.race([d, new Promise((r) => setTimeout(r, 5000, 'late'))]) === 'late') return false; return d === t.detecting(); })()"), "the opened project's Detected: line", 60000 * SLACK);
+};
 /** The warnings and errors bar under the views unfolded, by a click on it as a person does. */
 export const openIssues = async () => {
   await waitFor(() => read("!document.getElementById('issues').classList.contains('hidden')"), "the warnings and errors bar", 300000 * SLACK).catch(() => {});

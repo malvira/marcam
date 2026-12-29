@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
-import { B, RESULT_TEXT, S, SLACK, VISIBLE, appUp, check, clean, click, drag, events, key, oldPlate, read, root, shot,
+import { B, RESULT_TEXT, S, SLACK, VISIBLE, appUp, check, clean, click, drag, events, key, oldPlate, projectOpened, read, root, shot,
   softDrawn, storedZip, testsDir, type, url, viewRect, want, where } from "./common.mjs";
 
 export default async function (shared) {
@@ -935,7 +935,7 @@ export default async function (shared) {
         const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
         await S("DOM.setFileInputFiles", { files: [join(testsDir, "..", "..", "tests", "fixtures", "flip", "flip_register_before_after.marcam")], nodeId });
       }
-      await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the flip project opened", 120000 * SLACK);
+      await projectOpened(3);
       await opened();
       await click('#tree .tree-setup[data-setup="before_flip"] [data-act=setup]');
       await settled();

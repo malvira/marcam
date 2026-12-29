@@ -5,7 +5,7 @@
 
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
-import { RESULT_TEXT, S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, read, shot, testsDir, url, want } from "./common.mjs";
+import { RESULT_TEXT, S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, projectOpened, read, shot, testsDir, url, want } from "./common.mjs";
 
 export default async function (shared) {
   const { opened, settled } = shared;
@@ -21,7 +21,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=arough_2]')"), "the after setup's rest roughing", 60000 * SLACK);
@@ -45,7 +45,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's V-carve", 60000 * SLACK);
@@ -69,7 +69,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened(3);
     await opened();
     const res = [];
     for (const [setup, op] of [["after", "after4"], ["iafter", "iafter2"]]) {
@@ -96,7 +96,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after9]')"), "the after setup's operations", 60000 * SLACK);
@@ -120,7 +120,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
@@ -144,7 +144,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after3]')"), "the after setup's operation", 60000 * SLACK);
@@ -168,7 +168,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     // (the after setup starts folded: opened as a person does, a click on it)
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
@@ -195,7 +195,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
@@ -263,7 +263,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     // (the after setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
@@ -300,7 +300,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     // (its setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
@@ -337,7 +337,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's flank cut", 60000 * SLACK);
@@ -360,7 +360,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    await projectOpened();
     await opened();
     // (it opens on its first setup: the op's own setup made the active one)
     for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
@@ -388,7 +388,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     // (the after setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
@@ -416,7 +416,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
@@ -439,7 +439,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     // (its setup may start folded: opened as a person does, a click on it)
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
@@ -464,7 +464,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     // (its setup may start folded: opened as a person does, a click on it)
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
@@ -491,7 +491,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    await projectOpened();
     await opened();
     // (it opens on its first setup: the op's own setup made the active one)
     for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
@@ -522,7 +522,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after3]')"), "the after setup's operation", 60000 * SLACK);
@@ -546,7 +546,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
@@ -570,7 +570,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await opened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operations", 60000 * SLACK);
@@ -594,7 +594,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
     await click("#tree .tree-op[data-op=after1] .tree-label");
@@ -617,7 +617,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     // (the after setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -661,7 +661,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 2 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened(2);
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
     await read(`document.querySelector('#tree .tree-op[data-op=after2]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -688,7 +688,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    await projectOpened();
     // (it opens on its first setup: the op's own setup made the active one)
     for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
       if (await read("!!document.querySelector('#tree .tree-op[data-op=after2]')")) break;
@@ -719,7 +719,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     // (its setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -754,7 +754,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     // (the after setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -790,7 +790,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     // (the after setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -826,7 +826,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's engraving", 60000 * SLACK);
     await click("#tree .tree-op[data-op=after1] .tree-label");
@@ -849,7 +849,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     // (the after setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -878,7 +878,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's spotting", 60000 * SLACK);
     await click("#tree .tree-op[data-op=after1] .tree-label");
@@ -901,7 +901,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     // (its setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="radial"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
@@ -936,7 +936,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    await projectOpened();
     // (it opens on its first setup: the op's own setup made the active one)
     for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
       if (await read("!!document.querySelector('#tree .tree-op[data-op=after1]')")) break;
@@ -964,7 +964,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 2 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened(2);
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
     await click("#tree .tree-op[data-op=after1] .tree-label");
@@ -987,7 +987,7 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await projectOpened();
     // (its setup may start folded: opened as a person does, a click on it)
     // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
     await read(`document.querySelector('#tree .tree-setup[data-setup="plug"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);

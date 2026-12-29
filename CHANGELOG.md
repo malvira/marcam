@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Test fix: a project just opened is clicked once its tree is laid out (2026-12-29)
+
+- full-55's usereye 4/4 failed on Windows, also when run again: "feature layer", the after setup's operations not there in 5 minutes. The test's one click on that setup's name hit nothing: the shown setup's "Detected:" line came in between the click's aim and its press, and moved the setups under it down 21 px. The app says "Opened" only once that line is in, but the page was already marked done, by the end of the plan of the project before; the test takes that mark for the opened project. On chug the same click missed in 7 of 80 tries
+- Now the 41 places that open a project this way wait for that line too (`projectOpened`). The app is as it was
+- Files: `web/tests/usereye/common.mjs`, `web/tests/usereye/features.mjs`, `web/tests/usereye/operations.mjs`, `web/tests/usereye/sharp.mjs`
+
 ### Test fix: play after a cancelled simulation is looked at once it plays (2026-12-29)
 
 - full-55's usereye 4/4 failed on Ubuntu, also when run again: "play pressed after the cancel", the playhead still at 0. When the playback was still running as the stock was turned off and on, before the ring was clicked, the page stayed marked as playing; the test took that mark for the new playback, and looked at the playhead before the new simulation (answered 2.5 s late by the test) was there. On chug, with the playback left running: 3 of 3 failed
