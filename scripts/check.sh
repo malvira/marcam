@@ -134,6 +134,7 @@ if [ "$1" = "--fast" ]; then
   step "the CPU hand-off: chunks queued in the workers, stopped, the mesh first" node web/tests/castqueue.test.mjs
   step "the GPUs shared with an llm-server" node web/tests/llm_share.test.mjs
   step "browsers left by earlier tests, the GPU a test draws on" node web/tests/test_browsers.test.mjs
+  step "the limits on a browser test's page calls" node web/tests/pagecalls.test.mjs
   step "the full run's stall watch" node web/tests/stallwatch.test.mjs
   step "scrub fields: steps and typed values" node web/tests/scrub.test.mjs
   step "the stock's size handles: snaps, Shift fine" node web/tests/stockgizmo.test.mjs
@@ -210,6 +211,7 @@ step "exact stock: one batch on the GPU at a time" $RETRY web/tests/exact_fence.
 step "the CPU hand-off: chunks queued in the workers, stopped, the mesh first" $RETRY web/tests/castqueue.test.mjs
 step "the GPUs shared with an llm-server" $RETRY web/tests/llm_share.test.mjs
 step "browsers left by earlier tests, the GPU a test draws on" $RETRY web/tests/test_browsers.test.mjs
+step "the limits on a browser test's page calls" $RETRY web/tests/pagecalls.test.mjs
 step "the full run's stall watch" $RETRY web/tests/stallwatch.test.mjs
 step "scrub fields: steps and typed values" $RETRY web/tests/scrub.test.mjs
 step "the stock's size handles: snaps, Shift fine" $RETRY web/tests/stockgizmo.test.mjs

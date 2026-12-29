@@ -9,6 +9,11 @@
 //   node web/tests/stress.mjs --only scenarios --match "replace the model"
 //
 // A failure prints the seed and the actions so far: `--seeds <seed> --steps <n>` replays it.
+// A page call not answered in 5 minutes, or a scenario still going after 45, is a failure of its own: it says what
+// was being done and why (a busy page, a dead one, a lost browser, an engine call that never comes back), takes a
+// picture where the page can still give one, and the next scenario gets a fresh page (pagecalls.mjs).
+//   MARCAM_STRESS_HANG=busy|engine|crash|gone MARCAM_STRESS_CALL_CAP_MS=20000 node web/tests/stress.mjs --only scenarios --match "then undone"
+// makes the first scenario hang that way, to see it caught.
 // Needs web/pkg (scripts/build-wasm.*) and Chrome, Edge or Chromium, like e2e.mjs.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,6 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { get as nodeHttpGet } from "node:http";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
+import { pageCalls } from "./pagecalls.mjs";
 // (see harness.newOpsRun: operations added planned at once)
 const newOpsRun = (u) => (/[?&]testNewOpsRun\b/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "testNewOpsRun=1&testNoSW=1");
 
@@ -82,11 +88,16 @@ function freePort() {
 }
 // (Mar, 2026-12-04) no wait past 5 minutes, however scaled: given up there, saying what it waited on
 const WAIT_CAP_MS = 300000;
+// a page call's own limit, and a whole scenario's or seed's (the longest, the imported STLs, takes under 30 min on
+// GitHub's Windows)
+const CALL_CAP_MS = Number(process.env.MARCAM_STRESS_CALL_CAP_MS || WAIT_CAP_MS);
+const SCENARIO_CAP_MS = Number(process.env.MARCAM_STRESS_SCENARIO_CAP_MS || 45 * 60000);
 async function waitFor(fn, what, timeoutMs = 30000) {
   const t0 = Date.now();
   let last;
   const cap = Math.min(timeoutMs, WAIT_CAP_MS);
   while (Date.now() - t0 < cap) {
+    if (page?.lost) throw page.lost;
     try { last = await fn(); if (last) return last; } catch (e) { last = e; }
     await sleep(150);
   }
@@ -109,8 +120,10 @@ process.on("exit", cleanup);
 // (Windows, Node 22: Chrome gone with the DevTools socket open can trip an assertion inside
 // undici's WebSocket; once closing, that one is not a test failure)
 let closing = false;
+let page = null;
 process.on("uncaughtException", (e) => {
-  if (closing && e?.code === "ERR_ASSERTION" && /undici/.test(e.stack || "")) return;
+  // (while the tests run: the browser is gone, and the scenario fails for it by its name)
+  if ((closing || page) && e?.code === "ERR_ASSERTION" && /undici/.test(e.stack || "")) return void (closing || page.broken());
   console.error(e);
   process.exit(1);
 });
@@ -133,33 +146,45 @@ children.push(onGpu(browser));
 const version = await waitFor(() => httpGet(`http://127.0.0.1:${dport}/json/version`).then((r) => r.json()), "the browser", 20000);
 const ws = new WebSocket(version.webSocketDebuggerUrl);
 await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("CDP connect failed")); });
-let msgId = 0;
-const waiters = new Map();
 const events = [];
 const dialogs = [];
-ws.onmessage = (m) => {
-  const msg = JSON.parse(m.data);
-  if (msg.method === "Page.javascriptDialogOpening") {
+let ended = null;
+browser.on("exit", (code, signal) => (ended = `its process ended: ${signal ?? `exit ${code}`}`));
+// (what the page is at, for a call not answered)
+const PAGE_STATE = "JSON.stringify({ state: document.body?.dataset.state, status: document.getElementById('status')?.textContent.slice(0, 200), error: document.getElementById('error')?.textContent.slice(0, 200), engineCallsWaiting: window.__marcam?.inFlight?.(), engineStops: window.__marcam?.traps, workerErrors: window.__marcam?.workerErrors })";
+page = pageCalls(ws, {
+  capMs: CALL_CAP_MS, state: PAGE_STATE, exited: () => ended,
+  onEvent(msg) {
+    events.push(msg);
+    if (msg.method !== "Page.javascriptDialogOpening") return;
     dialogs.push(msg.params.message);
-    send("Page.handleJavaScriptDialog", { accept: true, promptText: msg.params.defaultPrompt ?? "" }, msg.sessionId);
-  }
-  if (msg.id && waiters.has(msg.id)) {
-    const { resolve, reject } = waiters.get(msg.id);
-    waiters.delete(msg.id);
-    msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
-  } else if (msg.method) events.push(msg);
-};
-function send(method, params = {}, sessionId) {
-  const id = ++msgId;
-  ws.send(JSON.stringify({ id, method, params, sessionId }));
-  return new Promise((resolve, reject) => waiters.set(id, { resolve, reject }));
-}
-const { targetId } = await send("Target.createTarget", { url: "about:blank" });
-const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+    page.send("Page.handleJavaScriptDialog", { accept: true, promptText: msg.params.defaultPrompt ?? "" }, msg.sessionId).catch(() => {});
+  },
+});
+const send = page.send;
+let targetId = null, sessionId = null;
 const S = (m, p) => send(m, p, sessionId);
-await S("Page.enable");
-await S("Runtime.enable");
-await S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+/** A fresh page (the one before closed), not yet at the app. */
+async function newPage() {
+  const old = targetId;
+  ({ targetId } = await send("Target.createTarget", { url: "about:blank" }));
+  if (old) await page.ask("Target.closeTarget", { targetId: old });
+  ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
+  page.attach(sessionId);
+  await S("Inspector.enable");
+  await S("Page.enable");
+  await S("Runtime.enable");
+  await S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+}
+/** The app opened in the page, its engine up. */
+async function openApp() {
+  await S("Page.navigate", { url });
+  await waitFor(() => js("document.body.dataset.state === 'ready'"), "the engine", 60000);
+  // (written with an import's starter operations: asked for, as a caller may; Mar: the app
+  // itself starts a new project with none)
+  await js("localStorage.setItem('marcam.starters', '1'); window.__marcam.project.settings.starters = true; true");
+}
+await newPage();
 
 async function js(expr) {
   const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true, replMode: true });
@@ -167,8 +192,10 @@ async function js(expr) {
   return r.result.value;
 }
 async function shot(name) {
-  const { data } = await S("Page.captureScreenshot", { format: "png" });
-  writeFileSync(join(shots, `${name}.png`), Buffer.from(data, "base64"));
+  // (also of a page given up: none when it cannot give one)
+  const r = await page.ask("Page.captureScreenshot", { format: "png" }, sessionId, 60000);
+  if (r) writeFileSync(join(shots, `${name}.png`), Buffer.from(r.data, "base64"));
+  else console.log(`      (no picture: the page gives none)`);
 }
 // page errors since `from` (uncaught exceptions and console.error)
 const EXPECTED_CONSOLE = [/favicon/i, /net::ERR_/, /Failed to load resource/];
@@ -601,6 +628,15 @@ const A = {
   },
 };
 
+// (what is being done, for a call not answered: the action and what it was given)
+let doing = "";
+for (const [name, f] of Object.entries(A))
+  A[name] = (...a) => {
+    doing = [name, ...a.filter((x) => typeof x === "string")].join(" ");
+    if (process.env.MARCAM_STRESS_TRACE) console.log(`      ${new Date().toTimeString().slice(0, 8)} ... ${doing}`);
+    return f(...a);
+  };
+
 // the monkey's choice of action, weighted
 const WEIGHTS = [
   ["loadExample", 3], ["importStl", 2], ["addOp", 8], ["apply", 8], ["changeType", 6], ["editParam", 6], ["changeTool", 3], ["addLibraryTool", 1],
@@ -626,29 +662,67 @@ async function act(name, r, ...args) {
 /** Run actions, checking the invariants after each; throws with the log on a failure. */
 async function run(label, steps, strict = false) {
   const log = [];
-  for (const step of steps) {
-    const mark = events.length;
-    let out;
-    try {
-      out = await step();
-    } catch (e) {
-      throw Object.assign(new Error(`${label}: ${e.message}`), { log });
+  const fail = (m) => Object.assign(new Error(m), { log });
+  // (past its time: every call of it fails from then on, so it ends)
+  let over = false, n = 0;
+  const timer = setTimeout(async () => {
+    const at = await page.look();
+    if (!over) page.giveUp(`still going after ${Math.round(SCENARIO_CAP_MS / 60000)} min: ${at}`);
+  }, SCENARIO_CAP_MS);
+  try {
+    for (const step of steps) {
+      const mark = events.length;
+      doing = "";
+      n++;
+      let out;
+      try {
+        out = await step();
+      } catch (e) {
+        if (page.lost) throw e;
+        throw fail(`${label}: ${e.message}`);
+      }
+      // (given up within the step, its error let pass there)
+      if (page.lost) throw page.lost;
+      if (out == null) {
+        // a scenario's steps must all happen; the monkey's may not apply
+        if (strict) throw fail(`${label}: step ${log.length + 1} could not be done`);
+        continue;
+      }
+      const { log: line, extra = [] } = typeof out === "string" ? { log: out } : out;
+      log.push(line);
+      // (MARCAM_STRESS_TRACE: each action as it begins, each step as it is done, and when)
+      if (process.env.MARCAM_STRESS_TRACE) console.log(`      ${new Date().toTimeString().slice(0, 8)} ${line}`);
+      await sleep(100);
+      doing = `the checks after "${line}"`;
+      const bad = [...extra, ...(await js(`await ${INVARIANTS}`)), ...pageErrors(mark).map((e) => `page error: ${e.slice(0, 300)}`)];
+      if (bad.length) throw fail(`${label}, after "${line}":\n  ${bad.join("\n  ")}`);
     }
-    if (out == null) {
-      // a scenario's steps must all happen; the monkey's may not apply
-      if (strict) throw Object.assign(new Error(`${label}: step ${log.length + 1} could not be done`), { log });
-      continue;
-    }
-    const { log: line, extra = [] } = typeof out === "string" ? { log: out } : out;
-    log.push(line);
-    // (MARCAM_STRESS_TRACE: each step as it is done, and when)
-    if (process.env.MARCAM_STRESS_TRACE) console.log(`      ${new Date().toTimeString().slice(0, 8)} ${line}`);
-    await sleep(100);
-    const bad = [...extra, ...(await js(`await ${INVARIANTS}`)), ...pageErrors(mark).map((e) => `page error: ${e.slice(0, 300)}`)];
-    if (bad.length) throw Object.assign(new Error(`${label}, after "${line}":\n  ${bad.join("\n  ")}`), { log });
+    return log;
+  } catch (e) {
+    if (page.lost) throw fail(`${label}: given up in step ${n}${doing ? `, at ${doing}` : ""}: ${page.lost.message}`);
+    throw e.log ? e : fail(`${label}: ${e.message}`);
+  } finally {
+    over = true;
+    clearTimeout(timer);
   }
-  return log;
 }
+/** After a failure, its picture taken: a page given up is replaced by a fresh one. (A browser gone fails here: the
+ *  run ends.) */
+async function freshIfLost() {
+  if (!page.lost) return false;
+  page.reset();
+  await newPage();
+  await openApp();
+  return true;
+}
+// (MARCAM_STRESS_HANG: a hang made, see the top)
+const HANGS = {
+  busy: () => js("for (;;);"),
+  engine: () => js("await new Promise(() => {})"),
+  crash: () => S("Page.crash"),
+  gone: () => (browser.kill("SIGKILL"), js("await new Promise(() => {})")),
+};
+let hang = HANGS[process.env.MARCAM_STRESS_HANG];
 
 // ------------------------------------------------------------------ scenarios
 const results = [];
@@ -1008,23 +1082,23 @@ const SCENARIOS = {
 // ------------------------------------------------------------------ run
 let failed = false;
 try {
-  await S("Page.navigate", { url });
-  await waitFor(() => js("document.body.dataset.state === 'ready'"), "the engine", 60000);
-  // (written with an import's starter operations: asked for, as a caller may; Mar: the app
-  // itself starts a new project with none)
-  await js("localStorage.setItem('marcam.starters', '1'); window.__marcam.project.settings.starters = true; true");
+  await openApp();
   if (SHARD) planShards([...(ONLY !== "monkey" ? Object.keys(SCENARIOS).filter((n) => n.includes(MATCH)).map((n) => `scenario: ${n}`) : []), ...(ONLY !== "scenarios" ? seeds.map((s) => `monkey seed ${s}`) : [])]);
   if (ONLY !== "monkey") {
     for (const [name, steps] of Object.entries(SCENARIOS).filter(([n]) => n.includes(MATCH))) {
       if (!mine(`scenario: ${name}`)) continue;
       try {
-        const log = await run(name, steps(), true);
+        const h = hang;
+        hang = null;
+        const made = h ? [async () => ((doing = "a hang made"), await h(), "a hang made")] : [];
+        const log = await run(name, [...made, ...steps()], true);
         report(`scenario: ${name}`, true, `${log.length} steps`);
       } catch (e) {
         failed = true;
         report(`scenario: ${name}`, false, e.message);
         console.log(`  steps: ${(e.log || []).join(" | ")}`);
         await shot(`stress_fail_${name.replace(/\W+/g, "_").slice(0, 40)}`);
+        await freshIfLost();
       }
     }
   }
@@ -1047,8 +1121,7 @@ try {
         console.log(`  actions: ${(e.log || []).map((x, i) => `${i + 1}. ${x}`).join("\n           ")}`);
         await shot(`stress_fail_seed_${seed}`);
         // a fresh page for the next seed
-        await S("Page.navigate", { url });
-        await waitFor(() => js("document.body.dataset.state === 'ready'"), "the engine", 60000);
+        if (!(await freshIfLost())) await openApp();
       }
     }
   }

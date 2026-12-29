@@ -322,6 +322,17 @@ scaled (`MARCAM_PERF_SLACK` on CI): `waitFor` (`web/tests/harness.mjs`, and its 
 after how long, and a wait asked for longer says that it gave up at the cap. A check whose result needs longer
 than that on a runner is a check to make faster, not a wait to raise.
 
+**Stress: page calls and scenarios have a limit (2026-12-29).** `waitFor` looks at its cap between calls into the
+page only, so one call never answered was waited for without end (full-54, Windows, stress 4/4: two hours).
+`stress.mjs` now makes its calls through `web/tests/pagecalls.mjs`: 5 minutes for a call (`MARCAM_STRESS_CALL_CAP_MS`),
+45 for a scenario or seed (`MARCAM_STRESS_SCENARIO_CAP_MS`). The FAIL line names the scenario, the action and why: "the
+page was busy" (a script ran on and on: look for a loop on the page's own thread), "the page answers, so what was
+asked of it waits" (with the engine calls waiting: look at that worker), "the page is dead" or "crashed", "the browser
+is gone". The next scenario gets a fresh page, and `scripts/retry.mjs` runs the failed one again as any other; with the
+browser gone the run ends there, and the retry runs the whole shard again, the rest not having run. To see
+each caught in a real browser: `MARCAM_STRESS_HANG=busy|engine|crash|gone MARCAM_STRESS_CALL_CAP_MS=20000 node
+web/tests/stress.mjs --only scenarios --match "then undone"`. The rules by themselves: `node web/tests/pagecalls.test.mjs`.
+
 **Sections share one browser (2026-12-18).** The sections of one user-eye run share a browser profile, so
 what the app remembers in it (`marcam.view.plan` and `marcam.view.sim`, the playback's own toggles, and
 `marcam.playSpeed`) carries from one section to the next. A check that needs one of them reads or sets it

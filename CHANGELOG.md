@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Test fix: a stress test that hangs fails in minutes, and says why (2026-12-29)
+
+- full-54's stress 4/4 on Windows stopped without a word in "every example (plate)" and was cancelled two hours later. The test's calls into the page had no limit of their own: the 5 minute cap is looked at between calls, so one call never answered was waited for without end
+- Now a page call has 5 minutes and a scenario or seed 45. One that runs out fails by its name, with the action it was at and what was found: the page busy in a script (ended, to tell), the page answering but waiting for something (its status and the engine calls not answered are said), the page dead or crashed, or the browser gone. A picture is taken where the page still gives one, and the next scenario gets a fresh page; with the browser gone the run ends there, and the retry runs it whole. A crash or a lost browser is said at once
+- Tests: `web/tests/pagecalls.test.mjs` (a made-up browser), in both suites of `scripts/check.sh`; in a real one by `MARCAM_STRESS_HANG` (docs/testing.md). Files: `web/tests/pagecalls.mjs` (new), `web/tests/stress.mjs`
+
 ### Fix: File in inches on a relief also makes a hand-typed model of it bigger (2026-12-29)
 
 - On a part made from an image (the plaque), File in inches makes every model of that image bigger, as an STL's file written again is for every setup that reads it. A model typed by hand in the project's JSON with only its sizes (`width`, `height`, `depth`, `base`; the engine fills in `invert`, `wrap` and `max_pixels`) or its keys in another order is the same relief, but was not matched (by its JSON text) and stayed as it was: that setup's part 25.4 times smaller than the other's
