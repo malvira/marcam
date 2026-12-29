@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: File in inches on a relief also makes a hand-typed model of it bigger (2026-12-29)
+
+- On a part made from an image (the plaque), File in inches makes every model of that image bigger, as an STL's file written again is for every setup that reads it. A model typed by hand in the project's JSON with only its sizes (`width`, `height`, `depth`, `base`; the engine fills in `invert`, `wrap` and `max_pixels`) or its keys in another order is the same relief, but was not matched (by its JSON text) and stayed as it was: that setup's part 25.4 times smaller than the other's
+- Now the image settings are compared with the engine's defaults filled in and in one order (`scaleReliefs` in `web/project.js`); each model keeps its own keys
+- Tests: `web/tests/project.test.mjs`, the usereye section "a relief typed by hand, in inches" (`web/tests/usereye/setups.mjs`) and a check in `e2e.mjs`'s plaque block
+
 ### Fix: a setup made independent while its relief is made, another edit meanwhile (2026-12-29)
 
 - On a part made from an image (the plaque), a setup's Starts set to independent, or + Add setup, waits for the relief the engine makes when it is not made yet (after File in inches, or its image's settings changed). Another edit of the person's landing meanwhile (an NC export written, a rename, an Undo) dropped the switch or the new setup with nothing said: the select went back on "continues"

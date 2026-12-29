@@ -1113,6 +1113,21 @@ try {
   const qind = JSON.parse(await js(qown));
   check("plaque: a second setup made independent while its relief was being made, setup 1 renamed meanwhile: both kept (its block fitted round the relief, 83.33 x 63.33; Starts independent)", qduring === true && qind.box === "83.33 x 63.33" && qind.name1 === "Plaque face" && qind.sel === "own", JSON.stringify({ qduring, ...qind }));
 
+  // (2026-12-29) File in inches with setup 2's model of plaque.png typed by hand in the project's JSON with only its
+  // sizes (the engine fills in the rest: the same relief): it stayed as it was, only the plaque's own made bigger
+  await js(`(() => { const t = document.getElementById('job'); const j = JSON.parse(t.value); const m = j.models.find((x) => x.id === j.setups[1].part[0]); const im = m.image; m.image = { height: im.height, width: im.width, depth: im.depth, base: im.base }; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  await sleep(1500);
+  await js(`document.querySelector('#tree .tree-setup[data-setup="vise1"] [data-act=setup]').click(); true`);
+  await waitFor(() => js("window.__marcam.state.tree.setup === 'vise1' && !!document.querySelector('#tree .tree-setup.active [data-act=part]')"), "the plaque's setup", 30000);
+  await sleep(1000);
+  await js("document.querySelector('#tree .tree-setup.active [data-act=part]').click(); true");
+  await waitFor(() => js("!!document.getElementById('ptInch')"), "the plaque's Part", 30000);
+  await js("document.getElementById('ptInch').click(); true");
+  const qwide = "(() => { const d = JSON.parse(document.getElementById('job').value); return JSON.stringify(d.models.filter((m) => m.file === 'plaque.png').map((m) => [m.id, Object.keys(m.image).length, m.image.width])); })()";
+  await waitFor(async () => JSON.parse(await js(qwide)).every(([, , w]) => w === 2032), "both reliefs in inches", 45000).catch(() => {});
+  const qw = JSON.parse(await js(qwide));
+  check("plaque: File in inches with setup 2's relief typed by hand with only its sizes: both models of plaque.png 2032 wide", qw.length === 2 && qw.every(([, , w]) => w === 2032) && qw.some(([, n]) => n === 4), JSON.stringify(qw));
+
   // 8e. wrapped engraving on the Z1: grooves, text round the bar and a V-carved band
   await js("document.getElementById('example').value = 'ring'; document.getElementById('loadExample').click(); true");
   await waitFor(() => js("document.querySelectorAll('#tree .tree-op').length === 3"), "the ring in the tree", 60000);

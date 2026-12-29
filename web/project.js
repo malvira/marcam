@@ -373,6 +373,22 @@ export function barAxisOf(tris) {
 
 const ceilHalf = (x) => Math.ceil(x * 2) / 2;
 const r3 = (x) => Math.round(x * 1000) / 1000;
+/** A relief's image settings as the engine reads them (`ImageRelief` in crates/marcam-core/src/relief.rs:
+ *  base 0, invert and wrap false, max_pixels 300 when left out), in one order: two models of one image
+ *  file are the same relief when these are equal (one typed by hand with only its sizes, or its keys in
+ *  another order, too). */
+export const reliefSettings = (im) => (im ? JSON.stringify(Object.entries({ base: 0, invert: false, wrap: false, max_pixels: 300, ...im }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : null);
+/** File in inches on a relief from an image: the image's width, height, depth and base `k` times
+ *  bigger on model `m` and every model of its file that reads the same relief (`reliefSettings`), as an
+ *  STL's file written again is for every model that reads it; each keeps its own keys. */
+export function scaleReliefs(models, m, k) {
+  const same = reliefSettings(m.image);
+  for (const x of models) {
+    const im = x.image;
+    if (x.kind !== "mesh" || x.file !== m.file || !im || reliefSettings(im) !== same) continue;
+    x.image = { ...im, width: r3(im.width * k), height: r3(im.height * k), depth: r3(im.depth * k), ...(im.base != null ? { base: r3(im.base * k) } : {}) };
+  }
+}
 
 /** The engine's axis mapping that makes `up` (x, y or z) the vise's Z. */
 export const UP_AXIS = { z: "x", y: "z", x: "y" };
@@ -2550,11 +2566,10 @@ export function setupProject(ctx) {
           // (a relief from an image: its image's sizes made k times bigger, the image file as it is;
           // read as an STL it said "not an STL file")
           const tris = (await modelTris(doc, m)).map((v) => v * k);
-          // (every model of that file and image made bigger, as an STL's file written again is for every
-          // model that reads it: a setup added on the relief copies its model)
-          const im = m.image, same = JSON.stringify(im);
-          const big = { ...im, width: r3(im.width * k), height: r3(im.height * k), depth: r3(im.depth * k), ...(im.base != null ? { base: r3(im.base * k) } : {}) };
-          for (const x of doc.models) if (x.kind === "mesh" && x.file === m.file && JSON.stringify(x.image) === same) x.image = structuredClone(big);
+          // (every model of that file and relief made bigger, as an STL's file written again is for every
+          // model that reads it: a setup added on the relief copies its model; one typed by hand with only
+          // its sizes is the same relief, and was left as it was)
+          scaleReliefs(doc.models, m, k);
           m.translate = (m.translate || [0, 0, 0]).map((v) => r3(v * k));
           const mesh = window.__marcam.meshesWith();
           const report = await applySetup(doc, s, { kind: kindOf(s), axis: kindOf(s) === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m.axis ?? "x"))?.[0] ?? "z" : m.axis ?? "x", tailstock: s.holding?.tailstock, rotate: m.rotate, machine: s.machine }, tris, { mesh, scale: k });

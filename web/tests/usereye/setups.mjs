@@ -1,7 +1,7 @@
 // usereye: a setup's details: its work zero (WCS), material and G-code output, a new 4th-axis setup
 // with a slow .scad, SolidCraft parts, a new vise setup's default zero, the plaque's setup form (a
 // relief from an image) and its Fit to part, + Add setup, File in inches and Import model, and a setup made
-// independent while its relief is made.
+// independent while its relief is made; File in inches with a relief typed by hand.
 // Run by web/tests/usereye.mjs, in its order (after the views before it); the harness (the browser,
 // check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
 // before it come in `shared`.
@@ -1196,6 +1196,46 @@ export default async function (shared) {
     await shot("plaque_relief_wait");
     await read("(() => { window.__marcam.callBusy.meshTriangles = 0; window.confirm = window.__confirm0; return true; })()");
     await clean("a relief waited for, the project changed meanwhile");
+  }
+
+  // (2026-12-29) File in inches on the plaque with a second setup whose model of plaque.png was typed by
+  // hand in the project's JSON with only its sizes, in another order (the engine fills in invert, wrap
+  // and max_pixels: the same relief): only the plaque's own relief was made bigger, setup 2's stayed
+  // 80 wide (the models were matched by their JSON text). Now both are, each keeping its own keys
+  if (want("a relief typed by hand, in inches")) {
+    const job = async () => JSON.parse(await read("document.getElementById('job').value"));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    // (the page's own confirm put back at the end)
+    await read("(() => { window.__confirm0 = window.confirm; window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plaque'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()");
+    await waitFor(() => read("/plaque\\.png/.test(document.getElementById('meshInfo').textContent) && document.querySelectorAll('#tree .tree-op').length >= 3"), "the plaque", 60000 * SLACK);
+    await settled();
+    // typed into the project's JSON: the plaque's operations off (a 2 m relief is slow to plan and beside
+    // the point), a second setup on plaque.png, its image only its sizes
+    await read(`(() => { const t = document.getElementById('job'); const j = JSON.parse(t.value); for (const o of j.setups[0].operations) o.enabled = false; const im = j.models.find((m) => m.file === 'plaque.png').image; j.models.push({ id: 'typed_part', kind: 'mesh', file: 'plaque.png', image: { height: im.height, width: im.width, depth: im.depth, base: im.base } }); j.setups.push({ id: 'setup2', name: 'Setup 2', kind: 'vise', stock: { shape: 'box', min: [-50, -50, -20], max: [50, 50, 0] }, holding: { kind: 'vise' }, clearance: 3, part: ['typed_part'], spindle_rpm: 12000, operations: [], outputs: [] }); t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2"), "the two setups", 45000);
+    await settled();
+    const typed0 = (await job()).models.find((m) => m.id === "typed_part")?.image;
+    await read(`(() => { document.querySelector('#tree .tree-setup[data-setup="vise1"] [data-act=setup]').click(); return true; })()`);
+    await waitFor(() => read("window.__marcam.state.tree.setup === 'vise1'"), "the plaque's setup", 10000).catch(() => {});
+    await settled();
+    await waitFor(() => where("#tree .tree-setup.active [data-act=part]"), "the setup row", 60000 * SLACK);
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    // File in inches, in the plaque's Part
+    await waitFor(() => where("#ptInch"), "the Part pane", 30000);
+    await click("#ptInch");
+    await waitFor(async () => (await job()).models[0].image?.width > 100, "the part scaled", 45000).catch(() => {});
+    await settled();
+    const d = await job();
+    const own = d.models.find((m) => m.id !== "typed_part" && m.file === "plaque.png")?.image;
+    const typed = d.models.find((m) => m.id === "typed_part")?.image;
+    const err = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return vis(e) ? e.textContent.trim() : ''; })()`);
+    check("the plaque's File in inches, a second setup's model of plaque.png typed by hand with only its sizes: both reliefs 25.4 times bigger (2032 x 1524 x 76.2, base -101.6), the typed one keeping its own keys, no red error", !err && typed0?.width === 80 && Object.keys(typed0).length === 4 && own?.width === 2032 && JSON.stringify(typed) === JSON.stringify({ height: 1524, width: 2032, depth: 76.2, base: -101.6 }), JSON.stringify({ err, typed0, own, typed }));
+    await shot("plaque_typed_inches");
+    await read("(() => { window.confirm = window.__confirm0; return true; })()");
+    await clean("a relief typed by hand, in inches");
   }
 
   // ---------------------------------------------------------------- each part file its own bytes

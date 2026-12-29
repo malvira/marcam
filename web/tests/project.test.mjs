@@ -422,3 +422,35 @@ console.log("project.js OK");
   }
   console.log("each part file keeps its own bytes OK");
 }
+
+// (2026-12-29) File in inches on a relief from an image makes every model of that file reading the same
+// relief bigger: also one typed by hand with only its sizes, or its keys in another order (the engine
+// fills in base 0, invert and wrap false, max_pixels 300: crates/marcam-core/src/relief.rs). It was
+// matched by its JSON text, and left as it was. Another relief of the file, or another file, is not
+// made bigger; each model keeps its own keys.
+{
+  const P = await import("../project.js");
+  assert.equal(typeof P.scaleReliefs, "function", "scaleReliefs: File in inches on a relief's models");
+  const full = { width: 80, height: 60, depth: 3, base: -4, invert: false, wrap: false, max_pixels: 300 };
+  const models = [
+    { id: "relief", kind: "mesh", file: "p.png", image: { ...full } },
+    { id: "typed", kind: "mesh", file: "p.png", image: { depth: 3, height: 60, width: 80, base: -4 } },
+    { id: "deeper", kind: "mesh", file: "p.png", image: { ...full, depth: 2 } },
+    { id: "finer", kind: "mesh", file: "p.png", image: { ...full, max_pixels: 600 } },
+    { id: "inverted", kind: "mesh", file: "p.png", image: { width: 80, height: 60, depth: 3, base: -4, invert: true } },
+    { id: "other", kind: "mesh", file: "q.png", image: { ...full } },
+    { id: "stl", kind: "mesh", file: "p.png" },
+  ];
+  const before = structuredClone(models);
+  P.scaleReliefs(models, models[0], 25.4);
+  assert.deepEqual(models[0].image, { ...full, width: 2032, height: 1524, depth: 76.2, base: -101.6 });
+  assert.deepEqual(models[1].image, { depth: 76.2, height: 1524, width: 2032, base: -101.6 }, "typed by hand: made bigger, its own keys");
+  assert.deepEqual(Object.keys(models[1].image), ["depth", "height", "width", "base"]);
+  for (let i = 2; i < models.length; i++) assert.deepEqual(models[i], before[i], models[i].id);
+  // (base left out is base 0; invert and wrap false said or not)
+  const bare = [{ id: "a", kind: "mesh", file: "p.png", image: { width: 10, height: 8, depth: 1, base: 0, wrap: false } }, { id: "b", kind: "mesh", file: "p.png", image: { width: 10, height: 8, depth: 1, invert: false } }];
+  P.scaleReliefs(bare, bare[0], 2);
+  assert.deepEqual(bare[0].image, { width: 20, height: 16, depth: 2, base: 0, wrap: false });
+  assert.deepEqual(bare[1].image, { width: 20, height: 16, depth: 2, invert: false });
+  console.log("File in inches: every model of the same relief OK");
+}
