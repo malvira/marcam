@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Test fix: the stall watch's own test on a busy machine (2026-12-29)
+
+- The fast gate failed twice on chug at "a quiet command busy on the CPU is left to finish". The test wanted 0.5 s of CPU within the 0.5 to 0.75 s between two looks, most of a core; with the machine busy the command got 0.4 s and was taken for stalled. Now 0.1 s is enough (the frozen command beside it uses none). The full run's own watch asks for 2 s in 2 minutes, as before
+- Files: `web/tests/stallwatch.test.mjs`
+
 ### Test fix: a project just opened is clicked once its tree is laid out (2026-12-29)
 
 - full-55's usereye 4/4 failed on Windows, also when run again: "feature layer", the after setup's operations not there in 5 minutes. The test's one click on that setup's name hit nothing: the shown setup's "Detected:" line came in between the click's aim and its press, and moved the setups under it down 21 px. The app says "Opened" only once that line is in, but the page was already marked done, by the end of the plan of the project before; the test takes that mark for the opened project. On chug the same click missed in 7 of 80 tries

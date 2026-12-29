@@ -21,8 +21,10 @@ const alive = (pid) => {
   }
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-// (quiet after 2 s; the CPU read then and 0.5 s later: on Windows a read takes seconds itself)
-const quick = { stallMs: 2000, tickMs: 250, cpuEveryMs: 500, cpuMin: 0.5 };
+// (quiet after 2 s; the CPU read then and 0.5 s later: on Windows a read takes seconds itself. 0.1 s of
+// it is busy: half a second of it in the 0.5 to 0.75 s between asked for most of a core, and a busy
+// machine gave 0.4; the frozen command uses none)
+const quick = { stallMs: 2000, tickMs: 250, cpuEveryMs: 500, cpuMin: 0.1 };
 const node = process.execPath.replace(/\\/g, "/");
 const js = (code) => `"${node}" -e "${code.replace(/"/g, '\\"')}"`;
 
