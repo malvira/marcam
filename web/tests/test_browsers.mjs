@@ -33,7 +33,8 @@ export function readProc(pid) {
 }
 export const allProcs = () => readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(readProc).filter(Boolean);
 
-/** Those of `procs` that a test started and left: a headless browser on a debugging port, its profile one of the tests' own (marcam-* in the temp folder `tmp`), and the test that started it gone. A person's browser is
+/** Those of `procs` that a test started and left: a headless browser on a debugging port (or browser_gpu.mjs's, which
+ *  writes its page out), its profile one of the tests' own (marcam-* in the temp folder `tmp`), and the test that started it gone. A person's browser is
  *  none of these, and the browser of a test still running has that test for its parent. */
 export function leftovers(procs, { tmp = tmpdir(), uid = process.getuid?.() } = {}) {
   const byPid = new Map(procs.map((p) => [p.pid, p]));
@@ -42,7 +43,7 @@ export function leftovers(procs, { tmp = tmpdir(), uid = process.getuid?.() } = 
     if (p.uid !== uid || p.state === "Z" || !BROWSERS.includes(p.exe)) return false;
     // (its helpers, --type=..., go with it)
     if (p.args.some((a) => a.startsWith("--type="))) return false;
-    if (!p.args.some((a) => /^--headless(=|$)/.test(a)) || !p.args.some((a) => a.startsWith("--remote-debugging-port="))) return false;
+    if (!p.args.some((a) => /^--headless(=|$)/.test(a)) || !p.args.some((a) => a.startsWith("--remote-debugging-port=") || a === "--dump-dom")) return false;
     if (!p.args.some((a) => a.startsWith(mine) && !a.slice(mine.length).includes(sep))) return false;
     const parent = byPid.get(p.ppid);
     // (a container's first process may be a test itself)

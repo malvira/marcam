@@ -153,8 +153,8 @@ console.log("RUN");
 await new Promise((r) => setTimeout(r, 300));
 await endTiming(process.argv[2] === "bad" ? ["a frame too long"] : [], process.argv[2] === "broken" ? ["the page threw"] : []);
 `);
-const env = { ...process.env, MARCAM_LLM_URL: url, MARCAM_LLM_IDLE_S: "0", MARCAM_LLM_WAIT_S: "0", MARCAM_GPU_FREE_MB: "0", TMPDIR: dir };
-// (a temp folder of its own, so no other test's leftovers are met)
+const env = { ...process.env, MARCAM_LLM_URL: url, MARCAM_LLM_IDLE_S: "0", MARCAM_LLM_WAIT_S: "0", MARCAM_GPU_FREE_MB: "0", MARCAM_GPU_INDEX: "0", TMPDIR: dir };
+// (the GPU said, so none is looked up with a browser; a temp folder of its own, so no other test's leftovers are met)
 for (const k of ["MARCAM_E2E_SOFTWARE_GL", "MARCAM_E2E_WARP", "MARCAM_GPU_LOCKED", "MARCAM_LLM_AGAIN"]) delete env[k];
 const run = (kind, more = {}) => new Promise((resolve) => {
   const c = spawn(process.execPath, [join(dir, "t.mjs"), kind], { env: { ...env, ...more }, stdio: ["ignore", "pipe", "inherit"] });
@@ -188,7 +188,7 @@ if (process.platform === "linux") {
   bs.busy = false;
   r = await run("good", { MARCAM_GPU_FREE_MB: "99999999", PATH: `${dir}:${process.env.PATH}` });
   // (a machine without nvidia-smi has nothing to look at)
-  check("too little memory stops it before it runs, or there is no nvidia-smi", (r.code === 1 && r.runs === 0 && /^FAIL  not enough free GPU memory/m.test(r.out)) || (r.code === 0 && r.runs === 1), JSON.stringify(r));
+  check("too little memory stops it before it runs, or there is no nvidia-smi", (r.code === 1 && r.runs === 0 && /^FAIL  not enough free memory on GPU 0/m.test(r.out)) || (r.code === 0 && r.runs === 1), JSON.stringify(r));
   t0 = Date.now();
   const two = await Promise.all([run("good"), run("good")]);
   check("two at once take turns", two.every((x) => x.code === 0) && two.some((x) => /waiting for the GPU: in use by/.test(x.out)), JSON.stringify(two));

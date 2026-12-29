@@ -1,10 +1,12 @@
-// The browsers earlier tests left behind (test_browsers.mjs): no browser, no GPU. A copy of a small program under the name "chrome" stands in for the browser.
+// The browsers earlier tests left behind (test_browsers.mjs) and the GPU a test browser draws on (browser_gpu.mjs):
+// no browser, no GPU. A copy of a small program under the name "chrome" stands in for the browser.
 //   node web/tests/test_browsers.test.mjs
 import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gpuOf } from "./browser_gpu.mjs";
 import { leftovers, readProc } from "./test_browsers.mjs";
 
 let failed = 0;
@@ -24,6 +26,7 @@ check("its test gone: a leftover", found(proc()));
 check("given to init itself: a leftover", found(proc({ ppid: 1 })));
 check("its test the first process of a container: not", leftovers([proc({ pid: 1, ppid: 0, comm: "node", exe: "node" }), proc({ ppid: 1 })], { tmp: "/tmp", uid: 7 }).length === 0);
 check("its test still running: not", !found(proc({ ppid: 60 })));
+check("the GPU lookup's own, left: a leftover", found(proc({ args: ["/opt/google/chrome/chrome", "--headless=new", "--dump-dom", "--user-data-dir=/tmp/marcam-gpu-AbC123"] })));
 check("a person's browser: not", !found(proc({ args: ["/opt/google/chrome/chrome"] })) && !found(proc({ args: ["/opt/google/chrome/chrome", "--user-data-dir=/home/x/.config/google-chrome", "--remote-debugging-port=9222"] })));
 check("with a window, on a test's profile: not", !found(proc({ args: args("/tmp/marcam-web-AbC123").filter((a) => !a.startsWith("--headless")) })));
 check("a headless browser of something else: not", !found(proc({ args: args("/tmp/playwright-x") })) && !found(proc({ args: args("/home/x/marcam-profile") })) && !found(proc({ args: args("/tmp/marcam-x/profile") })));
@@ -31,6 +34,12 @@ check("another user's: not", !found(proc({ uid: 8 })));
 check("a helper of it: not by itself", !found(proc({ args: args("/tmp/marcam-web-AbC123", ["--type=renderer"]) })));
 check("another program with such a line: not", !found(proc({ exe: "node" })));
 check("already ended: not", !found(proc({ state: "Z" })));
+
+// ---- which GPU
+const cards = "0, 0x220810DE\n1, 0x2C0210DE\n";
+const angle = (name, id) => `ANGLE (NVIDIA, Vulkan 1.4.357 (NVIDIA NVIDIA GeForce ${name} (${id})), NVIDIA-620.70.10)`;
+check("the card WebGL names, by its device number", gpuOf(angle("RTX 5080", "0x00002C02"), cards) === 1 && gpuOf(angle("RTX 3080 Ti", "0x00002208"), cards) === 0);
+check("software GL, no name, a card unknown, two alike: not told", [["ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)", cards], ["", cards], [angle("RTX 4090", "0x00002684"), cards], [angle("RTX 5080", "0x00002C02"), "0, 0x2C0210DE\n1, 0x2C0210DE\n"]].every(([r, c]) => gpuOf(r, c) === null));
 
 // ---- for real, with a stand-in browser, in a temp folder of its own
 if (process.platform === "linux") {

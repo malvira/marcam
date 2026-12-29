@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Test fix: the GPU tests look at the memory of the GPU their browser draws on (2026-12-29)
+
+- On chug, with two GPUs, the tests looked at GPU 0 (the RTX 3080 Ti): its free memory, and the llm-server on it waited for. Chrome chooses its GPU by itself: on 2026-12-28 a test browser held 428 MiB on GPU 1 (the RTX 5080) and 3 MiB on GPU 0. So a test could be stopped for want of memory on a GPU it did not use, or run on a full one, and be judged beside the wrong server
+- Now a browser with the tests' flags is opened for a moment first and WebGL asked which card it draws on; the free memory, the server waited for and the one watched are that GPU's. `MARCAM_GPU_INDEX` still says it by hand. When it can't be told, the test says so and takes GPU 0. The message of too little memory names the GPU
+- Tests: `web/tests/test_browsers.test.mjs`. Files: `web/tests/browser_gpu.mjs` (new), `web/tests/gpu_guard.mjs`, `web/tests/llm_share.mjs`, `scripts/gpu-run.mjs`
+
 ### Test fix: browsers left by earlier tests are closed (2026-12-29)
 
 - A browser suite ended by a signal closed neither its browser nor its server; one on chug stayed for over 7 hours, holding GPU memory the next tests needed

@@ -6,11 +6,12 @@
 //   and scripts/check.sh stops there.
 // On Linux (chug) the same lock, without the watch for resets (Windows' events), and the GPUs shared with
 // an llm-server: llm_share.mjs. The lock is taken, the browsers of tests that are gone closed (test_browsers.mjs),
-// then the free memory looked at, then its idle awaited.
+// the GPU the browser draws on looked up (browser_gpu.mjs), its free memory looked at, then its idle awaited.
 // A test in software GL (MARCAM_E2E_SOFTWARE_GL) touches no GPU: neither applies to it.
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { connect, createServer } from "node:net";
 import { NOT_MEASURED_EXIT, llmElsewhere, llmOverlapped, llmSilent, vramShort, waitForLlm, watchLlm } from "./llm_share.mjs";
+import { browserGpu } from "./browser_gpu.mjs";
 import { closeLeftovers, endOnSignals } from "./test_browsers.mjs";
 
 export const GPU_EXIT = 86;
@@ -49,9 +50,10 @@ export const onGpu = (child) => (watched.push(child), child);
 
 let begun = null;
 let lock = null;
-/** Before a browser (or another program) starts on the GPU: the lock, then the watch. */
-export const gpuGuard = () => (begun ||= begin());
-async function begin() {
+/** Before a browser (or another program) starts on the GPU: the lock, then the watch. `native`: a program that is
+ *  no browser, whose GPU is not looked up (MARCAM_GPU_INDEX says it, 0 by default). */
+export const gpuGuard = (opts) => (begun ||= begin(opts));
+async function begin({ native = false } = {}) {
   if (process.platform === "linux") endOnSignals();
   if (!guarded()) return void (await closeLeftovers());
   const who = `${process.pid}: ${process.argv.slice(1).join(" ")} (${process.cwd()})`;
@@ -80,7 +82,7 @@ async function begin() {
     }
     await sleep(2000);
   }
-  if (process.platform === "linux") return share();
+  if (process.platform === "linux") return share(native);
   const from = await newest();
   if (from === null) {
     console.log("FAIL  the driver's events can't be read (wevtutil): no GPU test without them");
@@ -101,8 +103,14 @@ async function begin() {
   }, 1000).unref();
 }
 
-async function share() {
+async function share(native) {
   await closeLeftovers();
+  // (everything after goes by MARCAM_GPU_INDEX: the memory, which llm-server counts, a run made again)
+  if (!native && !process.env.MARCAM_GPU_INDEX) {
+    const { gpu, why } = await browserGpu({ flags: [...glFlags(), ...(process.env.MARCAM_BROWSER_ARGS || "").split(" ").filter(Boolean)] });
+    if (gpu !== null) process.env.MARCAM_GPU_INDEX = String(gpu);
+    else if (why) console.log(`      (which GPU the browser draws on can't be told, ${why}: GPU 0 is taken for it, MARCAM_GPU_INDEX to say another)`);
+  }
   const short = await vramShort();
   if (short) {
     console.log(`FAIL  ${short}`);

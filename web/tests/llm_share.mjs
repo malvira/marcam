@@ -13,7 +13,8 @@
 // nothing is sent, no model is ever loaded or unloaded.
 //   MARCAM_LLM_WAIT_S   how long to wait for it to go idle (600), then the test runs all the same
 //   MARCAM_LLM_IDLE_S   how long it must have been idle (5)
-//   MARCAM_GPU_FREE_MB  free VRAM asked for before a test (1024), on the GPU MARCAM_GPU_INDEX (0)
+//   MARCAM_GPU_FREE_MB  free VRAM asked for before a test (1024), on the GPU MARCAM_GPU_INDEX (not set:
+//                       the one the test browser draws on, looked up by gpu_guard.mjs)
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -193,5 +194,5 @@ export async function vramShort({ free = freeVram, need = num("MARCAM_GPU_FREE_M
     mb = await free();
     if (mb === null || mb >= need) return null;
   }
-  return `not enough free GPU memory: ${mb} MiB free, ${need} wanted (MARCAM_GPU_FREE_MB); the llm-server's model or another program holds the rest`;
+  return `not enough free memory on GPU ${num("MARCAM_GPU_INDEX", 0)}: ${mb} MiB free, ${need} wanted (MARCAM_GPU_FREE_MB); the llm-server's model or another program holds the rest`;
 }

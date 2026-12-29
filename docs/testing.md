@@ -1836,16 +1836,21 @@ no overloaded move.
   ```
   One address alone, with no `gpu=`, works as it always did and counts for every test; with neither, no server is
   looked for. One on another GPU than the test's (`MARCAM_GPU_INDEX`) is not waited for and never keeps a test from
-  being judged; what it generated meanwhile is said. `MARCAM_GPU_INDEX`
-  says which GPU the tests draw on (Chrome takes the first, the 3080 Ti); it does not choose one. A router's `/slots` is asked for its loaded models only, with
+  being judged; what it generated meanwhile is said. Which
+  GPU that is, is looked up at each start (`web/tests/browser_gpu.mjs`): Chrome chooses by itself and not always the
+  same one (on chug the 3080 Ti early in December 2026, the 5080 on the 28th), so a browser with the tests' flags is
+  opened for a moment, WebGL asked which card it draws on, and that card found in nvidia-smi by its device number. `MARCAM_GPU_INDEX` says it
+  instead, and nothing is looked up; it does not choose one. A native command (`gpu-run.mjs cargo ...`) is not looked
+  up: GPU 0, or `MARCAM_GPU_INDEX`. A router's `/slots` is asked for its loaded models only, with
   `autoload=false`: the tests never load or unload a model.
-- Before a GPU test starts (`web/tests/llm_share.mjs`): at least 1 GB of GPU memory must be free, or it stops and
-  says so (with its usual model loaded the 3080 Ti has about 0.7 GB free, so that model must be unloaded by hand,
-  when idle, and loaded back after); then it waits until the server's `/slots` page has shown it idle for 5 s, 10
+- Before a GPU test starts (`web/tests/llm_share.mjs`): at least 1 GB of memory must be free on that GPU, or it stops and
+  says so, with the GPU's number (either card can be short with its usual model loaded: 0.2 GB free on the 3080 Ti
+  and 0.8 to 1.3 GB on the 5080 on 2026-12-29; the model on that card must then be unloaded by hand, when idle, and
+  loaded back after); then it waits until the server's `/slots` page has shown it idle for 5 s, 10
   minutes at most, and then runs beside it.
 - Browsers left by earlier tests are closed first, on Linux (`web/tests/test_browsers.mjs`), before any browser suite,
   software GL too: a suite killed outright (SIGKILL) can't close its browser, which then keeps its GPU memory (one held
-  428 MiB of the 5080 for over 7 hours). Closed is only a headless browser on a debugging port, its profile a
+  428 MiB of the 5080 for over 7 hours). Closed is only a headless browser on a debugging port (or the GPU lookup's own), its profile a
   `marcam-*` folder in the temp folder, whose test is gone (its parent is init or systemd): never a person's browser,
   nor one of a test still running, in whatever checkout. So a browser meant to outlive the script that opened it needs a
   profile of another name. A suite ended by SIGTERM, SIGINT or SIGHUP closes its own. `node
@@ -1880,7 +1885,7 @@ no overloaded move.
 | `MARCAM_PERF_SLACK=<n>` | loosens time limits on slow machines |
 | `MARCAM_LLM_URL=<address> [gpu=<n>], ...` | the llm-servers the GPUs are shared with, on Linux, each with its GPU (`off`: none) |
 | `MARCAM_LLM_WAIT_S`, `MARCAM_LLM_IDLE_S` | how long a GPU test waits for it (600), how long it must have been idle (5) |
-| `MARCAM_GPU_FREE_MB`, `MARCAM_GPU_INDEX` | the free GPU memory a test asks for (1024), on which GPU (0) |
+| `MARCAM_GPU_FREE_MB`, `MARCAM_GPU_INDEX` | the free GPU memory a test asks for (1024), on which GPU (not set: the one the test browser draws on, looked up) |
 | `MARCAM_FIXTURES_LOCAL=<folder>` | local-only parts (default: `fixtures-local` beside the checkout) |
 | `MARCAM_FUZZ_CASES`, `MARCAM_FUZZ_SEED` | more fuzz cases, or one replayed (`crates/marcam-wasm/tests/fuzz.rs`) |
 | `MARCAM_READER_FUZZ_CASES`, `MARCAM_READER_FUZZ_SEED` | more cases of the file readers' fuzzing, or one replayed (`crates/marcam-core/tests/fast/reader_fuzz.rs`) |
