@@ -136,7 +136,10 @@ export async function readPart(bytes, name = "", progress) {
     const { stl, ...scad } = await openScad(b, name);
     return { ...parseStl(stl), ascii: false, scad };
   }
-  const { isStep, stepToStl } = await import("./step.js");
+  // (the module's import failed: marked as the module's failure, `stepModule`, not the file's)
+  const { isStep, stepToStl } = await import("./step.js").catch((e) => {
+    throw Object.assign(e instanceof Error ? e : new Error(String(e)), { stepModule: true });
+  });
   if (!isStep(b, name)) return parseStl(b);
   const r = await stepToStl(b);
   return { ...parseStl(r.stl), ascii: false, step: { bytes: b, stl: r.stl, bodies: r.bodies, faces: r.faces, names: r.names, warnings: r.warnings } };
@@ -919,6 +922,20 @@ export function replacementName(stem, step, project, st, replaced = null) {
   return freePartName(stem, step && toMain ? "step" : "stl", project, st.extraMeshes, replaced);
 }
 
+/** A setup as a message names it: its name and its id ("Setup 2 (setup2)"), its id alone when it has no other name. */
+export const setupLabel = (s) => (s.name && s.name !== s.id ? `${s.name} (${s.id})` : s.id);
+
+/** The setups of `project` whose part (a mesh model's file) or stock is the file `file`. */
+export const setupsUsing = (project, file) =>
+  (project?.setups || []).filter((s) => (s.stock?.shape === "file" && s.stock.file === file) || (project.models || []).some((m) => m.kind === "mesh" && m.file === file && s.part?.includes(m.id)));
+
+/** (Mar, 2026-12-29) The red line for a setup's STEP file `file` the STEP reader could not read (`reason`, what it
+ *  said): "Setup 2 (setup2): dome.step can't be read as a STEP file: ...", the setups that use it named. */
+export function stepReadError(setups, file, reason) {
+  const who = (setups || []).map(setupLabel).join(", ");
+  return `${who ? `${who}: ` : ""}${file} can't be read as a STEP file: ${reason}`;
+}
+
 const slug = (s) => (String(s).toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "part");
 
 // ------------------------------------------------------------------ the workflow
@@ -1184,6 +1201,8 @@ export function setupProject(ctx) {
     const all = result.files.map((f) => ({ name: f.name, bytes: un(f.bytes) }));
     const scOf = (name) => sc.fromSidecar(name, all);
     const extras = [];
+    // (a setup's own STEP not read: said in red once the project is open, as opening it clears the error line)
+    const stepErrors = [];
     const { isStep } = await import("./step.js");
     for (const f of result.files.filter((f) => others.has(f.name))) {
       const scad = await scadOf(f.name), d = scad ? null : scOf(f.name);
@@ -1196,13 +1215,16 @@ export function setupProject(ctx) {
           const step = (await readPart(bytes, f.name)).step;
           extras.push([f.name, { bytes: step.stl, name: f.name, source: bytes }]);
           continue;
-        } catch {
-          // (not read: given the engine as it is, as before)
+        } catch (e) {
+          // (not read: given the engine as it is, as before; said when a setup uses it and the file is at fault, not the
+          // STEP module, `stepModule`)
+          const who = setupsUsing(result.project, f.name);
+          if (who.length && !e.stepModule) stepErrors.push(stepReadError(who, f.name, e.message));
         }
       }
       extras.push([f.name, { bytes, name: f.name, ...(scad ? { scad } : d ? { sc: d } : {}) }]);
     }
-    await openParsed({ project: result.project, mesh: part ? fileBytes(part) : null, meshName: part?.name || "", view, extras, scad: part && (await scadOf(part.name)), sc: part && scOf(part.name), toolpaths }, fileName);
+    await openParsed({ project: result.project, mesh: part ? fileBytes(part) : null, meshName: part?.name || "", view, extras, scad: part && (await scadOf(part.name)), sc: part && scOf(part.name), toolpaths, stepErrors }, fileName);
   }
 
   async function openText(text, fileName) {
@@ -1215,7 +1237,7 @@ export function setupProject(ctx) {
     return openParsed(readProjectFile(text), fileName);
   }
 
-  async function openParsed({ project, mesh, meshName, view, extras, scad, sc, toolpaths }, fileName) {
+  async function openParsed({ project, mesh, meshName, view, extras, scad, sc, toolpaths, stepErrors = [] }, fileName) {
     migrateOperations(project);
     const name = project.name || slug(fileName || "project");
     const reset = resetProject("");
@@ -1282,6 +1304,10 @@ export function setupProject(ctx) {
       }
     }
     if (epoch !== state.epoch) return;
+    // (a setup's own STEP the reader could not read, openBundle: said now the reset is done, after what the open
+    // itself said; `withStep`, an error the open stops at, then the same)
+    const withStep = (msg) => [msg, ...stepErrors].filter(Boolean).join("; ");
+    if (stepErrors.length) showError(withStep($("error").textContent));
     if (part?.step) setMesh(part.step.stl, `${meshName} (in the project; ${partSummary(part)})`, { name: meshName, bytes: mesh });
     else setMesh(mesh, mesh ? `${meshName} (in the project)` : "", scad ? { name: meshName, bytes: mesh, scad } : sc ? { name: meshName, bytes: mesh, sc } : null);
     p.fileName = fileName || null;
@@ -1303,14 +1329,14 @@ export function setupProject(ctx) {
       clearResults("");
       await refreshAll();
       setStatus("Open failed", "error");
-      showError(`${fileName || name}: ${bad}`);
+      showError(withStep(`${fileName || name}: ${bad}`));
       return;
     }
     if (wanted && !mesh) {
       clearResults("");
       await refreshAll();
       setStatus("Opened", "ready");
-      showError(`This project uses the mesh "${wanted}", which is not in the file: import it (Import STL) to plan.`);
+      showError(withStep(`This project uses the mesh "${wanted}", which is not in the file: import it (Import STL) to plan.`));
       return;
     }
     // what was hidden: the file's view, else this browser's memory of the project
@@ -2052,7 +2078,17 @@ export function setupProject(ctx) {
       part = await readShown(file);
     } catch (e) {
       setStatus("Replace failed", "error");
-      return showError(`${file.name}: ${e.message}`);
+      // (a STEP the reader could not read: the setup it was chosen for named, as when a project with it is opened)
+      let msg = `${file.name}: ${e.message}`;
+      if (!e.stepModule) try {
+        const { isStep } = await import("./step.js");
+        if (isStep(new Uint8Array(await file.slice(0, 256).arrayBuffer()), file.name)) {
+          const doc = readJob();
+          const here = doc.setups?.find((x) => x.id === hereId) ?? doc.setups?.[0];
+          msg = stepReadError(here ? [here] : [], file.name, e.message);
+        }
+      } catch {}
+      return showError(msg);
     }
     if (!part) return;
     // (its name: one no other part file has, as the project is when the engine is asked)

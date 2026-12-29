@@ -346,7 +346,7 @@ export const SECTION_S = {
   "picks on a 3D roughing and a waterline": [56, 57], "one background simulation per edit": [55, 79],
   "an overloaded operation": [51, 56], "why an operation is not added": [49, 114],
   "rotary parallel (4-axis simultaneous)": [49, 51], "operations paused": [48, 53],
-  "a new vise setup's default zero": [48, 53], "each part file its own bytes": [30, 40], "a STEP part kept beside another, saved and opened": [40, 50], "a STEP part in inches, saved and opened": [30, 40], "an odd count centred": [47, 49], "a part with a flat centred": [10, 15],
+  "a new vise setup's default zero": [48, 53], "each part file its own bytes": [30, 40], "a STEP part kept beside another, saved and opened": [40, 50], "a STEP part in inches, saved and opened": [30, 40], "a setup's STEP that can't be read": [30, 40], "an odd count centred": [47, 49], "a part with a flat centred": [10, 15],
   "a picked entry hovered lights it on the part": [45, 51], "finishes beside steep walls": [44, 45],
   "a wall on the simulation's cells": [44, 45], "a setup's material and G-code output": [43, 52],
   "the stock at rest, untouched": [41, 58], "a pocket over a step": [41, 45],

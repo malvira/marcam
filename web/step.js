@@ -15,13 +15,21 @@ export function isStep(bytes, name = "") {
   return head.startsWith("ISO-10303-21");
 }
 
+/** `e` marked as the STEP module's own failure (not loaded, or its import failed), not the file's. */
+export const moduleFailed = (e) => Object.assign(e instanceof Error ? e : new Error(String(e)), { stepModule: true });
+
 function load() {
   if (!loading) {
     loading = (async () => {
-      const res = await fetch(new URL("./pkg/marcam_step.wasm", import.meta.url));
-      if (!res.ok) throw new Error(`the STEP module is not available (${res.status}): build it with scripts/build-step-wasm.sh`);
-      const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
-      return instance.exports;
+      // (its failure the module's, not the file's: marked, so the page does not say the file can't be read)
+      try {
+        const res = await fetch(new URL("./pkg/marcam_step.wasm", import.meta.url));
+        if (!res.ok) throw new Error(`the STEP module is not available (${res.status}): build it with scripts/build-step-wasm.sh`);
+        const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
+        return instance.exports;
+      } catch (e) {
+        throw moduleFailed(e);
+      }
     })();
     // a failed load can be tried again
     loading.catch(() => (loading = null));

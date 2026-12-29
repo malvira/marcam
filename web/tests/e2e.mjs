@@ -3763,6 +3763,37 @@ try {
       twice(mainBefore, mainScaled) && mainScaled === mainOpened.size && !mainOpened.error, JSON.stringify({ mainBefore, mainScaled, save4: save4.head, mainOpened }));
   }
 
+  // (Mar, 2026-12-29: "Show a red error when a setup's STEP file can't be read") setup2's own part a STEP cut short after
+  // its header, opened: the red line names the setup and the file (nothing was said: its bytes went to the engine as
+  // they were); the same with a STEP that reads: no red line
+  if (existsSync(join(root, "web", "pkg", "marcam_step.wasm"))) {
+    await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");
+    await waitFor(() => js("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+    await settle();
+    const plate = JSON.parse(await js("document.getElementById('job').value"));
+    const m0 = plate.models.find((m) => m.kind === "mesh"), s0 = plate.setups[0];
+    const project = {
+      ...plate, name: "a setup's step",
+      models: [{ ...m0, id: "part" }, { ...m0, id: "setup2_part", name: "bad.step", file: "bad.step" }],
+      setups: [["vise1", "Dome", "part"], ["setup2", "Setup 2", "setup2_part"]].map(([id, n, m]) => ({ ...s0, id, name: n, part: [m], operations: [], outputs: [] })),
+    };
+    const bad = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cut short'),'2;1');\nFILE_NAME('bad.step','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,\n");
+    // (each open its own project name: the one waited for is this open, not the last; a timeout fails)
+    let opens = 0;
+    const openWith = async (step, what) => {
+      project.name = `a setup's step ${++opens}`;
+      const made = await js(`await (async () => { const f = (name, b) => ({ name, bytes: Uint8Array.from(atob(b), (c) => c.charCodeAt(0)) }); return (await window.__marcam.engine("bundleWrite", ${JSON.stringify(project)}, [f("bad.step", "${step.toString("base64")}"), f("dome.stl", "${readFileSync(join(root, "examples", "plate", "dome.stl")).toString("base64")}")])).result.bytes; })()`);
+      await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${made}"), (c) => c.charCodeAt(0))], "a_setups_step.marcam")); const i = document.getElementById('projectOpenFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await waitFor(() => js(`JSON.parse(document.getElementById('job').value).name === ${JSON.stringify(project.name)} && document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2 && /^Open/.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'`), what, 60000);
+      await settle();
+      return js("document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent.trim()");
+    };
+    const unread = await openWith(bad, "setup2's STEP cut short");
+    const readable = await openWith(readFileSync(join(root, "tests", "fixtures", "step", "box_with_hole.step")), "setup2's STEP that reads");
+    check("a setup's own STEP that can't be read, opened: the red line \"Setup 2 (setup2): bad.step can't be read as a STEP file: ...\"; one that reads: none",
+      /^Setup 2 \(setup2\): bad\.step can't be read as a STEP file: \S/.test(unread) && !readable, JSON.stringify({ unread, readable }));
+  }
+
   // (a scaled main part is saved at its new size) an OpenSCAD main part (its STL with its .scad beside it, as Save writes
   // them; nothing rendered), scaled x2 by the page's scalePart (the Part pane offers File in inches for an STL or a STEP
   // only), saved and opened: still twice its size, its design still beside it (the STL it was rendered as was saved, at

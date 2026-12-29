@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: a setup's STEP file that can't be read is said in red (2026-12-29)
+
+- A project opened with a setup's own part a STEP file the STEP reader can't read (cut short, or not STEP after its header) said nothing: the file went to the engine as it was. Mar, 2026-12-29: "Show a red error when a setup's STEP file can't be read"
+- Now the red error line names the setup and the file, with the reader's reason: `Setup 2 (setup2): bad.step can't be read as a STEP file: <the reason>`. It is said once the project is open, after any error of the open's own (joined with "; "). The same line comes when such a STEP is chosen for a setup's part: its Part line's Replace model... or Import model..., File > Replace model..., or a STEP dropped on the page to replace the part (all go through Replace model; it said only `bad.step: <the reason>`). It goes when the file is replaced by one that reads, or another project is opened. A STEP that reads shows nothing
+- Unchanged: a STEP no setup uses says nothing on open; when the STEP module itself could not be loaded, nothing is said on open and Replace model says `bad.step: <the reason>` as before (the file is not blamed); the project's main part's own bad STEP keeps its message
+- Tests: `web/tests/project.test.mjs`, the usereye section "a setup's STEP that can't be read" (`web/tests/usereye/setups.mjs`) and a check in `e2e.mjs`. Files: `web/project.js`
+
 ### Test fix: the stall watch's own test on a busy machine (2026-12-29)
 
 - The fast gate failed twice on chug at "a quiet command busy on the CPU is left to finish". The test wanted 0.5 s of CPU within the 0.5 to 0.75 s between two looks, most of a core; with the machine busy the command got 0.4 s and was taken for stalled. Now 0.1 s is enough (the frozen command beside it uses none). The full run's own watch asks for 2 s in 2 minutes, as before

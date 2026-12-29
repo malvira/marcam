@@ -1426,4 +1426,102 @@ export default async function (shared) {
       times(before, inches, 25.4) && opened.size === inches && !opened.error, JSON.stringify({ before, inches, opened }));
     await clean("a STEP part in inches, saved and opened");
   }
+
+  // ---------------------------------------------------------------- a setup's STEP that can't be read
+  // (Mar, 2026-12-29: "Show a red error when a setup's STEP file can't be read") a bundle whose setup2's own part is a
+  // STEP the reader cannot read (an ISO-10303-21 header, then cut short) opened through File > Open: before, nothing
+  // was said (its bytes went to the engine as they were); now the red line names the setup and the file. The same
+  // bundle with a STEP that reads: no red line. The bad file replaced by a good one (setup2's Part line, Replace
+  // model...): the red line gone. Then the bad STEP chosen on the Part line: the same red line, naming setup2.
+  if (want("a setup's STEP that can't be read") && existsSync(join(root, "web", "pkg", "marcam_step.wasm"))) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.__confirmWas = window.confirm; window.confirm = () => true; return true; })()");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("/dome\\.stl/.test(document.getElementById('meshInfo').textContent) && document.querySelectorAll('#tree .tree-op').length >= 1"), "the plate", 60000 * SLACK);
+    await settled();
+    const plate = JSON.parse(await read("document.getElementById('job').value"));
+    const m0 = plate.models.find((m) => m.kind === "mesh"), s0 = plate.setups[0];
+    const goodStep = readFileSync(join(root, "tests", "fixtures", "step", "box_with_hole.step"));
+    // (a STEP's header, then cut short in its DATA section)
+    const badStep = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cut short'),'2;1');\nFILE_NAME('bad.step','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,\n");
+    const bundle = (name, step) => {
+      const project = {
+        ...plate, name: name.replace(/\.marcam$/, ""),
+        models: [{ ...m0, id: "part" }, { ...m0, id: "setup2_part", name: "bad.step", file: "bad.step" }],
+        setups: [["vise1", "Dome", "part"], ["setup2", "Setup 2", "setup2_part"]].map(([id, n, m]) => ({ ...s0, id, name: n, part: [m], operations: [], outputs: [] })),
+      };
+      const file = join(mkdtempSync(join(tmpdir(), "marcam-steperr-")), name);
+      writeFileSync(file, storedZip([["a_setups_step.project.json", Buffer.from(JSON.stringify(project))], ["dome.stl", readFileSync(join(root, "examples", "plate", "dome.stl"))], ["bad.step", step]]));
+      return file;
+    };
+    // (each bundle its own project name, from its file's: the open waited for is this one, by the name in the top bar,
+    // not the last one's; a timeout fails the section)
+    const openIt = async (path, what) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [path], nodeId });
+      const name = path.replace(/^.*[\\/]/, "").replace(/\.marcam$/, "");
+      await waitFor(() => read(`document.getElementById('projectName').textContent.trim() === ${JSON.stringify(name)} && document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2 && /^Open/.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'`), what, 60000 * SLACK);
+      await settled();
+    };
+    // the red line as a person sees it: on the screen, what is there under it
+    const redLine = () => read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return vis(e) ? e.textContent.trim() : ''; })()`);
+    const chooseOnPartLine = async (path) => {
+      // (setup2 made the setup worked on by a click on its name, then its Part line)
+      if (!(await read("!!document.querySelector('#tree .tree-setup.active[data-setup=\"setup2\"]')"))) {
+        await click('#tree .tree-setup[data-setup="setup2"] [data-act=setup]');
+        await waitFor(() => where('#tree .tree-setup.active[data-setup="setup2"] [data-act=part]'), "setup2 the setup worked on", 30000 * SLACK);
+      }
+      await click('#tree .tree-setup.active[data-setup="setup2"] [data-act=part]');
+      await waitFor(() => where("#ptReplace"), "setup2's Part pane", 30000 * SLACK);
+      const chooser = new Promise((resolve) => {
+        const t0 = events.length;
+        const tick = setInterval(() => {
+          const e = events.slice(t0).find((x) => x.method === "Page.fileChooserOpened");
+          if (e) {
+            clearInterval(tick);
+            resolve(e.params);
+          }
+        }, 50);
+      });
+      await click("#ptReplace");
+      const fc = await Promise.race([chooser, sleep(10000).then(() => null)]);
+      if (!fc) throw new Error("no file chooser opened by setup2's Part line");
+      await S("DOM.setFileInputFiles", { files: [path], backendNodeId: fc.backendNodeId });
+      await sleep(1500);
+      await settled();
+    };
+    const said = /^Setup 2 \(setup2\): bad\.step can't be read as a STEP file: \S/;
+    // a STEP that reads: no red line
+    await openIt(bundle("a_setups_good_step.marcam", goodStep), "the bundle with a STEP that reads");
+    const good = await redLine();
+    check("a setup's own STEP that reads, opened: no red line", !good, good);
+    // the STEP cut short: the red line names the setup and the file
+    await openIt(bundle("a_setups_bad_step.marcam", badStep), "the bundle with a STEP cut short");
+    const bad = await redLine();
+    await shot("step_setup_unreadable");
+    check("a setup's own STEP that can't be read, opened: the red line \"Setup 2 (setup2): bad.step can't be read as a STEP file: ...\"", said.test(bad), bad);
+    // replaced by one that reads (setup2's Part line, Replace model...): the red line gone
+    const goodFile = join(mkdtempSync(join(tmpdir(), "marcam-steperr-good-")), "box.step");
+    writeFileSync(goodFile, goodStep);
+    await chooseOnPartLine(goodFile);
+    const replaced = await redLine();
+    const partLine = await read("document.querySelector('#tree .tree-setup[data-setup=\"setup2\"] [data-act=part]')?.textContent.trim() || ''");
+    check("then setup2's part replaced by a STEP that reads (its Part line, Replace model...): the red line gone, the Part line names box", !replaced && /box/i.test(partLine), JSON.stringify({ replaced, partLine }));
+    // the STEP cut short chosen on the Part line: the same red line
+    const badFile = join(mkdtempSync(join(tmpdir(), "marcam-steperr-bad-")), "bad.step");
+    writeFileSync(badFile, badStep);
+    await chooseOnPartLine(badFile);
+    const chosen = await redLine();
+    check("a STEP that can't be read chosen on setup2's Part line: the red line names the setup and the file", said.test(chosen), chosen);
+    // another project opened: the red line gone
+    await openIt(bundle("a_setups_good_step_again.marcam", goodStep), "the bundle with a STEP that reads, again");
+    const after = await redLine();
+    check("another project opened after: the red line gone", !after, after);
+    await read("(() => { if (window.__confirmWas) window.confirm = window.__confirmWas; delete window.__confirmWas; return true; })()");
+    await clean("a setup's STEP that can't be read");
+  }
 }

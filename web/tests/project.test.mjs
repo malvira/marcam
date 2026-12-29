@@ -454,3 +454,50 @@ console.log("project.js OK");
   assert.deepEqual(bare[1].image, { width: 20, height: 16, depth: 2, invert: false });
   console.log("File in inches: every model of the same relief OK");
 }
+
+// (Mar, 2026-12-29: "Show a red error when a setup's STEP file can't be read") the red line for a setup's own STEP that
+// the reader could not read names the setups that use it, by name and id, and the file, with the reader's reason
+{
+  const P = await import("../project.js");
+  assert.equal(typeof P.stepReadError, "function", "stepReadError: the red line for a setup's STEP not read");
+  const project = {
+    models: [{ id: "part", kind: "mesh", file: "dome.stl" }, { id: "p2", kind: "mesh", file: "bad.step" }, { id: "prof", kind: "profile" }],
+    setups: [
+      { id: "vise1", name: "Vise", part: ["part"] },
+      { id: "setup2", name: "Setup 2", part: ["p2"] },
+      { id: "setup3", part: ["p2"] },
+      { id: "setup4", name: "Stocked", part: ["prof"], stock: { shape: "file", file: "bad.step" } },
+    ],
+  };
+  assert.deepEqual(P.setupsUsing(project, "bad.step").map((s) => s.id), ["setup2", "setup3", "setup4"]);
+  assert.deepEqual(P.setupsUsing(project, "dome.stl").map((s) => s.id), ["vise1"]);
+  assert.deepEqual(P.setupsUsing(project, "none.step"), []);
+  assert.equal(P.setupLabel({ id: "setup2", name: "Setup 2" }), "Setup 2 (setup2)");
+  assert.equal(P.setupLabel({ id: "setup3" }), "setup3", "no name: its id alone");
+  assert.equal(P.setupLabel({ id: "setup3", name: "setup3" }), "setup3", "its name its id: said once");
+  assert.equal(P.stepReadError([project.setups[1]], "bad.step", "no DATA section"), "Setup 2 (setup2): bad.step can't be read as a STEP file: no DATA section");
+  assert.equal(P.stepReadError(P.setupsUsing(project, "bad.step"), "bad.step", "x"), "Setup 2 (setup2), setup3, Stocked (setup4): bad.step can't be read as a STEP file: x");
+  assert.equal(P.stepReadError([], "bad.step", "x"), "bad.step can't be read as a STEP file: x", "no setup uses it: the file alone");
+  console.log("a setup's STEP not read: its red line OK");
+}
+
+// (a setup's STEP not read, its red line) the STEP module not loaded is the module's failure, not the file's: readPart's
+// error is marked `stepModule`, and the page then says nothing on open and the old "name: reason" on Replace model
+{
+  const P = await import("../project.js");
+  const hadWindow = "window" in globalThis, wasWindow = globalThis.window, wasFetch = globalThis.fetch;
+  globalThis.window ??= globalThis;
+  globalThis.fetch = async () => ({ ok: false, status: 404 });
+  try {
+    const bytes = new TextEncoder().encode("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,\n");
+    await assert.rejects(P.readPart(bytes, "bad.step"), (e) => e.stepModule === true && /STEP module is not available \(404\)/.test(e.message), "the module missing: marked as the module's");
+    const { moduleFailed } = await import("../step.js");
+    assert.equal(moduleFailed(new Error("x")).stepModule, true);
+    assert.equal(moduleFailed("y").message, "y");
+  } finally {
+    globalThis.fetch = wasFetch;
+    if (hadWindow) globalThis.window = wasWindow;
+    else delete globalThis.window;
+  }
+  console.log("a setup's STEP not read: the STEP module's own failure marked OK");
+}
