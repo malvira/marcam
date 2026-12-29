@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Test fix: the stall watch's CPU figure held against the command's own (2026-12-29)
+
+- The stall watch's test asks only 0.1 s of CPU of its busy command since the fix below, so a watch that counted a part of the CPU used would have passed. The command now notes its own CPU time as it goes, and every figure the watch reads while it runs has to agree, to 0.1 s under and 0.5 s over (its shell's), however busy the machine is. A watch made to count half of it, or whole seconds only, fails (tried); with a quarter of a core for the command it passes
+- Files: `web/tests/stallwatch.test.mjs`
+
 ### Fix: a setup's STEP file that can't be read is said in red (2026-12-29)
 
 - A project opened with a setup's own part a STEP file the STEP reader can't read (cut short, or not STEP after its header) said nothing: the file went to the engine as it was. Mar, 2026-12-29: "Show a red error when a setup's STEP file can't be read"

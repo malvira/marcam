@@ -5,7 +5,7 @@
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runWatched } from "../../scripts/stall-watch.mjs";
+import { runWatched, treeCpu } from "../../scripts/stall-watch.mjs";
 
 let bad = 0;
 const check = (name, ok, detail = "") => {
@@ -33,11 +33,21 @@ const dir = mkdtempSync(join(tmpdir(), "marcam-stall-"));
 const d = dir.replace(/\\/g, "/");
 const child = `const fs=require('fs');fs.writeFileSync(process.argv[1]+'/grandchild',String(process.pid));setTimeout(()=>{},60000)`;
 const parent = `const fs=require('fs');fs.writeFileSync(process.argv[1]+'/child',String(process.pid));require('child_process').spawn(process.execPath,['-e',${JSON.stringify(child)},process.argv[1]],{stdio:'ignore'});setTimeout(()=>{},60000)`;
-// 2. (beside it) quiet but busy: a shell whose child works the CPU for 25 s, printing nothing
+// 2. (beside it) quiet but busy: a shell whose child works the CPU for 25 s, printing nothing. It notes
+// its own CPU time about every 0.1 s ("when seconds", in a file the watch does not look at), and each
+// figure the watch reads for it is noted with when its reading began and ended
+const own = `const fs=require('fs');const e=Date.now()+25000;let at=0;while(Date.now()<e){if(Date.now()>=at){at=Date.now()+100;const u=process.cpuUsage();fs.appendFileSync(process.argv[1]+'/own',Date.now()+' '+(u.user+u.system)/1e6+' ')}}`;
+const reads = [];
+const cpu = async (pid) => {
+  const from = Date.now();
+  const m = await treeCpu(pid);
+  reads.push({ from, to: Date.now(), cpu: [...m.values()].reduce((a, b) => a + b, 0) });
+  return m;
+};
 let t0 = Date.now();
 const [frozen, [busy, busyMs]] = await Promise.all([
   runWatched("sh", ["-c", `${js(parent)} "${d}" & sleep 60 & wait`], {}, null, quick).then((r) => ((r.ms = Date.now() - t0), r)),
-  runWatched("sh", ["-c", `${js("const e=Date.now()+25000;while(Date.now()<e){}")}; echo done`], {}, null, quick).then((r) => [r, Date.now() - t0]),
+  runWatched("sh", ["-c", `${js(own)} "${d}"; echo done`], {}, null, { ...quick, cpu }).then((r) => [r, Date.now() - t0]),
 ]);
 const took = frozen.ms;
 await wait(1000);
@@ -46,6 +56,15 @@ check("a frozen command (quiet, no log growing, no CPU) is stopped", /^no output
 check("with all it started: its child and the child's child", pids.every((p) => p > 0 && !alive(p)), JSON.stringify(pids.map((p) => [p, p > 0 && alive(p)])));
 
 check("a quiet command busy on the CPU is left to finish", busy.stalled === null && busy.code === 0 && busyMs >= 24000, JSON.stringify({ ...busy, ms: busyMs }));
+
+// (what the watch counts is the CPU the command used, by its own count in the same run, however little of
+// a core a busy machine gives it: no less than it had used as the reading began, no more than as it ended
+// and what its shell used, 0.1 and 0.5 s allowed; on Windows a reading takes seconds, and one that ends
+// after the command is left out)
+const notes = existsSync(join(dir, "own")) ? readFileSync(join(dir, "own"), "utf8").trim().split(" ").map(Number) : [];
+const at = notes.flatMap((x, k) => (k % 2 ? [] : [{ t: x, cpu: notes[k + 1] }]));
+const compared = reads.map((x) => ({ read: x.cpu, least: at.findLast((y) => y.t <= x.from)?.cpu, most: at.find((y) => y.t >= x.to)?.cpu })).filter((x) => x.least != null && x.most != null);
+check("the CPU it reads for a command is what the command itself counts", compared.length >= 1 && compared.every((x) => x.read >= x.least - 0.1 && x.read <= x.most + 0.5), JSON.stringify(compared));
 
 // 3. quiet but its shard's log growing, little CPU: left to finish
 const logs = mkdtempSync(join(tmpdir(), "marcam-stall-logs-"));
