@@ -1,6 +1,7 @@
 // usereye: a setup's details: its work zero (WCS), material and G-code output, a new 4th-axis setup
 // with a slow .scad, SolidCraft parts, a new vise setup's default zero, the plaque's setup form (a
-// relief from an image) and its Fit to part, + Add setup, File in inches and Import model.
+// relief from an image) and its Fit to part, + Add setup, File in inches and Import model, and a setup made
+// independent while its relief is made.
 // Run by web/tests/usereye.mjs, in its order (after the views before it); the harness (the browser,
 // check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
 // before it come in `shared`.
@@ -1147,6 +1148,54 @@ export default async function (shared) {
     const e6 = await errOf();
     check("Import model into the plaque, in place of it (OK): the dome (12 x 12 x 4) as the part, no image settings left on it, planned, no red error", !e6 && !p6.err && d6.models.filter((m) => m.kind === "mesh").every((m) => m.file === "dome.stl" && !m.image) && Math.abs(size(p6)[0] - 12) < 0.02 && Math.abs(size(p6)[2] - 4) < 0.01, JSON.stringify({ e6, models: d6.models, p6 }));
     await clean("a relief from an image: import in place of it");
+  }
+
+  // (2026-12-29) a second setup on the plaque switched by its Starts to independent while the relief it is
+  // fitted round was still being made, another edit of the person's landing meanwhile (an NC export
+  // written, a rename): the switch was dropped, silently (the select back on "continues", no word).
+  // Now it is made again on the project as it is then, as the setup's form is. The relief's making is
+  // held by the page's `callBusy` knob (the worker holds the call before it runs), the other edit made
+  // while it waits (the check says it landed while the relief was still being made, else it proves nothing)
+  if (want("a relief waited for, the project changed meanwhile")) {
+    const job = async () => JSON.parse(await read("document.getElementById('job').value"));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    // (the page's own confirm put back at the end)
+    await read("(() => { window.__confirm0 = window.confirm; window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plaque'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()");
+    await waitFor(() => read("/plaque\\.png/.test(document.getElementById('meshInfo').textContent) && document.querySelectorAll('#tree .tree-op').length >= 3"), "the plaque", 60000 * SLACK);
+    await settled();
+    // (the plaque's operations off, a second setup continuing from it, as a project file may hold it)
+    await read(`(async () => { await window.__marcam.tree.edit((doc) => { for (const o of doc.setups[0].operations) o.enabled = false; doc.setups.push({ id: "setup2", name: "Setup 2", kind: "vise", stock: { shape: "from_previous" }, holding: { kind: "vise" }, clearance: 3, part: [], spindle_rpm: 12000, operations: [], outputs: [] }); return "a second setup"; }); return true; })()`);
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length === 2"), "the two setups", 45000);
+    await settled();
+    await read(`(() => { document.querySelector('#tree .tree-setup[data-setup="setup2"] [data-act=setup]').click(); return true; })()`);
+    await waitFor(() => read("window.__marcam.state.tree.setup === 'setup2'"), "the second setup", 10000);
+    await settled();
+    await waitFor(() => where("#stSource"), "where it starts", 30000);
+    // the relief made anew (3.5 deep, not made before) and its making held 12 s
+    await read("(() => { window.__marcam.callBusy.meshTriangles = 12000; return true; })()");
+    await read(`(async () => { await window.__marcam.tree.edit((doc) => { doc.models[0].image.depth = 3.5; return "deeper"; }); return true; })()`);
+    await sleep(2000);
+    await waitFor(() => where("#stSource"), "where it starts", 30000);
+    // Starts: independent, in the setup's details
+    await read("(() => { const s = document.getElementById('stSource'); s.value = 'own'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read("window.__marcam.inFlight().some((p) => p.cmd === 'meshTriangles')"), "the relief being made", 20000).catch(() => {});
+    await sleep(1500);
+    // the person's other edit, while the relief is still being made: setup 1 renamed
+    const during = await read(`(async () => { const M = window.__marcam; M.callBusy.meshTriangles = 0; const was = M.inFlight().some((p) => p.cmd === 'meshTriangles'); await M.tree.edit((doc) => { doc.setups[0].name = "Plaque face"; return "renamed"; }); return { was, still: M.inFlight().some((p) => p.cmd === 'meshTriangles') }; })()`);
+    await waitFor(() => read("!window.__marcam.inFlight().some((p) => p.cmd === 'meshTriangles')"), "the relief made", 60000 * SLACK).catch(() => {});
+    await waitFor(async () => (await job()).setups[1].stock?.shape !== "from_previous", "independent", 30000).catch(() => {});
+    await settled();
+    const d = await job();
+    const s2 = d.setups[1];
+    const box = s2.stock?.shape === "box" ? [0, 1, 2].map((k) => +(s2.stock.max[k] - s2.stock.min[k]).toFixed(2)) : null;
+    const sel = await read("document.getElementById('stSource')?.value ?? null");
+    const err = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return vis(e) ? e.textContent.trim() : ''; })()`);
+    check("the plaque's setup 2 made independent while its relief was being made, setup 1 renamed meanwhile: both kept (its own block fitted round the 3.5 deep relief, 83.33 x 63.33; Starts says independent; the rename in), no red error", during.was && during.still && !err && box && Math.abs(box[0] - 83.33) < 0.02 && Math.abs(box[1] - 63.33) < 0.02 && sel === "own" && d.setups[0].name === "Plaque face" && d.models.some((m) => m.id === s2.part[0] && m.image?.depth === 3.5), JSON.stringify({ during, box, sel, err, s2, name1: d.setups[0].name }));
+    await shot("plaque_relief_wait");
+    await read("(() => { window.__marcam.callBusy.meshTriangles = 0; window.confirm = window.__confirm0; return true; })()");
+    await clean("a relief waited for, the project changed meanwhile");
   }
 
   // ---------------------------------------------------------------- each part file its own bytes

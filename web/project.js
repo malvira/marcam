@@ -2184,7 +2184,8 @@ export function setupProject(ctx) {
   };
   const CHANGED = Symbol("the project changed while the relief was made");
   /** modelTris for a change to write: an STL's or a relief made before at once; a relief waited
-   *  for, CHANGED when the project changed meanwhile (an edit or an Undo then, not written over). */
+   *  for, CHANGED when the project changed meanwhile (an edit or an Undo then, not written over:
+   *  its caller makes the change again on the project as it is then). */
   async function trisFor(doc, m) {
     const now = modelTrisNow(m);
     if (now || !m?.image) return now;
@@ -2378,6 +2379,10 @@ export function setupProject(ctx) {
 
   /** Add a setup: the dialog's type, the same part, its own placement and starters. */
   async function addSetup(opts = {}) {
+    const no = state.projectNo;
+    // (the project changed while a relief was made, another edit of the person's landing: made again
+    // on the project as it is then, as the setup's form is; another project opened: not added to it)
+    const again = () => (state.projectNo === no && (opts.tries ?? 0) < 5 ? addSetup({ ...opts, tries: (opts.tries ?? 0) + 1 }) : false);
     let doc;
     try {
       doc = readJob();
@@ -2399,7 +2404,7 @@ export function setupProject(ctx) {
     // plaque's image read as an STL threw "not an STL file", and no setup was added)
     for (const [, om] of others) if (om.image) modelTris(doc, om)?.catch?.(() => {});
     const meshTris = await trisFor(doc, meshModel);
-    if (meshTris === CHANGED) return false;
+    if (meshTris === CHANGED) return again();
     const cfg = await dialog.open("add", { kind: opts.kind || "vise", machine: currentMachine()?.id, setupName: `Setup ${n}`, hasMesh: !!meshModel, tris: meshTris, canCarry: doc.setups.length > 0 && !opts.independent,
       // (no model, nothing before it: a plate, or a bar on the 4th axis, of a usual size)
       ...(!meshModel && (!doc.setups.length || opts.independent) ? { stockSpec: (opts.kind || "vise") === "vise" ? { shape: "block", mode: "given", dims: { x: 60, y: 40, z: 20 } } : { shape: "round", mode: "given", dims: { radius: 12.5 }, length: 60 } } : {}),
@@ -2417,7 +2422,7 @@ export function setupProject(ctx) {
     }
     const chosen = cfg.model?.kind === "setup" ? meshOf(doc.setups.find((x) => x.id === cfg.model.id)) : null;
     const chosenTris = await trisFor(doc, chosen);
-    if (chosenTris === CHANGED) return false;
+    if (chosenTris === CHANGED) return again();
     setStatus(`Adding a ${KINDS[cfg.kind]} setup...`, "busy");
     const before = $("job").value;
     let model = null, tris = null;
@@ -2850,7 +2855,8 @@ export function setupProject(ctx) {
   /** (Mar) Setup `id` continuing from the setup before (`carry`: its cut result, the part with
    *  it) or independent (`own`: its own stock fitted round its own part where it now sits).
    *  One edit; planned again. */
-  async function setSource(id, how) {
+  async function setSource(id, how, tries = 0) {
+    const no = state.projectNo;
     let doc;
     try {
       doc = readJob();
@@ -2884,7 +2890,10 @@ export function setupProject(ctx) {
         const { fitStock } = await import("./stockpane.js");
         // (an STL's triangles, or a relief from an image as the engine makes it)
         const tris = await trisFor(doc, m);
-        if (tris === CHANGED) return;
+        // (the project changed while the relief was made, another edit of the person's landing: made
+        // again on the project as it is then, as the setup's form is; another project opened: not.
+        // It was dropped, the select back on "continues" with no word)
+        if (tris === CHANGED) return state.projectNo === no && tries < 5 ? setSource(id, how, tries + 1) : undefined;
         fitStock(doc, s, tris, kind === "vise" ? 2 : 0.5);
       }
     }

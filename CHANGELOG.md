@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: a setup made independent while its relief is made, another edit meanwhile (2026-12-29)
+
+- On a part made from an image (the plaque), a setup's Starts set to independent, or + Add setup, waits for the relief the engine makes when it is not made yet (after File in inches, or its image's settings changed). Another edit of the person's landing meanwhile (an NC export written, a rename, an Undo) dropped the switch or the new setup with nothing said: the select went back on "continues"
+- Now it is made again on the project as it is then (up to 5 times), as the setup's form already is; with another project opened meanwhile it is still not made (`setSource` and `addSetup` in `web/project.js`)
+- Test: the usereye section "a relief waited for, the project changed meanwhile" (`web/tests/usereye/setups.mjs`) and a check in `e2e.mjs`'s plaque block
+
 ### Test fix: the GPU tests look at the memory of the GPU their browser draws on (2026-12-29)
 
 - On chug, with two GPUs, the tests looked at GPU 0 (the RTX 3080 Ti): its free memory, and the llm-server on it waited for. Chrome chooses its GPU by itself: on 2026-12-28 a test browser held 428 MiB on GPU 1 (the RTX 5080) and 3 MiB on GPU 0. So a test could be stopped for want of memory on a GPU it did not use, or run on a full one, and be judged beside the wrong server

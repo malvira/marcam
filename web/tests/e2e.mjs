@@ -1088,6 +1088,30 @@ try {
   await waitFor(async () => (await js(qbox)) === "83.33 x 63.33", "the plaque's stock fitted", 30000).catch(() => {});
   const qfit = await js(`JSON.stringify({ box: ${qbox}, error: document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent })`);
   check("plaque: Fit to part fits its block round the relief (83.33 x 63.33), no red error", JSON.parse(qfit).box === "83.33 x 63.33" && !JSON.parse(qfit).error, qfit);
+  // (2026-12-29) a second setup's Starts set to independent while the relief it is fitted round was still
+  // being made (held by the page's callBusy knob), another edit landing meanwhile (setup 1 renamed): the
+  // switch was dropped, the select back on "continues"; now made again on the project as it is then
+  await js(`(async () => { await window.__marcam.tree.edit((doc) => { for (const o of doc.setups[0].operations) o.enabled = false; doc.setups.push({ id: "setup2", name: "Setup 2", kind: "vise", stock: { shape: "from_previous" }, holding: { kind: "vise" }, clearance: 3, part: [], spindle_rpm: 12000, operations: [], outputs: [] }); return "a second setup"; }); return true; })()`);
+  await waitFor(() => js("!!document.querySelector('#tree .tree-setup[data-setup=\"setup2\"] [data-act=setup]')"), "the plaque's second setup", 30000);
+  await js(`document.querySelector('#tree .tree-setup[data-setup="setup2"] [data-act=setup]').click(); true`);
+  await waitFor(() => js("window.__marcam.state.tree.setup === 'setup2' && !!document.getElementById('stSource')"), "the second setup's details", 30000);
+  await sleep(1500);
+  await js("window.__marcam.callBusy.meshTriangles = 12000; true");
+  await js(`(async () => { await window.__marcam.tree.edit((doc) => { doc.models[0].image.depth = 3.5; return "deeper"; }); return true; })()`);
+  await sleep(2000);
+  await waitFor(() => js("!!document.getElementById('stSource')"), "where it starts", 30000);
+  await js("(() => { const s = document.getElementById('stSource'); s.value = 'own'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+  await waitFor(() => js("window.__marcam.inFlight().some((p) => p.cmd === 'meshTriangles')"), "the relief being made", 20000).catch(() => {});
+  await sleep(1500);
+  // (said once the edit is in: whether the relief was being made before it and still after it)
+  await js(`window.__qduring = null; (async () => { const M = window.__marcam; M.callBusy.meshTriangles = 0; const was = M.inFlight().some((p) => p.cmd === 'meshTriangles'); await M.tree.edit((doc) => { doc.setups[0].name = "Plaque face"; return "renamed"; }); window.__qduring = was && M.inFlight().some((p) => p.cmd === 'meshTriangles'); })(); true`);
+  await waitFor(() => js("window.__qduring !== null"), "the rename", 30000).catch(() => {});
+  const qduring = await js("window.__qduring");
+  const qown = "(() => { const d = JSON.parse(document.getElementById('job').value); const s = d.setups[1].stock; return JSON.stringify({ box: s.shape === 'box' ? [0, 1].map((k) => +(s.max[k] - s.min[k]).toFixed(2)).join(' x ') : s.shape, name1: d.setups[0].name, sel: document.getElementById('stSource')?.value ?? null }); })()";
+  await waitFor(async () => JSON.parse(await js(qown)).box === "83.33 x 63.33", "the second setup independent", 60000).catch(() => {});
+  await sleep(1000);
+  const qind = JSON.parse(await js(qown));
+  check("plaque: a second setup made independent while its relief was being made, setup 1 renamed meanwhile: both kept (its block fitted round the relief, 83.33 x 63.33; Starts independent)", qduring === true && qind.box === "83.33 x 63.33" && qind.name1 === "Plaque face" && qind.sel === "own", JSON.stringify({ qduring, ...qind }));
 
   // 8e. wrapped engraving on the Z1: grooves, text round the bar and a V-carved band
   await js("document.getElementById('example').value = 'ring'; document.getElementById('loadExample').click(); true");
