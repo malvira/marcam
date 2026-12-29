@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fix: "Opening ..." stays until the project is open (2026-12-29)
+
+- A project opened while the one before was still being planned: when that plan ended, the page said "Updated ..." or "Generated ..." and was marked done, though the new project was still being read: about 1 to 4 s in a test on a small part, longer with a big file or a STEP part. Now the plan of the project before says nothing over "Opening ...". The plan of the new one is said as before. Older than v15.0.0
+- Test: the usereye section "a project opened as the one before is planned" (`web/tests/usereye/operations.mjs`). Files: `web/app.js`, `web/project.js`
+
 ### Fix: the setups' rows no longer move by themselves under the pointer (2026-12-29)
 
 - **A setup clicked:** its "Detected:" line (the part's holes and pockets) was looked for only then, and came in after the setup was drawn: the setups below it went down a row 40 to 80 ms later on a small part, later on a big one or a busy machine, and a click there could land on another row or on none. The features of the other 3-axis and indexed setups are now looked for ahead, one setup at a time, once the project is open, on the worker the page's edits use beside a plan: a setup is drawn with its line. (A setup clicked before its own were found still gets its line after, once; so does one with no part of its own, which takes the piece a setup before left: that piece is worked out by planning those setups)

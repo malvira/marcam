@@ -572,6 +572,14 @@ function setStatus(text, mode = "") {
   document.body.dataset.state = mode;
 }
 
+/** Whether another project is being opened over the one shown (see openFile in project.js). */
+const overtaken = () => !!state.opening && state.opening.over === state.projectNo;
+/** What a plan says of itself, not over "Opening ..." for the next project: the page said "Updated ...",
+ *  done, for as long as that one was read, its part converted and its tree drawn. */
+function planStatus(text, mode) {
+  if (!overtaken()) setStatus(text, mode);
+}
+
 /** What the last plan's status line said: its count of issues counted again, with the rapids
  *  into the stock, once the simulation finds them (see statusRapids). */
 let planSaid = null;
@@ -1676,7 +1684,7 @@ async function generate(opts = {}) {
       document.body.classList.add("stale");
       selectTab(state.tab);
     }
-    setStatus("Every operation to plan is paused: click a pause mark in the tree to resume", "ready");
+    planStatus("Every operation to plan is paused: click a pause mark in the tree to resume", "ready");
     window.__marcam.tree?.renderStates?.();
     checkSettled();
     return;
@@ -1687,7 +1695,7 @@ async function generate(opts = {}) {
   if (opts.auto && !opts.force && state.result && !state.planError && !state.planning && state.planned === planInputs(job, job.schema_version === "0.2" ? state.tree?.setup : undefined)) {
     state.stale = false;
     document.body.classList.remove("stale");
-    if (pausedOps.size) setStatus(`Nothing to plan: the change is to paused operations${pausedNote()}. Click a pause mark in the tree to plan it`, "ready");
+    if (pausedOps.size) planStatus(`Nothing to plan: the change is to paused operations${pausedNote()}. Click a pause mark in the tree to plan it`, "ready");
     window.__marcam.tree?.renderStates?.();
     checkSettled();
     return;
@@ -1715,7 +1723,7 @@ async function generate(opts = {}) {
   // the playback being made for the last plan by itself is stale now: stopped, so it does not
   // hold the machine while this one plans (a slow one took minutes on a slow PC)
   if (window.__marcam.machining?.state?.autoOpening) cancelEngine("replanning");
-  setStatus(opts.auto ? "Updating the toolpaths..." : "Generating...", "busy");
+  planStatus(opts.auto ? "Updating the toolpaths..." : "Generating...", "busy");
   const run = (state.genRun = (state.genRun || 0) + 1);
   // (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can leave the
   // plan spinners spinning forever") the plan before, of the project as it was, stopped: this
@@ -1806,10 +1814,10 @@ async function generate(opts = {}) {
     const what = pc && pc.reused ? ` (planned ${pc.planned} operation${pc.planned === 1 ? "" : "s"}, ${pc.reused} unchanged)` : "";
     const note = pausedNote();
     const said = (n) => `${opts.auto ? "Updated" : "Generated"} ${result.programs.length} program(s) in ${(ms / 1000).toFixed(1)} s${what}, ${n} issue(s); estimated machining time ${fmtTime(result.time_total_s)}${note}`;
-    setStatus(said(issues), "done");
+    planStatus(said(issues), "done");
     // (the line's count, with the rapids into the stock the simulation finds later: see
     // statusRapids)
-    planSaid = { result, said, issues, text: $("status").textContent };
+    planSaid = overtaken() ? null : { result, said, issues, text: $("status").textContent };
     // the simulated stock was shown: simulated again in the background, coarse first
     // (once this run is over: after the `finally` below)
     if (hadSim && opts.auto) setTimeout(backgroundSimulate, 0);
@@ -1826,7 +1834,7 @@ async function generate(opts = {}) {
       state.planError = { doc: job, message: e.message };
       uncoverPaths();
       showError(e.message);
-      setStatus("Failed", "error");
+      planStatus("Failed", "error");
       // (Mar's knob4: the piece turned onto A, its roughing then failed, and the 4 h drum
       // of the plan before still stood there as if it were this one's) the last good results
       // stay, marked out of date

@@ -1244,6 +1244,8 @@ export function setupProject(ctx) {
     const epoch = state.epoch;
     await reset;
     if (epoch !== state.epoch) return;
+    // (what the project before said meanwhile, a simulation of it cancelled: this one is still opening)
+    if (state.opening) setStatus(`Opening ${fileName || name}...`, "busy");
     // (Mar #29) saved with its toolpaths: those the planner is given before its first plan (the
     // operations nothing changed for show done at once), and the operations paused then paused
     // again; the box as the file was saved
@@ -1365,6 +1367,8 @@ export function setupProject(ctx) {
     if (!mayDiscard("Open another project")) return;
     showError("");
     setStatus(`Opening ${file.name}...`, "busy");
+    // (the project before's plan says nothing meanwhile: see planStatus)
+    const opening = (state.opening = { over: state.projectNo });
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       // a bundle: a zip (project.toml and its part files)
@@ -1373,6 +1377,8 @@ export function setupProject(ctx) {
     } catch (e) {
       showError(`${file.name}: ${e.message}`);
       setStatus("Open failed", "error");
+    } finally {
+      if (state.opening === opening) state.opening = null;
     }
   }
 

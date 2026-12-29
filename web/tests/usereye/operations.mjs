@@ -374,4 +374,29 @@ export default async function (shared) {
     check("the setup list scrolled down stays there as the tree is drawn again and a plan lands", list.length === 1 && JSON.parse(list[0])[0] > 100, JSON.stringify(list));
     await clean("the setup list steady");
   }
+  // ---------------------------------------------------------------- a project opened as the one before is planned
+  // (the plan of the project before, here 2 s longer than it takes, ends while the next one is read,
+  // held 12 s: the page said "Updated ...", done, until the next was in; it says "Opening ..." all along)
+  if (want("a project opened as the one before is planned")) {
+    const slow = new URL(url);
+    slow.searchParams.set("testPlanBusyMs", "2000");
+    await S("Page.navigate", { url: slow.href });
+    await appUp();
+    await opened();
+    // (each status said, and whether a plan was under way then)
+    await read("(() => { window.confirm = () => true; const M = window.__marcam; M.callBusy.bundleRead = 12000; const w = (window.__said = []); let last = null; const f = () => { const s = `${document.body.dataset.state}: ${document.getElementById('status').textContent}`; if (s !== last) w.push([(last = s), !!M.state.planning]); }; f(); new MutationObserver(f).observe(document.body, { attributes: true, attributeFilter: ['data-state'], childList: true, characterData: true, subtree: true }); return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await read("(() => { window.__was = window.__marcam.state.result; document.getElementById('generate').click(); return true; })()");
+    await S("DOM.setFileInputFiles", { files: [join(testsDir, "..", "..", "tests", "fixtures", "flip", "flip_before_after.marcam")], nodeId });
+    const landed = await waitFor(() => read("window.__marcam.state.result !== window.__was && !window.__marcam.state.planning && window.__marcam.state.tree.doc.setups.length === 1"), "the plan before, ended", 11500).then(() => true, () => false);
+    await read("(() => { window.__marcam.callBusy.bundleRead = 0; return true; })()");
+    await projectOpened();
+    await opened();
+    const said = JSON.parse(await read("JSON.stringify(window.__said)"));
+    const from = said.findIndex(([x]) => /Opening flip/.test(x)), next = said.slice(from + 1).find(([x]) => !/^busy: Opening flip/.test(x));
+    check("a project opened as the plan of the one before ends: \"Opening ...\" until it is opened, never \"Updated\" or \"Generated\" meanwhile",
+      landed && from >= 0 && said[from][1] && /^ready: Opened|^busy: Updating/.test(next?.[0] ?? ""), JSON.stringify({ landed, said }));
+    await clean("a project opened as the one before is planned");
+  }
 }
