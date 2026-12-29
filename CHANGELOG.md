@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Test fix: browsers left by earlier tests are closed (2026-12-29)
+
+- A browser suite ended by a signal closed neither its browser nor its server; one on chug stayed for over 7 hours, holding GPU memory the next tests needed
+- Now a suite ended by SIGTERM, SIGINT or SIGHUP closes them, and, on Linux, each browser suite first closes the browsers of tests that are gone: headless, on a debugging port, on a `marcam-*` profile in the temp folder, their test no longer running. A person's browser and a running test's are never touched
+- Tests: `web/tests/test_browsers.test.mjs` (a stand-in browser: its test killed, the next one closes it; a running test's and one on another profile left alone), in both suites of `scripts/check.sh`. Files: `web/tests/test_browsers.mjs` (new), `web/tests/gpu_guard.mjs`
+
 ### Fix: `marcam mcp` simulates a stock from a file (2026-12-28)
 
 - The tool `simulate` gave the engine one file, the part's, and one file alone is taken for every file a project names: with a stock from a file the part was the stock too, with nothing said (the plate, its block from a file: 0.002 mm of material left where there are 3.96). With a part that is not a file (the knob) it answered "its stock's file ... is not given". `pickables` asked for another model than the setup's own gave the setup's part's features. `marcam run` and `marcam simulate` read each file by its name and were right

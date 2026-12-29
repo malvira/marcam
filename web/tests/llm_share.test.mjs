@@ -153,7 +153,8 @@ console.log("RUN");
 await new Promise((r) => setTimeout(r, 300));
 await endTiming(process.argv[2] === "bad" ? ["a frame too long"] : [], process.argv[2] === "broken" ? ["the page threw"] : []);
 `);
-const env = { ...process.env, MARCAM_LLM_URL: url, MARCAM_LLM_IDLE_S: "0", MARCAM_LLM_WAIT_S: "0", MARCAM_GPU_FREE_MB: "0" };
+const env = { ...process.env, MARCAM_LLM_URL: url, MARCAM_LLM_IDLE_S: "0", MARCAM_LLM_WAIT_S: "0", MARCAM_GPU_FREE_MB: "0", TMPDIR: dir };
+// (a temp folder of its own, so no other test's leftovers are met)
 for (const k of ["MARCAM_E2E_SOFTWARE_GL", "MARCAM_E2E_WARP", "MARCAM_GPU_LOCKED", "MARCAM_LLM_AGAIN"]) delete env[k];
 const run = (kind, more = {}) => new Promise((resolve) => {
   const c = spawn(process.execPath, [join(dir, "t.mjs"), kind], { env: { ...env, ...more }, stdio: ["ignore", "pipe", "inherit"] });

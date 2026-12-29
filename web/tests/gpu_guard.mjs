@@ -5,11 +5,13 @@
 // - a new event 153 while a test runs: its browser killed at once, the test ended (exit 86),
 //   and scripts/check.sh stops there.
 // On Linux (chug) the same lock, without the watch for resets (Windows' events), and the GPUs shared with
-// an llm-server: llm_share.mjs. The lock is taken, then the free memory looked at, then its idle awaited.
+// an llm-server: llm_share.mjs. The lock is taken, the browsers of tests that are gone closed (test_browsers.mjs),
+// then the free memory looked at, then its idle awaited.
 // A test in software GL (MARCAM_E2E_SOFTWARE_GL) touches no GPU: neither applies to it.
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { connect, createServer } from "node:net";
 import { NOT_MEASURED_EXIT, llmElsewhere, llmOverlapped, llmSilent, vramShort, waitForLlm, watchLlm } from "./llm_share.mjs";
+import { closeLeftovers, endOnSignals } from "./test_browsers.mjs";
 
 export const GPU_EXIT = 86;
 const PORT = 47153;
@@ -50,7 +52,8 @@ let lock = null;
 /** Before a browser (or another program) starts on the GPU: the lock, then the watch. */
 export const gpuGuard = () => (begun ||= begin());
 async function begin() {
-  if (!guarded()) return;
+  if (process.platform === "linux") endOnSignals();
+  if (!guarded()) return void (await closeLeftovers());
   const who = `${process.pid}: ${process.argv.slice(1).join(" ")} (${process.cwd()})`;
   for (let i = 0; ; i++) {
     const taken = await new Promise((resolve, reject) => {
@@ -99,6 +102,7 @@ async function begin() {
 }
 
 async function share() {
+  await closeLeftovers();
   const short = await vramShort();
   if (short) {
     console.log(`FAIL  ${short}`);

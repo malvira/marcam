@@ -1843,6 +1843,13 @@ no overloaded move.
   says so (with its usual model loaded the 3080 Ti has about 0.7 GB free, so that model must be unloaded by hand,
   when idle, and loaded back after); then it waits until the server's `/slots` page has shown it idle for 5 s, 10
   minutes at most, and then runs beside it.
+- Browsers left by earlier tests are closed first, on Linux (`web/tests/test_browsers.mjs`), before any browser suite,
+  software GL too: a suite killed outright (SIGKILL) can't close its browser, which then keeps its GPU memory (one held
+  428 MiB of the 5080 for over 7 hours). Closed is only a headless browser on a debugging port, its profile a
+  `marcam-*` folder in the temp folder, whose test is gone (its parent is init or systemd): never a person's browser,
+  nor one of a test still running, in whatever checkout. So a browser meant to outlive the script that opened it needs a
+  profile of another name. A suite ended by SIGTERM, SIGINT or SIGHUP closes its own. `node
+  web/tests/test_browsers.test.mjs` checks this with a stand-in browser.
 - The server does not wait for the tests, so it is watched while one runs. One that can't be read is never taken
   for an idle one: the test says so and runs, and a broken frame budget in it is no more judged than beside a busy
   one (exit 87 at once if it still does not answer). What goes wrong otherwise in such a run, a picture never whole,
