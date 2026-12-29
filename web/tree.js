@@ -66,7 +66,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       t.problems = result.problems;
       t.upgraded = result.upgraded;
     } catch (e) {
-      setTree(`<div class="error">${esc(e.message)}</div>`);
+      // (failed late, its worker not started: the tree drawn since stays)
+      if (gen === t.refreshGen) setTree(`<div class="error">${esc(e.message)}</div>`);
       return;
     }
     if (!t.doc.setups.some((s) => s.id === t.setup)) t.setup = t.doc.setups[0]?.id ?? null;

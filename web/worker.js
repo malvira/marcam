@@ -155,6 +155,8 @@ function prepare(cmd, result, transfer, args = []) {
 
 // (the engine trapped: its memory is as the panic left it, and nothing more is asked of it)
 let trapped = false;
+// (the engine loaded: a call that fails before is told as such, and the page starts another worker)
+let loaded = false;
 // (the CPU hand-off's calls queued ahead here: one no longer wanted is not cast, see exacttail.js)
 const casts = new CastTurns();
 self.onmessage = async (ev) => {
@@ -162,6 +164,7 @@ self.onmessage = async (ev) => {
   if (trapped) return;
   try {
     const cam = await ready;
+    loaded = true;
     // (a call that was waiting for the engine to load when another trapped it)
     if (trapped) return;
     if (cmd === "castStop") {
@@ -196,6 +199,6 @@ self.onmessage = async (ev) => {
     }
   } catch (e) {
     if (e && e.trap) trapped = true;
-    self.postMessage({ id, ok: false, error: String(e && e.message ? e.message : e), ...(e && e.trap ? { trap: true } : {}) });
+    self.postMessage({ id, ok: false, error: String(e && e.message ? e.message : e), ...(e && e.trap ? { trap: true } : {}), ...(loaded ? {} : { unloaded: true }) });
   }
 };

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: an engine worker that cannot be started no longer leaves the page waiting for ever (2026-12-29)
+
+- The page starts engine workers again as it needs them: the one that checks an edit while a plan runs is ended after 15 s idle. When such a start failed, the server away for a moment as during a deploy, that check was never answered, nor any later one until the page was reloaded; only the status line said something, until its next message. Found looking for what hung full-54's stress 4/4 on Windows; that this was its cause is not shown
+- Now the worker is started again after 1 s and then 2 s, and asked again what waits on it. If the third start fails too, its calls fail, saying that the engine could not be started, and the next call tries again (`workerNotStarted` in `web/app.js`). The same when the worker came but its engine file did not (`unloaded` in `web/worker.js`), where every call failed until then. A planner started so is given the operations already planned. A simulating worker lost as the page started is replaced when next asked. (The rest material check's worker, its script lost, fails its call at once as before, and the next plan starts another.) A check that fails late no longer puts its error over a tree drawn since (`refresh` in `web/tree.js`)
+- Test: the usereye section "an engine worker that cannot be started" (`web/tests/usereye/app.mjs`)
+
 ### Test fix: the stall watch's CPU figure held against the command's own (2026-12-29)
 
 - The stall watch's test asks only 0.1 s of CPU of its busy command since the fix below, so a watch that counted a part of the CPU used would have passed. The command now notes its own CPU time as it goes, and every figure the watch reads while it runs has to agree, to 0.1 s under and 0.5 s over (its shell's), however busy the machine is. A watch made to count half of it, or whole seconds only, fails (tried); with a quarter of a core for the command it passes

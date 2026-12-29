@@ -566,6 +566,51 @@ export default async function (shared) {
     await settled();
     await clean("the engine after a panic");
   }
+  // ---------------------------------------------------------------- an engine worker not started
+  // (looking for what hung full-54's stress 4/4 on Windows) a worker started again long after the page (the one an
+  // edit is checked on while a plan runs is ended after 15 s idle) whose script or engine could not be fetched, the
+  // server away for a moment: its call was never answered, nor any later one. The failure is made: the next workers
+  // get a script that is not there, or one that says its engine did not load.
+  if (want("an engine worker that cannot be started")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    await read(`(() => { const W = window.Worker; window.__bad = []; window.__starts = 0;
+      window.Worker = class extends W { constructor(u, o) {
+        const engine = /\\/worker\\.js/.test(String(u)), bad = engine ? window.__bad.shift() : null;
+        if (engine) window.__starts++;
+        super(bad === 'gone' ? new URL('./not_there.js', location.href) : bad === 'unloaded' ? URL.createObjectURL(new Blob(["onmessage = (e) => postMessage({ id: e.data.id, ok: false, error: 'no engine file', unloaded: true });"], { type: 'text/javascript' })) : u, o); } };
+      // (a plan asked of the planner, and at once a project check, which then goes to the edit worker)
+      window.__ask = async (bad) => { const M = window.__marcam, d = JSON.parse(document.getElementById('job').value), a = M.planArgs(); window.__bad = bad; window.__starts = 0; const t0 = performance.now();
+        const plan = M.engine('planAndPost', d, a.machine, M.state.mesh, { max_points: 1000, libraries: a.libraries, setup: M.state.tree?.setup, cache: false }).then(() => 'answered', (e) => e.message);
+        const one = M.engine('checkProject', d), where = M.inFlight().map((c) => c.worker + ':' + c.cmd).join();
+        const said = (p) => Promise.race([p.then(() => 'answered', (e) => e.message), new Promise((k) => setTimeout(() => k('NEVER ANSWERED'), 20000))]);
+        const check = await said(one);
+        return JSON.stringify({ check, plan: await plan, where, starts: window.__starts, ms: Math.round(performance.now() - t0), left: M.inFlight().filter((c) => c.worker === 'edit').length }); };
+      return true; })()`);
+    const ask = async (bad) => {
+      // (the edit worker of before ended, idle)
+      await sleep(16500);
+      return JSON.parse(await read(`window.__ask(${JSON.stringify(bad)})`));
+    };
+    const one = await ask(["gone"]);
+    check("an engine worker that cannot be started: its script lost once, it is started again and the check answered", /edit:checkProject/.test(one.where) && one.check === "answered" && one.plan === "answered" && one.starts === 2 && one.left === 0, JSON.stringify(one));
+    const two = await ask(["unloaded", "gone"]);
+    check("an engine worker that cannot be started: its engine lost, then its script, the same", two.check === "answered" && two.starts === 3 && two.left === 0, JSON.stringify(two));
+    const none = await ask(["gone", "gone", "gone"]);
+    check("an engine worker that cannot be started: three times, the check fails and says why", /^the engine could not be started/.test(none.check) && none.plan === "answered" && none.starts === 3 && none.left === 0, JSON.stringify(none));
+    // (the tree read again while a plan runs, its check failing late, and once more after the plan: that one stays)
+    await sleep(16500);
+    const tree = JSON.parse(await read(`(async () => { const M = window.__marcam, d = JSON.parse(document.getElementById('job').value), a = M.planArgs(); window.__bad = ['gone', 'gone', 'gone'];
+      const plan = M.engine('planAndPost', d, a.machine, M.state.mesh, { max_points: 1000, libraries: a.libraries, setup: M.state.tree?.setup, cache: false });
+      let late = true; const first = M.tree.refresh().then(() => (late = false)); await new Promise((k) => setTimeout(k, 50));
+      const where = M.inFlight().map((c) => c.worker + ':' + c.cmd).join();
+      await plan; await M.tree.refresh(); const drawn = document.querySelectorAll('#tree .tree-op').length, cameLast = late;
+      await first; return JSON.stringify({ where, cameLast, drawn, after: document.querySelectorAll('#tree .tree-op').length, error: document.querySelector('#tree .error')?.textContent || '', left: window.__bad.length }); })()`));
+    check("an engine worker that cannot be started: a tree check that fails late leaves the tree drawn since", /edit:checkProject/.test(tree.where) && tree.drawn > 0 && tree.after === tree.drawn && !tree.error && tree.left === 0, JSON.stringify(tree));
+    const next = await ask([]);
+    check("an engine worker that cannot be started: the next check, the server back, is answered", next.check === "answered" && next.starts === 1, JSON.stringify(next));
+  }
   // ---------------------------------------------------------------- names with markup
   // (the review of 2026-12-24, A6) a project is a file, and its names are whatever the file says:
   // an output's name went into the result tabs, the playback's legend and the folded boxes' keys as

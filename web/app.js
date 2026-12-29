@@ -67,6 +67,9 @@ function startWorker(which = "main") {
   const w = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   w.onmessage = (ev) => {
     const { id, ok, result, error, ms } = ev.data;
+    // (its engine's file could not be fetched, the page long started: started again, see workerNotStarted)
+    if (ev.data.unloaded && startOk) return void (workers[which] === w && workerNotStarted(which, w, error));
+    if (!ev.data.unloaded) w.up = true;
     const p = pending.get(id);
     if (!p) return;
     // (a plan shared with the pool in step: this engine's answers of a set of pieces, see
@@ -152,6 +155,7 @@ function startWorker(which = "main") {
     (window.__marcam.workerErrors ||= []).push(`${which}: ${ev.message || "error"}`);
     // (the rest material check's: its call fails, the warning of the plan before is taken off)
     if (which === "rest") return void dropRest("the rest material worker failed");
+    if (startOk && !w.up) return void (workers[which] === w && workerNotStarted(which, w, ev.message));
     setStatus(`Engine failed to start: ${ev.message || "see console"}`, "error");
     // (at the page's start: what waits on it is told, or the start, and a file given meanwhile, waited for ever)
     if (startOk === null) for (const [id, p] of [...pending]) if (p.worker === which) {
@@ -159,8 +163,49 @@ function startWorker(which = "main") {
       simCallDone(p.cmd);
       p.reject(new Error(`the engine failed to start: ${ev.message || "see console"}`));
     }
+    // (the simulating one, the planner's up: started again when next asked)
+    if (which !== "main" && !w.up && workers[which] === w) workers[which] = null;
   };
   workers[which] = w;
+}
+/** Worker `which` could not be started, the page long up (its script or its engine not fetched: the server away for a
+ *  moment, as during a deploy). With its script lost it answers nothing, so its calls waited for ever and so did every
+ *  later one. Started again after 1 s, then 2 s, and asked again what waits on it; then its calls fail (whoever asked
+ *  says so), and the next call starts another. */
+function workerNotStarted(which, w, why) {
+  if (w.lost) return;
+  w.lost = true;
+  w.terminate();
+  const n = (w.tries || 0) + 1;
+  const waiting = () => [...pending.entries()].filter(([, p]) => p.worker === which);
+  if (n <= 2) {
+    setTimeout(() => {
+      // (replaced meanwhile, a plan or a simulation dropped)
+      if (workers[which] !== w) return;
+      startWorker(which);
+      // (a plan in step's mailbox: its calls have it)
+      Object.assign(workers[which], { tries: n, box: w.box, stepped: w.stepped });
+      for (const [, p] of waiting()) workers[which].postMessage(p.msg);
+    }, 1000 * n);
+    return;
+  }
+  delete workers[which];
+  for (const [id, p] of waiting()) {
+    pending.delete(id);
+    simCallDone(p.cmd);
+    p.reject(new Error(`the engine could not be started (${why || "its files could not be loaded"}): try again, or reload the page`));
+  }
+}
+/** Worker `which`, started if it is not there; a planner is given the operations planned so far (planKept). */
+function needWorker(which) {
+  if (workers[which]) return;
+  startWorker(which);
+  if (which !== "main" || !planKept.size) return;
+  // (not the plan in step's own call)
+  const step = stepCall;
+  stepCall = null;
+  engineOn("main", "seedPlanCache", `[${[...planKept].map(([k, op]) => `[${JSON.stringify(k)},${op}]`).join(",")}]`).catch(() => {});
+  stepCall = step;
 }
 /** Worker `which`'s engine stopped in call `p` (a panic in the engine, which `error` names with
  *  where it was raised; out of memory): the call fails with that, and the worker is ended, since
@@ -305,7 +350,7 @@ const statsBusy = () => [...pending.values()].some((p) => p.worker === "stats");
 
 function cancelEngine(why = "cancelled") {
   simLock.drop();
-  workers.sim.terminate();
+  workers.sim?.terminate();
   // (and the background simulation's worker, if it was started)
   dropStats(why);
   const waiting = [...pending.entries()].filter(([, p]) => p.worker === "sim");
@@ -446,7 +491,7 @@ function engineOn(which, cmd, ...args) {
   if ((SIMULATING.has(which) || which === "rest") && PLANS.has(cmd) && args[0] && args[1] && typeof args[1] === "object") args[1] = { ...args[1], plan_key: planKey(args[0], args[1].setup, args[1].libraries) };
   const id = nextId++;
   simCallStart(cmd);
-  if (!workers[which]) startWorker(which);
+  needWorker(which);
   // (a plan in step: its place in it, and the worker's mailbox)
   const step = stepCall;
   stepCall = null;
@@ -1471,7 +1516,7 @@ function planInStep(job, machine, mesh, opts) {
   const names = ["main", ...helpers];
   const n = helpers.length;
   // (each worker its own mailbox: one started again, a new one)
-  for (const w of names) if (!workers[w]) startWorker(w);
+  for (const w of names) needWorker(w);
   const plan = new StepPlan(names.map((w) => (workers[w].box ||= mailbox())));
   window.__marcam.lastStep = plan.stats;
   const calls = names.map((w, i) => {
