@@ -320,4 +320,58 @@ export default async function (shared) {
     check("the tree steady: a setup's name stays put as the opened project's operation times come in (0 px)", r.times.length > 0 && first.length > 3 && moved === 0, JSON.stringify({ first, last, moved, samples: r.tops.length, times: r.times }));
     await clean("the tree steady as times come in");
   }
+  // ---------------------------------------------------------------- the setup list steady
+  // (Mar's rule: what the page does by itself moves nothing under the pointer) a setup clicked: the
+  // rows are placed once, its Detected: line with them (it came in after, and moved the setups below
+  // it down a row; here each search for features is held 1.5 s, as on a big part). And a list scrolled
+  // down stays there as the tree is drawn again, a plan landing (a part with many features: it went
+  // back up by the height of that line, 580 px here)
+  if (want("the setup list steady")) {
+    const fixture = async (...path) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [join(testsDir, "..", "..", "tests", "fixtures", ...path)], nodeId });
+      await projectOpened();
+      await opened();
+      // (the other setups' features looked for ahead)
+      await waitFor(() => read("window.__marcam.tree.detectedAhead?.() ?? true"), "the other setups' features", 60000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // the setups' names' places and the list's scroll, at each change
+    const watch = () => read("(() => { const w = (window.__rows = { on: true, seen: [] }); const f = () => { if (!w.on) return; const s = JSON.stringify([document.getElementById('treeList').scrollTop, ...[...document.querySelectorAll('#tree .tree-setup[data-setup] > .tree-setuphead')].map((e) => e.getBoundingClientRect().top)].map(Math.round)); if (w.seen.at(-1) !== s) w.seen.push(s); requestAnimationFrame(f); }; f(); return true; })()");
+    const seen = async () => JSON.parse(await read("(window.__rows.on = false, JSON.stringify(window.__rows.seen))"));
+    await fixture("flip", "flip_before_after.marcam");
+    await read("(() => { window.__marcam.callBusy.pickables = 1500; return true; })()");
+    const moves = {};
+    let lines = 0;
+    for (const id of ["after", "after_flip", "before"]) {
+      await watch();
+      await read(`(() => { document.querySelector('#tree .tree-setup[data-setup="${id}"] [data-act=setup]').click(); return true; })()`);
+      await sleep(2500);
+      await settled();
+      moves[id] = await seen();
+      if (await read("!!document.querySelector('#detected .detected-btn')")) lines++;
+    }
+    await read("(() => { window.__marcam.callBusy.pickables = 0; return true; })()");
+    // (as before the click, then as the setup is drawn: two places at the most)
+    check("a setup clicked: the setups' rows are placed once, nothing moves them after (its Detected: line there at once)",
+      lines >= 2 && Object.values(moves).every((m) => m.length === 2), JSON.stringify({ lines, moves }));
+    await fixture("vcarve_inlay", "vcarve_inlay_before_after.marcam");
+    const plug = '#tree .tree-setup[data-setup="plug"] [data-act=setup]';
+    await read(`(() => { document.querySelector('${plug}').scrollIntoView({ block: "center" }); return true; })()`);
+    await sleep(200);
+    await watch();
+    await read("window.__marcam.tree.refresh().then(() => true)");
+    await read("(() => { document.getElementById('generate').click(); return true; })()");
+    await sleep(500);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 120000 * SLACK).catch(() => {});
+    await settled();
+    const list = await seen();
+    check("the setup list scrolled down stays there as the tree is drawn again and a plan lands", list.length === 1 && JSON.parse(list[0])[0] > 100, JSON.stringify(list));
+    await clean("the setup list steady");
+  }
 }

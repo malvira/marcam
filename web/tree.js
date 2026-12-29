@@ -36,7 +36,7 @@ export const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thr
  *  old coordinates or not; as the engine has it (ProjectOp::cleared). */
 export const cleared = (op) => Array.isArray(op?.picks) && !op.picks.length && NEEDS_PICK.has(op.type);
 
-export function setupTree({ engine, $, state, readJob, writeJob, showError, onChange, getThree, machineArg }) {
+export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showError, onChange, getThree, machineArg }) {
   // gen: bumped when the project is replaced, so editor work still awaiting the engine then
   // is dropped instead of landing in the new project
   const t = { doc: null, problems: [], types: [], setup: null, selected: null, picking: false, regions: null, gen: 0 };
@@ -440,10 +440,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // the setup's settings (stock, part, holding, output) in its details; the library's
     window.__marcam.project?.hostSetup?.($("setupHost"), t.setup, sdFocus);
     window.__marcam.tools?.host?.($("libHost"));
-    for (const [e, y] of scrolls) e.scrollTop = y;
-    if (listTop && $("treeList")) $("treeList").scrollTop = listTop;
     // (kept: a project opened says Opened once its Detected: line is in, so the tree is laid out)
     t.detecting = detectFeatures().catch(() => {});
+    // (after the Detected: line, many rows on some parts: scrolled before it was in, the list was
+    // that much shorter, and went back up at every plan landing)
+    for (const [e, y] of scrolls) e.scrollTop = y;
+    if (listTop && $("treeList")) $("treeList").scrollTop = listTop;
     if (paneFocus) {
       const el = document.getElementById(paneFocus.id);
       if (el) {
@@ -1190,6 +1192,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (id === t.setup) return;
     if (t.picking) endPicking(false);
     t.setup = id;
+    if (detected.get(id)?.failed) detected.delete(id);
     // (its toolpaths are not the ones shown: planned (live, from the cache) or marked out of
     // date; the eyes and the playback were another setup's, Mar's hide/show trouble)
     queueMicrotask(() => window.__marcam.setupSwitched?.());
@@ -2560,34 +2563,77 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // ------------------------------------------------------------ detected features
   // A vise or indexed setup's holes (grouped by "similar") and pockets, each with a button that
   // adds the operation for it
-  let detected = { key: null, list: [] };
-  /** The line last shown and its setup: shown again, greyed, while a changed part's features are
+  // (each setup's kept, and the other setups' looked for ahead: looked for at the click on a setup,
+  // its line came in after the setup was drawn, and moved the setups below it down under the pointer)
+  const detected = new Map();
+  /** Each setup's line as last shown: shown again, greyed, while a changed part's features are
    *  looked for. (Left empty meanwhile, all below it went up a row and came back 0.5 to 1.5 s
    *  later: a click on an OpenSCAD part's variable just after a render landed on the one above.) */
-  let detectedLine = { setup: null, html: "" };
+  const detectedLine = new Map();
   /** What was asked for last (its key): an answer for a part changed since is not shown. */
   let detectWant = null;
+  const detects = (s) => !!state.mesh && ["vise", "indexed"].includes(kindOfSetup(s));
+  /** What setup `s`'s features depend on. One that continues from a setup before: also the setups
+   *  before, whose stock places its part; one with no part of its own is picked on the piece they left,
+   *  so on all they do. */
+  const detectKey = (s) => {
+    const before = t.doc.setups.slice(0, t.doc.setups.indexOf(s));
+    const from = !s.part?.length ? before : s.stock?.shape === "from_previous" ? before.map((x) => [x.id, x.part, x.kind, x.stock, x.holding]) : null;
+    return JSON.stringify([s.id, s.part, s.kind, s.stock, s.features, t.doc.models, state.mesh.length, state.meshesGen, from]);
+  };
+  /** Setup `s`'s features, asked of the engine by `ask` and kept, none where it cannot say (asked
+   *  again when the setup is next clicked); an answer for what has changed since is dropped. */
+  async function findFeatures(s, key, ask) {
+    const gen = t.gen;
+    let list = [], failed = false;
+    try {
+      list = (await ask("pickables", t.doc, { setup: s.id, model: partModel(s) }, state.mesh)).result.pickables;
+    } catch {
+      failed = true;
+    }
+    const now = gen === t.gen && state.mesh && t.doc?.setups.find((x) => x.id === s.id);
+    if (!now || detectKey(now) !== key) return;
+    // (asked twice, ahead and as it was clicked: an answer is not lost to the other's failure)
+    if (failed && detected.get(s.id)?.key === key) return;
+    detected.set(s.id, { key, list, failed });
+  }
+  /** The next setup to look for ahead: not one with no part of its own, whose carried piece the engine
+   *  would plan and simulate the setups before for. */
+  const nextAhead = () => t.doc?.setups.find((x) => x.id !== t.setup && x.part?.length && detects(x) && detected.get(x.id)?.key !== detectKey(x));
+  /** The other setups' features, one setup at a time, on the worker the page's edits use beside a
+   *  plan: known when one of them is clicked. */
+  let detectingAhead = false;
+  async function detectAhead() {
+    if (detectingAhead) return;
+    detectingAhead = true;
+    try {
+      for (;;) {
+        const s = nextAhead();
+        if (!s) return;
+        await findFeatures(s, detectKey(s), (cmd, ...args) => engineOn("edit", cmd, ...args));
+      }
+    } finally {
+      detectingAhead = false;
+    }
+  }
   async function detectFeatures() {
     const s = setup();
-    if (!$("detected") || !s || !state.mesh || !["vise", "indexed"].includes(kindOfSetup(s))) return;
-    const key = JSON.stringify([s.id, s.part, t.doc.models, state.mesh.length]);
+    if (!$("detected") || !s || !detects(s)) return void detectAhead();
+    const key = detectKey(s);
     detectWant = key;
-    if (detected.key !== key) {
-      if (detectedLine.setup === s.id && detectedLine.html) {
-        $("detected").innerHTML = detectedLine.html;
+    if (detected.get(s.id)?.key !== key) {
+      if (detectedLine.get(s.id)) {
+        $("detected").innerHTML = detectedLine.get(s.id);
         // (not to be pressed: the old part's features)
         for (const b of $("detected").querySelectorAll("button")) b.disabled = true;
       }
-      let list = [];
-      try {
-        const { result } = await engine("pickables", t.doc, { setup: s.id, model: partModel(s) }, state.mesh);
-        list = result.pickables;
-      } catch {}
-      if (detectWant !== key) return;
-      detected = { key, list };
+      await findFeatures(s, key, engine);
+      if (detectWant !== key || detected.get(s.id)?.key !== key) return;
     }
+    detectAhead();
+    const list = detected.get(s.id)?.list || [];
     const groups = new Map();
-    for (const x of detected.list) if (x.kind === "hole") (groups.get(x.similar) || groups.set(x.similar, []).get(x.similar)).push(x);
+    for (const x of list) if (x.kind === "hole") (groups.get(x.similar) || groups.set(x.similar, []).get(x.similar)).push(x);
     let html = "";
     for (const hs of groups.values()) {
       const h = hs[0].data;
@@ -2596,10 +2642,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       html += `<button type="button" class="detected-btn" data-start="${how}" data-ids="${esc(hs.map((x) => x.id).join(","))}">${how === "drill" ? "Drill" : "Bore"} ${hs.length} × ${h.diameter.toFixed(2)} mm ${h.through ? "through" : "blind"}</button>`;
     }
     // (those that go through: picked on the part; a honeycomb has hundreds)
-    for (const x of detected.list.filter((x) => x.kind === "pocket" && !x.data.through)) html += `<button type="button" class="detected-btn" data-start="pocket" data-ids="${esc(x.id)}">${esc(x.label)}</button>`;
+    for (const x of list.filter((x) => x.kind === "pocket" && !x.data.through)) html += `<button type="button" class="detected-btn" data-start="pocket" data-ids="${esc(x.id)}">${esc(x.label)}</button>`;
     if (setup() !== s || !$("detected")) return;
-    detectedLine = { setup: s.id, html: html && `<span class="muted">Detected:</span> ${html}` };
-    $("detected").innerHTML = detectedLine.html;
+    detectedLine.set(s.id, html && `<span class="muted">Detected:</span> ${html}`);
+    $("detected").innerHTML = detectedLine.get(s.id);
   }
 
   /** The project's drill (else flat tool) of a hole's size, or null. */
@@ -2630,7 +2676,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     try {
       // drilling: the flat tool of the holes' size; boring: the largest that fits inside
       let tool;
-      const d = detected.list.find((x) => x.id === ids[0])?.data.diameter;
+      const found = detected.get(s.id)?.list || [];
+      const d = found.find((x) => x.id === ids[0])?.data.diameter;
       if (type === "drill") tool = drillTool(d) ?? undefined;
       if (type === "bore") tool = boreTool(d);
       const sid = s.id, model = partModel(s);
@@ -2648,7 +2695,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const id = newOpId(s);
       const full = { id, ...op, ...filled.params };
       if (type === "pocket") delete full.rect;
-      keepPicks(full, detected.list, ids);
+      keepPicks(full, found, ids);
       s.operations.push(full);
       let out = s.outputs[0];
       if (!out) s.outputs.push((out = { name: programName(t.doc, [full], opTitle), title: typeOf(type)?.title || type, operations: [] }));
@@ -4288,8 +4335,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     dropPickMesh();
     if (v && !v.failed) window.__marcam.legacyLayers?.();
     Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, adding: null, addNote: null, lastDraft: null, gen: t.gen + 1 });
-    detected = { key: null, list: [] };
-    detectedLine = { setup: null, html: "" };
+    detected.clear();
+    detectedLine.clear();
     detectWant = null;
     setTree("");
   }
@@ -4451,5 +4498,5 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   // (a finish profile saved or removed: the app tells the tree here. It told an object without it,
   // and a slider whose profile was asked before the grades were saved kept the estimates)
-  return { profilesChanged: () => state.tree.profilesChanged(), detecting: () => t.detecting, scadState, scState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  return { profilesChanged: () => state.tree.profilesChanged(), detecting: () => t.detecting, detectedAhead: () => !nextAhead(), scadState, scState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }

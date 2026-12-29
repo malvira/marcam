@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: the setups' rows no longer move by themselves under the pointer (2026-12-29)
+
+- **A setup clicked:** its "Detected:" line (the part's holes and pockets) was looked for only then, and came in after the setup was drawn: the setups below it went down a row 40 to 80 ms later on a small part, later on a big one or a busy machine, and a click there could land on another row or on none. The features of the other 3-axis and indexed setups are now looked for ahead, one setup at a time, once the project is open, on the worker the page's edits use beside a plan: a setup is drawn with its line. (A setup clicked before its own were found still gets its line after, once; so does one with no part of its own, which takes the piece a setup before left: that piece is worked out by planning those setups)
+- **The setup list scrolled down:** each time the tree was drawn again, as at every plan landing, the list went back up by the height of the "Detected:" line, over 500 px on a part with many pockets. It was scrolled back before that line was in, the list still too short. It now stays where it is
+- Nothing looks different. Both are older than v15.0.0
+- Found by full-55's lost clicks (below). Test: the usereye section "the setup list steady" (`web/tests/usereye/operations.mjs`). Files: `web/tree.js`, `web/app.js`
+
 ### Fix: an engine worker that cannot be started no longer leaves the page waiting for ever (2026-12-29)
 
 - The page starts engine workers again as it needs them: the one that checks an edit while a plan runs is ended after 15 s idle. When such a start failed, the server away for a moment as during a deploy, that check was never answered, nor any later one until the page was reloaded; only the status line said something, until its next message. Found looking for what hung full-54's stress 4/4 on Windows; that this was its cause is not shown

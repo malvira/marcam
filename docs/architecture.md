@@ -871,7 +871,10 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   time estimate, the carried stock), the editor's quick calls (`checkProject`, `opDefaults`, `opTypes`),
   Save's file (`bundleWrite`) and the picker's (`faceRegions`, `pickables`, `applyPicks`, `resolvePicks`,
   `surfacePatches`) go to an "edit" worker, so a tool added, an operation's tool changed, an operation
-  added or a pick shows at once, and Save saves at once, not when that work ends. That worker and the ones that find the angles are ended once idle for 15 s:
+  added or a pick shows at once, and Save saves at once, not when that work ends. It also looks for the
+  features (`pickables`) of the 3-axis and indexed setups not shown, one setup at a time, once a project is
+  open and when a part changes (`detectAhead` in `tree.js`), so that a setup clicked is drawn with its
+  Detected line and no row moves after. That worker and the ones that find the angles are ended once idle for 15 s:
   an engine's memory never shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`), a plan's moves as they are made (`marcam_moves`, see below) and the operations it planned (`marcam_cached`, see Live planning).
 - **Planning on several cores** (`marcam::prefetch`). Natively (CLI, MCP, C, Python), the pieces of a finishing operation
   (flowline rows and passes, rotary parallel's points, adaptive finish's rows, regions and chains, the

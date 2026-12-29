@@ -4500,7 +4500,7 @@ window.__marcam.rangeHandles = rangeHandles({ state, $, rangeInfo: () => window.
 window.__marcam.stockHandles = stockHandles({ state, $, modeOf: (doc, s, want) => stockHandleMode(doc, s, want) });
 window.__marcam.probeHandles = probeHandles({ state, $ });
 window.__marcam.tree = setupTree({
-  engine, $, state, readJob, writeJob, showError, getThree,
+  engine, engineOn, $, state, readJob, writeJob, showError, getThree,
   machineArg: () => (typeof machineArg() === "string" && machineArg() !== "custom" ? machineArg() : null),
   onChange: () => { renderTools(); },
 });
