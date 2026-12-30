@@ -661,6 +661,9 @@ it only over HTTPS: `scripts/serve.py --cert FILE --key FILE` serves over TLS
     colour, an eye to hide it, duplicate and delete; dragged (or Alt+Up / Alt+Down) to
     reorder. Add operation offers only the types that fit the setup. Operations that work on
     a feature are picked on the part with a click.
+  - **NC exports**: named sets of a setup's operations, each written to its own `.nc` file (⤓),
+    its line saying whether the file is in sync; dragged (or Alt+Up / Alt+Down) to reorder,
+    which numbers their default names again (`1-T1-Facing`), never one you typed.
   - **+ Add setup** adds one that continues from the piece the setup before left, or starts
     from its own stock.
 - **Live updating** (on by default; Tools > Update automatically): there is no Generate

@@ -187,6 +187,14 @@ with what the operations post now and marks the export out of sync when they dif
 `<its place>-T<its tools>-<its first operation>` (its name, or its type's title without the qualifier in brackets), e.g. `1-T1-Facing` (`1-T1+T2-Rotary_turning` when its
 operations use two tools; spaces as `_`, characters Windows refuses as `_`), with `-2`, `-3`... after the
 operation's name when an export already has it; a name typed in its Name field is kept.
+The exports run in their listed order. Dragged into another order in the web app, each that still has
+its default name takes the number of its new place, the rest of the name as it was (`3-T1-Facing` ->
+`1-T1-Facing`). `given_name` is the name the app gave: the default while `name` is the same, else the
+person's, never changed (one with no `given_name`, from an older project, counts as default when it
+is `<n>-T<tools>-<name>` with the name of one of its operations). `posted_as` is the name it was last
+written under, there only when its number changed since: that file is left as it is, and the export is
+out of sync until written under its new name. All of these are optional, for the web app only: the
+command line and MCP do not write a project's exports.
 A new program (an output: the file Save G-code writes, and the CLI's `<name>.nc`) is named the same
 way when the web app, `add_custom_toolpath` or MCP `plan` (a new `operation` and no `name`) makes
 one, its place counted among all the project's programs, every setup's in order (their files are
@@ -198,6 +206,7 @@ has, or that are typed or given (`name`, the knurl wizard's `turn_output`/`knurl
 [[setups.exports]]
 name = "turn_and_chamfer"
 operations = ["op1", "op3"]
+given_name = "1-T1+T2-Turning"       # written by the app; optional
 posted = "9f0c3a1b2d4e5f60"          # written by the app; optional
 posted_at = "2026-11-28T05:10:00Z"
 ```

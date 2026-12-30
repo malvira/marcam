@@ -402,6 +402,8 @@ fn an_nc_export_added_or_changed_plans_nothing() {
         operations: ids,
         posted: None,
         posted_at: None,
+        posted_as: None,
+        given_name: None,
     });
     let after = plan_all(&added, &mut cache);
     assert_eq!(

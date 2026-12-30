@@ -25,7 +25,7 @@ import { lightUp } from "./pickhighlight.js";
 import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { removeTool, reorderTools, setupToolNumbers } from "./toolorder.js";
-import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
+import { canPickFile, chosenFile, exportKey, exportsKey, exportStatus, moveChosen, moveChosenAll, reorderExports, writeExport } from "./exports.js";
 import { RANGE_KEYS } from "./rangegizmo.js";
 import { scrubbing, scrubWrap } from "./scrub.js";
 
@@ -869,7 +869,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       .map((e) => {
         const st = exportStatus(e, exportResult(s, e.name));
         const n = e.operations.length;
-        return `<div class="tree-exp ${t.focus === "export" && !t.selected && t.export === e.name ? "sel" : ""}" data-export="${esc(e.name)}">
+        return `<div class="tree-exp ${t.focus === "export" && !t.selected && t.export === e.name ? "sel" : ""}" data-export="${esc(e.name)}" draggable="true" title="Drag to reorder (or Alt+Up / Alt+Down)">
           <span class="tree-label" data-act="export" title="This export's operations and file">${esc(e.name)}.nc <span class="muted">${n} op${n === 1 ? "" : "s"}</span></span>
           ${(() => { const [k, mark, title] = exportGen(s, e); return `<span class="exp-gen ${k}" data-exp-gen="${esc(e.name)}" title="${esc(title)}" aria-label="${esc(title)}">${mark}</span>`; })()}
           <span class="exp-state ${st.kind}" data-exp-state="${esc(e.name)}" title="${esc(st.long)}">${esc(st.text)}</span>
@@ -910,7 +910,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     const k = expKey(s, e.name);
     if (t.expErr.has(k)) return ["error", "⚠", `Its G-code could not be made: ${t.expErr.get(k)}`];
     if (states.includes("paused") || states.includes("held")) return ["waiting", "◌", "Waiting: one of its operations is paused (click its pause mark in the tree to resume)"];
-    if (t.expBusy.has(k) || states.includes("planning")) return ["generating", "⟳", "Generating: its G-code is being made from its operations' toolpaths"];
+    if (t.expMoving || t.expBusy.has(k) || states.includes("planning")) return ["generating", "⟳", "Generating: its G-code is being made from its operations' toolpaths"];
     const res = exportResult(s, e.name);
     if (!res || states.includes("pending")) return ["waiting", "◌", "Waiting on its operations' toolpaths"];
     if (res.refused) return ["error", "⚠", res.refused];
@@ -955,6 +955,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     const r = state.result;
     if (!s || !r || (r.setupId ?? null) !== s.id) return renderExportStates();
     const keys = (s.exports || []).map((e) => expKey(s, e.name));
+    const of = exportsKey(s);
     for (const k of keys) {
       t.expBusy.add(k);
       t.expErr.delete(k);
@@ -962,12 +963,72 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     renderExportStates();
     try {
       const { result } = await engine("postExports", t.doc, { setup: s.id });
-      if (state.result === r) r.exports = result.exports;
+      if (state.result === r) {
+        r.exports = result.exports;
+        r.exportsOf = of;
+      }
     } catch (err) {
       for (const k of keys) t.expErr.set(k, err.message);
     }
     for (const k of keys) t.expBusy.delete(k);
     renderExportStates();
+  }
+  /** Whether the results' exports were posted from others than setup `s` has now: another order
+   *  (an export may need an operation one before it holds), names or operations. */
+  function exportsBehind(s) {
+    const r = state.result;
+    if (!r || (r.setupId ?? null) !== s.id) return false;
+    return (r.exportsOf ?? exportsKey(state.job?.setups?.find((x) => x.id === s.id))) !== exportsKey(s);
+  }
+  /** A plan landed: its exports are those the project had when it began. */
+  function exportsLanded() {
+    const s = setup();
+    if (!s || t.expMoving) return null;
+    // (or that could not be posted meanwhile, their planning worker started anew)
+    return exportsBehind(s) || s.exports?.some((e) => t.expErr.has(expKey(s, e.name))) ? postExportsNow() : null;
+  }
+  /** (Mar, 2026-12-30: "need to have a way to reorder NC exports by drag and drop") Export `name`
+   *  put before or after export `target` (see reorderExports): one edit, undoable. Nothing is
+   *  planned: the exports are posted again from the toolpaths there are, in the new order. */
+  async function moveExport(name, target, after) {
+    const s = setup();
+    const renamed = s && reorderExports(s, name, target, after, opTitle);
+    if (!renamed) return;
+    const now = new Map(renamed);
+    const to = (n) => now.get(n) ?? n;
+    // (the name in its field, not being typed over: the new one, or the field would be drawn with
+    // the old one again)
+    const field = document.activeElement;
+    if (field?.id === "expName" && field.value === t.export) field.value = to(t.export);
+    if (t.focus === "export") t.export = to(t.export);
+    // (the lines keep what they say until the exports are posted in the new order)
+    const r = state.result;
+    if (r?.exports && (r.setupId ?? null) === s.id) {
+      r.exportsOf ??= exportsKey(state.job?.setups?.find((x) => x.id === s.id));
+      r.exports = r.exports.map((e) => ({ ...e, name: to(e.name) }));
+    }
+    for (const n of renamed.flat()) t.chosen?.delete(expKey(s, n));
+    // (one being written, waiting for a plan: written as it is named then)
+    for (const w of t.expWrites || []) if (w.sid === s.id) w.name = to(w.name);
+    const files = (t.expFiles = (t.expFiles || Promise.resolve()).then(() => moveChosenAll(renamed, (n) => expKey(s, n))).catch(() => {}));
+    t.expMoving = (t.expMoving || 0) + 1;
+    try {
+      await commit({ label: `Moved the NC export ${to(name)}.`, display: true });
+      showExportRow(to(name));
+    } finally {
+      t.expMoving--;
+    }
+    await postExportsNow();
+    await files;
+    const open = t.focus === "export" && setup()?.exports?.find((e) => e.name === t.export);
+    if (open) await showChosen(setup(), open);
+  }
+  /** Alt+Up / Alt+Down: export `name` one place up or down. */
+  async function nudgeExport(name, dir) {
+    const list = setup()?.exports || [];
+    const k = list.findIndex((e) => e.name === name);
+    const over = k < 0 ? null : list[k + dir];
+    if (over) await moveExport(name, over.name, dir > 0);
   }
   /** An export's row brought into the list's view (the list keeps its scroll when drawn
    *  again: a new one at its end was below it until the list was clicked). */
@@ -1006,7 +1067,9 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     s.exports ||= [];
     const ops = order.filter((id) => want.includes(id));
     const name = exportName(s, ops);
-    s.exports.push({ name, operations: ops });
+    s.exports.push({ name, operations: ops, given_name: name });
+    // (a file chosen for one that had this name before is not this one's)
+    moveChosen(expKey(s, name), null);
     t.multi = null;
     t.focus = "export";
     t.export = name;
@@ -1020,28 +1083,40 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     const e = s?.exports?.find((x) => x.name === name);
     if (!s || !e) return;
     const sid = s.id;
+    // (its name as it is now: see moveExport)
+    const w = { sid, name };
     // (Mar) an operation of it paused: its file would be written without it
     const paused = window.__marcam.pausedAmong?.(sid, e.operations) || [];
     if (paused.length) return showError(`${name}.nc is not written: ${paused.join(", ")} ${paused.length === 1 ? "is" : "are"} paused or waiting on a paused operation. Click the pause mark in the tree to resume, then write it.`);
+    (t.expWrites ||= new Set()).add(w);
     try {
       const done = await writeExport({
         name,
         key: expKey(s, name),
         pick,
-        whenSettled: () => window.__marcam.whenSettled(),
-        current: () => exportResult(t.doc.setups.find((x) => x.id === sid) || s, name),
+        whenSettled: async () => {
+          await window.__marcam.whenSettled();
+          // (the exports put in another order, or edited, just before: posted as they are now, or
+          // one that must not be written in this order would be)
+          const s = t.doc.setups.find((x) => x.id === sid);
+          if (!s?.exports?.some((x) => x.name === w.name)) throw new Error(`the export was renamed or deleted meanwhile.`);
+          if (setup() === s && exportsBehind(s)) await postExportsNow();
+          if (exportsBehind(t.doc.setups.find((x) => x.id === sid) || s)) throw new Error(`its G-code is not up to date${t.expErr.has(expKey(s, w.name)) ? ` (${t.expErr.get(expKey(s, w.name))})` : ". Write it again"}.`);
+        },
+        now: () => ({ name: w.name, key: expKey(s, w.name) }),
+        current: () => exportResult(t.doc.setups.find((x) => x.id === sid) || s, w.name),
         // (Mar, 2026-12-26) a rapid through the stock in its operations, found by the simulation
         // of the results shown: asked, Continue or Cancel (when: see writeExport)
         confirm: () => {
           const r = window.__marcam.state.result;
-          const ops = (t.doc.setups.find((x) => x.id === sid) || s).exports?.find((x) => x.name === name)?.operations || [];
+          const ops = (t.doc.setups.find((x) => x.id === sid) || s).exports?.find((x) => x.name === w.name)?.operations || [];
           if (!r || (r.setupId ?? null) !== sid || !window.__marcam.rapidsOf) return true;
-          return window.__marcam.confirmRapids(`${name}.nc`, window.__marcam.rapidsOf(null, new Set(ops)));
+          return window.__marcam.confirmRapids(`${w.name}.nc`, window.__marcam.rapidsOf(null, new Set(ops)));
         },
       });
       if (!done) return;
       // the fingerprint written: in sync until the toolpaths change
-      const x = t.doc.setups.find((y) => y.id === sid)?.exports?.find((y) => y.name === name);
+      const x = t.doc.setups.find((y) => y.id === sid)?.exports?.find((y) => y.name === w.name);
       if (!x) return;
       // (Mar, 2026-12-08: "you should be able to regen the NC just by saving the file again. its
       // not clear if that is happening or not") each write makes the G-code again from the
@@ -1050,11 +1125,14 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       const was = x.posted;
       x.posted = done.fingerprint;
       x.posted_at = new Date().toISOString();
-      await commit({ label: `Wrote ${name}.nc.`, display: true });
+      delete x.posted_as;
+      await commit({ label: `Wrote ${w.name}.nc.`, display: true });
       const since = !was ? "" : was === done.fingerprint ? ": the same G-code as its last write (its toolpaths have not changed)" : ": its G-code changed since its last write";
       window.__marcam.setStatus?.(`Wrote ${done.file} (${done.lines.toLocaleString("en")} lines) from the current toolpaths${since}`, "done");
     } catch (err) {
-      showError(`Could not write ${name}.nc: ${err.message}`);
+      showError(`Could not write ${w.name}.nc: ${err.message}`);
+    } finally {
+      t.expWrites.delete(w);
     }
   }
 
@@ -2987,7 +3065,10 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       t.draft = null;
       t.retype = null;
       t.multi = null;
-      return render();
+      render();
+      // (Alt+Up / Down move it: the keys go to the tree, as with an operation clicked)
+      if (!tree.contains(document.activeElement)) tree.focus({ preventScroll: true });
+      return;
     }
     if (el.id === "expWrite" || el.id === "expWriteAs") return doWriteExport(t.export, el.id === "expWriteAs");
     if (el.id === "expDelete") {
@@ -3415,7 +3496,6 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   }, true);
   // (Mar: the tools in the setup's list dragged into a new order: they take the T numbers in
   // that order and their operations follow; see toolorder.js)
-  let draggingTool = null;
   /** The operation being added or retyped (not in the project yet) keeps its tool: renumbered too. */
   const followDrafts = (map) => {
     for (const o of [t.draft?.op, t.retype?.op, t.lastDraft?.draft?.op]) {
@@ -3424,37 +3504,68 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       if (o.rest_tool && map.has(o.rest_tool)) o.rest_tool = map.get(o.rest_tool);
     }
   };
-  const toolRow = (ev) => ev.target.closest?.(".tree-tool");
-  tree.addEventListener("dragstart", (ev) => {
-    const row = toolRow(ev);
-    if (!row) return;
-    draggingTool = +row.dataset.tool;
-    ev.dataTransfer.effectAllowed = "move";
-    ev.dataTransfer.setData("application/x-marcam-tool", String(draggingTool));
-    row.classList.add("dragging");
-  });
-  tree.addEventListener("dragover", (ev) => {
-    const row = toolRow(ev);
-    if (draggingTool == null || !row) return;
-    ev.preventDefault();
-    const r = row.getBoundingClientRect();
-    clearMarks();
-    row.classList.add(ev.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after");
-  });
-  tree.addEventListener("drop", async (ev) => {
-    const row = toolRow(ev);
-    const n = draggingTool;
-    draggingTool = null;
-    clearMarks();
-    tree.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging"));
+  /** The rows `.tree-<what>` of a list dragged into another order: the row held faded, the drop
+   *  line above or below the row under the pointer. `drop(from, to, after)`: their
+   *  `data-<key>`, and which side. Let go off the rows but in the tree (below the last one, or the
+   *  list scrolled along under the pointer at its edge), it goes where the drop line is. */
+  function dragRows(what, key, drop) {
+    let from = null, at = null;
+    const type = `application/x-marcam-${key}`;
+    const rowOf = (id) => tree.querySelector(`.tree-${what}[data-${key}="${CSS.escape(id)}"]`);
+    const over = () => {
+      from = at = null;
+      clearMarks();
+      tree.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging"));
+    };
+    /** Where it would go now: { to, after }, or null. */
+    const place = (ev) => {
+      if (from == null || !ev.dataTransfer.types.includes(type)) return null;
+      const row = ev.target.closest?.(`.tree-${what}`);
+      if (row) {
+        const r = row.getBoundingClientRect();
+        at = { to: row.dataset[key], after: ev.clientY >= r.top + r.height / 2 };
+      }
+      return at;
+    };
+    tree.addEventListener("dragstart", (ev) => {
+      const row = ev.target.closest?.(`.tree-${what}`);
+      at = null;
+      from = row ? row.dataset[key] : null;
+      if (!row) return;
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData(type, from);
+      row.classList.add("dragging");
+      // (on the row itself: let go with Escape once the tree was drawn again without it, its
+      // dragend reaches nothing else)
+      row.addEventListener("dragend", over, { once: true });
+    });
+    tree.addEventListener("dragover", (ev) => {
+      const p = place(ev);
+      if (!p) return;
+      ev.preventDefault();
+      clearMarks();
+      rowOf(p.to)?.classList.add(p.after ? "drop-after" : "drop-before");
+      // (the tree drawn again under the drag, as a plan landing does: the row held faded still)
+      rowOf(from)?.classList.add("dragging");
+    });
+    tree.addEventListener("dragleave", (ev) => {
+      if (!tree.contains(ev.relatedTarget)) at = null;
+    });
+    tree.addEventListener("drop", (ev) => {
+      const p = place(ev), held = from;
+      over();
+      if (!p) return;
+      ev.preventDefault();
+      return drop(held, p.to, p.after);
+    });
+  }
+  dragRows("exp", "export", moveExport);
+  dragRows("tool", "tool", async (from, to, after) => {
     const s = setup();
-    if (n == null || !row || !s) return;
-    ev.preventDefault();
-    const over = +row.dataset.tool;
+    if (!s) return;
+    const n = +from, over = +to;
     const held = setupToolNumbers(s);
     if (over === n || !held.includes(n) || !held.includes(over)) return;
-    const r = row.getBoundingClientRect();
-    const after = ev.clientY >= r.top + r.height / 2;
     const order = setupToolNumbers(s).filter((x) => x !== n);
     order.splice(order.indexOf(over) + (after ? 1 : 0), 0, n);
     let map;
@@ -3470,11 +3581,13 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     await commit({ label: `Reordered the tools of ${s.name || s.id}.` });
     window.__marcam.setStatus?.(`Tools reordered: ${[...map].map(([a, b]) => `T${a} is now T${b}`).join(", ")}`, "done");
   });
-  tree.addEventListener("dragend", () => {
-    draggingTool = null;
-  });
   tree.addEventListener("keydown", (ev) => {
-    if (!ev.altKey || !(ev.key === "ArrowUp" || ev.key === "ArrowDown") || !t.selected) return;
+    if (!ev.altKey || !(ev.key === "ArrowUp" || ev.key === "ArrowDown")) return;
+    if (!t.selected && t.focus === "export" && setup()?.exports?.some((e) => e.name === t.export)) {
+      ev.preventDefault();
+      return nudgeExport(t.export, ev.key === "ArrowUp" ? -1 : 1);
+    }
+    if (!t.selected) return;
     if (!setup()?.operations.some((o) => o.id === t.selected)) return;
     ev.preventDefault();
     nudge(t.selected, ev.key === "ArrowUp" ? -1 : 1);
@@ -3654,6 +3767,8 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       }
       showError("");
       moveChosen(expKey(s, e.name), expKey(s, name));
+      // (the person's name now: kept as typed when the exports are put in another order)
+      e.given_name ??= e.name;
       e.name = name;
       t.export = name;
       await commit({ label: `Renamed the NC export to ${name}.`, display: true });
@@ -4498,5 +4613,5 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   }
   // (a finish profile saved or removed: the app tells the tree here. It told an object without it,
   // and a slider whose profile was asked before the grades were saved kept the estimates)
-  return { profilesChanged: () => state.tree.profilesChanged(), detecting: () => t.detecting, detectedAhead: () => !nextAhead(), scadState, scState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  return { profilesChanged: () => state.tree.profilesChanged(), detecting: () => t.detecting, detectedAhead: () => !nextAhead(), scadState, scState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, exportsLanded, edit, state: t };
 }

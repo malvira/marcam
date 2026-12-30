@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### NC exports dragged into another order (2026-12-30)
+
+(Mar: "need to have a way to reorder NC exports by drag and drop")
+
+- A line under **NC exports** is dragged up or down, as an operation is: the line held is faded, a drop line shows where it goes, Escape leaves it where it was. Or click it and press Alt+Up / Alt+Down. One edit, undoable, saved with the project
+- Let go off the lines, as below the last one, it goes where the drop line is. The setup's Tools list, dragged by the same code, now does too
+- Default names carry the number of their place, so they are numbered again: `3-T1-Facing` dragged to the top is `1-T1-Facing`. A name you typed never changes
+- A file already written stays on disk as it was, under its old name. Its export says out of sync, and which name it was written under, until you write it under the new one. A file chosen for an export under its default name is asked for again; one you gave another name stays its export's
+- An export that needs what an earlier one cuts is checked again in the new order, and still not written when none before it holds that operation
+- No toolpath is planned again; the G-code is made again with the new names. A write waits for the exports' G-code in the order they have by then
+- Files: `web/exports.js`, `web/tree.js`, `web/app.js`, `web/project.js`, `crates/marcam-core/src/project.rs` (`given_name`, `posted_as`, both optional). Tests: `web/tests/exports.test.mjs`, the usereye section "NC exports dragged into another order", a check in `e2e.mjs`
+
 ### Fix: "Opening ..." stays until the project is open (2026-12-29)
 
 - A project opened while the one before was still being planned: when that plan ended, the page said "Updated ..." or "Generated ..." and was marked done, though the new project was still being read: about 1 to 4 s in a test on a small part, longer with a big file or a STEP part. Now the plan of the project before says nothing over "Opening ...". The plan of the new one is said as before. Older than v15.0.0

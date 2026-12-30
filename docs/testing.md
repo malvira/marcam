@@ -1363,6 +1363,15 @@ with real pointer drags (`Input.setInterceptDrags` + `dispatchDragEvent`): the t
 numbers and the operations follow, in the project and in the tree; ✕ on an unused tool removes it
 with no gap left.
 
+NC exports in another order (Mar, 2026-12-30: "need to have a way to reorder NC exports by drag and
+drop"): the pure part (`web/exports.js`: `reorderExports`, `defaultNamed`, `exportStatus`) is unit-tested
+in `web/tests/exports.test.mjs` (in the fast gate). usereye's "NC exports dragged into another order"
+drags a line with the real mouse (`Input.setInterceptDrags` + `dispatchDragEvent`) on the knob: the drop
+line, Escape, the order and the numbers in the names, the file written before untouched and said out of
+sync, nothing planned, Alt+Down, a plan landing while a line is held, a typed name kept, undo and redo,
+saved and opened again; then on `tests/fixtures/rest_export` the facing not written until the pocket's
+export is before it. The files chosen for the exports (Chrome's file chooser) are in `e2e.mjs`, 8st7.
+
 Rotary flowline's Y extents (Mar, 2026-12-17: "flowline should get definable Y extents using gizmo
 handles"): the finned hub on the 4th axis, a rotary flowline on both blade sides selected, its Y
 range drawn as two planes across the bar with a handle each past the part's free end; each handle

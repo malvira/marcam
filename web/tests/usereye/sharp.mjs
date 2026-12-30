@@ -5,7 +5,7 @@
 // check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
 // before it come in `shared`.
 
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
@@ -451,6 +451,240 @@ export default async function (shared) {
     rmSync(dl2, { recursive: true, force: true });
     await shot("nc_exports");
     await clean("NC exports");
+  }
+  // ---------------------------------------------------------------- NC exports dragged into another order
+  // (Mar, 2026-12-30: "need to have a way to reorder NC exports by drag and drop") the knob with an
+  // export of each of three operations, the first written: the last one's line dragged with the real
+  // mouse above the first (Escape first: nothing moves), a feed's plan landing while it is held; the
+  // drop line, the order, the numbers in the default names, the file written under the old number
+  // said out of sync and left as it was, nothing planned; Alt+Down; a typed name kept; Undo; saved
+  // and opened again. Then tests/fixtures/rest_export: the facing alone is not written until the
+  // pocket's export is dragged before it
+  if (want("NC exports dragged into another order")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-eye-exp-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    const lines = () => read(`[...document.querySelectorAll('#treeExports .tree-exp')].map((r) => ({ name: r.dataset.export, text: r.querySelector('.tree-label').textContent.trim().split(/\\s/)[0], state: r.querySelector('.exp-state').textContent, why: r.querySelector('.exp-state').title, gen: r.querySelector('.exp-gen').className.replace('exp-gen', '').trim() }))`);
+    const names = async () => (await lines()).map((l) => l.name);
+    const inProject = () => read("(JSON.parse(document.getElementById('job').value).setups[0].exports || []).map((e) => ({ name: e.name, ops: e.operations }))");
+    const ready = () => waitFor(() => read("window.__marcam.planIdle() && [...document.querySelectorAll('#tree [data-exp-gen]')].every((e) => /ready|error/.test(e.className))"), "the exports' G-code made", 60000 * SLACK).catch(() => {});
+    const lineAt = (name, frac) => read(`(() => { const r0 = [...document.querySelectorAll('#treeExports .tree-exp')].find((e) => e.dataset.export === ${JSON.stringify(name)}); r0.scrollIntoView({ block: 'nearest' }); const r = r0.querySelector('.tree-label').getBoundingClientRect(), b = r0.getBoundingClientRect(); return [Math.round(r.left + 30), Math.round(b.top + b.height * ${frac})]; })()`);
+    const marks = () => read("[...document.querySelectorAll('#tree .drop-before, #tree .drop-after')].map((e) => e.dataset.export + ':' + (e.classList.contains('drop-before') ? 'before' : 'after')).join()");
+    const faded = () => read("[...document.querySelectorAll('#tree .tree-exp')].filter((e) => +getComputedStyle(e).opacity < 1).map((e) => e.dataset.export).join()");
+    /** Export `name`'s line pressed and dragged over `over`'s (`frac` down it), `held()` done there,
+     *  then dropped, or let go with Escape. */
+    const dragExport = async (name, over, frac, { held = null, escape = false } = {}) => {
+      const from = await lineAt(name, 0.5);
+      const t0 = events.length;
+      await S("Input.setInterceptDrags", { enabled: true });
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await sleep(50);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", buttons: 1, clickCount: 1 });
+      let data = null;
+      for (let i = 1; i <= 8 && !data; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + i * 3, y: from[1] + i, button: "left", buttons: 1 });
+        await sleep(40);
+        data = events.slice(t0).find((e) => e.method === "Input.dragIntercepted")?.params.data || null;
+      }
+      let to = await lineAt(over, frac);
+      const out = { started: !!data };
+      if (data) {
+        await S("Input.dispatchDragEvent", { type: "dragEnter", x: from[0], y: from[1], data });
+        for (let i = 1; i <= 8; i++) await S("Input.dispatchDragEvent", { type: "dragOver", x: from[0] + ((to[0] - from[0]) * i) / 8, y: from[1] + ((to[1] - from[1]) * i) / 8, data });
+        if (held) await held();
+        // (the line where it is by now, as a person sees it: the list gets shorter or longer as the
+        // operation's form under it is drawn; over a line come to anew the first is its dragenter
+        // only, and held still a mouse's go on)
+        const was = to;
+        to = await lineAt(over, frac);
+        if (was[1] !== to[1]) out.shifted = to[1] - was[1];
+        const over3 = async () => {
+          for (let i = 0; i < 3; i++) {
+            await S("Input.dispatchDragEvent", { type: "dragOver", x: to[0], y: to[1], data });
+            await sleep(60);
+          }
+        };
+        await over3();
+        Object.assign(out, { marks: await marks(), faded: await faded() });
+        await shot(escape ? "exports_drag_escape" : "exports_drag");
+        await over3();
+        await S("Input.dispatchDragEvent", { type: escape ? "dragCancel" : "drop", x: to[0], y: to[1], data });
+      }
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      await S("Input.setInterceptDrags", { enabled: false });
+      return out;
+    };
+    // an export of each of the first three operations
+    const ops = await read("[...document.querySelectorAll('#tree .tree-op')].slice(0, 3).map((e) => e.dataset.op)");
+    for (const op of ops) {
+      await click(`#tree .tree-op[data-op="${op}"] .tree-label`);
+      await sleep(300);
+      await click("#treeExports button", "New");
+      await sleep(600);
+    }
+    await settled();
+    await ready();
+    const n0 = await names();
+    const tail = (n) => n.replace(/^\d+/, "");
+    check("NC exports' order: an export of each of three operations, numbered 1, 2, 3", n0.length === 3 && n0.every((n, i) => n.startsWith(`${i + 1}-T`)), JSON.stringify(n0));
+    await click(`#treeExports .tree-exp[data-export="${n0[0]}"] button[data-act=writeexp]`);
+    const file = join(dl, `${n0[0]}.nc`);
+    await waitFor(() => existsSync(file), "the first export's file", 60000 * SLACK).catch(() => {});
+    await settled();
+    const written = existsSync(file) ? readFileSync(file, "utf8") : "";
+    const l0 = await lines();
+    check("NC exports' order: the first written: in sync", /✓ in sync/.test(l0[0].state) && written.startsWith(`(${n0[0]})`), JSON.stringify(l0[0]));
+    await shot("exports_before");
+    // let go with Escape: nothing moves
+    const esc = await dragExport(n0[2], n0[0], 0.2, { escape: true });
+    await sleep(500);
+    check("NC exports' order: the last line dragged over the first's upper half: the drop line above it, the line held faded; Escape: no line left, nothing moved",
+      esc.started && esc.marks === `${n0[0]}:before` && esc.faded === n0[2] && (await marks()) === "" && (await faded()) === "" && (await names()).join() === n0.join(), JSON.stringify(esc));
+    // the last one's details open, its line dragged above the first
+    await click(`#treeExports .tree-exp[data-export="${n0[2]}"] .tree-label`);
+    await sleep(500);
+    check("NC exports' order: a plain click on a line still opens its details", (await read("document.getElementById('expName')?.value")) === n0[2]);
+    await read("window.__was = window.__marcam.state.result; true");
+    const d1 = await dragExport(n0[2], n0[0], 0.2);
+    await sleep(300);
+    await ready();
+    const want1 = [n0[2], n0[0], n0[1]].map((n, i) => `${i + 1}${tail(n)}`);
+    const l1 = await lines();
+    const p1 = await inProject();
+    check("NC exports' order: dropped: it is first, in the list and in the project, each with its own operation, the names numbered by their new places",
+      d1.started && d1.marks === `${n0[0]}:before` && l1.map((l) => l.name).join() === want1.join() && l1.every((l) => l.text === `${l.name}.nc`) && JSON.stringify(p1) === JSON.stringify(want1.map((name, i) => ({ name, ops: [[ops[2], ops[0], ops[1]][i]] }))), JSON.stringify({ d1, l1: l1.map((l) => l.name), p1 }));
+    check("NC exports' order: nothing planned again; every export's G-code ready under its new name", (await read("window.__was === window.__marcam.state.result && [...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')")) && l1.every((l) => l.gen === "ready") && (await read("window.__marcam.state.result.exports.every((e) => e.gcode.startsWith('(' + e.name + ')'))")), JSON.stringify(l1.map((l) => l.gen)));
+    check("NC exports' order: the one written says out of sync, and under which name it was written; the file is as it was, no other file",
+      /out of sync/.test(l1[1].state) && l1[1].why.includes(`as ${n0[0]}.`) && l1[1].why.includes(`as ${want1[1]}.`) && /not written/.test(l1[0].state) && readFileSync(file, "utf8") === written && readdirSync(dl).length === 1, JSON.stringify({ l: l1[1], files: readdirSync(dl) }));
+    check("NC exports' order: the details stay open on the export moved, its new name in them", (await read("document.getElementById('expName')?.value")) === want1[0]);
+    await shot("exports_after");
+    // written again: a file of its new name, beside the old one
+    await click(`#treeExports .tree-exp[data-export="${want1[1]}"] button[data-act=writeexp]`);
+    const file2 = join(dl, `${want1[1]}.nc`);
+    await waitFor(() => existsSync(file2), "the file of its new name", 60000 * SLACK).catch(() => {});
+    await settled();
+    check("NC exports' order: written again: a file of the new name, in sync; the old file still as it was", existsSync(file2) && readFileSync(file2, "utf8").startsWith(`(${want1[1]})`) && /✓ in sync/.test((await lines())[1].state) && readFileSync(file, "utf8") === written, JSON.stringify(readdirSync(dl)));
+    // the keyboard, as with an operation: the line clicked, Alt+Down
+    await click(`#treeExports .tree-exp[data-export="${want1[0]}"] .tree-label`);
+    await sleep(300);
+    await key("ArrowDown", 1);
+    await sleep(500);
+    await ready();
+    const n2 = await names();
+    const back2 = [n0[0], n0[2], n0[1]].map((n, i) => `${i + 1}${tail(n)}`);
+    check("NC exports' order: Alt+Down moves the open one a place down", n2.join() === back2.join() && (await read("document.getElementById('expName')?.value")) === back2[1], JSON.stringify(n2));
+    // a typed name, then moved: kept
+    await click("#expName");
+    await key("a", 2);
+    for (const ch of "7-T1-mine") await type(ch);
+    await key("Tab");
+    await settled();
+    // (a feed changed, its plan landing while the line is held: the drag goes on)
+    await click(`#tree .tree-op[data-op="${ops[2]}"] .tree-label`);
+    await sleep(500);
+    // (each plan sent to the engine `ms` late from here on the page: one long enough to be worked under)
+    const slowPlans = (ms) => read(`(() => { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...rest) { if (m?.cmd === 'planAndPost') setTimeout(() => post.call(this, m, ...rest), ${ms}); else post.call(this, m, ...rest); }; return true; })()`);
+    await slowPlans(3000);
+    const feed = async (v) => {
+      await click("#opForm input[name=feed]");
+      await key("a", 2);
+      for (const ch of v) await type(ch);
+      await read("window.__was = window.__marcam.state.result; true");
+      await key("Tab");
+    };
+    const held = () => waitFor(() => read("window.__was !== window.__marcam.state.result && window.__marcam.planIdle()"), "the plan landed under the drag", 60000).then(() => sleep(1000));
+    await feed("332");
+    const e3 = await dragExport("7-T1-mine", back2[2], 0.8, { held, escape: true });
+    await sleep(500);
+    check("NC exports' order: Escape after a plan landed under the drag: no line left, none faded, nothing moved", e3.started && e3.faded === "7-T1-mine" && (await marks()) === "" && (await faded()) === "" && (await names()).join() === [back2[0], "7-T1-mine", back2[2]].join(), JSON.stringify({ e3, marks: await marks(), faded: await faded() }));
+    await feed("333");
+    const d3 = await dragExport("7-T1-mine", back2[2], 0.8, { held });
+    await settled();
+    await ready();
+    const n3 = await names();
+    const want3 = [`1${tail(n0[0])}`, `2${tail(n0[1])}`, "7-T1-mine"];
+    check("NC exports' order: a plan landing while a line is held: the drop line and the faded line still there, the drop still works, the feed kept",
+      d3.started && d3.marks === `${back2[2]}:after` && d3.faded === "7-T1-mine" && n3.join() === want3.join() && (await read(`JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === ${JSON.stringify(ops[2])}).feed`)) === 333, JSON.stringify({ d3, n3 }));
+    check("NC exports' order: a name the person typed stays as typed, the others numbered by their places", n3[2] === "7-T1-mine" && n3[1].startsWith("2-"), JSON.stringify(n3));
+    await key("z", 2);
+    await settled();
+    await ready();
+    const undone = await names();
+    await key("z", 10);
+    await settled();
+    await ready();
+    const redone = await names();
+    check("NC exports' order: Ctrl+Z puts the order and the names back, Ctrl+Shift+Z moves it again", undone.join() === [back2[0], "7-T1-mine", back2[2]].join() && redone.join() === want3.join(), JSON.stringify({ undone, redone }));
+    // saved, opened in a fresh page
+    await read("(() => { window.prompt = () => 'exports-order'; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectSaveAs");
+    const saved = join(dl, "exports-order.marcam");
+    await waitFor(() => existsSync(saved), "the project saved", 30000 * SLACK);
+    await sleep(500);
+    const openFile = async (f, n) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("window.confirm = () => true");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [f], nodeId });
+      await waitFor(() => read(`document.querySelectorAll('#treeExports .tree-exp').length === ${n}`), "the project opened", 120000 * SLACK);
+      await settled();
+      await ready();
+    };
+    await openFile(saved, 3);
+    check("NC exports' order: saved and opened again: the same order and names", (await names()).join() === want3.join(), JSON.stringify(await names()));
+    await dragExport(want3[1], want3[0], 0.2);
+    await sleep(500);
+    await ready();
+    check("NC exports' order: opened again, dragged: numbered still, the typed name still kept", (await names()).join() === [`1${tail(n0[1])}`, `2${tail(n0[0])}`, "7-T1-mine"].join(), JSON.stringify(await names()));
+    // written while a plan runs, and moved meanwhile: the file has the name it has then
+    const w0 = await names();
+    await click(`#tree .tree-op[data-op="${ops[2]}"] .tree-label`);
+    await sleep(500);
+    const had = readdirSync(dl);
+    await slowPlans(8000);
+    await feed("334");
+    await waitFor(() => read("!window.__marcam.planIdle()"), "the plan asked for", 10000);
+    await click(`#treeExports .tree-exp[data-export="${w0[0]}"] button[data-act=writeexp]`);
+    // (held at the list's lower edge, it scrolls along: let go under the last line, it goes where the
+    // drop line is)
+    const d4 = await dragExport(w0[0], w0[1], 0.8);
+    const early = readdirSync(dl).length - had.length;
+    const fresh = () => readdirSync(dl).filter((f) => !had.includes(f) && f.endsWith(".nc"));
+    await waitFor(() => fresh().length, "the file written meanwhile", 120000 * SLACK).catch(() => {});
+    await settled();
+    const f4 = fresh();
+    check("NC exports' order: written as a plan runs and moved meanwhile: one file, under the name it has then, in sync", early === 0 && f4.join() === `2${tail(w0[0])}.nc` && (await names())[1] === `2${tail(w0[0])}` && /✓ in sync/.test((await lines())[1].state) && readFileSync(join(dl, f4[0]), "utf8").startsWith(`(${f4[0].replace(/( \(\d+\))?\.nc$/, "")})`) && f4[0].includes(tail(w0[0])), JSON.stringify({ d4, early, f4, w0, now: await names() }));
+    await clean("NC exports' order");
+    // the order counts: the facing skips what the pocket cleared
+    await openFile(join(testsDir, "..", "..", "tests", "fixtures", "rest_export", "rest_export.marcam.toml"), 3);
+    const r0 = await lines();
+    await dragExport("2-pocket", "1-facing-alone", 0.2);
+    await sleep(300);
+    await ready();
+    const r1 = await lines();
+    check("NC exports' order: the facing alone, not written as no export before it holds the pocket; the pocket's dragged before it: ready",
+      /⚠ not written/.test(r0[0].state) && r1.map((l) => l.name).join() === "2-pocket,1-facing-alone,3-facing-after" && r1.every((l) => l.gen === "ready" && !/⚠/.test(l.state)), JSON.stringify({ r0, r1 }));
+    await dragExport("2-pocket", "3-facing-after", 0.8);
+    await sleep(300);
+    await ready();
+    const r2 = await lines();
+    // (written at once after a drop: refused too, never the G-code of the order before)
+    await click("#treeExports .tree-exp[data-export='3-facing-after'] button[data-act=writeexp]");
+    await sleep(1500);
+    check("NC exports' order: the pocket's dragged last: neither facing is written, and each says why",
+      r2.map((l) => l.name).join() === "1-facing-alone,3-facing-after,2-pocket" && r2.slice(0, 2).every((l) => l.gen === "error" && /⚠ not written/.test(l.state) && /Tick pocket1/.test(l.why)) && r2[2].gen === "ready" && !readdirSync(dl).some((f) => /facing/.test(f)), JSON.stringify({ r2, files: readdirSync(dl) }));
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    rmSync(dl, { recursive: true, force: true });
   }
   // ---- (Mar, 2026-12-08: "if there is already a path generated and you change the starting depth,
   // there is either no way to regenerate the NC file or the NC file is always stale and uses the

@@ -3380,6 +3380,34 @@ try {
     const xGo = await write("groove_only", "Continue");
     const xPending = await write("groove_only", "Continue", true);
     const xClean = await write("clean_only", null);
+    // (Mar, 2026-12-30) the exports put in another order (Alt+Down on the open one) with files chosen
+    // for them: one named after its export stays with the old number (never written over), one of
+    // the person's own name follows its export; the G-code made again with the new names, nothing planned
+    const order = await js(`await (async () => {
+      const wait = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 50)); return f(); };
+      const j = JSON.parse(document.getElementById('job').value);
+      j.setups[0].exports = [{ name: '1-T1-Groove', operations: ['op1'], given_name: '1-T1-Groove' }, { name: '2-T1-Clean_pass', operations: ['op2'], given_name: '2-T1-Clean_pass' }];
+      await window.__marcam.project.openText(JSON.stringify(j), 'rapid_exports.marcam.json');
+      const rows = () => [...document.querySelectorAll('#treeExports .tree-exp')].map((e) => e.dataset.export).join();
+      await wait(() => rows() === '1-T1-Groove,2-T1-Clean_pass');
+      document.getElementById('generate').click();
+      await wait(() => window.__marcam.planIdle() && window.__marcam.state.result?.exports?.length === 2);
+      const { exportKey, chosenFile } = await import('./exports.js');
+      const key = (n) => exportKey(j.name || 'untitled', j.setups[0].id, n);
+      const db = await new Promise((res) => { const r = indexedDB.open('marcam-exports', 1); r.onupgradeneeded = () => r.result.createObjectStore('handles'); r.onsuccess = () => res(r.result); });
+      await new Promise((res) => { const tx = db.transaction('handles', 'readwrite'); const o = tx.objectStore('handles'); o.put({ name: '1-T1-Groove.nc' }, key('1-T1-Groove')); o.put({ name: 'my own.nc' }, key('2-T1-Clean_pass')); tx.oncomplete = res; });
+      db.close();
+      document.querySelector('#treeExports .tree-exp [data-act="export"]').click();
+      const was = window.__marcam.state.result;
+      document.getElementById('tree').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }));
+      await wait(() => rows() === '1-T1-Clean_pass,2-T1-Groove' && window.__marcam.state.result.exports?.[0]?.gcode.startsWith('(1-T1-Clean_pass)'));
+      await new Promise((r) => setTimeout(r, 500));
+      const files = {};
+      for (const n of ['1-T1-Groove', '2-T1-Clean_pass', '1-T1-Clean_pass', '2-T1-Groove']) files[n] = await chosenFile(key(n));
+      return { rows: rows(), files, same: was === window.__marcam.state.result, titles: window.__marcam.state.result.exports.map((e) => e.gcode.split(String.fromCharCode(10))[0].trim()) };
+    })()`);
+    check("the NC exports in another order: renumbered, their G-code made again and nothing planned; a chosen file named after its export stays with its old name, one of the person's own name follows it",
+      order.rows === "1-T1-Clean_pass,2-T1-Groove" && order.same && order.titles.join() === "(1-T1-Clean_pass),(2-T1-Groove)" && order.files["1-T1-Clean_pass"] === "my own.nc" && !order.files["2-T1-Groove"] && order.files["1-T1-Groove"] === "1-T1-Groove.nc" && order.files["2-T1-Clean_pass"] === "my own.nc", JSON.stringify(order));
     await js("window.showSaveFilePicker = window.__pickerWas; true");
     check("an NC export with a rapid through the stock, its file chosen anew: asked before the file chooser (also with an update pending); Cancel opens no chooser, Continue opens it after; an export without one opens it at once",
       !!xCancel.d && xCancel.before === 0 && !xCancel.picks.length && !!xGo.d && xGo.before === 0 && xGo.picks.join() === "false"

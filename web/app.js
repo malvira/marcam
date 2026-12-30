@@ -1802,6 +1802,8 @@ async function generate(opts = {}) {
     const issues = result.programs.reduce((n, p) => n + p.issues.length, 0);
     // the tree shows each operation's and file's estimated time
     await window.__marcam.tree?.refresh();
+    // (its NC exports put in another order, or edited, while it planned: posted as they are now)
+    window.__marcam.tree?.exportsLanded?.();
     // (a newer run begun meanwhile, the refresh slow: its status stays, or the page said it was
     // done while it planned)
     if (run !== state.genRun) return;

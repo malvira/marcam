@@ -218,3 +218,16 @@ fn an_export_writes_only_its_operations_warnings() {
         "no program with a warning of an operation among {checked}"
     );
 }
+
+/// An export's fields the page keeps (the name the app gave it, the one it was written under)
+/// come back as they were; one without them, as in an older project, is written without them.
+#[test]
+fn an_exports_given_and_written_names_are_kept() {
+    for text in [
+        r#"{"name":"1-T1-Facing","operations":["op1"]}"#,
+        r#"{"name":"2-T1-Facing","operations":["op1"],"posted":"ab","posted_at":"2026-12-30T00:00:00Z","posted_as":"1-T1-Facing","given_name":"2-T1-Facing"}"#,
+    ] {
+        let e: marcam::project::Export = serde_json::from_str(text).unwrap();
+        assert_eq!(serde_json::to_string(&e).unwrap(), text);
+    }
+}

@@ -29,6 +29,12 @@ export const FILE_FORMAT = "marcam-project";
 /** Project files saved before the rename (4cam -> marcam, `.4cam.json`) open too. */
 export const LEGACY_FILE_FORMATS = ["4cam-project"];
 
+/** A text as a file name: no characters Windows refuses, spaces as _. */
+const fileName = (x) => String(x).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_").replace(/[._]+$/, "");
+/** The operation's part of a default file name: its name, or with none its type's title less its
+ *  qualifier ("Facing (3-axis)" -> "Facing"). */
+export const opFileName = (op, title) => fileName(op.name || String(title(op)).replace(/\s*\([^)]*\)$/, ""));
+
 /** (Mar, 2026-12-07: "NC export names should default to the name of the operation with an
  *  appended number if not a unique name. They should be prepended with index for the order of the
  *  NC files. The middle feild should be the T# index. so like 1-T1-Facing"; and yes, programs and
@@ -38,13 +44,9 @@ export const LEGACY_FILE_FORMATS = ["4cam-project"];
  *  _), with -2, -3... when one of the names `taken` already has that operation's name. A name typed
  *  later is kept as typed. */
 export function ncName(place, ops, taken, title, fallback) {
-  const file = (x) => String(x).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_").replace(/[._]+$/, "");
   const tools = [...new Set(ops.map((o) => o.tool).filter((n) => n != null))];
   const head = `${place}-${tools.length ? tools.map((n) => `T${n}`).join("+") : "T"}`;
-  const first = ops[0];
-  // (an operation with no name of its own: its type's title, less its qualifier, "Facing (3-axis)"
-  // -> "Facing")
-  const base = file(first ? first.name || String(title(first)).replace(/\s*\([^)]*\)$/, "") : fallback) || fallback;
+  const base = (ops[0] ? opFileName(ops[0], title) : fileName(fallback)) || fallback;
   // (the operation-name part of the names already there: "1-T1-Facing" -> "Facing")
   const names = new Set(taken);
   const parts = new Set(taken.map((n) => /^\d+-T[^-]*-(.+)$/.exec(n)?.[1]).filter(Boolean));

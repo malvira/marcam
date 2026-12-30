@@ -862,7 +862,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
 | `segmented.js` | a `<select data-seg>` of 2 to 4 options shown as a segmented control; the select stays the field (hidden), its change events as before |
 | `scrub.js` | scrub fields: a `<span class="scrub"><input data-scrub>` dragged, typed (inches read into mm) and nudged; the input stays the field; its step maths exported for `web/tests/scrub.test.mjs` |
-| `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |
+| `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports (their order and default names, `reorderExports`; the file chosen for each; whether it is in sync; dragged by the row drag the Tools list has too, `dragRows` in `tree.js`; `exportsKey`: what they were posted from, so a plan that lands after they were put in another order posts them again, and a write waits for it; unit-tested in `web/tests/exports.test.mjs`), feeds, tools, finish test, colours |
 | `uiscale.js` | View > Text size (90% to 150%) and its keys, Ctrl+Shift+= / - / 0 (plain Ctrl+= stays the browser's zoom): `--ui-scale` on `<html>`, kept in the browser (`marcam.uiScale`, not in the project); `index.html` puts it on before the first paint; its steps and keys tested in `web/tests/uiscale.test.mjs` |
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D

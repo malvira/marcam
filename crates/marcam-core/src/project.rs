@@ -478,6 +478,14 @@ pub struct Export {
     /// When it was last written (ISO 8601, as the page wrote it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub posted_at: Option<String>,
+    /// The name it was last written under, when its number changed since (the exports put in
+    /// another order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted_as: Option<String>,
+    /// The name the app gave it (`1-T1-Facing`): while `name` is still this, its number follows
+    /// its place when the exports are put in another order. Another `name` is the person's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
