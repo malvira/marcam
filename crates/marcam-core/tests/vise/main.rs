@@ -15,6 +15,7 @@ mod bore;
 mod boundary_offset;
 mod bullnose;
 mod coast;
+mod contour_clear;
 mod contour_corners;
 mod contour_passes;
 mod contour_tabs;

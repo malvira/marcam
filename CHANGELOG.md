@@ -32,6 +32,16 @@
 - Now the worker is started again after 1 s and then 2 s, and asked again what waits on it. If the third start fails too, its calls fail, saying that the engine could not be started, and the next call tries again (`workerNotStarted` in `web/app.js`). The same when the worker came but its engine file did not (`unloaded` in `web/worker.js`), where every call failed until then. A planner started so is given the operations already planned. A simulating worker lost as the page started is replaced when next asked. (The rest material check's worker, its script lost, fails its call at once as before, and the next plan starts another.) A check that fails late no longer puts its error over a tree drawn since (`refresh` in `web/tree.js`)
 - Test: the usereye section "an engine worker that cannot be started" (`web/tests/usereye/app.mjs`)
 
+### A 2D contour can clear the stock beside it (2026-12-30)
+
+- Mar, 2026-12-30: a 2D contour needs a way "to cut out a box in stock but to clear the rest on the perimeter not just follow the contour (or a clear the rest checkbox)"
+- Two controls in the 2D contour's form. Clear width: the stock cleared this far from the outline, on the side the tool runs (0, the default: only the contour, as before). Clear the rest: all of it, out to the stock's edges; inside a hole, the whole hole
+- At each level the passes follow the outline from the outside in, coming in from beside the stock where they reach its edge, and the contour is the last cut on the wall. They are XY stepover apart (0.4 of the tool when empty) and cut only where stock is left, after earlier operations too
+- They keep off the rest of the part where it stands above the level, the other outlines picked, and the vise's jaws (said in the operation's note when stock is left beside them)
+- With tabs, the rest is cleared down to the tabs' top and only the contour goes deeper: the tabs hold to the stock left there. With Spiral, the rest is cleared first, then the spiral
+- With both off, every project's G-code is as it was
+- Tests: `crates/marcam-core/tests/vise/contour_clear.rs` and the usereye section "a contour that clears the rest". Files: `crates/marcam-core/src/strategy/contour_clear.rs` (new), `strategy/three_axis.rs`, `strategy/contour_walls.rs`, `lib.rs`, `job.rs`, `ops.rs`
+
 ### Test fix: the stall watch's CPU figure held against the command's own (2026-12-29)
 
 - The stall watch's test asks only 0.1 s of CPU of its busy command since the fix below, so a watch that counted a part of the CPU used would have passed. The command now notes its own CPU time as it goes, and every figure the watch reads while it runs has to agree, to 0.1 s under and 0.5 s over (its shell's), however busy the machine is. A watch made to count half of it, or whole seconds only, fails (tried); with a quarter of a core for the command it passes

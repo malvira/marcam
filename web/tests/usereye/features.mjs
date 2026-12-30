@@ -5,7 +5,7 @@
 
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
-import { RESULT_TEXT, S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, projectOpened, read, shot, testsDir, url, want } from "./common.mjs";
+import { RESULT_TEXT, S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, projectOpened, read, shot, testsDir, type, url, want } from "./common.mjs";
 
 export default async function (shared) {
   const { opened, settled } = shared;
@@ -741,6 +741,86 @@ export default async function (shared) {
     check("contour walls: the after contour's fields as set (ramp 3, 2 XY passes, finishing 0.2, spring pass, overlap 1, tab ramp 30), planned clean, at most the 2 descents in the cut slot",
       !!form && +form.ramp === 3 && +form.xy_passes === 2 && +form.finish_pass === 0.2 && form.spring_pass === true && +form.lead_overlap === 1 && +form.tab_ramp === 30 && form.open === false && plunges <= 2 && res.tabs.every((x) => /OK/.test(x)) && (!res.verifier || /0 issues/.test(res.verifier)) && !res.red.length && !res.error, JSON.stringify({ form, plunges, res }));
     await clean("contour walls");
+  }
+  // ---------------------------------------------------------------- a contour that clears the rest
+  // (Mar, 2026-12-30: "cut out a box in stock but to clear the rest on the perimeter not just
+  // follow the contour") a box in a larger block, its contour as it was; Clear width typed, then
+  // Clear the rest ticked: planned again by itself each time, the path further out each time, the
+  // simulated stock gone there and the box standing, clean; both off again, the first G-code again
+  if (want("a contour that clears the rest")) {
+    const file = join(testsDir, "..", "..", "tests", "fixtures", "contour_clear", "contour_clear.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await projectOpened();
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op1]')"), "the contour in the tree", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=op1] .tree-label");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=clear_rest]')"), "Clear the rest in the form", 60000 * SLACK);
+    const planned = async () => {
+      await sleep(1500);
+      await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const toggle = async (k, on) => {
+      if ((await read(`document.querySelector('#viewToggles button[data-v=${k}]')?.getAttribute('aria-pressed') === 'true'`)) !== on) await click(`#viewToggles button[data-v=${k}]`);
+    };
+    // the G-code: how far its cuts below the top go in X and Y, and what the results say
+    const state = () => read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.id === 'op1'); const g = st.result?.programs?.[0]?.gcode || ''; let x = null, y = null, z = null; const box = [1e9, 1e9, -1e9, -1e9]; for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0]; const v = (a) => { const m = c.match(new RegExp(a + '(-?[0-9.]+)')); return m ? +m[1] : null; }; x = v('X') ?? x; y = v('Y') ?? y; z = v('Z') ?? z; if (/^G[123] /.test(c) && z < -0.01) { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); } } const f = document.getElementById('opForm').elements; const lines = (re) => t.filter((q) => re.test(q)).sort((a, b) => a.length - b.length)[0] || ''; return { width: op.clear_width ?? 0, rest: !!op.clear_rest, form: [f.clear_width?.value, f.clear_rest?.checked], shown: [vis(f.clear_width), vis(f.clear_rest)], box, gcode: g, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: lines(/^Verifier/), gouge: lines(/^Gouge check/), red: t.filter((q) => /GOUGE|rapid/i.test(q) && !/no rapid/i.test(q)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    // a picture of its paths and one of the simulated stock
+    const look = async (name) => {
+      await read("window.__marcam.setView('iso', {})");
+      await toggle("stock", false);
+      await sleep(1500);
+      await shot(`contour_clear_${name}_paths`);
+      await toggle("stock", true);
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "simulated", 120000 * SLACK).catch(() => {});
+      await sleep(4000);
+      await shot(`contour_clear_${name}_stock`);
+      await toggle("stock", false);
+    };
+    const tell = (s) => JSON.stringify({ ...s, gcode: s.gcode.length });
+    const good = (s) => s.gcode.length > 100 && s.tabs.length >= 1 && s.tabs.every((x) => /OK/.test(x)) && (!s.verifier || /0 issues/.test(s.verifier)) && (!s.gouge || /deepest 0\.0+ mm/.test(s.gouge)) && !s.red.length && !s.error;
+    await planned();
+    const plain = await state();
+    await look("plain");
+    check("a contour that clears the rest: Clear width (0) and Clear the rest (off) shown in the 2D contour's form without unfolding More; its path the box's own, 3 mm out",
+      good(plain) && plain.shown.every(Boolean) && +plain.form[0] === 0 && plain.form[1] === false && plain.box[0] > 13 && plain.box[2] < 67, tell(plain));
+    // Clear width typed as a person types it
+    await read("document.querySelector('#opForm [name=clear_width]').scrollIntoView({ block: 'center' }), true");
+    await click("#opForm [name=clear_width]");
+    await read("document.querySelector('#opForm [name=clear_width]').select(), true");
+    for (const ch of "10") await type(ch);
+    await read("document.activeElement.blur(), true");
+    await planned();
+    const wide = await state();
+    await look("width_10");
+    // (the box at X20 to X60, Y17.5 to Y42.5: 10 mm out less the tool's radius)
+    check("Clear width 10 typed: planned again by itself, the tool out to 7 mm from the box all round and no further, clean",
+      good(wide) && wide.width === 10 && !wide.rest && [13, 10.5, 67, 49.5].every((v, k) => Math.abs(wide.box[k] - v) < 0.1), tell(wide));
+    await read("document.querySelector('#opForm [name=clear_rest]').scrollIntoView({ block: 'center' }), true");
+    await click("#opForm [name=clear_rest]");
+    await planned();
+    const rest = await state();
+    await look("rest");
+    // (the block X0 to X80, Y0 to Y60: within the tool's radius of every edge)
+    check("Clear the rest ticked: planned again by itself, the tool out to all four edges of the block, clean",
+      good(rest) && rest.rest && rest.width === 10 && rest.box[0] < 3 && rest.box[1] < 3 && rest.box[2] > 77 && rest.box[3] > 57, tell(rest));
+    // both off again: the first G-code, to the letter
+    await click("#opForm [name=clear_rest]");
+    await planned();
+    await click("#opForm [name=clear_width]");
+    await read("document.querySelector('#opForm [name=clear_width]').select(), true");
+    await type("0");
+    await read("document.activeElement.blur(), true");
+    await planned();
+    const off = await state();
+    check("both off again: the plain contour's G-code to the letter", off.gcode === plain.gcode && !off.rest && !off.width, tell(off));
+    await clean("a contour that clears the rest");
   }
   // ---------------------------------------------------------------- rest pocket
   // (survey item 43) its before/after project opened as a person opens it: the rest pocket's

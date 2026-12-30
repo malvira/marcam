@@ -134,6 +134,16 @@ runs the pick checker (`marcam check-picks`, `pick_check.rs`) on `op_block`'s 3D
 no pose touching an unpicked face, no gouge past its leave (until 2026-12-18 the check read
 0.198 mm there, from unpicked samples just past the tool's rim).
 
+A contour that clears the stock beside it (`clear_width`, `clear_rest`):
+`crates/marcam-core/tests/vise/contour_clear.rs` (not in `--fast`; about 15 s) simulates each cut
+and looks at every cell: the area asked for is gone and nothing else, for boxes, round, L-shaped,
+notched and overhanging outlines, inside and outside, with leads, ramps, spiral, tabs, stock to
+leave, several outlines, a boss, a rib and a pad beside it, the jaws, and 40 seeded parts with
+features anywhere. The usereye section "a contour that clears the rest" opens
+`tests/fixtures/contour_clear/contour_clear.marcam` (a box in a larger block, made by
+`tests/fixtures/contour_clear/box.py`)
+and uses the two controls as a person does.
+
 Contour walls (survey item 28): `crates/marcam-core/tests/vise/contour_passes.rs` (not in `--fast`;
 `contour_walls.rs` is the picked walls') cuts a 40 x 20 outline on a vise as the contour was and
 with each new setting (ramp, Spiral with them, the ramp winning over Spiral, Round corners and Slot feed with them, passes side by side, finishing and spring pass, overlap with leads, ramped tabs, an open path): the part inside

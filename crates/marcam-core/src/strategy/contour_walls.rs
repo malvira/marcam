@@ -194,11 +194,15 @@ pub(super) fn contour_walls(
     stock: &StockBox,
     safe: f64,
     op: &Contour,
+    clear: Option<&mut super::contour_clear::Clearing>,
 ) -> Result<(), String> {
     let r = d / 2.0;
     let top = op.top.unwrap_or(stock.max[2]);
     let bottom = top - op.depth;
     if op.open {
+        if op.clears() {
+            super::contour_clear::no_side(b);
+        }
         return open_trace(b, safe, op, top, bottom);
     }
     if op.path.len() < 3 {
@@ -296,6 +300,10 @@ pub(super) fn contour_walls(
     let passes: Vec<Vec<[f64; 2]>> = (0..n)
         .map(|k| make(fp + (n - 1 - k) as f64 * step))
         .collect();
+    // the stock beside them cleared first at each level, out from the outermost pass (with tabs,
+    // down to their top)
+    let floor = if any_tabs { tab_top } else { bottom };
+    let mut clear = clear.and_then(|c| c.start(b, op, fp + (n - 1) as f64 * step, floor));
     b.comment("--- contour (walls) ---");
     let slope = if op.tab_ramp > 0.0 {
         op.tab_ramp.min(80.0).to_radians().dtan()
@@ -321,6 +329,9 @@ pub(super) fn contour_walls(
         ..op.clone()
     };
     for z in zs {
+        if let Some(c) = &mut clear {
+            c.level(b, safe, z);
+        }
         for (k, path) in passes.iter().enumerate() {
             let lap = if k == 0 { &slot } else { op };
             if crate::budget::over() {

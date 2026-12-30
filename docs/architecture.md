@@ -466,6 +466,22 @@ itself, as `three_axis::contour`'s; and a tab's sides can be ramps; passes
 side by side are the outline offset further out on the waste side; the finishing and spring passes
 come down in the slot already cut beside the wall and feed across onto it.
 
+A contour's clearing (`clear_width`, `clear_rest`; Mar, 2026-12-30): `strategy/contour_clear.rs`,
+handed to `three_axis::contour` and `contour_walls` as a `Clearing` (made in `lib.rs`
+`clearing_of`), which cuts each level's passes before the contour's own. On one grid (a million
+points at most) the tool's distance from everything it keeps off is the least of: the outline (where
+the contour's outermost pass runs), the other outlines picked whose wall reaches the level, the part
+above the level (`outline::level_loops` on its drop-cutter, `leave_xy` wider; nothing when only the
+outline's own wall is there) and the jaws below their top (`JAW_CLEAR`, `JAW_SIDE`). The passes are
+its loops (`offset_loops`, a pocket's, its coverage of ridges too), the farthest first, with the
+edge of `clear_width` and a last pass round the rest of the part; each cut only where the stock
+stands (`rest_runs_of` on the block with nothing round it, so it starts and ends in the air), and
+left out when it is not sure to cut anything. The next pass is fed to across the floor where that is
+no longer than the tool's distance from what it keeps off. Rapid down to the level above only where
+the tool stood there, or in the air; elsewhere fed from the stock's top. Several outlines: the stock
+is cut by each one's moves before the next (`Clearing::cut`), so nothing is cleared twice. The plan
+cache's key has the jaws for these contours.
+
 Corner rest finishing (survey item 33): with `rest_mode = "corner"` `raster3d_on` hands a rest
 finish to `three_axis::corner_rest`: the `RestFinish` region's distance in from its edge (the
 adaptive grid's chamfer distance) as an `offset::DistanceField`, its loops half a `stepover`
