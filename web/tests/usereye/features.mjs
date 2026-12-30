@@ -756,8 +756,9 @@ export default async function (shared) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await projectOpened();
-    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op1]')"), "the contour in the tree", 60000 * SLACK);
+    // (one setup, as the page's start example has: known by its operation's name)
+    await waitFor(() => read("/Round the box/.test(document.querySelector('#tree .tree-op[data-op=op1]')?.textContent || '')"), "the contour in the tree", 60000 * SLACK);
+    await projectOpened(0);
     await click("#tree .tree-op[data-op=op1] .tree-label");
     await waitFor(() => read("!!document.querySelector('#opForm [name=clear_rest]')"), "Clear the rest in the form", 60000 * SLACK);
     const planned = async () => {
@@ -769,7 +770,7 @@ export default async function (shared) {
       if ((await read(`document.querySelector('#viewToggles button[data-v=${k}]')?.getAttribute('aria-pressed') === 'true'`)) !== on) await click(`#viewToggles button[data-v=${k}]`);
     };
     // the G-code: how far its cuts below the top go in X and Y, and what the results say
-    const state = () => read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.id === 'op1'); const g = st.result?.programs?.[0]?.gcode || ''; let x = null, y = null, z = null; const box = [1e9, 1e9, -1e9, -1e9]; for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0]; const v = (a) => { const m = c.match(new RegExp(a + '(-?[0-9.]+)')); return m ? +m[1] : null; }; x = v('X') ?? x; y = v('Y') ?? y; z = v('Z') ?? z; if (/^G[123] /.test(c) && z < -0.01) { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); } } const f = document.getElementById('opForm').elements; const lines = (re) => t.filter((q) => re.test(q)).sort((a, b) => a.length - b.length)[0] || ''; return { width: op.clear_width ?? 0, rest: !!op.clear_rest, form: [f.clear_width?.value, f.clear_rest?.checked], shown: [vis(f.clear_width), vis(f.clear_rest)], box, gcode: g, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: lines(/^Verifier/), gouge: lines(/^Gouge check/), red: t.filter((q) => /GOUGE|rapid/i.test(q) && !/no rapid/i.test(q)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const state = () => read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.id === 'op1'); const g = st.result?.programs?.[0]?.gcode || ''; let x = null, y = null, z = null; const box = [1e9, 1e9, -1e9, -1e9]; for (const l of g.split(String.fromCharCode(10))) { const c = l.split('(')[0]; const v = (a) => { const m = c.match(new RegExp(a + '(-?[0-9.]+)')); return m ? +m[1] : null; }; x = v('X') ?? x; y = v('Y') ?? y; z = v('Z') ?? z; if (/^G[123] /.test(c) && z < -0.01) { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); } } const f = document.getElementById('opForm').elements; const lines = (re) => t.filter((q) => re.test(q)).sort((a, b) => a.length - b.length)[0] || ''; return { width: op.clear_width ?? 0, rest: !!op.clear_rest, form: [f.clear_width?.value, f.clear_rest?.checked], shown: [vis(f.clear_width), vis(f.clear_rest)], box, gcode: g, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: lines(/^Verifier/), gouge: lines(/^Gouge check/), sim: lines(/^Simulated stock/), red: t.filter((q) => /GOUGE/.test(q)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     // a picture of its paths and one of the simulated stock
     const look = async (name) => {
       await read("window.__marcam.setView('iso', {})");
@@ -784,10 +785,10 @@ export default async function (shared) {
       await toggle("stock", false);
     };
     const tell = (s) => JSON.stringify({ ...s, gcode: s.gcode.length });
-    const good = (s) => s.gcode.length > 100 && s.tabs.length >= 1 && s.tabs.every((x) => /OK/.test(x)) && (!s.verifier || /0 issues/.test(s.verifier)) && (!s.gouge || /deepest 0\.0+ mm/.test(s.gouge)) && !s.red.length && !s.error;
+    const good = (s) => s.gcode.length > 100 && s.tabs.length >= 1 && s.tabs.every((x) => /OK/.test(x)) && (!s.verifier || /0 issues/.test(s.verifier)) && (!s.gouge || /deepest 0\.0+ mm/.test(s.gouge)) && /deepest gouge 0\.000 mm; 0 rapid\(s\) through stock/.test(s.sim) && !s.red.length && !s.error;
     await planned();
-    const plain = await state();
     await look("plain");
+    const plain = await state();
     check("a contour that clears the rest: Clear width (0) and Clear the rest (off) shown in the 2D contour's form without unfolding More; its path the box's own, 3 mm out",
       good(plain) && plain.shown.every(Boolean) && +plain.form[0] === 0 && plain.form[1] === false && plain.box[0] > 13 && plain.box[2] < 67, tell(plain));
     // Clear width typed as a person types it
@@ -797,16 +798,16 @@ export default async function (shared) {
     for (const ch of "10") await type(ch);
     await read("document.activeElement.blur(), true");
     await planned();
-    const wide = await state();
     await look("width_10");
+    const wide = await state();
     // (the box at X20 to X60, Y17.5 to Y42.5: 10 mm out less the tool's radius)
     check("Clear width 10 typed: planned again by itself, the tool out to 7 mm from the box all round and no further, clean",
       good(wide) && wide.width === 10 && !wide.rest && [13, 10.5, 67, 49.5].every((v, k) => Math.abs(wide.box[k] - v) < 0.1), tell(wide));
     await read("document.querySelector('#opForm [name=clear_rest]').scrollIntoView({ block: 'center' }), true");
     await click("#opForm [name=clear_rest]");
     await planned();
-    const rest = await state();
     await look("rest");
+    const rest = await state();
     // (the block X0 to X80, Y0 to Y60: within the tool's radius of every edge)
     check("Clear the rest ticked: planned again by itself, the tool out to all four edges of the block, clean",
       good(rest) && rest.rest && rest.width === 10 && rest.box[0] < 3 && rest.box[1] < 3 && rest.box[2] > 77 && rest.box[3] > 57, tell(rest));
