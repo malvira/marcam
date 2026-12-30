@@ -18,7 +18,7 @@ use crate::toolpath::Builder;
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 
 /// No part under a grid point (the drop-cutter's floor, asked so low that nothing is lower).
-const NO_PART: f64 = -1.0e9;
+pub(super) const NO_PART: f64 = -1.0e9;
 
 /// The tool is in the part at a level where it would rest more than this above it (mm).
 const FLOOR_TOL: f64 = 1e-3;
@@ -27,14 +27,15 @@ const FLOOR_TOL: f64 = 1e-3;
 pub const OUTLINE_MAX_POINTS: usize = 4_000_000;
 
 /// The height the tool rests at over each point of a grid round the part.
-struct Grid {
-    x0: f64,
-    y0: f64,
-    h: f64,
-    nx: usize,
-    ny: usize,
+#[derive(Clone)]
+pub(super) struct Grid {
+    pub(super) x0: f64,
+    pub(super) y0: f64,
+    pub(super) h: f64,
+    pub(super) nx: usize,
+    pub(super) ny: usize,
     /// Where the tool rests (plus the floor's stock to leave), or [`NO_PART`].
-    v: Vec<f64>,
+    pub(super) v: Vec<f64>,
 }
 
 impl Grid {
@@ -203,7 +204,12 @@ fn inside(p: &[[f64; 2]], q: [f64; 2]) -> bool {
 /// The level's loops on `v` (the tool's rest heights; `exact`, when given, finds each edge
 /// crossing on the part to well under a micron): marching squares on "the tool stands higher
 /// than `z`", each loop with the part (higher) on its right, classified.
-fn level_loops(g: &Grid, v: &[f64], z: f64, exact: Option<&dyn Fn([f64; 2]) -> f64>) -> Vec<Loop> {
+pub(super) fn level_loops(
+    g: &Grid,
+    v: &[f64],
+    z: f64,
+    exact: Option<&dyn Fn([f64; 2]) -> f64>,
+) -> Vec<Loop> {
     // (a level at a floor's own height, the part's bottom always: the floor's edge, a fillet
     // meeting it flat, is where the tool stands a hair above it; on the level itself it would
     // follow rounding noise)

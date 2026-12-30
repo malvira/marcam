@@ -483,6 +483,13 @@ finishing, deburring, parting), played back:
     (an open path traced on it, each level back the way the last came). With any of them and no
     `ramp`, `spiral` takes each level down along the contour a lap from the level above; with both,
     the ramp wins. Wall and floor stock are `leave_xy` and `leave_z`.
+  - A `contour` can clear the stock beside it too (Mar, 2026-12-30; off by default): `clear_width`
+    (this far from the outline, on the side the tool runs) or `clear_rest` (out to the stock's
+    edges; inside a hole, all of it). Passes `xy_stepover` apart (0.4 of the tool by default, at
+    most 0.7) follow the outline from the outside in, before the contour's own at each level (with
+    `spiral`, all of them before it), only where stock is left. They keep off the rest of the part
+    where it stands above the level, the other outlines picked and the vise's jaws. With tabs they
+    go down to the tabs' top only, so the tabs hold to the stock left there.
   - A `contour` of several regions takes `order` (advanced; survey item 44): `region` (the default)
     cuts each to its full depth in turn; `level` cuts every region's level before any goes deeper,
     so a thin wall between two (a tube's outside and its bore) is cut on both sides a level at a

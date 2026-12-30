@@ -4147,7 +4147,14 @@ fn plan_three_axis(
             None
         },
     );
+    // (Mar) a contour clearing the stock beside it: what it is planned on
+    let clearing = match op3 {
+        Operation::Contour(o) if o.clears() => Some(clearing_of(cx, ctx, b, o, sb, d, smooth_tol)?),
+        _ => None,
+    };
     loop {
+        let mut clear = clearing.clone();
+        let mut cut_to = b.moves.len();
         let guard = t3::MaterialGuard::set(material);
         // (Mar) the stock it leaves: its floors and its walls
         let left = leave_of(op3, sb).map_err(err)?;
@@ -4235,7 +4242,10 @@ fn plan_three_axis(
                         one.top = Some(top);
                         one.depth = top - z;
                         one.step_down = top - z;
-                        t3::contour(b, d, sb, safe_r, &one).map_err(err)?
+                        t3::contour(b, d, sb, safe_r, &one, clear.as_mut()).map_err(err)?;
+                        if let Some(c) = &mut clear {
+                            c.cut(&b.moves[std::mem::replace(&mut cut_to, b.moves.len())..]);
+                        }
                     }
                 }
             }
@@ -4250,7 +4260,10 @@ fn plan_three_axis(
                     }
                     one.top = r.top.or(o.top);
                     one.depth = r.depth;
-                    t3::contour(b, d, sb, safe_r, &one).map_err(err)?
+                    t3::contour(b, d, sb, safe_r, &one, clear.as_mut()).map_err(err)?;
+                    if let Some(c) = &mut clear {
+                        c.cut(&b.moves[std::mem::replace(&mut cut_to, b.moves.len())..]);
+                    }
                 }
             }
             // (Mar) everything of the stock at its depth, round the part
@@ -4333,7 +4346,7 @@ fn plan_three_axis(
                     }
                     _ => o,
                 };
-                t3::contour(b, d, sb, safe_r, o).map_err(err)?
+                t3::contour(b, d, sb, safe_r, o, clear.as_mut()).map_err(err)?
             }
             Operation::Chamfer(o) if o.edges == "part" => {
                 let half = match tool.shape {
@@ -4429,6 +4442,76 @@ fn plan_three_axis(
     }
     b.hold = false;
     Ok(())
+}
+
+/// What a contour clears the stock beside it with ([`strategy::contour_clear`]): its outlines, the
+/// part and the vise's jaws it keeps off, and the stock as the operations before left it (or as it
+/// comes, not in process).
+fn clearing_of(
+    cx: &OpCx,
+    ctx: &mut Ctx,
+    b: &Builder,
+    o: &job::Contour,
+    sb: &job::StockBox,
+    d: f64,
+    smoothing: f64,
+) -> Result<strategy::contour_clear::Clearing, Error> {
+    use strategy::contour_clear::{Clearing, Profile};
+    let OpCx {
+        job,
+        prog,
+        three,
+        aware,
+        ..
+    } = *cx;
+    let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+    let top = |t: Option<f64>| t.or(o.top).unwrap_or(sb.max[2]);
+    let profiles = if o.regions.is_empty() {
+        vec![Profile {
+            path: o.path.clone(),
+            inside: o.side == "inside",
+            top: top(None),
+        }]
+    } else {
+        o.regions
+            .iter()
+            .map(|r| Profile {
+                path: r.path.clone(),
+                inside: r.side.as_ref().unwrap_or(&o.side) == "inside",
+                top: top(r.top),
+            })
+            .collect()
+    };
+    let cell = strategy::contour_clear::stock_cell(sb, d / 2.0);
+    let (prior, before): (&[Vec<Move>], &[Move]) = if aware {
+        (&ctx.prior, &b.moves)
+    } else {
+        (&[], &[])
+    };
+    let hm =
+        cut_heightmap(job, prior, before, sb, cell, d / 2.0, "in-process stock").map_err(err)?;
+    // (the walls' stock to leave: the tool wider by it)
+    let cutter = Cutter::Flat { radius: d / 2.0 };
+    let wider = cutter.grown(o.leave_xy).ok_or_else(|| {
+        err(format!(
+            "a stock to leave of {} mm on the walls",
+            o.leave_xy
+        ))
+    })?;
+    let turned = (o.index_a != 0.0).then_some(o.index_a);
+    let part = if three {
+        ctx.mesh
+    } else {
+        ctx.surface(&prog.name).ok()
+    }
+    .map(|m| index_cache::dc3(m, turned, wider));
+    let jaws = job
+        .jaws
+        .filter(|&g| three && g > 0.0)
+        .map(|g| (sb.min[2] + g, job.jaw_orient().clamp_axis()));
+    Ok(Clearing::new(
+        o, cutter, sb, profiles, part, jaws, hm, smoothing,
+    ))
 }
 
 /// Engraving and V-carving: flat on a vise, wrapped round the bar, or projected onto the part
@@ -6135,7 +6218,7 @@ fn op_cache_key(
         aware,
         ..
     } = *cx;
-    hash_of(&(
+    let key = hash_of(&(
         ctx.job_key,
         serde_json::to_string(&tools_so_far).unwrap_or_default(),
         serde_json::to_string(&(
@@ -6158,7 +6241,19 @@ fn op_cache_key(
             aware.then(|| cuts_key(&ctx.prior, &b.moves)),
         ))
         .unwrap_or_default(),
-    ))
+    ));
+    // (a contour clearing the stock beside it: and what it keeps off besides the part, and the
+    // stock's shape in the vise)
+    match op {
+        Operation::Contour(o) if o.clears() => hash_of(&(
+            key,
+            cx.job.jaws.map(f64::to_bits),
+            cx.job.jaw_orient().clamp_axis(),
+            cx.job.stock_axis.map(|p| p.map(f64::to_bits)),
+            &cx.job.stock_along,
+        )),
+        _ => key,
+    }
 }
 
 /// The tolerance the operation's moves are smoothed to (0: not smoothed); with a finish profile, a

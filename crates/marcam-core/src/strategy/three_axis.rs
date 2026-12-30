@@ -166,6 +166,7 @@ pub const IN_PROCESS_TOL: f64 = 0.02;
 
 /// What the operations before a facing or a pocket left of the stock (in-process stock): its
 /// passes cut only where material is left above their level, linked over the rest.
+#[derive(Clone)]
 pub struct InProcess {
     /// The block's top per cell (as the operations before left it).
     pub hm: crate::sim3::Heightmap3,
@@ -233,11 +234,11 @@ fn in_process() -> Option<std::rc::Rc<InProcess>> {
 }
 
 /// The stretches of a pass that cut what the operations before left, at its level `z`.
-struct Runs {
+pub(super) struct Runs {
     /// Each stretch's points, from the last place before it where the tool cuts nothing (or the
     /// pass's start) to the first after it (or its end); air between two shorter than
     /// [`InProcess::bridge`] fed through.
-    runs: Vec<Vec<[f64; 2]>>,
+    pub(super) runs: Vec<Vec<[f64; 2]>>,
     /// Whether the first stretch starts at the pass's start in the material (entered as the
     /// pass is: the others from above, in the air).
     starts_in: bool,
@@ -247,7 +248,11 @@ struct Runs {
 /// none set or the pass cuts material all along (cut as it is). A closed pass (its last point
 /// its first) is started in the air.
 fn rest_runs(pass: &[[f64; 2]], z: f64) -> Option<Runs> {
-    let ip = in_process()?;
+    rest_runs_of(&*in_process()?, pass, z)
+}
+
+/// [`rest_runs`] on the stock `ip`.
+pub(super) fn rest_runs_of(ip: &InProcess, pass: &[[f64; 2]], z: f64) -> Option<Runs> {
     if pass.len() < 2 {
         return None;
     }
@@ -2292,17 +2297,20 @@ pub fn offset_polygon_corners(path: &[[f64; 2]], dist: f64, round: bool) -> Vec<
     out
 }
 
+/// `clear`: the stock beside the contour, for an operation that clears it (`clear_width`,
+/// `clear_rest`): each level's passes before the contour's own.
 pub fn contour(
     b: &mut Builder,
     d: f64,
     stock: &StockBox,
     safe: f64,
     op: &Contour,
+    clear: Option<&mut super::contour_clear::Clearing>,
 ) -> Result<(), String> {
     // (survey item 28) ramps, several passes, a finishing pass, an open path: its own planner;
     // none of them set, the contour as it was
     if super::contour_walls::wanted(op) {
-        return super::contour_walls::contour_walls(b, d, stock, safe, op);
+        return super::contour_walls::contour_walls(b, d, stock, safe, op, clear);
     }
     if op.path.len() < 3 {
         return Err("contour needs a closed path of at least 3 points".into());
@@ -2423,6 +2431,10 @@ pub fn contour(
         zs.push(tab_top);
         zs.sort_by(|a, b| b.total_cmp(a));
     }
+    // the stock beside it cleared first at each level (with tabs, down to their top: what they
+    // hold the part to is the stock left there)
+    let floor = if tabs.is_empty() { bottom } else { tab_top };
+    let mut clear = clear.and_then(|c| c.start(b, op, 0.0, floor));
     b.comment(if tabs.is_empty() {
         "--- contour ---"
     } else {
@@ -2495,6 +2507,12 @@ pub fn contour(
     // (survey item 48) the feed round the contour, cut full width (a slot)
     let lap_feed = op.feed * op.slot_feed.clamp(0.1, 1.0);
     if op.spiral && spiral_to < top - 1e-9 {
+        // (one ramp from the top to the bottom: all of the clearing before it)
+        if let Some(c) = &mut clear {
+            for &z in zs.iter().filter(|&&z| z >= spiral_to - 1e-9) {
+                c.level(b, safe, z);
+            }
+        }
         let [x, y] = arc_in.first().copied().unwrap_or(p0);
         enter(
             b,
@@ -2547,10 +2565,11 @@ pub fn contour(
         if crate::budget::over() {
             break;
         }
+        let cleared = clear.as_mut().is_some_and(|c| c.level(b, safe, z));
         let [x, y] = arc_in.first().copied().unwrap_or(p0);
         // (survey item 27) the next level from the last: straight down in the cut (it ended
         // where this one starts), or with leads, a hop over the stock from the lead-out
-        if stay && i > 0 {
+        if stay && i > 0 && !cleared {
             if arc_in.is_empty() && arc_out.is_empty() {
                 b.linked = true;
             } else {

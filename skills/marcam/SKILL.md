@@ -545,7 +545,10 @@ stepover for the scallop.
 3. `drill` (pecking `peck` mm at a time; `peck = 0` drills the hole in one pass) or `bore`
    (helical) holes; `thread_mill` threads.
 4. Finishing: `raster3d`, `waterline` or `adaptive_finish` (ball) for 3D surfaces and fillets;
-   `contour` for walls.
+   `contour` for walls. To leave a box or boss standing with the stock round it gone, one
+   `contour` round it with `clear_rest = true` (out to the stock's edges; inside a hole, all of
+   it) or `clear_width` (mm out from the outline); its passes are `xy_stepover` apart and keep off
+   the rest of the part, the other outlines and the jaws. With `tabs` it clears to their top.
 5. `chamfer` edges and holes (V-bit), `engrave` / `vcarve` text.
 6. `contour` round the outline with `tabs` to cut the part out, last, or a second setup with
    stock `from_previous` turned `y180` to machine the back.

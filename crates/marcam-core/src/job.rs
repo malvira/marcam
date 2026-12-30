@@ -1711,6 +1711,16 @@ pub struct Contour {
     /// down to their top so, then a level at a time over them. Off: a lap at each level.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spiral: bool,
+    /// (Mar, 2026-12-30: "cut out a box in stock but to clear the rest on the perimeter") the stock
+    /// beside the contour cleared too, this wide from the outline on the side the tool runs (mm;
+    /// 0: only the contour, as before): passes `xy_stepover` apart, from the outside in, the
+    /// contour the last at each level. Outside or inside only.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub clear_width: f64,
+    /// (as `clear_width`) all of it: out to the stock's edges, or the whole inside of a hole
+    /// (`clear_width` then not used).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clear_rest: bool,
     /// (Survey item 28) down to each level along the contour itself at this angle below the
     /// horizontal (degrees; 0: plunged as before). Not with a lead-in (that comes in at depth).
     /// With `spiral` too, the ramp wins: each level down at this angle, then a lap at depth.
@@ -1720,7 +1730,8 @@ pub struct Contour {
     /// apart (1: one, as before). Outside or inside only.
     #[serde(default = "default_one_u32", skip_serializing_if = "is_one_u32")]
     pub xy_passes: u32,
-    /// Distance between those passes (mm); None: 0.4 of the tool's diameter.
+    /// Distance between those passes, and the clearing's (`clear_width`, `clear_rest`: at most 0.7
+    /// of the tool's diameter there) (mm); None: 0.4 of the tool's diameter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xy_stepover: Option<f64>,
     /// (Survey item 28) stock the levels leave on the wall (mm), taken off afterwards by one
@@ -1767,6 +1778,13 @@ pub struct Contour {
     /// the corner) or "tbone" (along one of its walls, as far): a part with square corners fits.
     #[serde(default = "default_relief", skip_serializing_if = "is_no_relief")]
     pub corner_relief: String,
+}
+
+impl Contour {
+    /// Whether the stock beside the contour is cleared too.
+    pub fn clears(&self) -> bool {
+        self.clear_rest || self.clear_width > 0.0
+    }
 }
 
 fn default_corners() -> String {

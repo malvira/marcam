@@ -7,6 +7,7 @@ pub const HOP: f64 = 1.0;
 pub mod adaptive;
 pub mod adaptive_finish;
 pub mod bore;
+pub mod contour_clear;
 mod contour_walls;
 pub mod custom;
 pub mod edges;
