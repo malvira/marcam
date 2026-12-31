@@ -23,7 +23,7 @@ The "done" rows below say the date of the release tag and the first version that
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
 | Machining features, STEP-NC-style (survey item 44; engine and CLI, no UI) | done (2026-12-15, v8.6.0) |
 | Engraving projected onto curved faces (survey item 44) | done (2026-12-15, v8.4.0) |
-| A contour clearing the stock beside it: Clear width, Clear the rest (Mar, 2026-12-30) | built on `feature/contour-clear`, not merged |
+| A contour clearing the stock beside it: Clear width, Clear the rest (Mar, 2026-12-30) | done (2026-12-31, v16.2.0) |
 | Thin walls: a contour's regions a level at a time (survey item 44; its other parts not started) | done (2026-12-15, v7.31.0) |
 | Contour corners as G2/G3 arcs (survey item 26, "G2 corner blending") | done (2026-12-15, v7.30.0) |
 | Rest levels in adaptive 3D roughing (survey item 26, the "Z-level step-up rest" part) | done (2026-12-14, v7.24.0) |
