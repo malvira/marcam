@@ -474,6 +474,7 @@ export function probeHandles({ state, $ }) {
       c.top = at ? c.stockTop : value;
       dr.now = { top: at ? "" : value };
       write("top", dr.now.top);
+      topField(c);
       text = `${c.bar ? "top r" : "top Z"} ${value}${at ? " (stock top)" : ""} \u00b7 double-click: stock top`;
     } else if (dr.key in AXIS) {
       const t = along(ev, dr.p, dr.d);

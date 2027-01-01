@@ -766,7 +766,7 @@ export default async function (shared) {
       seen.push(await read(PROBE_FIELDS));
     }
     await sleep(700);
-    const mid = await read("({ edits: window.__armSeen.length, ro: document.getElementById('probeReadout')?.textContent || '' })");
+    const mid = await read("({ edits: window.__armSeen.length, ro: document.getElementById('probeReadout')?.textContent || '', grey: !!document.getElementById('opForm').elements.top.closest('.scrub')?.classList.contains('at-default') })");
     if (pic) await shot(pic);
     await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: g.q[0], y: g.q[1], button: "left", clickCount: 1, modifiers: mods });
     await sleep(1200);
@@ -909,7 +909,7 @@ export default async function (shared) {
       const az = await probeArm("z", -3, { pic: "probe_feature_z_arm" });
       // (its top empty or the stock's 0 before)
       if (az) for (const f of [az.was, ...az.seen]) f.top = f.top || "0";
-      check("probe features: the Z arm dragged 3 mm down: its top alone follows, its depth kept, one edit on release", armOk(az, "top", -3) && /^top Z /.test(az.mid.ro), JSON.stringify(az));
+      check("probe features: the Z arm dragged 3 mm down: its top alone follows, its depth kept, one edit on release", armOk(az, "top", -3) && /^top Z /.test(az.mid.ro) && !az.mid.grey, JSON.stringify(az));
       const low1 = await lowestCut();
       const notes = await read("document.getElementById('gcode').value");
       check("probe features: its cut goes as much deeper, and no rapid is stopped over stock left above it", Math.abs(low1 - low0 - az.after.op.top) < 0.02 && !/rapid descent/.test(notes), JSON.stringify({ low0, low1, top: az.after.op.top }));
@@ -1051,7 +1051,7 @@ export default async function (shared) {
       check("probe features on the bar: the X arm dragged 8 mm along it: X alone follows, the angle kept, one edit on release", armOk(ax, "x", -8) && ax.after.op.index_a === ax.was.a * 1, JSON.stringify(ax));
       const az = await probeArm("z", -3, { pic: "probe_feature_bar_z_arm" });
       if (az) for (const f of [az.was, ...az.seen]) f.top = f.top || "12.5";
-      check("probe features on the bar: the Z arm dragged 3 mm in: its top alone follows, one edit on release", armOk(az, "top", -3) && /^top r /.test(az.mid.ro), JSON.stringify(az));
+      check("probe features on the bar: the Z arm dragged 3 mm in: its top alone follows, one edit on release", armOk(az, "top", -3) && /^top r /.test(az.mid.ro) && !az.mid.grey, JSON.stringify(az));
       const ang = await probeScrub("index_a", -60);
       check("probe features on the bar: the index angle scrubbed: the feature goes round the bar before it is let go, then one edit and one plan", scrubOk(ang, "index_a", (a, b) => Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1]) > 5), JSON.stringify(ang));
       const sx = await probeScrub("x", -18);
