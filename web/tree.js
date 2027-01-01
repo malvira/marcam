@@ -25,6 +25,7 @@ import { lightUp } from "./pickhighlight.js";
 import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { removeTool, reorderTools, setupToolNumbers } from "./toolorder.js";
+import { setupExportAll } from "./exportall.js";
 import { canPickFile, chosenFile, exportKey, exportsKey, exportStatus, moveChosen, moveChosenAll, reorderExports, writeExport } from "./exports.js";
 import { RANGE_KEYS } from "./rangegizmo.js";
 import { scrubbing, scrubWrap } from "./scrub.js";
@@ -396,6 +397,8 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     html += `<div class="row small add-setup"><button type="button" id="treeAddSetup" title="A new setup, made at once (its type and where it starts from chosen beside)">+ Add setup</button>
         <select id="treeAddKind" aria-label="The new setup's type" title="The new setup's type"><option value="vise">3-axis</option><option value="rotary">4th axis</option></select>
         ${t.doc?.setups?.length ? `<select id="treeAddFrom" aria-label="Where the new setup starts" title="Continue from the setup before (its cut result and part), or its own new stock and part"><option value="carry">continue from previous</option><option value="own">independent</option></select>` : ""}</div></div>`;
+    // (Mar, 2027-01-01) every NC export at once: under the list, so it stays in sight as that scrolls
+    html += exportAll.row();
     // the details of what is selected: the setup (nothing else selected), or the operation
     html += `<div class="tree-details" id="treeDetails">`;
     const tool = t.focus === "tool" && !t.selected ? t.doc.tools.find((x) => x.number === t.tool) : null;
@@ -1154,6 +1157,8 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     }
   }
 
+  const exportAll = setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNow });
+
   /** A setup's line in the tree (its `<div class="tree-setup">` left open): a fold button,
    *  its name (selecting it shows the setup's details), its kind. */
   function setupHead(x, active) {
@@ -1161,7 +1166,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     return `<div class="tree-setup ${active ? "active" : ""} ${active && !t.selected && (!t.focus || t.focus === "setup") ? "sel" : ""}" data-setup="${esc(x.id)}">
       <div class="tree-setuphead" draggable="true" title="Drag to reorder the setups"><button type="button" class="twisty" data-act="fold" aria-expanded="${open}" aria-label="Show the operations of ${esc(x.name || x.id)}">${open ? "▾" : "▸"}</button>
       <span class="tree-label" data-act="setup" title="This setup's details">${esc(x.name || x.id)}</span> <span class="muted">${esc(KIND_NAMES[kindOfSetup(x)])} · ${x.operations.length} op${x.operations.length === 1 ? "" : "s"}</span>
-      <button type="button" class="setup-del" data-act="delsetup" aria-label="Delete the setup ${esc(x.name || x.id)}" title="Delete this setup (and its operations)">✕</button></div>`;
+      ${exportAll.ofSetup(x)}<button type="button" class="setup-del" data-act="delsetup" aria-label="Delete the setup ${esc(x.name || x.id)}" title="Delete this setup (and its operations)">✕</button></div>`;
   }
   /** Another setup's operations (when unfolded): selecting one goes to that setup. */
   function otherOps(x) {
@@ -3073,6 +3078,9 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       return commit({ label: `Added T${n} to ${s.name || s.id}.` });
     }
     if (el.id === "treeAddExport") return newExport();
+    // (Mar, 2027-01-01) every NC export, of the setups chosen or of one setup
+    if (el.id === "exportAll") return exportAll.run($("exportAllOf")?.value || null);
+    if (el.dataset?.act === "exportsetup") return exportAll.run(el.closest(".tree-setup").dataset.setup);
     const expRow = el.closest?.(".tree-exp");
     if (expRow && el.dataset?.act === "writeexp") return doWriteExport(expRow.dataset.export, false);
     if (expRow && el.dataset?.act === "export") {
@@ -3764,6 +3772,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
 
   $("tree").addEventListener("change", async (ev) => {
     const el = ev.target;
+    if (el.id === "exportAllOf") return exportAll.choose(el.value);
     // (NC exports) an operation ticked or not, the name
     if (el.dataset?.expOp || el.id === "expName") {
       const s = setup();
@@ -4467,7 +4476,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     const v = state.three;
     dropPickMesh();
     if (v && !v.failed) window.__marcam.legacyLayers?.();
-    Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, adding: null, addNote: null, lastDraft: null, gen: t.gen + 1 });
+    Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, adding: null, addNote: null, lastDraft: null, expScope: null, gen: t.gen + 1 });
     detected.clear();
     detectedLine.clear();
     detectWant = null;

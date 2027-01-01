@@ -1580,6 +1580,17 @@ export default async function (shared) {
     const b = [await listed(), (await written()) === flip, await read("window.__marcam.state.result.machine")];
     await shot("setup_machine_second");
     check("each setup's machine: the second setup's file is LinuxCNC's, and the list shows it", b[0] === LINUXCNC && b[1], JSON.stringify(b));
+    // Export all NC, the second setup never shown since the project was opened
+    await openIt();
+    for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+    await click("#exportAll");
+    const all = await waitFor(() => readdirSync(dl).find((x) => x.endsWith(".zip")), "the zip", 60000 * SLACK);
+    await sleep(500);
+    const zip = zipEntries(readFileSync(join(dl, all)));
+    await read("(() => { const d = document.getElementById('exportReport'); if (d?.open) d.close(); return true; })()");
+    const same = { top: zip.get("Top_side/1-T1-Pocket.nc")?.toString("utf8") === top, flip: zip.get("Flip/1-T1-Pocket.nc")?.toString("utf8") === flip };
+    check("each setup's machine: Export all NC writes each setup's files for its own", same.top && same.flip, JSON.stringify({ same, files: [...zip.keys()] }));
+    await show("vise2");
     // custom JSON (the Z1's, to begin with) chosen for the second: that one's only
     await choose("custom");
     const c = [await listed(), (await written()) === byEngine("vise2", Z1)];
