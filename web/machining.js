@@ -133,6 +133,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** An object's own id for keys (made on first asking). */
   const idOf = (o) => (o ? (o.__id ||= Math.random()) : 0);
   const partScreen = () => state.tree?.focus === "part" && !state.tree?.selected;
+  /** The stock being moved, turned or sized by its handles, or just let go (see app.js simAside):
+   *  the simulated stock of where it was steps aside, the stock as it starts shown where it is. */
+  const simAside = () => !!state.sim && state.three?.simAside === state.sim;
   // (Mar, 2026-12-11) planning and the simulation (the playback's controls open) each keep their
   // own toggles: planning shows the part with its toolpaths, the simulation the simulated stock
   // left with no toolpaths; switching brings back each one's toggles as it was left. Each set
@@ -888,7 +891,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** Whether the exact stock is the one to show: playing (the stock simulated along), or at
    *  rest with the stock on (the whole job's, the part's own screen and editing aside). */
   function exactWanted() {
-    if (!m.exact?.ready || !m.open || !m.session || !stockOn() || m.exact.key0 !== exactKey()) return false;
+    if (!m.exact?.ready || !m.open || !m.session || !stockOn() || (!m.expanded && simAside()) || m.exact.key0 !== exactKey()) return false;
     if (m.expanded) return true;
     return !partScreen() && (nothingToPlay() ? !(state.tree?.draft || state.tree?.tabMode) : !m.editing);
   }
@@ -1263,7 +1266,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const exact = exactWanted() && (!!m.exact.showing || meshed);
     // (at rest with material left on: never the playback's tiles in the operations' colours,
     // the stock coloured by material left shown instead while the view moves)
-    if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && (view.left || view.finish));
+    if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && simAside()) && !(!m.expanded && (view.left || view.finish));
     if (m.exact) m.exact.quad.visible = exact && !meshed;
     finishWaiting();
     if (m.exactMesh) for (const g of [m.exactMesh.group, m.exactMesh.patch]) g.visible = meshed && m.meshShown === g;
@@ -1275,7 +1278,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const finalStock = !m.expanded && stockOn() && (!!v.groups.simFinal?.children.length || exact) && !m.editing && inView(v.groups.machining);
     // (the stock simulated along drawn: it stands for the part and its outline; turned off, the part
     // is back. Mar: the part gone for good once the playback had been played with the stock)
-    const ownStock = !!m.stock && stockOn();
+    const ownStock = !!m.stock && stockOn() && !(!m.expanded && simAside());
     for (const c of v.groups.work.children) {
       if (c.userData.copy === "part") c.visible = view.part && !finalStock && !ownStock;
       // (Mar: the stock's outline gone as soon as a plan was shown: drawn only with the playback aside)
@@ -1319,12 +1322,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // stock goes with the one shown, never left on the old one (out of the scene, the part
     // stepping aside for a stock no one sees)
     if (v.groups.simFinal.parent !== v.groups.machining) v.groups.machining.add(v.groups.simFinal);
-    const want = !m.expanded && stockOn() && !partScreen() && state.sim ? state.sim : null;
+    const want = !m.expanded && stockOn() && !partScreen() && state.sim && !simAside() ? state.sim : null;
     // (Mar: "unclear what it's displaying") the stock shown but not simulated yet: the bar as
     // it starts (the setup's stock, solid), never an empty view; the simulated one in its
     // place when it lands
-    const bar = !m.expanded && stockOn() && !partScreen() && !state.sim ? v.groups.stock : null;
-    const key = want ? `${view.left}|${view.leftLo}|${view.leftHi}|${idOf(want)}` : bar ? `bar|${v.modelKey}|${bar.children.length}` : null;
+    const bar = !m.expanded && stockOn() && !partScreen() && !want ? v.groups.stock : null;
+    const key = want ? `${view.left}|${view.leftLo}|${view.leftHi}|${idOf(want)}` : bar ? `bar|${v.modelKey}|${bar.children.map((c) => c.id).join()}` : null;
     if (m.finalKey !== key || (want && !v.groups.simFinal.children.length)) {
       m.finalKey = key;
       for (const c of [...v.groups.simFinal.children]) {
@@ -1338,14 +1341,24 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         // (the stock group's solids, not its edge lines nor a carried piece's guide)
         bar.traverse((o) => {
           if (!o.isMesh || o.userData.guide) return;
-          o.updateWorldMatrix(true, false);
-          const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
-          const mesh = new v.THREE.Mesh(g, mat);
+          const mesh = new v.THREE.Mesh(o.geometry, mat);
           mesh.userData.bar = true;
+          mesh.userData.src = o;
+          mesh.matrixAutoUpdate = false;
           v.groups.simFinal.add(mesh);
         });
       }
       applyLayers();
+    }
+    // (each solid where the stock's own is: moved by its handles, it follows)
+    if (bar) {
+      for (const c of v.groups.simFinal.children) {
+        const o = c.userData.src;
+        if (!o) continue;
+        o.updateWorldMatrix(true, false);
+        c.matrix.copy(o.matrixWorld);
+        c.matrixWorldNeedsUpdate = true;
+      }
     }
     v.groups.simFinal.visible = (!!want || !!bar) && !m.editing && !((m.exact?.quad.visible || m.exactMesh?.seen) && !m.expanded);
   }
@@ -2352,6 +2365,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         k.quaternion.copy(c.quaternion);
         k.scale.copy(c.scale);
       }
+      // (a carried piece's axis: its ends' names go with the piece as it is moved by its handles)
+      if (c.userData.guide) c.children.forEach((x, i) => k.children[i]?.position.copy(x.position));
     }
   }
 

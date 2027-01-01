@@ -2,6 +2,7 @@
 // (0.01 mm, a tenth of the travel), no jump when Shift is pressed or let go mid-drag. No browser.
 import assert from "node:assert/strict";
 import { ringAngle, stockDragAngle, stockDragPosition, stockDragSize, unwrap } from "../stockgizmo.js";
+import { apply, carryMove, carryPose, matOf } from "../handles.js";
 import { applyStockField, stockHandleKinds, stockHandleMode } from "../stockpane.js";
 
 let n = 0;
@@ -170,6 +171,45 @@ t("a square bar's Turned field turns it (the Rotation ring writes it)", () => {
   const d = doc({ shape: "square", side: 20, length: 50, angle: 0 }, "rotary");
   assert.ok(applyStockField(d, d.setups[0], "stAngle", "37", null));
   assert.equal(d.setups[0].stock.angle, 37);
+});
+
+// (a carried piece followed by the view as it is dragged: the engine's own placing, project.rs)
+const plate = { min: [0, 0, -10], max: [60, 40, 0], block: true };
+const close3 = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} is not ${b}`));
+
+t("a carried block stands with its low corner and its top where they were, then its offset", () => {
+  const over = carryPose(plate, { turn: "x180", offset: [5, -2, 1] }, true);
+  close3(over.min, [5, -2, -9]);
+  close3(over.max, [65, 38, 1]);
+  assert.equal(over.mesh, false);
+  const z = carryPose(plate, { rotate: [0, 0, 90] }, true);
+  close3(z.min, [0, 0, -10]);
+  close3(z.max, [40, 60, 0]);
+  // (its far corner along X: along Y now)
+  close3(apply(z.R, [60, 0, 0]).map((v, i) => v + z.t[i]), [40, 60, 0]);
+});
+
+t("a block carried to the 4th axis: its front at X0, its middle on the axis", () => {
+  const p = carryPose(plate, { rotate: [0, 0, 0] }, false);
+  close3(p.min, [-60, -20, -5]);
+  close3(p.max, [0, 20, 5]);
+  assert.equal(p.mesh, true);
+});
+
+t("a carried piece moved: what is drawn goes by the offset, a turn known or not", () => {
+  const mv = carryMove({ st: { rotate: [0, 0, 30], offset: [1, 0, 0] }, toBlock: true, prev: null }, { rotate: [0, 0, 30], offset: [4, 2, -1] });
+  close3(mv.d, [3, 2, -1]);
+  assert.equal(mv.turned, false);
+  assert.deepEqual(mv.R, matOf());
+});
+
+t("a carried piece turned: what is drawn for one turn goes where the other puts it", () => {
+  const base = { st: { turn: "x180", rotate: [10, 20, 0], offset: [1, 2, 3] }, toBlock: true, prev: plate };
+  const to = { turn: "x180", rotate: [10, 20, 35], offset: [1, 2, 3] };
+  const a = carryPose(plate, base.st, true), b = carryPose(plate, to, true), mv = carryMove(base, to);
+  const at = (p, q) => apply(p.R, q).map((v, i) => v + p.t[i]);
+  for (const q of [[0, 0, 0], [60, 40, 0], [12, 7, -3]]) close3(apply(mv.R, at(a, q)).map((v, i) => v + mv.d[i]), at(b, q));
+  assert.equal(carryMove({ ...base, prev: null }, to), null);
 });
 
 console.log(`${n} stock handle snap checks passed`);

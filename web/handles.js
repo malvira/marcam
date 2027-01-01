@@ -203,6 +203,46 @@ function moveStock(s, d, k, deg, what) {
   return `Setup "${s.name || s.id}": the bar along ${turned.toUpperCase()}.`;
 }
 
+/**
+ * How a carried piece stands in its setup, as the engine places it (project.rs setup_frame and
+ * mesh_carry_frame): a point p of the setup before is at R p + t. `prev`: the setup before's stock
+ * ({ min, max, block }: a block, or a bar's box on the axis), `st` the stock (its rotate, turn and
+ * offset), `toBlock` whether the setup is a vise. Returns { R, t, min, max, mesh } (its box there;
+ * `mesh`: whether it goes on as a mesh, turned any way).
+ */
+export function carryPose(prev, st, toBlock) {
+  const rot = st.rotate || [0, 0, 0], off = st.offset || [0, 0, 0];
+  const sg = TURNS[st.turn || "none"] || TURNS.none;
+  const R = matOf(rot).map((row, i) => row.map((v) => v * sg[i]));
+  const mesh = rot.some((v) => v) || toBlock !== prev.block;
+  const pts = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => apply(R, [0, 1, 2].map((k) => (i >> k) & 1 ? prev.max[k] : prev.min[k])));
+  const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k]))), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
+  let z;
+  if (!mesh) z = [prev.min[0] - lo[0], prev.block ? prev.min[1] - lo[1] : 0, prev.block ? prev.max[2] - hi[2] : 0];
+  else if (toBlock) z = prev.block ? [prev.min[0] - lo[0], prev.min[1] - lo[1], prev.max[2] - hi[2]] : [-lo[0], -lo[1], -hi[2]];
+  else z = [-hi[0], -(lo[1] + hi[1]) / 2, -(lo[2] + hi[2]) / 2];
+  const t = z.map((v, i) => v + off[i]);
+  return { R, t, min: lo.map((v, i) => v + t[i]), max: hi.map((v, i) => v + t[i]), mesh };
+}
+
+/**
+ * How far a carried piece (or a stock from a file) drawn for `base` moves for the stock `st`: a
+ * point p of it goes to R p + d. `base`: { st, toBlock, prev } (`prev` as carryPose's, null while
+ * it is not known). Returns { R, d, turned, pose } (`pose`: carryPose's for `st`, null when only
+ * moved), or null when a turn cannot be told yet.
+ */
+export function carryMove(base, st) {
+  const turnOf = (x) => JSON.stringify([x.rotate || [0, 0, 0], x.turn || "none"]);
+  if (turnOf(base.st) === turnOf(st)) {
+    const a = base.st.offset || [0, 0, 0], b = st.offset || [0, 0, 0];
+    return { R: matOf(), d: b.map((v, i) => v - a[i]), turned: false, pose: null };
+  }
+  if (!base.prev) return null;
+  const p0 = carryPose(base.prev, base.st, base.toBlock), p1 = carryPose(base.prev, st, base.toBlock);
+  const R = mul(p1.R, [0, 1, 2].map((i) => [0, 1, 2].map((j) => p0.R[j][i])));
+  return { R, d: apply(R, p0.t).map((v, i) => p1.t[i] - v), turned: true, pose: p1 };
+}
+
 /** The handles, in the view `state.three` (made once it is there). */
 export function setupHandles({ state, edit }) {
   const h = { tc: null, rc: null, proxy: null, ghost: null, readout: null, start: null, key: null, shift: false };
@@ -328,6 +368,9 @@ export function setupHandles({ state, edit }) {
     const tg = target();
     if (!tg || h.start) return;
     h.start = { tg, pos: h.proxy.position.clone(), quat: h.proxy.quaternion.clone(), mode: c.mode };
+    // (Mar: "when postioning stock with handles, the stock needs to live update as the handles are
+    // moved") a stock moves itself, drawn from a copy of the project (live): no ghost of it
+    if (isStock(tg)) return;
     // a ghost of what moves, following the handle (the view itself is drawn again after)
     const THREE = v.THREE;
     h.ghost = new THREE.Group();
@@ -340,6 +383,34 @@ export function setupHandles({ state, edit }) {
     h.holder = holder;
     v.groups.handles.add(holder);
     holder.position.copy(h.proxy.position);
+  }
+
+  /** What moves is the setup's stock: a stock from a file, or a carried piece (its part with it). */
+  const isStock = (tg) => tg.kind === "filestock" || tg.kind === "carried";
+  /** The drag `dl` of `st` (see delta) done to the project `doc`: a label, or null. */
+  function apply1(doc, st, dl) {
+    const s = doc.setups.find((x) => x.id === st.tg.setup.id);
+    if (!s) return null;
+    if (st.tg.kind === "filestock") return moveFileStock(s, dl.d);
+    const pivot = st.pos.toArray();
+    // (on the rotary axis: turned about the axis itself)
+    if (st.tg.rotary) pivot[1] = pivot[2] = 0;
+    return moveSetup(doc, s, { ...dl, pivot });
+  }
+  /** The stock drawn where the drag so far puts it, its Offset fields with it; nothing applied. */
+  function live(dl) {
+    const st = h.start;
+    const doc = structuredClone(state.tree.doc);
+    apply1(doc, st, dl);
+    window.__marcam.previewDoc?.(doc);
+    st.live = true;
+    const off = doc.setups.find((x) => x.id === st.tg.setup.id)?.stock?.offset || [0, 0, 0];
+    "XYZ".split("").forEach((a, i) => {
+      const el = document.querySelector(`#stockPane #stFOff${a}`);
+      if (!el || +el.value === off[i]) return;
+      el.value = String(off[i]);
+      el.closest(".scrub")?.classList.remove("at-default");
+    });
   }
 
   /** The drag so far: { d, k, deg } snapped (a turn about one axis, or a move). */
@@ -370,8 +441,10 @@ export function setupHandles({ state, edit }) {
   function during() {
     if (!h.start) return;
     const dl = delta();
-    h.holder.position.copy(h.proxy.position);
-    h.holder.quaternion.copy(h.proxy.quaternion).multiply(h.start.quat.clone().invert());
+    if (h.holder) {
+      h.holder.position.copy(h.proxy.position);
+      h.holder.quaternion.copy(h.proxy.quaternion).multiply(h.start.quat.clone().invert());
+    } else live(dl);
     const v = state.three;
     const p = h.proxy.position.clone().project(v.camera);
     const r = v.renderer.domElement.getBoundingClientRect();
@@ -398,16 +471,17 @@ export function setupHandles({ state, edit }) {
     const dl = delta();
     h.start = null;
     h.readout.classList.add("hidden");
-    state.three.groups.handles.remove(h.holder);
+    if (h.holder) state.three.groups.handles.remove(h.holder);
     h.holder = null;
     h.ghost = null;
-    const pivot = st.pos.toArray();
-    // (on the rotary axis: turned about the axis itself)
-    if (st.tg.rotary && st.mode !== "scale") pivot[1] = pivot[2] = 0;
-    // back where it was until the edit lands (then placed on what moved)
-    h.proxy.position.copy(st.pos);
+    const moved = !!dl && !dl.scale && (dl.k != null ? Math.abs(dl.deg) > 1e-6 : dl.d.some((x) => x));
+    // back where it was until the edit lands (then placed on what moved); a stock that moved with
+    // the drag is there already
+    if (!(st.live && moved)) h.proxy.position.copy(st.pos);
     h.proxy.quaternion.copy(st.quat);
+    if (st.live) window.__marcam.previewEnd?.(!moved);
     if (dl?.scale) {
+      const pivot = st.pos.toArray();
       const { k, f } = dl.scale;
       if (f === 1) return;
       h.key = null;
@@ -422,13 +496,9 @@ export function setupHandles({ state, edit }) {
       });
       return;
     }
-    if (dl && (dl.k != null ? Math.abs(dl.deg) > 1e-6 : dl.d.some((x) => x))) {
+    if (moved) {
       h.key = null;
-      await edit((doc) => {
-        const s = doc.setups.find((x) => x.id === st.tg.setup.id);
-        if (s && st.tg.kind === "filestock") return moveFileStock(s, dl.d);
-        return s ? moveSetup(doc, s, { ...dl, pivot }) : null;
-      });
+      await edit((doc) => apply1(doc, st, dl));
     }
   }
 

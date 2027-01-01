@@ -77,6 +77,17 @@
 - It follows the work zero as you drag or pick it. Its lines are behind everything, so they never cover the part, and neither they nor the numbers take a click
 - Files: `web/viewgrid.js`, `web/app.js`, `web/style.css`, `web/sw.js`. Tests: `web/tests/viewgrid.test.mjs` (in the fast gate), the usereye section "the view's grid"
 
+### Fix: the stock follows its handles as they are moved (2027-01-02)
+
+(Mar: "when postioning stock with handles, the stock needs to live update as the handles are moved.")
+
+- A stock from a file and a carried piece (what the setup before left) stood still while a handle was dragged, and went to their place only when it was let go: the drawing of a step of the drag was skipped for both. They now move and turn with the handle, each frame, as a plain block and a bar already did
+- With **Simulated stock** (or Material left, or Surface finish) on, every stock stood still: the simulated stock was of where it had been. While a handle is dragged the stock is now shown as it starts, uncut, where the handle has it, until it is simulated again
+- A carried piece's part, the vise's jaws, the chuck and the work zero's axes go with it. The arrows of a stock from a file, and the Part's arrows and rings on a carried piece, move the piece itself (an orange ghost of it until now), and the Offset fields follow
+- Let go, a carried piece and a stock from a file stay drawn where they are until the engine's drawing comes; they were shown as a plain box for a moment
+- As before: nothing is planned, simulated or asked of the engine while a handle is held; one edit and one plan when it is let go; the snaps are the same. The toolpaths stay until the plan
+- Files: `web/app.js` (`drawModel`), `web/handles.js` (`carryPose`, `carryMove`), `web/machining.js`, `web/stockgizmo.js`, `web/wcs.js`. Tests: the usereye section "the stock follows its handles", `web/tests/stockgizmo.test.mjs`
+
 ### marcam starts with a blank project (2027-01-01)
 
 (Mar: "marcam should startup with a blank project.")

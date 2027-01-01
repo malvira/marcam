@@ -1260,6 +1260,13 @@ Rules:
   that of the angle, Shift 0.1 degree, one edit). Run it `--light` and `--dark`. The maths
   (`stockDragPosition`, `stockDragAngle`, `ringAngle`, `unwrap`, `applyStockField` for the Position
   fields, `stockHandleKinds`) is unit-tested in `web/tests/stockgizmo.test.mjs`.
+- The stock following its handles: the user-eye section "the stock follows its handles" presses a
+  handle, moves and holds it, and checks the stock as it is shown (whichever drawing of it is on the
+  screen) has gone by the handle's amount with no call to the engine; then lets go: one plan, the same
+  place, and no frame in between with the stock elsewhere or gone; one Undo. On a block, a block with
+  Simulated stock on, a stock from a file and a carried piece turned over (moved, turned, and by its
+  Part's arrows). Run it `--light` and `--dark`. Where a carried piece goes (`carryPose`, `carryMove`,
+  as the engine's `mesh_carry_frame`) is unit-tested in `web/tests/stockgizmo.test.mjs`.
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)
