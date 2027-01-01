@@ -672,6 +672,9 @@ it only over HTTPS: `scripts/serve.py --cert FILE --key FILE` serves over TLS
   - **NC exports**: named sets of a setup's operations, each written to its own `.nc` file (⤓),
     its line saying whether the file is in sync; dragged (or Alt+Up / Alt+Down) to reorder,
     which numbers their default names again (`1-T1-Facing`), never one you typed.
+    **Export all NC**, under the setups, writes them all, or those of the setup chosen beside it (also
+    ⤓ on a setup's line): into a folder you choose (Chrome, Edge) or as one zip, a folder in it for
+    each setup when there are several. What cannot be written is listed with why.
   - **+ Add setup** adds one that continues from the piece the setup before left, or starts
     from its own stock.
 - **Live updating** (on by default; Tools > Update automatically): there is no Generate
