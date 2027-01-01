@@ -110,7 +110,9 @@ python scripts/serve.py 8002 .    # then open http://localhost:8002/web/
 
 Use a free port (8002 here); if 8000 is free and the user wants it, `sh web/serve.sh` builds and
 serves on 8000. On Windows: `powershell -File web/serve.ps1 -Port 8002`. The page shows its
-release (a `git describe` string) in its lower right corner.
+release (a `git describe` string) in its lower right corner. It starts with a blank project: open
+one (File > Open), import a part, or load one from the Example list. What was open before is not
+opened again by a reload: save first.
 
 ### OpenSCAD (route 1)
 

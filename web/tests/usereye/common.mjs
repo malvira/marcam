@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, inflateRawSync, inflateSync } from "node:zlib";
 import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, startApp, waitFor } from "../harness.mjs";
+import { loadExample } from "../example.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "../curved_pockets.mjs";
 import { finishedPartStl } from "../finished_part.mjs";
 import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "../open_pockets.mjs";
@@ -358,7 +359,7 @@ export const SECTION_S = {
   "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
-  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30], "a project opened as the one before is planned": [30, 45], "the setup list steady": [40, 60], "NC exports dragged into another order": [120, 170], "an engine worker that cannot be started": [110, 125], "names with markup": [30, 45], "the app with every other server blocked": [15, 25], "a file given before the app is ready": [240, 450], "a .scad dropped on the page": [20, 40], "a stock from a file, the part with no file": [40, 80], "a relief waited for, the project changed meanwhile": [60, 90], "a relief typed by hand, in inches": [40, 60], "the part replaced, its stock from a file": [120, 240], "the picks kept, the setups with parts of their own": [80, 160], "a changed part imported under its old name": [40, 90],
+  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8], "the engine after a panic": [20, 30], "a project opened as the one before is planned": [30, 45], "the setup list steady": [40, 60], "NC exports dragged into another order": [120, 170], "an engine worker that cannot be started": [110, 125], "names with markup": [30, 45], "the app with every other server blocked": [15, 25], "the app starts with a blank project": [35, 60], "a file given before the app is ready": [240, 450], "a .scad dropped on the page": [20, 40], "a stock from a file, the part with no file": [40, 80], "a relief waited for, the project changed meanwhile": [60, 90], "a relief typed by hand, in inches": [40, 60], "the part replaced, its stock from a file": [120, 240], "the picks kept, the setups with parts of their own": [80, 160], "a changed part imported under its old name": [40, 90],
   "rotary adaptive finish across its slider at 0": [0, 0], "rotary adaptive finish across its slider at 0.4": [0, 0],
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
   "flowline tip lands and end faces": [40, 50],
@@ -440,7 +441,7 @@ export const stockToggleOn = async () => {
   if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
 };
 export const { S, B, read, events, url } = await start();
-/** The app up after a navigation (its engine answered: version, profiles, the knob loaded);
+/** The app up after a navigation (its engine answered: version, profiles; a blank project begun);
  *  if not in 2 minutes, what it was waiting on said before failing: its engine calls not
  *  answered, the page's console and exceptions since, its workers, the wasm and worker fetches
  *  and the memory (a fresh load once sat at "Loading engine..." on :8000). */
@@ -462,6 +463,11 @@ export const appUp = async () => {
   const targets = await S("Target.getTargets").then((r) => r.targetInfos.map((t) => `${t.type}:${t.url.split('/').pop()}`)).catch(() => []);
   console.log(`      (the app not up in 2 min: ${page}; console: ${JSON.stringify(said)}; targets: ${JSON.stringify(targets)})`);
   throw new Error("timed out waiting for the app (false)");
+};
+/** The same, with the knob example loaded: for the sections that work on it (the app starts with a blank project). */
+export const knobUp = async () => {
+  await appUp();
+  await loadExample(read, "knob");
 };
 /** The app's address as a person has it: without the tests' knob that plans a new operation at
  *  once (`testNewOpsRun`, harness.mjs), the rest of its query kept (`testNoSW`: no service worker

@@ -552,7 +552,7 @@ export default async function (shared) {
       const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
       await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", name)], nodeId });
       // (its own results: the file opened, every program shown one of its outputs. The page's
-      // startup knob, 1 warning (its feeds over the controller's cap), was still being planned
+      // startup knob of then, 1 warning (its feeds over the controller's cap), was still being planned
       // when the file was given; under load its results landed while the file was read, the page
       // at rest, and the bar was read off them before the file's own plan came)
       const own = `(() => { const st = window.__marcam.state; const outs = new Set((st.tree?.doc?.setups || []).flatMap((s) => (s.outputs || []).map((o) => o.name))); return window.__marcam.project?.state?.fileName === ${JSON.stringify(name)} && !!st.result?.programs?.length && st.result.programs.every((p) => outs.has(p.name)); })()`;

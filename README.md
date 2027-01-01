@@ -635,7 +635,8 @@ sh web/serve.sh
 In Windows PowerShell, `powershell -File web/serve.ps1` does the same.
 
 Then open <http://localhost:8000/web/>. Nothing is uploaded: the engine runs in your
-browser. Served by `scripts/serve.py`, the page says in its lower right corner which release it is
+browser. It starts with a blank project, as File > New gives: import a part, open a project, or pick
+one from the Example list. Served by `scripts/serve.py`, the page says in its lower right corner which release it is
 (`git describe` of the checkout: a tag such as `v1.2.0`, `v1.2.0-2-gabc1234` two commits past it, or
 the commit alone).
 

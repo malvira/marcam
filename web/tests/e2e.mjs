@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { get as nodeHttpGet } from "node:http";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 import { bladeEndsProject } from "./blade_ends.mjs";
+import { loadExample } from "./example.mjs";
 import { squareBarProject } from "./square_bar.mjs";
 // (see harness.newOpsRun: operations added planned at once)
 const newOpsRun = (u) => (/[?&]testNewOpsRun\b/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "testNewOpsRun=1&testNoSW=1");
@@ -318,6 +319,10 @@ try {
   await S("Page.navigate", { url });
   await waitFor(async () => (await state()) === "ready", "the engine to load", 30000);
   check("page loads and the WebAssembly engine starts", true, await js("document.getElementById('version').textContent"));
+  // (Mar, 2027-01-01: "marcam should startup with a blank project") as File > New gives it
+  await waitFor(() => js("document.getElementById('status').textContent === 'Ready' && window.__marcam.planIdle()"), "the start to end", 30000);
+  const start = await js("({ title: document.title, job: JSON.parse(document.getElementById('job').value), empty: document.getElementById('emptyState')?.textContent || '', part: !!window.__marcam.state.mesh, plans: window.__marcam.calls.planAndPost || 0, error: document.getElementById('error').textContent })");
+  check("the app starts with a blank project: no setup, no part, nothing planned, no error", start.title === "untitled - marcam" && !start.job.setups.length && !start.job.models.length && !start.job.tools.length && /No setups yet/.test(start.empty) && !start.part && !start.plans && !start.error, JSON.stringify(start));
   // (the app's times as the engine's: the minutes rounded before the hours split off; the
   // impeller's finish showed "2 h 60 min")
   {
@@ -335,6 +340,7 @@ try {
   await js("const s = document.getElementById('simStock'); s.checked = true; s.dispatchEvent(new Event('change')); true");
 
   // 1. knob example on the Makera Z1: byte-identical to the cut G-code
+  await loadExample(js, "knob");
   await clickGenerate();
   await waitDone("knob generation", 60000);
   const tabs = await js("[...document.querySelectorAll('#tabs button')].map(b => b.textContent)");
@@ -1538,7 +1544,7 @@ try {
     await js("document.getElementById('job').dispatchEvent(new Event('input')); true");
     await js("window.__oldPage = true");
     await S("Page.reload");
-    // (the new page, not the old one still there: its startup example in)
+    // (the new page, not the old one still there: its start done)
     await waitFor(() => js("!window.__oldPage && document.body.dataset.state === 'ready' && document.getElementById('status').textContent === 'Ready'"), "the page after reload", 60000);
     check("leaving with unsaved changes: the browser asks first", cdp.dialogs.some((d) => d.type === "beforeunload"), cdpDialogs().slice(-1).join());
   }

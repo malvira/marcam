@@ -942,7 +942,10 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   estimate and its sharp stock are given the project as planned, `effective`: the eyes' planning
   numbers are of that), the results shown as not current;
   an NC export with a paused or held operation is not written. Kept for the page only: a reload, New,
-  Open or an example starts with nothing paused. Tests of
+  Open or an example starts with nothing paused. (The page itself starts with a blank project, always: its
+  start, the engine up, calls File > New's own `newProject`; what is given meanwhile waits for it,
+  `whenReady`. Nothing of the last project is kept over a reload; the browser asks before leaving unsaved
+  changes.) Tests of
   other things open the app with `?testNewOpsRun` (operations added planned at once).
 - **Toolpaths as they are planned.** `planAndPost` with `stream: true` tells the page a plan's
   moves as they come: the engine's moves hook (`set_moves_hook`, `MovesSoFar`) is told a program's

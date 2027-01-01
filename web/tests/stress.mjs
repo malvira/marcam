@@ -23,6 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { get as nodeHttpGet } from "node:http";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
+import { loadExample } from "./example.mjs";
 import { pageCalls } from "./pagecalls.mjs";
 // (see harness.newOpsRun: operations added planned at once)
 const newOpsRun = (u) => (/[?&]testNewOpsRun\b/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "testNewOpsRun=1&testNoSW=1");
@@ -180,6 +181,8 @@ async function newPage() {
 async function openApp() {
   await S("Page.navigate", { url });
   await waitFor(() => js("document.body.dataset.state === 'ready'"), "the engine", 60000);
+  // (the app starts with a blank project: the knob, which a scenario or the monkey starts from)
+  await loadExample(js, "knob");
   // (written with an import's starter operations: asked for, as a caller may; Mar: the app
   // itself starts a new project with none)
   await js("localStorage.setItem('marcam.starters', '1'); window.__marcam.project.settings.starters = true; true");

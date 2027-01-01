@@ -522,7 +522,7 @@ const state = {
 /** The engine calls not answered yet: command, worker and seconds waited (for diagnostics). */
 const inFlight = () => [...pending.values()].map((p) => ({ cmd: p.cmd, worker: p.worker, s: Math.round((performance.now() - p.t0) / 100) / 10, ...(p.phase ? { phase: p.phase, phaseS: Math.round((performance.now() - p.phaseT) / 100) / 10 } : {}) }));
 window.__marcam = { state, engine, calls, cancelEngine, simRing, inFlight, restPage, callBusy: TEST_CALL_BUSY, callPanic: TEST_CALL_PANIC };
-/** The page's own start (the engine up, its first example in): null while it is under way, true once done, false when it
+/** The page's own start (the engine up, a new project begun): null while it is under way, true once done, false when it
  *  failed. The menus are up at once, the engine seconds later on a slow computer, and the start clears the project and
  *  its part as it goes: a file, a New or an example given meanwhile was lost. `whenReady(act)`: `act` now, once the
  *  start is over; before that when it is done, one after another as they were given (New, then a part: the part goes in
@@ -540,11 +540,6 @@ window.__marcam.whenReady = whenReady;
 async function startOver(ok) {
   startOk = ok;
   if (!ok) return early.splice(0).forEach((w) => w.resolve());
-  if (!early.length) return;
-  // (the example's own plan, due in a moment, waits for them: it would clear what is said of a file that cannot be read)
-  clearTimeout(autoTimer);
-  autoTimer = null;
-  const projectNo = state.projectNo, job = $("job").value;
   while (early.length) {
     const w = early.shift();
     try {
@@ -554,17 +549,6 @@ async function startOver(ok) {
       w.resolve();
     }
   }
-  // (nothing came of them, the example as it was: planned after all, and what was said said again)
-  if (state.projectNo !== projectNo || $("job").value !== job) return;
-  let ops = false;
-  try {
-    ops = hasEnabledOps(readJob());
-  } catch {}
-  if (!autoOn() || !ops || state.result || state.planning || autoTimer || autoPending) return;
-  const said = $("error").textContent;
-  await generate({ auto: true });
-  // (not over another project, or a part given while it was planned)
-  if (said && state.projectNo === projectNo && $("job").value === job && !$("error").textContent) showError(said);
 }
 
 function setStatus(text, mode = "") {
@@ -4015,13 +3999,9 @@ window.addEventListener("resize", drawSide);
     initLibraries();
     renderMachines(load("marcam.machineSel", "makera-z1-4axis"));
     renderLibraries();
-    const loaded = await loadExample("knob");
-    $("generate").disabled = $("simulate").disabled = false;
-    // (a new project begun meanwhile: its own part and status)
-    if (loaded) {
-      setMesh(null, "");
-      setStatus("Ready", "ready");
-    }
+    // (Mar, 2027-01-01: "marcam should startup with a blank project") as File > New begins one
+    await window.__marcam.project.newProject();
+    setStatus("Ready", "ready");
   } catch (e) {
     setStatus("Engine failed to load", "error");
     startWhy = `${e.message}\nBuild it first: scripts/build-wasm.sh (or .ps1)`;

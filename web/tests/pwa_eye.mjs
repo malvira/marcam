@@ -39,7 +39,7 @@ try {
   const given = process.argv.includes("--url") ? process.argv[process.argv.indexOf("--url") + 1] : null;
   let s = given ? null : await serve(root);
   const url = given || `http://127.0.0.1:${s.port}/web/`;
-  app = await startApp({ url, serviceWorker: true });
+  app = await startApp({ url, serviceWorker: true, example: null });
   const { S } = app;
   // (not the harness's js(): its replMode hands back a promise, not what it resolves to)
   const js = async (expr) => {
@@ -69,6 +69,10 @@ try {
   await app.S("Page.navigate", { url });
   await waitFor(() => js("!!navigator.serviceWorker.controller && ['ready','done'].includes(document.body.dataset.state)"), "the page under the worker", 120000);
   check("the reloaded page is controlled by the worker", true);
+  // (the address the installed app opens, its start_url)
+  await waitFor(() => js("document.getElementById('status').textContent === 'Ready'"), "the start to end", 30000).catch(() => {});
+  const start = await js("JSON.stringify({ title: document.title, setups: document.querySelectorAll('#tree .tree-setup').length, empty: !!document.getElementById('emptyState'), error: document.getElementById('error').textContent })");
+  check("it starts with a blank project", start === JSON.stringify({ title: "untitled - marcam", setups: 0, empty: true, error: "" }), start);
   await sleep(1500);
   // (three.js is in the checkout, web/vendor/: part of the shell, from this server like the rest)
   const kept = JSON.parse(await js(`caches.open(${JSON.stringify(keys[0])}).then((c) => c.keys()).then((k) => JSON.stringify({ three: k.filter((r) => /\\/vendor\\/three-0\\.160\\.0\\/build\\/three\\.module\\.js$/.test(r.url)).length, other: k.filter((r) => new URL(r.url).origin !== location.origin).map((r) => r.url) }))`));

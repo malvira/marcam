@@ -86,7 +86,7 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
   /** Add `entry` to the project as the next free tool number (the walkthrough: one added
    *  without a number was "written as T3" with a warning, a surprise); resolves to it. */
   function addToProject(entry) {
-    // (a 0.1 job, as the startup example, is shown upgraded and written as 0.2 on its first
+    // (a 0.1 job, as the knob example, is shown upgraded and written as 0.2 on its first
     // edit: a library tool, which 0.1 cannot hold, added to the project as the tree shows it)
     let doc = readJob();
     if (doc.schema_version !== "0.2" && state.tree?.doc?.schema_version === "0.2") doc = structuredClone(state.tree.doc);

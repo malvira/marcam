@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
 import { stepPart, stl } from "../open_pockets.mjs";
-import { S, SLACK, VISIBLE, appUp, check, clean, click, events, key, openIssues, read, root, shot, storedZip,
+import { S, SLACK, VISIBLE, appUp, check, clean, click, events, key, knobUp, openIssues, partDrawn, read, root, shot, storedZip,
   testsDir, url, views, want, where } from "./common.mjs";
 
 export default async function (shared) {
@@ -51,7 +51,7 @@ export default async function (shared) {
       for (const e of document.querySelectorAll('#left button, #left label, #left summary, #left .tree-label, #projectBar summary, #projectBar button')) { if (!vis(e)) continue; const s = getComputedStyle(e); if (s.overflow === 'visible' && s.overflowX === 'visible') continue; if (s.textOverflow === 'ellipsis') continue; if (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2) out.push('cut: ' + e.textContent.trim().slice(0, 30)); }
       return out; })()`);
     await S("Page.navigate", { url });
-    await appUp();
+    await knobUp();
     await settled();
     const s0 = await sizes();
     // found by its name: the View menu, its "Text size", the larger button
@@ -70,7 +70,7 @@ export default async function (shared) {
       v125 === "125%" && near(s1.menu, s0.menu * 1.25) && near(s1.tree, s0.tree * 1.25) && near(s1.body, s0.body * 1.25), JSON.stringify({ v125, s0, s1 }));
     // remembered: a reload comes back at 125%, before anything is clicked
     await S("Page.navigate", { url });
-    await appUp();
+    await knobUp();
     await settled();
     const s2 = await sizes();
     await shot(`text_size_125_${scheme}`);
@@ -111,7 +111,7 @@ export default async function (shared) {
     // back to 100% by the key, and so after a reload (the sections after this one at 100%)
     await keys("Digit0", ")", 48);
     await S("Page.navigate", { url });
-    await appUp();
+    await knobUp();
     const s5 = await sizes();
     check(`[${scheme}] Ctrl+Shift+0: back to 100%, and so after a reload`, near(s5.menu, s0.menu) && near(s5.body, s0.body), JSON.stringify({ s5, s0 }));
     await clean("text size");
@@ -233,7 +233,7 @@ export default async function (shared) {
   // and the operations that used them follow, in the project and in the tree
   if (want("tool list")) {
     await S("Page.navigate", { url });
-    await appUp();
+    await knobUp();
     await waitFor(() => where("#tree .tree-op .tree-label"), "the operations in the tree", 60000 * SLACK);
     const job = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); return { tools: d.tools.map((t) => [t.number, t.kind]), ops: d.setups.flatMap((s) => s.operations.map((o) => [o.id, o.tool])) }; })()");
     const rows = () => read("[...document.querySelectorAll('#tree .tree-tool')].map((e) => e.dataset.tool + ':' + e.querySelector('.tree-label').textContent.replace(/\\s+/g, ' ').trim())");
@@ -535,7 +535,7 @@ export default async function (shared) {
   // again: the next plan is a new engine's. The panic is forced (window.__marcam.callPanic).
   if (want("the engine after a panic")) {
     await S("Page.navigate", { url });
-    await appUp();
+    await knobUp();
     await settled();
     const said = () => read("JSON.stringify({ error: document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent.trim(), status: document.getElementById('status').textContent.trim(), stale: !!window.__marcam.state.stale, programs: (window.__marcam.state.result?.programs || []).length, traps: window.__marcam.traps || [], gcode: (window.__marcam.state.result?.programs || []).map((p) => { let h = 0; for (let i = 0; i < p.gcode.length; i++) h = (Math.imul(h, 31) + p.gcode.charCodeAt(i)) | 0; return p.gcode.length + ':' + h; }).join('|') })").then(JSON.parse);
     // (an edit that plans again: the first operation's first feed, 7 mm/min more each time)
@@ -573,7 +573,7 @@ export default async function (shared) {
   // get a script that is not there, or one that says its engine did not load.
   if (want("an engine worker that cannot be started")) {
     await S("Page.navigate", { url });
-    await appUp();
+    await knobUp();
     await settled();
     await read(`(() => { const W = window.Worker; window.__bad = []; window.__starts = 0;
       window.Worker = class extends W { constructor(u, o) {
@@ -687,7 +687,7 @@ export default async function (shared) {
     const from = events.length;
     try {
       await S("Page.navigate", { url });
-      await appUp();
+      await knobUp();
       await settled();
       const view = await read("(() => { const v = window.__marcam.state.three; return JSON.stringify({ up: !!v && !v.failed && !!v.renderer && !!v.controls, revision: v?.THREE?.REVISION ?? null, note: document.getElementById('viewNote').textContent, canvas: !!document.querySelector('#view3d canvas'), programs: (window.__marcam.state.result?.programs || []).length }); })()").then(JSON.parse);
       check("no other server: the 3D view is up with three.js r160, and the example planned", view.up && view.revision === "160" && view.canvas && !/unavailable/i.test(view.note) && view.programs > 0, JSON.stringify(view));
@@ -707,18 +707,83 @@ export default async function (shared) {
       await S("Network.disable").catch(() => {});
     }
   }
+  // ---------------------------------------------------------------- the app starts blank
+  // (Mar, 2027-01-01: "marcam should startup with a blank project") a fresh load, as a person has it: an
+  // empty project, as File > New gives, nothing planned and nothing said; a reload with an example
+  // open comes back blank too; from there a part by File > Import part, its setup made, and an operation
+  // added and planned
+  if (want("the app starts with a blank project")) {
+    const from = events.length;
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const said = (since) => events.slice(since).filter((e) => e.method === "Runtime.exceptionThrown" || (e.method === "Runtime.consoleAPICalled" && e.params.type === "error")).map((e) => e.params.exceptionDetails?.exception?.description || (e.params.args || []).map((a) => a.value ?? a.description).join(" "));
+    // (what is on the screen: the tree, the empty state, the bar; and the view's part)
+    const shown = async () => ({
+      ...JSON.parse(await read(`(() => { const vis = ${VISIBLE}; const t = (e) => (e && vis(e) ? e.textContent.replace(/\\s+/g, " ").trim() : ""); const q = (s) => document.querySelector(s); return JSON.stringify({
+        title: document.title, name: t(q("#projectName")), unsaved: !!t(q("#projectDirty")), tree: t(q("#tree")), empty: t(q("#emptyState")),
+        setups: document.querySelectorAll("#tree .tree-setup").length, ops: document.querySelectorAll("#tree .tree-op").length, files: document.querySelectorAll("#tabs button").length,
+        issues: t(q("#issues")), error: t(q("#error")), download: q("#download").disabled }); })()`)),
+      part: await partDrawn(),
+    });
+    const blank = (s) => s.title === "untitled - marcam" && s.name === "untitled" && !s.unsaved && /^No setups yet/.test(s.empty) && /No setups yet/.test(s.tree) && !s.setups && !s.ops && !s.files && !s.issues && !s.error && s.download && !s.part;
+    const status = () => read("document.getElementById('status').textContent");
+    const s0 = await shown(), st0 = await status(), e0 = said(from);
+    await shot("start_blank");
+    check("a fresh load: a blank project (untitled, no setup, no operation, no part in the view), nothing unsaved, no error or warning", blank(s0), JSON.stringify(s0));
+    check("a fresh load: at rest, Ready, nothing planned, nothing in the console", st0 === "Ready" && !e0.length, JSON.stringify({ st0, e0 }));
+    // File > New from there: nothing on the screen changes
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    const s1 = await shown();
+    check("a fresh load shows what File > New gives", JSON.stringify(s1) === JSON.stringify(s0), JSON.stringify({ s0, s1 }));
+    // an example is still a click away, and a reload with it open is blank again
+    await click("#loadExample");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 3 && document.querySelectorAll('#tabs button').length === 2 && document.body.dataset.state !== 'busy'"), "the knob example planned", 120000 * SLACK).catch(() => {});
+    const ex = await shown();
+    check("the Example list's Load opens the knob, planned", ex.ops === 3 && ex.files === 2 && !ex.error, JSON.stringify(ex));
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const s2 = await shown();
+    check("loaded again with an example open: blank again", JSON.stringify(s2) === JSON.stringify(s0), JSON.stringify(s2));
+    // File > Import part, through the file chooser
+    const at = events.length;
+    const chooser = waitFor(() => events.slice(at).find((x) => x.method === "Page.fileChooserOpened"), "the file chooser", 20000);
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#menuImport");
+    await S("DOM.setFileInputFiles", { files: [join(root, "examples", "knob", "knob.stl")], backendNodeId: (await chooser).params.backendNodeId });
+    await waitFor(() => where("#tree .tree-setup.active [data-act=part]", "knob"), "the part in the tree", 60000 * SLACK).catch(() => {});
+    await settled();
+    const s3 = await shown();
+    await shot("start_part_imported");
+    check("File > Import part on the blank start: a setup made with the part, drawn in the view, no operation, no error", s3.setups === 1 && !s3.ops && !s3.error && /knob/.test(s3.tree) && !!s3.part && s3.part.w > 50 && s3.unsaved, JSON.stringify(s3));
+    await clean("a part imported on the blank start");
+    // an operation added there, one that cuts a mesh part: planned
+    await read("(() => { const e = document.getElementById('treeAddType'); e.value = 'rotary_rough'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 1 && document.querySelectorAll('#tabs button').length === 1 && document.body.dataset.state !== 'busy'"), "the operation planned", 180000 * SLACK).catch(() => {});
+    await settled();
+    const s4 = await shown();
+    await shot("start_operation_planned");
+    check("an operation added to it: planned, its file there to download, no error", s4.ops === 1 && s4.files === 1 && !s4.download && !s4.error, JSON.stringify({ s4, status: await status() }));
+    check("from the blank start on: nothing in the console", !said(at).length, JSON.stringify(said(at)));
+  }
   // ---------------------------------------------------------------- a file given before the app is ready
   // (full-51, GitHub's Windows) the menus are up at once, the engine seconds later on a slow computer: a part
   // imported or dropped, a project opened, New or an example before the page's own start was done was lost, the
-  // start's knob put in its place and its part cleared. The start held 6 s (at the engine's first answer, or
-  // at the example's), each way in used meanwhile: once the app is ready, it is there; New and then a part: both
+  // start's own project put in its place. The start held 6 s (at the engine's first answer, at its second, or
+  // at the new project's own check), each way in used meanwhile: once the app is ready, it is there; New and then a part: both
   // done, in that order. An engine that does not load: that is said, the file not waited on for ever
   if (want("a file given before the app is ready")) {
     const knobStl = join(root, "examples", "knob", "knob.stl");
     const dir = mkdtempSync(join(tmpdir(), "marcam-early-"));
     const scad = join(dir, "early_part.scad");
     writeFileSync(scad, "cube([20, 12, 6]);\n");
-    // (the knob under a name of its own: the start's example is a knob too)
+    // (the knob under a name of its own: the example some of these load is a knob too)
     const early1 = join(dir, "early_knob.stl"), bad = join(dir, "bad.stl");
     writeFileSync(early1, readFileSync(knobStl));
     writeFileSync(bad, "not a part");
@@ -746,38 +811,38 @@ export default async function (shared) {
       await settled();
       const n = await now();
       if (/not available here/.test(n.error)) return console.log(`SKIP  ${what}: OpenSCAD is not here (scripts/get-openscad.sh)`);
-      // (what the knob's setup could not keep with another part is said there: no failure)
+      // (what an example's setup could not keep with another part is said there: no failure)
       check(`before the app is ready: ${what}: there once it is, and nothing else said`, before && there(n) && (!n.error || said.test(n.error)), JSON.stringify({ before, ...n }));
     };
     const partIn = (file) => (n) => n.bytes > 0 && n.part.includes(file) && n.setups > 0;
     const cutOff = (n) => /knob, cut off/.test(n.name) && n.setups > 0;
     await early("a part imported while the engine loads", "version", () => give("#importStlFile", knobStl), partIn("knob.stl"));
-    await early("a part imported while the first example loads", "exampleJob", () => give("#importStlFile", knobStl), partIn("knob.stl"));
-    await early("a part dropped on the page", "exampleJob", () => drop("/examples/knob/knob.stl", "knob.stl"), partIn("knob.stl"));
-    await early("an OpenSCAD part imported", "exampleJob", () => give("#importStlFile", scad), partIn("early_part"));
-    if (existsSync(join(root, "web", "pkg", "marcam_sc.wasm"))) await early("a SolidCraft part dropped on the page", "exampleJob", () => drop("/tests/fixtures/solidcraft/bracket.sc", "bracket.sc"), partIn("bracket"));
+    await early("a part imported while the new project is begun", "checkProject", () => give("#importStlFile", knobStl), partIn("knob.stl"));
+    await early("a part dropped on the page", "profileList", () => drop("/examples/knob/knob.stl", "knob.stl"), partIn("knob.stl"));
+    await early("an OpenSCAD part imported", "profileList", () => give("#importStlFile", scad), partIn("early_part"));
+    if (existsSync(join(root, "web", "pkg", "marcam_sc.wasm"))) await early("a SolidCraft part dropped on the page", "profileList", () => drop("/tests/fixtures/solidcraft/bracket.sc", "bracket.sc"), partIn("bracket"));
     else console.log("SKIP  a SolidCraft part before the app is ready: the SolidCraft module is not built here");
     await early("a project opened", "version", () => give("#projectOpenFile", join(root, "examples", "knob", "knob_parting.marcam.toml")), cutOff);
     await early("a project dropped on the page", "version", () => drop("/examples/knob/knob_parting.marcam.toml", "knob_parting.marcam.toml"), cutOff);
     await early("New project", "version", () => read("(() => { document.getElementById('projectNew').click(); return true; })()"), (n) => n.name === "untitled" && n.setups === 0);
     await early("an example", "version", () => read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()"), partIn("dome.stl"));
     await early("New project, then a part imported", "version", async () => { await read("(() => { document.getElementById('projectNew').click(); return true; })()"); await give("#importStlFile", early1); }, (n) => /early.knob/.test(n.name) && n.setups === 1 && n.bytes > 0 && n.part.includes("early_knob"));
-    // (the first example's setup has no part file: the one given becomes its part)
-    await early("Replace model", "version", () => give("#replaceModelFile", early1), partIn("early_knob"));
+    // (the knob example's setup has no part file: the one given becomes its part)
+    await early("an example, then Replace model", "version", async () => { await read("(() => { document.getElementById('example').value = 'knob'; document.getElementById('loadExample').click(); return true; })()"); await give("#replaceModelFile", early1); }, partIn("early_knob"));
     await early("a part, then a stock's file", "version", async () => { await give("#importStlFile", knobStl); await give("#stockFile", early1); }, (n) => partIn("knob.stl")(n) && n.stock === "file early_knob.stl");
-    // a file that cannot be read: said, and still said once the example is planned
-    await early("a file that is no part, its message kept and the example planned", "exampleJob", () => give("#importStlFile", bad), (n) => /bad\.stl/.test(n.error) && n.programs > 0, /bad\.stl/);
-    // the same, and a good one given while the example is planned: the message does not come back over it
-    await S("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}testCallBusyMs=exampleJob:6000&testPlanBusyMs=8000` });
-    await waitFor(() => read("!!window.__marcam?.project && window.__marcam.inFlight().some((p) => p.cmd === 'exampleJob')").catch(() => false), "the start held", 120000);
+    // a file that cannot be read: said, and still said once the app is up, its project blank and nothing planned
+    await early("a file that is no part, its message kept and the project blank", "profileList", () => give("#importStlFile", bad), (n) => /bad\.stl/.test(n.error) && n.name === "untitled" && n.setups === 0 && n.programs === 0, /bad\.stl/);
+    // the same, and a good one given after it: the message does not come back over it
+    await S("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}testCallBusyMs=profileList:6000&testPlanBusyMs=8000` });
+    await waitFor(() => read("!!window.__marcam?.project && window.__marcam.inFlight().some((p) => p.cmd === 'profileList')").catch(() => false), "the start held", 120000);
     await give("#importStlFile", bad);
-    await waitFor(() => read("window.__marcam.inFlight().some((p) => p.cmd === 'planAndPost')"), "the example being planned", 120000).catch(() => {});
+    await waitFor(() => read("/bad\\.stl/.test(document.getElementById('error').textContent)"), "the bad part said", 120000).catch(() => {});
     await give("#importStlFile", early1);
     await settled();
     await waitFor(async () => partIn("early_knob")(await now()), "the good part in", 20000).catch(() => {});
     await settled();
     const g = await now();
-    check("before the app is ready: a file that is no part, then a good one while the example is planned: the good one is in, the message gone", partIn("early_knob")(g) && !/bad\.stl/.test(g.error), JSON.stringify(g));
+    check("before the app is ready: a file that is no part, then a good one: the good one is in, the message gone", partIn("early_knob")(g) && !/bad\.stl/.test(g.error), JSON.stringify(g));
     // a project whose part file is not in it: what it needs said, as at any other time, not a failed plan
     await early("a project opened without its part, what it needs said", "version", () => give("#projectOpenFile", join(root, "examples", "plate", "plate.marcam.toml")), (n) => /dome\.stl.*not in the file/.test(n.error) && !/fail/i.test(n.status), /dome\.stl.*not in the file/);
     // the engine not there (its worker's file missing): the reason stays on the page

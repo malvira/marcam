@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { capWait, sleep, waitFor } from "../harness.mjs";
 import { finishedPartStl } from "../finished_part.mjs";
-import { S, SLACK, VISIBLE, appUp, bladesStl, check, clean, click, drag, events, faceAt, read, root, shot, testsDir,
+import { S, SLACK, VISIBLE, appUp, bladesStl, check, clean, click, drag, events, faceAt, knobUp, read, root, shot, testsDir,
   type, url, viewRect, want, where } from "./common.mjs";
 
 export default async function (shared) {
@@ -48,9 +48,8 @@ export default async function (shared) {
     // ---- the turn (the knob, on the 4th axis: kept on the axis, its front where it was)
     {
       await S("Page.navigate", { url: busyUrl });
-      // (its start done: until then the start's knob is still to come, and took the place of a part
-      // imported before it, on GitHub's Windows in full-51)
-      await appUp();
+      // (the knob example's setup, on the 4th axis, takes the part)
+      await knobUp();
       await waitFor(() => where("#menuFile > summary"), "the File menu", 60000);
       const chooser = new Promise((resolve) => {
         const t0 = events.length;

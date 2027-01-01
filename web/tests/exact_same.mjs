@@ -29,7 +29,7 @@ try {
   if (process.env.MARCAM_E2E_WARP) await js("(window.__marcam.exactOnSoftware = true)");
   await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
   const planned = () => waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result && window.__marcam.state.result !== window.__r0 && window.__marcam.planIdle?.() !== false"), "planned", 900000);
-  // (the example the app starts with first, so its plan is not taken for the one asked for)
+  // (the knob startApp loads first, so its plan is not taken for the one asked for)
   await planned();
   await js("window.__r0 = window.__marcam.state.result; true");
   if (existsSync(project)) {

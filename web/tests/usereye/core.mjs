@@ -8,6 +8,7 @@
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadExample } from "../example.mjs";
 import { sleep, waitFor } from "../harness.mjs";
 import { B, FAST, S, SLACK, VISIBLE, appUp, check, clean, click, drag, events, handleColours, key, partDrawn, read,
   root, shot, type, url, viewRect, views, where } from "./common.mjs";
@@ -1079,11 +1080,12 @@ export default async function (shared) {
   // ---------------------------------------------------------------- a tool added while it plans
   // (Mar, 2026-12-01: a tool added from the library while a plan ran, from an operation's tool
   // list or with the tree's "+ from library", showed and could be picked only once the plan was
-  // done: the tree asked the planning worker first) the startup knob, each plan holding its
+  // done: the tree asked the planning worker first) the knob example, each plan holding its
   // worker a minute (?testPlanBusyMs) as a long plan does: a tool added both ways is in the
   // tree and the operation's tool list within seconds, the plan still running
   {
     await S("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}testPlanBusyMs=60000` });
+    await loadExample(read, "knob");
     const planning = () => read("(window.__marcam?.inFlight?.() || []).some((p) => p.cmd === 'planAndPost')");
     await waitFor(planning, "a plan under way", 120000);
     await waitFor(() => where("#tree .tree-op .tree-label"), "the operations in the tree", 30000);

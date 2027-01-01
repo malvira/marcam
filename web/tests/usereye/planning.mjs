@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { capWait, sleep, waitFor } from "../harness.mjs";
-import { B, RESULT_TEXT, S, SLACK, VISIBLE, appAsIs, appUp, arg, check, clean, click, key, nextStep, partDrawn, png,
+import { B, RESULT_TEXT, S, SLACK, VISIBLE, appAsIs, appUp, arg, check, clean, click, key, knobUp, nextStep, partDrawn, png,
   read, root, shot, shots, stockToggleOn, type, url, viewRect, want, where } from "./common.mjs";
 
 export default async function (shared) {
@@ -615,12 +615,12 @@ export default async function (shared) {
     check("the release in the page's lower right corner, as git describes the served checkout (a tag, the tag and the commits since, or the commit), small, a click there going to what is under it",
       !!v && (served ? v.text === `marcam ${served}` : /^marcam v?[\w.+-]+$/.test(v.text)) && v.right >= 0 && v.right < 20 && v.bottom >= 0 && v.bottom < 20 && v.h < 20 && v.under !== "appVersion", JSON.stringify({ v, served }));
   }
-  // (Mar: "why are the chuck parameters ghosted out ... like I can't edit them") the startup knob on the
+  // (Mar: "why are the chuck parameters ghosted out ... like I can't edit them") the knob example on the
   // 4th axis: its Fixture's Chuck Ø, length and grip typed digit by digit as a person types them: each
   // keeps every digit, in the field and in the project
   if (want("the fixture's chuck fields take what is typed")) {
     await S("Page.navigate", { url });
-    await appUp();
+    await knobUp();
     await sleep(1000);
     await click("#tree .tree-setup.active [data-act=fixture]");
     await sleep(800);

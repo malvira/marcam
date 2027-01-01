@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { get as nodeHttpGet } from "node:http";
+import { loadExample } from "./example.mjs";
 import { glFlags, gpuGuard, onGpu } from "./gpu_guard.mjs";
 // a GET over node:http, the body read to its end (Node's fetch has crashed on Windows CI in
 // undici, `assert(!this.paused)`, on a response whose body was left unread)
@@ -109,6 +110,8 @@ export function stalePkg(dir = root) {
  *  section checks the app as it is. */
 export const newOpsRun = (url) => (/[?&]testNewOpsRun\b/.test(url) ? url : url + (url.includes("?") ? "&" : "?") + "testNewOpsRun=1&testNoSW=1");
 
+/** `opts.example`: the example each opening of the page loads, "knob" when not given, which most of these tests work
+ *  on or start from; null: the page as it starts, a blank project. */
 export async function startApp(opts = {}) {
   const serveRoot = opts.root || root;
   // (served here: the engine must be this checkout's; one already served, its own deploy)
@@ -201,8 +204,9 @@ export async function startApp(opts = {}) {
     },
     async open() {
       await S("Page.navigate", { url });
-      // ready, or (live updating plans the startup example) done planning it
+      // ready, or (live updating plans the example) done planning it
       try {
+        if (opts.example !== null) await loadExample(js, opts.example ?? "knob");
         await waitFor(() => js("['ready', 'done'].includes(document.body.dataset.state) && window.__marcam.planIdle?.() !== false"), "the engine", 120000);
       } catch (e) {
         const why = await js("JSON.stringify({ state: document.body.dataset.state, status: document.getElementById('status')?.textContent, error: document.getElementById('error')?.textContent, idle: window.__marcam?.planIdle?.() })").catch((x) => x.message);

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### marcam starts with a blank project (2027-01-01)
+
+(Mar: "marcam should startup with a blank project.")
+
+- The app opens on an empty project, the same as **File > New** gives: no part, no setup, no operation, nothing planned. Until now every load opened the knob example and planned it. The same in a browser tab, after a reload and in the installed app
+- The examples are where they were, in the **Example** list
+- The first setup added gets the machine this browser remembers (the last one picked or imported), as after File > New; the knob example set it back to the Makera Z1 at every load
+- As before, a reload does not open the last project again, and the browser asks before leaving unsaved changes. A part, a project, New or an example given while the app is still starting is still done once it is up
+- Files: `web/app.js` (the start calls `newProject` of `web/project.js`). Tests: the usereye section "the app starts with a blank project", a check in `e2e.mjs` and in `pwa_eye.mjs`; the tests that worked on the knob of the start now load it (`web/tests/example.mjs`)
+
 ### NC exports dragged into another order (2026-12-30)
 
 (Mar: "need to have a way to reorder NC exports by drag and drop")

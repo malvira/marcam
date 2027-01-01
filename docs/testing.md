@@ -1167,6 +1167,14 @@ before it from `shared` (the core path's `settled`, `opened`, `typeInto`, `openM
 section goes in the view of its area, where in it it should run; a path from `web/tests` is
 `testsDir`, a screenshot taken by hand is numbered by `nextStep()` (both from `common.mjs`).
 
+The app starts with a blank project (Mar, 2027-01-01). A section that works on an example loads it: `appUp()` waits
+for the blank start, `knobUp()` for that and then the knob example, `loadExample(read, name)`
+(`web/tests/example.mjs`) for any other. The scripts on `harness.startApp` get the knob at each opening unless they
+say `{ example: "..." }` or, for the page as it starts, `{ example: null }`; `e2e.mjs` and `stress.mjs` load theirs
+themselves. The start itself is checked in e2e (the fast suite too), in `pwa_eye.mjs`, and by the usereye section "the
+app starts with a blank project": a fresh load shows what File > New gives, nothing planned or said, a reload with an
+example open is blank again, and from there a part imported by File > Import part and an operation added and planned.
+
 "Visible" in it (`VISIBLE`, behind `where()` and `click()`, 2026-12-20) means rendered (`checkVisibility()`:
 a field in a shut `<details>` is not) and on the screen: an ancestor under the point counts only when the
 element's centre is on the screen, a tall element by the part of it that is. Open a fold by asking its
@@ -2025,7 +2033,7 @@ What the fast suite's checks were added for, moved here from the fast suite's li
   `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a
   click and folded again, its limits' entries and the near miss's link into the playback; in light and in
   dark, about a minute; each fixture's bar read only once the file is the one opened and every program
-  shown is one of its outputs, not the page's startup knob, whose 1 warning it once read under load;
+  shown is one of its outputs, not those of a project open before it (the page once started with the knob, whose 1 warning it read under load);
   a badge check that fails prints the bar's entries and whose results they are). Other sections read
   the bar's boxes opened (`SUMMARY_LINES`, `openIssues`), and the summary's lines with the bar's as
   one text (`RESULT_TEXT`: the verifier's line, gouges, holder collisions, limits, the vise jaws;

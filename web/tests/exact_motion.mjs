@@ -24,7 +24,7 @@ const snap = async (file) => {
 };
 try {
   await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
-  // (the plan the app starts with, so it is not taken for the one asked for)
+  // (the plan of the knob startApp loads, so it is not taken for the one asked for)
   await waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result"), "started", 120000);
   await js("window.__r0 = window.__marcam.state.result; true");
   if (existsSync(project)) {
