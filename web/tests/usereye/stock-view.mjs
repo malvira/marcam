@@ -898,6 +898,23 @@ export default async function (shared) {
       const mid0 = await read(PROBE_OP);
       check("probe features: the X arm double-clicked: X at the stock's middle, the feature still selected", mid0.x === 30 && mid0.y === fine.after.op.y && (await read("window.__marcam.state.tree.selected")) === "probe1", JSON.stringify(mid0));
     }
+    // (Mar: "probe feature when in "bore" -- width parameter should become diameter") each shape clicked: the
+    // field's name as it is then, its value and its name in the project as they were
+    const sized = () => read(`(() => { const e = document.getElementById('opForm').elements.width, l = e.closest('label'), t = [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(); return { label: t, title: l.title, value: e.value, shape: document.getElementById('opForm').elements.shape.value, width: ${PROBE_OP}.width }; })()`);
+    const pickShape = async (shape) => {
+      const p = await read(`(() => { const l = document.getElementById('opForm').elements.shape.closest('label'); const b = [...l.querySelectorAll('button, [role=radio]')].find((x) => x.textContent.trim() === '${shape}'); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      if (!p) return null;
+      for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await sleep(1000);
+      await settled();
+      return sized();
+    };
+    const named = { start: await sized() };
+    for (const shape of ["pocket", "boss", "bore"]) named[shape] = await pickShape(shape);
+    await shot("probe_feature_diameter");
+    check("probe features: a bore's and a boss's size is called diameter, a pocket's width, as the shape is clicked; the value kept",
+      named.start.label === "diameter (mm)" && named.bore?.label === "diameter (mm)" && named.boss?.label === "diameter (mm)" && named.pocket?.label === "width (mm)"
+        && ["pocket", "boss", "bore"].every((k) => named[k].shape === k && named[k].value === named.start.value && named[k].width === named.start.width) && /diameter/.test(named.bore.title), JSON.stringify(named));
     // setup 2: its Work zero lists the feature and sits on it
     await click("#tree [data-setup=vise2] .tree-label").catch(() => {});
     await sleep(600);

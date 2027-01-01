@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A round probe feature's size is called diameter (2027-01-01)
+
+(Mar: "probe feature when in "bore" -- width parameter should become diameter.")
+
+- With the shape set to bore, the field is **diameter**, not width. A boss is round too, so there it is diameter as well; a pocket keeps width. The name changes as the shape is clicked; the number stays
+- Only the name on the page: projects, the API and the G-code are the same
+- Files: `web/tree.js`. Test: the usereye section "probe features"
+
 ### X, Y and Z handles on a probe feature (2027-01-01)
 
 (Mar: "probe feature needs X Y Z handles to position it.")

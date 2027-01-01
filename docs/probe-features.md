@@ -136,6 +136,12 @@ drag handles so the zero can be moved by hand, with or without a feature:
 - Test: usereye path (select a setup, drag the X arrow, the X box and the program's `Zero:` comment
   follow, one undo restores it).
 
+## Diameter (Mar, 2027-01-01)
+
+A bore's and a boss's size is called **diameter** in the form, its tooltip and the 3D handle's readout; a
+pocket's stays **width** (`fieldName` in `web/tree.js`), changing with the shape. The field is still `width`
+in the project, the registry and the API.
+
 ## X, Y and Z handles (Mar, 2027-01-01)
 
 "probe feature needs X Y Z handles to position it." Three arms stand at the feature's centre, drawn as

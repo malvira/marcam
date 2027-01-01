@@ -251,6 +251,10 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   const kindOfSetup = (s) => s?.kind ?? (isBox(s) ? "vise" : "rotary");
   /** The picker's entry for 3D roughing at several A angles (indexed 3+1) on a 4th-axis setup. */
   const INDEXED_ROUGH = "rough3d:indexed";
+  /** What a field is called on the page. (Mar: "probe feature when in "bore" -- width parameter should
+   *  become diameter") a round probe feature's `width`, a bore's or a boss's, is its diameter. */
+  const fieldName = (op, p) => (op.type === "probe_feature" && p.name === "width" && op.shape !== "pocket" ? "diameter" : p.label || p.name.replace(/_/g, " "));
+  const fieldHelp = (op, p) => (op.type !== "probe_feature" || p.name !== "width" ? p.help : op.shape === "pocket" ? "The pocket's width (X)." : op.shape === "boss" ? "The boss's diameter." : "The bore's diameter.");
   const fits = (ty, s) => {
     const k = kindOfSetup(s);
     if (k === "rotary") return !s?.kind || !ty.machine_needs.includes("xyz");
@@ -1599,7 +1603,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       if (p.slider && p.auto && !onBall(op)) return;
       // several picked features: shown in the Geometry list, set by picking
       if (p.kind === "regions" || p.kind === "picked") return;
-      const label = `${p.label || p.name.replace(/_/g, " ")}${p.unit ? ` (${p.unit})` : ""}`;
+      const label = `${fieldName(op, p)}${p.unit ? ` (${p.unit})` : ""}`;
       if (p.name === "tool") {
         // the project's tools, those the type cannot use greyed with the reason; a tool the
         // project no longer has stays listed, as missing
@@ -1665,7 +1669,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
         if (scrubs(p, v)) {
           // (a scrub field, see scrub.js: dragged, typed, nudged)
           const data = `data-scrub="${p.kind === "integer" ? "int" : ""}" data-unit="${esc(p.unit || "")}"${p.min != null ? ` data-min="${p.min}"` : ""}${p.max != null ? ` data-max="${p.max}"` : ""}${p.typical != null ? ` data-typical="${p.typical}"` : ""}${typeof p.default === "number" ? ` data-default="${p.default}"` : ""}`;
-          html += `<label title="${esc(p.help)}">${label}${scrubWrap(`<input name="${p.name}" value="${esc(text)}" placeholder="${ph}" ${data}>`)}</label>`;
+          html += `<label title="${esc(fieldHelp(op, p))}">${label}${scrubWrap(`<input name="${p.name}" value="${esc(text)}" placeholder="${ph}" ${data}>`)}</label>`;
         } else {
           // (Mar: a position's number centred as the scrub fields' are; a list stays left)
           const one = (p.kind === "number" || p.kind === "integer") && !Array.isArray(v);
@@ -1952,7 +1956,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     }
     if (halfTyped.length) {
       const need = (n) => (whole[ty.params.find((p) => p.name === n)?.kind] ? `${whole[ty.params.find((p) => p.name === n).kind]} numbers` : "a number");
-      const e = new Error(halfTyped.map((n) => `${n}: ${need(n)}`).join("; "));
+      const e = new Error(halfTyped.map((n) => `${n === "width" ? fieldName(out, { name: n }) : n}: ${need(n)}`).join("; "));
       e.halfTyped = true;
       throw e;
     }
