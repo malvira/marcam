@@ -18,7 +18,7 @@ const CACHE = "marcam-" + (BUILD.startsWith("__") ? "dev" : BUILD);
 const SHELL = [
   "./", "index.html", "style.css", "manifest.webmanifest", "app.js", "pwa.js",
   "aheadpool.js", "colors.js", "dragsnap.js", "exportall.js", "exports.js", "feeds.js", "finishtest.js", "fixturepresets.js",
-  "follow.js", "handles.js", "machining.js", "meshes.js", "opkeep.js", "partgizmo.js", "pickhighlight.js",
+  "follow.js", "handles.js", "machining.js", "meshes.js", "opkeep.js", "packs.js", "partgizmo.js", "pickhighlight.js",
   "probegizmo.js", "project.js", "protractor.js", "rangegizmo.js", "scad-worker.js", "scad.js", "scalegizmo.js",
   "scrub.js", "segmented.js", "setupdialog.js", "setupoptions.js", "setuptabs.js", "shading.js",
   "solidcraft-worker.js", "solidcraft.js", "splitters.js", "step.js", "stl-worker.js", "stl.js", "stockgizmo.js",

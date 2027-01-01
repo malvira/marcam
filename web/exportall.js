@@ -11,15 +11,19 @@
 // the others are written all the same.
 
 import { canPickFile, exportKey, getHandle, putHandle } from "./exports.js";
+import { packsOf, packView } from "./packs.js";
 import { fileName } from "./project.js";
 
 const lower = (x) => x.toLowerCase();
 
-/** Where each export goes, by setup id and export name: { dir, file, path }. With several setups each
+/** What [`exportPlaces`] has a setup's pack under. */
+export const placeOf = (setupId, pack) => (pack ? `${setupId}/${pack}` : setupId);
+/** Where each export goes, by setup and pack (placeOf) and export name: { dir, file, path }. With several setups each
  *  has a folder of its own, named after it: two setups' exports often have the same default name
  *  (1-T1-Facing in each), and a name that changed with the other setups would leave old files about.
  *  The same whether every setup or only one is exported, so one never writes over another's. Names
- *  that differ only in case are told apart too (Windows and macOS take them as one file). */
+ *  that differ only in case are told apart too (Windows and macOS take them as one file). A setup's
+ *  packs, when it has several, each have a folder in the setup's. */
 export function exportPlaces(doc) {
   const setups = doc?.setups || [];
   const dirs = new Set();
@@ -28,17 +32,23 @@ export function exportPlaces(doc) {
     for (let k = 2; taken(lower(name)); k++) name = `${base}-${k}`;
     return name;
   };
-  return new Map(setups.map((s) => {
-    const dir = setups.length > 1 ? free(fileName(s.name || s.id) || fileName(s.id) || "setup", (x) => dirs.has(x)) : "";
-    dirs.add(lower(dir));
-    const names = (s.exports || []).map((e) => e.name);
-    const all = new Set(names.map(lower)), used = new Set();
-    return [s.id, new Map(names.map((name) => {
-      const own = used.has(lower(name)) ? free(name, (x) => used.has(x) || all.has(x)) : name;
-      used.add(lower(own));
-      const file = `${own}.nc`;
-      return [name, { dir, file, path: dir ? `${dir}/${file}` : file }];
-    }))];
+  return new Map(setups.flatMap((s) => {
+    const top = setups.length > 1 ? free(fileName(s.name || s.id) || fileName(s.id) || "setup", (x) => dirs.has(x)) : "";
+    dirs.add(lower(top));
+    const packs = packsOf(s), packDirs = new Set();
+    return packs.map((p) => {
+      const sub = packs.length > 1 ? free(fileName(p.name) || "pack", (x) => packDirs.has(x)) : "";
+      packDirs.add(lower(sub));
+      const dir = [top, sub].filter(Boolean).join("/");
+      const names = p.exports.map((e) => e.name);
+      const all = new Set(names.map(lower)), used = new Set();
+      return [placeOf(s.id, p.id), new Map(names.map((name) => {
+        const own = used.has(lower(name)) ? free(name, (x) => used.has(x) || all.has(x)) : name;
+        used.add(lower(own));
+        const file = `${own}.nc`;
+        return [name, { dir, file, path: dir ? `${dir}/${file}` : file }];
+      }))];
+    });
   }));
 }
 
@@ -124,26 +134,34 @@ function download(name, parts, type) {
 export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNow }) {
   const app = window.__marcam;
   const label = (s) => s.name || s.id;
-  const count = (setups) => setups.reduce((n, s) => n + (s.exports?.length || 0), 0);
+  /** The packs to write (`only`: of that setup, null for all; `pack`: that one of it, null for all):
+   *  [{ s, pack, name, v }], `v` the setup with the pack's exports (packView), `name` what it is called. */
+  const among = (only, pack = null) => t.doc.setups.filter((s) => only == null || s.id === only).flatMap((s) => packsOf(s).filter((p) => pack == null || p.id === pack)
+    .map((p) => ({ s, pack: p.id, name: s.packs?.length ? `${label(s)}, ${p.name}` : label(s), v: packView(s, p.id) })));
+  const count = (packs) => packs.reduce((n, p) => n + (p.v.exports?.length || 0), 0);
   const files = (n) => `${n} NC file${n === 1 ? "" : "s"}`;
-  /** The setup chosen beside the button, as long as it is there (null: all). */
-  const scope = () => (t.doc.setups.some((s) => s.id === t.expScope) ? t.expScope : null);
-  const among = (only) => t.doc.setups.filter((s) => only == null || s.id === only);
+  /** What can be chosen beside the button: every setup, one, or one of its packs: [{ value, text, only, pack }]. */
+  const choices = () => [{ value: "", text: "All setups", only: null, pack: null }, ...t.doc.setups.flatMap((s) => [
+    { value: s.id, text: label(s), only: s.id, pack: null },
+    ...(s.packs?.length ? packsOf(s).map((p) => ({ value: `${s.id}|${p.id}`, text: `${label(s)}: ${p.name}`, only: s.id, pack: p.id })) : []),
+  ])];
+  /** The one chosen, as long as it is there (all). */
+  const scope = () => choices().find((c) => c.value === t.expScope) ?? choices()[0];
 
   function button() {
     if (t.expAll) return { text: "Cancel export", title: "Stop: nothing more is written", off: false };
-    const n = count(among(scope()));
-    return { text: "Export all NC", title: n ? `Write ${files(n)}: every NC export of ${scope() == null ? "every setup" : "the setup chosen"}` : "No NC export yet: + New under a setup's NC exports makes one", off: !n };
+    const { only, pack } = scope(), n = count(among(only, pack));
+    return { text: "Export all NC", title: n ? `Write ${files(n)}: every NC export of ${only == null ? "every setup" : pack == null ? "the setup chosen" : "the pack chosen"}` : "No NC export yet: + New under a setup's NC exports makes one", off: !n };
   }
   /** The row under the setups: the button, and which setups (when there are several). */
   function row() {
-    const b = button(), one = scope();
-    const pick = t.doc.setups.length > 1
-      ? `<select id="exportAllOf" aria-label="Which setups' NC exports" title="Which setups' NC exports" ${t.expAll ? "disabled" : ""}><option value="">All setups</option>${t.doc.setups.map((s) => `<option value="${esc(s.id)}" ${s.id === one ? "selected" : ""}>${esc(label(s))}</option>`).join("")}</select>` : "";
+    const b = button(), one = scope().value;
+    const pick = choices().length > 2
+      ? `<select id="exportAllOf" aria-label="Which setups' NC exports" title="Which setups' NC exports" ${t.expAll ? "disabled" : ""}>${choices().map((c) => `<option value="${esc(c.value)}" ${c.value === one ? "selected" : ""}>${esc(c.text)}</option>`).join("")}</select>` : "";
     return `<div class="row small export-all"><button type="button" id="exportAll" title="${esc(b.title)}" ${b.off ? "disabled" : ""}>${b.text}</button>${pick}</div>`;
   }
   /** A setup's own, on its line (when it has exports). */
-  const ofSetup = (s) => (s.exports?.length ? `<button type="button" class="setup-exp" data-act="exportsetup" ${t.expAll ? "disabled" : ""} aria-label="Export all NC of ${esc(label(s))}" title="Export all NC of this setup (${files(s.exports.length)})">⤓</button>` : "");
+  const ofSetup = (s) => (count(among(s.id)) ? `<button type="button" class="setup-exp" data-act="exportsetup" ${t.expAll ? "disabled" : ""} aria-label="Export all NC of ${esc(label(s))}" title="Export all NC of this setup (${files(count(among(s.id)))})">⤓</button>` : "");
   /** The buttons as they are now (the tree not drawn again). */
   function draw() {
     const el = $("exportAll");
@@ -154,7 +172,7 @@ export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNo
       el.disabled = b.off;
     }
     if ($("exportAllOf")) $("exportAllOf").disabled = !!t.expAll;
-    for (const x of document.querySelectorAll("#tree .setup-exp")) x.disabled = !!t.expAll;
+    for (const x of document.querySelectorAll("#tree .setup-exp, #packExport")) x.disabled = !!t.expAll;
   }
   function choose(id) {
     t.expScope = id || null;
@@ -176,62 +194,71 @@ export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNo
   }
   const list = (items) => `<ul class="small">${items.map((x) => `<li>${x}</li>`).join("")}</ul>`;
 
-  const pausedIn = (s, e) => app.pausedAmong?.(s.id, e.operations) || [];
-  /** Whether setup `s` has an export that a plan of it could write. */
-  const wantsPlan = (s) => (s.exports || []).some((e) => !pausedIn(s, e).length && e.operations.some((id) => s.operations.find((o) => o.id === id && o.enabled !== false)));
-  /** The exports of `only` (null: all) as they are now: { ready, failed, issues, unseen }; null while a setup's
+  const pausedIn = (p, e) => app.pausedAmong?.(p.s.id, e.operations, p.pack) || [];
+  /** Whether pack `p` has an export that a plan of it could write. */
+  const wantsPlan = (p) => (p.v.exports || []).some((e) => !pausedIn(p, e).length && e.operations.some((id) => p.s.operations.find((o) => o.id === id && o.enabled !== false)));
+  /** The exports of the run `me` as they are now: { ready, failed, issues, unseen }; null while a setup's
    *  G-code is not current. Nothing is awaited in it: all of one state of the project. */
-  function collect(only) {
+  function collect(me) {
     const places = exportPlaces(t.doc);
     const out = { ready: [], failed: [], issues: [], unseen: [] };
-    for (const s of among(only)) {
-      if (!s.exports?.length) continue;
-      const plan = wantsPlan(s) ? app.exportsNow(s.id) : { exports: [] };
+    for (const p of among(me.only, me.pack)) {
+      const { s, v } = p;
+      if (!v.exports?.length) continue;
+      const plan = wantsPlan(p) ? app.exportsNow(s.id, p.pack) : { exports: [] };
       if (!plan) return null;
-      for (const e of s.exports) {
-        const at = places.get(s.id).get(e.name);
+      for (const e of v.exports) {
+        const at = places.get(placeOf(s.id, p.pack)).get(e.name);
         const r = plan.exports?.find((x) => x.name === e.name);
-        const paused = pausedIn(s, e);
-        const why = plan.error && !paused.length ? `${label(s)} could not be planned: ${plan.error}` : whyNot(s, e, r, paused);
+        const paused = pausedIn(p, e);
+        const why = plan.error && !paused.length ? `${p.name} could not be planned: ${plan.error}` : whyNot(s, e, r, paused);
         if (why) out.failed.push({ path: at.path, why });
-        else out.ready.push({ ...at, sid: s.id, name: e.name, key: exportKey(t.doc.name || "untitled", s.id, e.name), text: r.gcode, fingerprint: r.fingerprint, rapids: (plan.rapids || []).filter((o) => e.operations.includes(o.id)) });
+        else out.ready.push({ ...at, sid: s.id, pack: p.pack, name: e.name, key: exportKey(t.doc.name || "untitled", placeOf(s.id, p.pack), e.name), text: r.gcode, fingerprint: r.fingerprint, rapids: (plan.rapids || []).filter((o) => e.operations.includes(o.id)) });
       }
-      // (a setup not shown: what its plan warns of is not on the screen)
-      if (plan.issues && s.id !== t.setup) out.issues.push(`${label(s)} has ${plan.issues} error${plan.issues === 1 ? "" : "s"}: open it to see ${plan.issues === 1 ? "it" : "them"} before you run its files`);
-      if (plan.exports.length && !plan.simulated) out.unseen.push(label(s));
+      // (one not shown: what its plan warns of is not on the screen)
+      if (plan.issues && !isShown(p)) out.issues.push(`${p.name} has ${plan.issues} error${plan.issues === 1 ? "" : "s"}: open it to see ${plan.issues === 1 ? "it" : "them"} before you run its files`);
+      if (plan.exports.length && !plan.simulated) out.unseen.push(p.name);
     }
     return out;
   }
+  const isShown = (p) => p.s.id === t.setup && p.pack === app.packShown(p.s.id, t.doc);
   /** [`collect`], once every setup's toolpaths are current; null when stopped. */
   async function gather(me) {
     for (let n = 0; n < 10; n++) {
       await Promise.race([app.whenSettled(), me.stopped]);
       if (me.over()) return null;
-      const shown = among(me.only).find((s) => s.id === t.setup);
+      const shown = among(me.only, me.pack).find(isShown);
       // (the exports put in another order, or edited, just before: posted as they are now)
-      if (shown && exportsBehind(shown)) await postExportsNow();
-      for (const { id } of among(me.only)) {
+      if (shown && exportsBehind(shown.v)) await postExportsNow();
+      for (const { s: { id }, pack } of among(me.only, me.pack)) {
         if (me.over()) return null;
-        const s = t.doc.setups.find((x) => x.id === id);
-        if (!s?.exports?.length || !wantsPlan(s) || app.exportsNow(id)) continue;
-        app.setStatus(`Export all NC: planning ${label(s)}...`, "busy");
-        await app.planExports(id);
+        const p = among(id, pack)[0];
+        if (!p?.v.exports?.length || !wantsPlan(p) || app.exportsNow(id, pack)) continue;
+        app.setStatus(`Export all NC: planning ${p.name}...`, "busy");
+        await app.planExports(id, pack);
       }
       if (me.over()) return null;
-      const got = app.planIdle() ? collect(me.only) : null;
+      const got = app.planIdle() ? collect(me) : null;
       if (got) return got;
     }
     throw new Error("the project kept changing. Try again");
   }
 
+  /** The project's export file `f` is of, now. */
+  const exportOf = (f) => among(f.sid, f.pack)[0]?.v.exports?.find((x) => x.name === f.as.name);
+  /** Folder `dir` ("a/b") in `root`. */
+  async function folderIn(root, dir, opts) {
+    for (const d of dir.split("/").filter(Boolean)) root = await root.getDirectoryHandle(d, opts);
+    return root;
+  }
   /** The files of `ready` already in the folder that are not what their export wrote last. */
   async function othersIn(root, ready) {
     const out = [];
     for (const f of ready) {
       try {
-        const dir = f.dir ? await root.getDirectoryHandle(f.dir) : root;
+        const dir = await folderIn(root, f.dir);
         const there = await dir.getFileHandle(f.file);
-        const e = t.doc.setups.find((s) => s.id === f.sid)?.exports?.find((x) => x.name === f.as.name);
+        const e = exportOf(f);
         const own = e?.posted ? await getHandle(f.key) : null;
         if (!(own && (await own.isSameEntry?.(there)))) out.push(f.path);
       } catch (e) {
@@ -242,7 +269,7 @@ export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNo
     return out;
   }
   async function writeInto(root, f) {
-    const dir = f.dir ? await root.getDirectoryHandle(f.dir, { create: true }) : root;
+    const dir = await folderIn(root, f.dir, { create: true });
     const had = await dir.getFileHandle(f.file).then(() => true, () => false);
     const handle = await dir.getFileHandle(f.file, { create: true });
     try {
@@ -263,13 +290,13 @@ export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNo
     await putHandle(f.key, handle);
   }
 
-  /** Every NC export written (`only`: of that setup). Called from the click itself: the browser opens
+  /** Every NC export written (`only`: of that setup; `pack`: that pack of it). Called from the click itself: the browser opens
    *  the folder's chooser only for one. A click while it runs stops it. */
-  async function run(only = null) {
+  async function run(only = null, pack = null) {
     if (t.expAll) return t.expAll.stop();
-    if (!t.doc || !count(among(only))) return;
+    if (!t.doc || !count(among(only, pack))) return;
     const gen = t.gen;
-    const me = { only, off: false, over: () => me.off || t.gen !== gen };
+    const me = { only, pack, off: false, over: () => me.off || t.gen !== gen };
     me.stopped = new Promise((r) => (me.stop = () => ((me.off = true), app.dropExports("cancelled"), r())));
     t.expAll = me;
     app.retryExports();
@@ -293,7 +320,7 @@ export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNo
       const { ready, failed, issues, unseen } = got;
       // (renamed until they are written, by a drag: see moveExport)
       for (const f of ready) {
-        f.as = { sid: f.sid, name: f.name };
+        f.as = { sid: f.sid, pack: f.pack, name: f.name };
         tracked.push(f.as);
         (t.expWrites ||= new Set()).add(f.as);
       }
@@ -320,7 +347,7 @@ export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNo
       } else if (ready.length) {
         const s = t.doc.setups.find((x) => x.id === only);
         const zip = ready.length > 1;
-        where = zip ? `${[t.doc.name || "untitled", ...(s && t.doc.setups.length > 1 ? [label(s)] : []), "nc"].map(fileName).filter(Boolean).join("_")}.zip` : ready[0].file;
+        where = zip ? `${[t.doc.name || "untitled", ...(s && t.doc.setups.length > 1 ? [label(s)] : []), ...(s?.packs?.length && pack != null ? [packsOf(s).find((p) => p.id === pack)?.name ?? ""] : []), "nc"].map(fileName).filter(Boolean).join("_")}.zip` : ready[0].file;
         download(where, zip ? zipParts(ready) : [ready[0].text], zip ? "application/zip" : "text/plain");
         written.push(...ready);
       }
@@ -328,7 +355,7 @@ export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNo
       if (t.gen !== gen) return;
       const now = new Date().toISOString();
       for (const f of written) {
-        const e = t.doc.setups.find((x) => x.id === f.sid)?.exports?.find((x) => x.name === f.as.name);
+        const e = exportOf(f);
         if (!e) continue;
         e.posted = f.fingerprint;
         e.posted_at = now;
@@ -358,5 +385,7 @@ export function setupExportAll({ t, $, esc, commit, exportsBehind, postExportsNo
       draw();
     }
   }
-  return { row, ofSetup, choose, run };
+  /** The button: what is chosen beside it. */
+  const runChosen = () => run(scope().only, scope().pack);
+  return { row, ofSetup, choose, run, runChosen };
 }

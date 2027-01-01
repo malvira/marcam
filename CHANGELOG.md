@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Packs of NC exports (2027-01-01)
+
+(Mar: "I also want a way to make alternate NC export packs for a setup. each pack should be considered independant from each other for the ourpose of ordering and stock / crash detection")
+
+- **+ Pack**, beside + New under **NC exports**, adds another pack of exports to the setup, a copy of the one shown. Each pack has its own exports, names and order; the operations are the setup's, and one can be in several packs. With more than one pack a line appears to choose the pack shown, rename it, delete it, and write its files (⤓). A setup with one pack has only the + Pack button more
+- Each pack is planned, simulated and checked by itself: its files run one after another, in the pack's order, on the stock the setup starts with. The toolpaths, the simulation, Material left, the crash and rapid checks and the warnings are those of the pack shown, and the warnings say which pack. An operation that only another pack has is marked – and not planned in this one
+- **The first pack now follows its exports' order too.** Before, the operations were always planned and checked in the order of the operation list, whatever order the exports were in. Dragging an export now plans what changes. While the exports are in the order of the operation list, the G-code is byte for byte what it was. A project saved with its exports in another order is planned in that order from now on, so its G-code can change and its files say out of sync
+- Operations in no export of any pack stay in the view. They run after the exports, so no file counts on a cut that no file makes; in a setup with one pack whose exports follow the operation list they stay where they are in the list, as before. With several packs they are not in the stock the next setup starts with. When an operation is in two exports and no order fits both, the operation list's order is used
+- When the next setup continues from this one, **continues from** chooses the pack whose cut stock it starts with (the first, until you choose)
+- Export all NC writes every pack, each in a folder of its own (`Top_side/Pack_1/...`); beside the button one pack can be chosen. A setup with one pack is written as before
+- Files: `web/packs.js` (new; `FIRST_IN_EXPORT_ORDER` turns the first pack's new order off), `web/app.js`, `web/tree.js`, `web/exportall.js`, `crates/marcam-core/src/project.rs` (`packs`, `pack_name`, `carry_pack`, all optional), `crates/marcam-core/src/wizards.rs`. Tests: `web/tests/packs.test.mjs` (fast gate), the usereye sections "NC export packs", "NC exports dragged into another order" and "an export without the cut it skips", a check in `e2e.mjs`
+
 ### Export all NC: every setup's, or one setup's (2027-01-01)
 
 (Mar: "there needs to be an 'export all NC' button. and an option to export for all setups and a way to export per setup.")

@@ -142,6 +142,7 @@ if [ "$1" = "--fast" ]; then
   step "the tool list: remove, reorder, renumber" node web/tests/toolorder.test.mjs
   step "NC exports: put in another order, renumbered, their status" node web/tests/exports.test.mjs
   step "export all NC: folders and names, what is not written, the zip" node web/tests/exportall.test.mjs
+  step "packs of NC exports: what each is planned as, their edits" node web/tests/packs.test.mjs
   step "View > Text size: steps, keys, remembered" node web/tests/uiscale.test.mjs
   step "SolidCraft parts: parameters, values, files" node web/tests/solidcraft.test.mjs
   step "installable app: manifest, icons, worker shell, serve.py headers" node web/tests/pwa.test.mjs

@@ -26,6 +26,7 @@ import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { removeTool, reorderTools, setupToolNumbers } from "./toolorder.js";
 import { setupExportAll } from "./exportall.js";
+import { addPack, carryPack, deletePack, FIRST, packsOf, packView, renamePack } from "./packs.js";
 import { canPickFile, chosenFile, exportKey, exportsKey, exportStatus, moveChosen, moveChosenAll, reorderExports, writeExport } from "./exports.js";
 import { RANGE_KEYS } from "./rangegizmo.js";
 import { scrubbing, scrubWrap } from "./scrub.js";
@@ -404,8 +405,8 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       html += `<div class="tree-outname">Tool library</div><div id="libHost"></div>`;
     } else if (tool) {
       html += toolDetails(tool, s);
-    } else if (t.focus === "export" && !t.selected && s.exports?.some((e) => e.name === t.export)) {
-      html += exportPane(s, s.exports.find((e) => e.name === t.export));
+    } else if (t.focus === "export" && !t.selected && shownPack(s).exports?.some((e) => e.name === t.export)) {
+      html += exportPane(shownPack(s), shownPack(s).exports.find((e) => e.name === t.export));
     } else if (t.focus === "stock" && !t.selected) {
       const m = meshModelOf(t.doc, s);
       html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), stockHandleMode: state.stockHandleMode, scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null, sc: s.stock?.shape === "file" ? scInfo(s.stock.file) : null });
@@ -858,16 +859,29 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   }
 
   // ------------------------------------------------------------ NC exports (see exports.js)
+  // (`s` below is a setup as its pack shown, see packView: its exports are the pack's)
+  /** Setup `s` with the pack shown of it. */
+  const shownPack = (s) => packView(s, window.__marcam.packShown(s.id, t.doc));
+  /** Setup `sid`'s pack `pack` as the project has it now (none: the setup or the pack is gone). */
+  const packIn = (sid, pack) => {
+    const s = t.doc.setups.find((x) => x.id === sid);
+    return s && packsOf(s).some((p) => p.id === pack) ? packView(s, pack) : null;
+  };
+  const expSetup = () => (setup() ? shownPack(setup()) : null);
+  const packId = (s) => s.pack ?? FIRST;
+  /** Whether the results are of setup `s`'s pack. */
+  const resultsOf = (s, r = state.result) => !!r && (r.setupId ?? null) === s.id && (r.pack ?? FIRST) === packId(s);
   /** The plan's entry for export `name` of setup `s`, when the results are this setup's. */
   function exportResult(s, name) {
     const r = state.result;
-    if (!r || (r.setupId ?? null) !== s.id) return null;
+    if (!resultsOf(s)) return null;
     return r.exports?.find((e) => e.name === name) || null;
   }
   /** The setup's operations in the order they are machined (the files' in turn). */
   const opsInOrder = (s) => s.outputs.flatMap((o) => o.operations).map((id) => s.operations.find((o) => o.id === id)).filter(Boolean);
   /** The setup's NC exports, under its files: each with whether its file is in sync. */
-  function exportsList(s) {
+  function exportsList(whole) {
+    const s = shownPack(whole);
     const rows = (s.exports || [])
       .map((e) => {
         const st = exportStatus(e, exportResult(s, e.name));
@@ -881,7 +895,69 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       .join("");
     const picked = t.multi?.size ? ` (the ${t.multi.size} picked)` : t.selected ? " (the selected operation)" : " (every operation; Ctrl-click operations to pick some)";
     return `<div class="tree-exports" id="treeExports"><div class="tree-exphead"><span class="muted">NC exports</span>
-      <button type="button" id="treeAddExport" title="A named set of operations written to a .nc file of its own${esc(picked)}">+ New</button></div>${rows}</div>`;
+      <button type="button" id="treeAddExport" title="A named set of operations written to a .nc file of its own${esc(picked)}">+ New</button>${s.exports?.length || whole.packs?.length ? '<button type="button" id="treeAddPack" title="Another pack of NC exports for this setup, starting as a copy of this one: its own files in its own order, each pack simulated and checked by itself">+ Pack</button>' : ""}</div>${packRow(whole, s)}${rows}</div>`;
+  }
+  /** Which pack is shown, and what is done with it (a setup with several). */
+  function packRow(whole, s) {
+    if (!whole.packs?.length) return "";
+    const packs = packsOf(whole), id = packId(s), name = packs.find((p) => p.id === id).name;
+    const options = (at) => packs.map((p) => `<option value="${esc(p.id)}" ${p.id === at ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+    const k = t.doc.setups.indexOf(whole);
+    const next = t.doc.setups.slice(k + 1).find((x) => x.stock?.shape === "from_previous" && sourceOf(x) === whole);
+    return `<div class="row small pack-row" id="packRow">${t.packNaming === id
+      ? `<input id="packName" name="packName" aria-label="The pack's name" value="${esc(name)}" spellcheck="false" autocomplete="off">`
+      : `<select id="packShown" aria-label="The export pack shown" title="The export pack shown: its files and their order, simulated and checked by itself">${options(id)}</select>`}
+      ${t.packNaming === id ? "" : `<button type="button" id="packRename" aria-label="Rename the pack ${esc(name)}" title="Rename this pack">✎</button>`}
+      <button type="button" id="packDelete" aria-label="Delete the pack ${esc(name)}" title="Delete this pack (its operations stay; files written stay)">✕</button>
+      <button type="button" id="packExport" aria-label="Export all NC of ${esc(name)}" title="Export all NC of this pack" ${t.expAll || !s.exports?.length ? "disabled" : ""}>⤓</button></div>
+      ${next ? `<div class="row small pack-row"><label for="packCarry">${esc(next.name || next.id)} continues from</label> <select id="packCarry" title="The pack whose cut stock the setup after this one starts with">${options(carryPack(whole))}</select></div>` : ""}`;
+  }
+  /** The setup whose cut stock setup `x` starts with. */
+  function sourceOf(x) {
+    const k = t.doc.setups.indexOf(x);
+    return x.stock.from ? t.doc.setups.find((y) => y.id === x.stock.from) : t.doc.setups[k - 1];
+  }
+  /** Pack `id` of the setup shown from now on. */
+  function showPack(id) {
+    t.packNaming = null;
+    if (t.focus === "export") t.focus = "setup";
+    window.__marcam.showPack(t.setup, id);
+    render();
+  }
+  async function newPack() {
+    const s = setup();
+    const id = addPack(s, window.__marcam.packShown(s.id, t.doc));
+    for (const e of packView(s, id).exports) moveChosen(expKey(packView(s, id), e.name), null);
+    await commit({ label: `Added the export pack ${packsOf(s).find((p) => p.id === id).name}.`, display: true });
+    showPack(id);
+  }
+  async function namePack(name) {
+    const s = setup(), id = window.__marcam.packShown(s.id, t.doc), was = packsOf(s).find((p) => p.id === id).name;
+    t.packNaming = null;
+    if (name.trim() === was) return render();
+    if (!renamePack(s, id, name)) {
+      showError(name.trim() ? `There is already an export pack named ${name.trim()} in this setup.` : "An export pack needs a name.");
+      return render();
+    }
+    showError("");
+    await commit({ label: `Renamed the export pack to ${name.trim()}.`, display: true });
+    if (state.result) window.__marcam.selectTab?.(state.tab);
+  }
+  async function dropPack() {
+    const s = setup(), id = window.__marcam.packShown(s.id, t.doc), name = packsOf(s).find((p) => p.id === id).name;
+    const files = (p) => packView(s, p).exports.map((e) => expKey(packView(s, p), e.name));
+    const gone = [...files(id), ...(id === FIRST ? files(s.packs[0].id) : [])];
+    const shown = deletePack(s, id);
+    // (the files chosen for it forgotten, and the next one's when it takes the first's place: after an
+    // Undo neither would write over the other's)
+    t.expFiles = (t.expFiles || Promise.resolve()).then(async () => {
+      for (const k of gone) await moveChosen(k, null);
+    }).catch(() => {});
+    t.chosen?.clear();
+    await commit({ label: `Deleted the export pack ${name}.`, display: true });
+    showPack(shown);
+    // (the first one deleted: what is shown is the next, in the first's place)
+    if (id === FIRST) window.__marcam.packChanged();
   }
   /** An export's details: its name, its operations (ticked), its state, Write. */
   function exportPane(s, e) {
@@ -901,7 +977,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       ${canPickFile() ? '<button type="button" id="expWriteAs" title="Write it to another file (later writes go there)">Save as...</button>' : ""}
       <button type="button" id="expDelete" title="Delete this export (its operations stay; a file written stays)">Delete</button></div></div>`;
   }
-  const expKey = (s, name) => exportKey(t.doc?.name || "untitled", s.id, name);
+  const expKey = (s, name) => exportKey(t.doc?.name || "untitled", s.pack ? `${s.id}/${s.pack}` : s.id, name);
   // (Mar: each export's NC generation, live: waiting on its toolpaths, generating, ready, or
   // an error and why; beside whether the file written is in sync)
   t.expBusy ||= new Set();
@@ -923,7 +999,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   }
   /** The exports' rows' states as they are now (no redraw: called as plans go). */
   function renderExportStates() {
-    const s = setup();
+    const s = expSetup();
     if (!s) return;
     for (const el of document.querySelectorAll("#tree [data-exp-gen]")) {
       const e = s.exports?.find((x) => x.name === el.dataset.expGen);
@@ -954,38 +1030,42 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
    *  toolpath: nothing is planned, its G-code is made from the toolpaths planned (the engine's
    *  last plan), the rows' states live meanwhile. */
   async function postExportsNow() {
-    const s = setup();
+    const s = expSetup();
     const r = state.result;
-    if (!s || !r || (r.setupId ?? null) !== s.id) return renderExportStates();
+    // (the order of its files changed, their toolpaths with it: posted with the plan under way)
+    if (!s || !resultsOf(s, r) || window.__marcam.orderChanged(s.id)) return renderExportStates();
     const keys = (s.exports || []).map((e) => expKey(s, e.name));
     const of = exportsKey(s);
+    let again = false;
     for (const k of keys) {
       t.expBusy.add(k);
       t.expErr.delete(k);
     }
     renderExportStates();
     try {
-      const { result } = await engine("postExports", t.doc, { setup: s.id });
-      if (state.result === r) {
+      const { result } = await engine("postExports", window.__marcam.packed(t.doc), { setup: s.id });
+      if (state.result === r && resultsOf(s, r)) {
         r.exports = result.exports;
         r.exportsOf = of;
-      }
+      } else if (state.result === r) again = true;
     } catch (err) {
       for (const k of keys) t.expErr.set(k, err.message);
     }
     for (const k of keys) t.expBusy.delete(k);
     renderExportStates();
+    // (another pack shown meanwhile, run the same: its own)
+    if (again) await exportsLanded();
   }
   /** Whether the results' exports were posted from others than setup `s` has now: another order
    *  (an export may need an operation one before it holds), names or operations. */
   function exportsBehind(s) {
     const r = state.result;
-    if (!r || (r.setupId ?? null) !== s.id) return false;
+    if (!resultsOf(s)) return false;
     return (r.exportsOf ?? exportsKey(state.job?.setups?.find((x) => x.id === s.id))) !== exportsKey(s);
   }
   /** A plan landed: its exports are those the project had when it began. */
   function exportsLanded() {
-    const s = setup();
+    const s = expSetup();
     if (!s || t.expMoving) return null;
     // (or that could not be posted meanwhile, their planning worker started anew)
     return exportsBehind(s) || s.exports?.some((e) => t.expErr.has(expKey(s, e.name))) ? postExportsNow() : null;
@@ -994,7 +1074,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
    *  put before or after export `target` (see reorderExports): one edit, undoable. Nothing is
    *  planned: the exports are posted again from the toolpaths there are, in the new order. */
   async function moveExport(name, target, after) {
-    const s = setup();
+    const s = expSetup();
     const renamed = s && reorderExports(s, name, target, after, opTitle);
     if (!renamed) return;
     const now = new Map(renamed);
@@ -1006,13 +1086,14 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     if (t.focus === "export") t.export = to(t.export);
     // (the lines keep what they say until the exports are posted in the new order)
     const r = state.result;
-    if (r?.exports && (r.setupId ?? null) === s.id) {
-      r.exportsOf ??= exportsKey(state.job?.setups?.find((x) => x.id === s.id));
+    if (r?.exports && resultsOf(s)) {
+      // (of no order the project can have until they are posted again: also when this is undone first)
+      r.exportsOf = "";
       r.exports = r.exports.map((e) => ({ ...e, name: to(e.name) }));
     }
     for (const n of renamed.flat()) t.chosen?.delete(expKey(s, n));
     // (one being written, waiting for a plan: written as it is named then)
-    for (const w of t.expWrites || []) if (w.sid === s.id) w.name = to(w.name);
+    for (const w of t.expWrites || []) if (w.sid === s.id && w.pack === packId(s)) w.name = to(w.name);
     const files = (t.expFiles = (t.expFiles || Promise.resolve()).then(() => moveChosenAll(renamed, (n) => expKey(s, n))).catch(() => {}));
     t.expMoving = (t.expMoving || 0) + 1;
     try {
@@ -1023,12 +1104,12 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     }
     await postExportsNow();
     await files;
-    const open = t.focus === "export" && setup()?.exports?.find((e) => e.name === t.export);
-    if (open) await showChosen(setup(), open);
+    const open = t.focus === "export" && expSetup()?.exports?.find((e) => e.name === t.export);
+    if (open) await showChosen(expSetup(), open);
   }
   /** Alt+Up / Alt+Down: export `name` one place up or down. */
   async function nudgeExport(name, dir) {
-    const list = setup()?.exports || [];
+    const list = expSetup()?.exports || [];
     const k = list.findIndex((e) => e.name === name);
     const over = k < 0 ? null : list[k + dir];
     if (over) await moveExport(name, over.name, dir > 0);
@@ -1063,7 +1144,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   /** An operation's name when it has none: its type's title. */
   const opTitle = (o) => typeOf(o.type)?.title || o.type;
   async function newExport() {
-    const s = setup();
+    const s = expSetup();
     if (!s) return;
     const order = opsInOrder(s).map((o) => o.id);
     const want = t.multi?.size ? [...t.multi] : t.selected && order.includes(t.selected) ? [t.selected] : opsInOrder(s).filter((o) => o.enabled !== false).map((o) => o.id);
@@ -1082,14 +1163,15 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     await postExportsNow();
   }
   async function doWriteExport(name, pick) {
-    const s = setup();
+    const s = expSetup();
     const e = s?.exports?.find((x) => x.name === name);
     if (!s || !e) return;
-    const sid = s.id;
+    const sid = s.id, pack = packId(s);
+    const now = () => packIn(sid, pack);
     // (its name as it is now: see moveExport)
-    const w = { sid, name };
+    const w = { sid, pack, name };
     // (Mar) an operation of it paused: its file would be written without it
-    const paused = window.__marcam.pausedAmong?.(sid, e.operations) || [];
+    const paused = window.__marcam.pausedAmong?.(sid, e.operations, pack) || [];
     if (paused.length) return showError(`${name}.nc is not written: ${paused.join(", ")} ${paused.length === 1 ? "is" : "are"} paused or waiting on a paused operation. Click the pause mark in the tree to resume, then write it.`);
     (t.expWrites ||= new Set()).add(w);
     try {
@@ -1101,25 +1183,25 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
           await window.__marcam.whenSettled();
           // (the exports put in another order, or edited, just before: posted as they are now, or
           // one that must not be written in this order would be)
-          const s = t.doc.setups.find((x) => x.id === sid);
+          const s = now();
           if (!s?.exports?.some((x) => x.name === w.name)) throw new Error(`the export was renamed or deleted meanwhile.`);
-          if (setup() === s && exportsBehind(s)) await postExportsNow();
-          if (exportsBehind(t.doc.setups.find((x) => x.id === sid) || s)) throw new Error(`its G-code is not up to date${t.expErr.has(expKey(s, w.name)) ? ` (${t.expErr.get(expKey(s, w.name))})` : ". Write it again"}.`);
+          if (setup()?.id === sid && exportsBehind(s)) await postExportsNow();
+          if (exportsBehind(now() || s) || window.__marcam.orderChanged(sid, pack)) throw new Error(`its G-code is not up to date${t.expErr.has(expKey(s, w.name)) ? ` (${t.expErr.get(expKey(s, w.name))})` : ". Write it again"}.`);
         },
         now: () => ({ name: w.name, key: expKey(s, w.name) }),
-        current: () => exportResult(t.doc.setups.find((x) => x.id === sid) || s, w.name),
+        current: () => exportResult(now() || s, w.name),
         // (Mar, 2026-12-26) a rapid through the stock in its operations, found by the simulation
         // of the results shown: asked, Continue or Cancel (when: see writeExport)
         confirm: () => {
           const r = window.__marcam.state.result;
-          const ops = (t.doc.setups.find((x) => x.id === sid) || s).exports?.find((x) => x.name === w.name)?.operations || [];
-          if (!r || (r.setupId ?? null) !== sid || !window.__marcam.rapidsOf) return true;
+          const ops = (now() || s).exports?.find((x) => x.name === w.name)?.operations || [];
+          if (!resultsOf(s, r) || !window.__marcam.rapidsOf) return true;
           return window.__marcam.confirmRapids(`${w.name}.nc`, window.__marcam.rapidsOf(null, new Set(ops)));
         },
       });
       if (!done) return;
       // the fingerprint written: in sync until the toolpaths change
-      const x = t.doc.setups.find((y) => y.id === sid)?.exports?.find((y) => y.name === w.name);
+      const x = now()?.exports?.find((y) => y.name === w.name);
       if (!x) return;
       // (Mar, 2026-12-08: "you should be able to regen the NC just by saving the file again. its
       // not clear if that is happening or not") each write makes the G-code again from the
@@ -3061,7 +3143,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     }
     if (el.id === "treeAddExport") return newExport();
     // (Mar, 2027-01-01) every NC export, of the setups chosen or of one setup
-    if (el.id === "exportAll") return exportAll.run($("exportAllOf")?.value || null);
+    if (el.id === "exportAll") return exportAll.runChosen();
     if (el.dataset?.act === "exportsetup") return exportAll.run(el.closest(".tree-setup").dataset.setup);
     const expRow = el.closest?.(".tree-exp");
     if (expRow && el.dataset?.act === "writeexp") return doWriteExport(expRow.dataset.export, false);
@@ -3079,8 +3161,17 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       return;
     }
     if (el.id === "expWrite" || el.id === "expWriteAs") return doWriteExport(t.export, el.id === "expWriteAs");
+    if (el.id === "treeAddPack") return newPack();
+    if (el.id === "packDelete") return dropPack();
+    if (el.id === "packExport") return exportAll.run(t.setup, window.__marcam.packShown(t.setup, t.doc));
+    if (el.id === "packRename") {
+      t.packNaming = window.__marcam.packShown(t.setup, t.doc);
+      render();
+      $("packName")?.select();
+      return;
+    }
     if (el.id === "expDelete") {
-      const s = setup();
+      const s = expSetup();
       const name = t.export;
       if (!s?.exports) return;
       s.exports = s.exports.filter((e) => e.name !== name);
@@ -3135,7 +3226,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       try {
         const s = setup();
         el.disabled = true;
-        const { result } = await engine("carriedMesh", t.doc, { setup: s.id, stl: true }, state.mesh);
+        const { result } = await engine("carriedMesh", window.__marcam.packed(t.doc), { setup: s.id, stl: true }, state.mesh);
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([result.stl], { type: "model/stl" }));
         a.download = `${s.id}_incoming_stock.stl`;
@@ -3278,7 +3369,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       s.operations = s.operations.filter((o) => o.id !== id);
       for (const o of s.outputs) o.operations = o.operations.filter((x) => x !== id);
       s.outputs = s.outputs.filter((o) => o.operations.length);
-      for (const e of s.exports || []) e.operations = e.operations.filter((x) => x !== id);
+      for (const p of packsOf(s)) for (const e of p.exports) e.operations = e.operations.filter((x) => x !== id);
       if (t.selected === id) t.selected = null;
       await commit({ label: `Deleted ${id}.` });
     }
@@ -3589,9 +3680,26 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     await commit({ label: `Reordered the tools of ${s.name || s.id}.` });
     window.__marcam.setStatus?.(`Tools reordered: ${[...map].map(([a, b]) => `T${a} is now T${b}`).join(", ")}`, "done");
   });
+  // (the pack's name field: Escape, or leaving it as it was, puts the choice of pack back)
+  const nameLeft = (el) => {
+    t.packNaming = null;
+    el.value = el.defaultValue;
+    setTimeout(() => t.doc && render(), 0);
+  };
+  tree.addEventListener("keydown", (ev) => {
+    if (ev.target.id !== "packName") return;
+    if (ev.key === "Enter") return ev.target.blur();
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    nameLeft(ev.target);
+  });
+  tree.addEventListener("focusout", (ev) => {
+    if (ev.target.id === "packName" && ev.target.isConnected && t.packNaming != null && ev.target.value === ev.target.defaultValue) nameLeft(ev.target);
+  });
   tree.addEventListener("keydown", (ev) => {
     if (!ev.altKey || !(ev.key === "ArrowUp" || ev.key === "ArrowDown")) return;
-    if (!t.selected && t.focus === "export" && setup()?.exports?.some((e) => e.name === t.export)) {
+    if (!t.selected && t.focus === "export" && expSetup()?.exports?.some((e) => e.name === t.export)) {
       ev.preventDefault();
       return nudgeExport(t.export, ev.key === "ArrowUp" ? -1 : 1);
     }
@@ -3756,8 +3864,16 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     const el = ev.target;
     if (el.id === "exportAllOf") return exportAll.choose(el.value);
     // (NC exports) an operation ticked or not, the name
-    if (el.dataset?.expOp || el.id === "expName") {
+    if (el.id === "packShown") return showPack(el.value);
+    if (el.id === "packName") return namePack(el.value);
+    if (el.id === "packCarry") {
       const s = setup();
+      if (el.value === FIRST) delete s.carry_pack;
+      else s.carry_pack = el.value;
+      return commit({ label: `${packsOf(s).find((p) => p.id === el.value).name} leaves the stock for the next setup.`, display: true });
+    }
+    if (el.dataset?.expOp || el.id === "expName") {
+      const s = expSetup();
       const e = s?.exports?.find((x) => x.name === t.export);
       if (!e) return;
       if (el.dataset.expOp) {
@@ -4458,7 +4574,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     const v = state.three;
     dropPickMesh();
     if (v && !v.failed) window.__marcam.legacyLayers?.();
-    Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, adding: null, addNote: null, lastDraft: null, expScope: null, gen: t.gen + 1 });
+    Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, adding: null, addNote: null, lastDraft: null, expScope: null, packNaming: null, gen: t.gen + 1 });
     detected.clear();
     detectedLine.clear();
     detectWant = null;
@@ -4475,6 +4591,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     empty: ["⚠", "Planned, but it cuts nothing: no move in its area (what it was picked on, or its ranges, may miss the part)"],
     // (Mar: a click on the badge pauses the operation; its picks and settings then plan nothing)
     paused: ["", "Paused: not planned while you pick and set it; click to resume (plans it)"],
+    unpacked: ["–", "Not in the export pack shown (in another one): not planned in this pack"],
     held: ["•", "Waiting: an operation before it is paused (this one may cut the stock it leaves); click to pause this one too"],
   };
   function renderStates() {

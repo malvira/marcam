@@ -227,6 +227,16 @@ NC export posts the operations as planned for the setup (`export::splice`), so o
 without one of those (and with no export before it holding it, the exports run in their order) would
 cut stock it took for air: `export::left_out` names them, and the app does not write that export but
 says which operation to tick (`exports_json`'s `refused`).
+A setup's NC exports can be several packs (`Setup::packs`), each planned, simulated and checked by itself.
+The engine knows nothing of it: `web/packs.js` (`inPackOrder`) gives it the setup shown as the pack shown
+runs, and every setup before it as the pack that carries its stock on (`carry_pack`) runs: the pack's
+exports as the setup's outputs, in their order, the operations only another pack has left out, those in
+no export after them (not in the stock carried on, when there are several packs). In `app.js`
+that is the first step of `effective`, so the plan, the simulation, the checks and the badges are all of
+the same pack; `result.pack` says which one the results are of, and what the page keeps by setup it keeps
+by pack (`slotOf`). The plan cache is by operation, so what does not change between packs is not planned
+again. The first pack does the same once its exports are not in the operation list's order
+(`FIRST_IN_EXPORT_ORDER`); while they are, the project goes to the engine untouched.
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, edge chains at any heights, bands) and fills an operation's fields
@@ -878,6 +888,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
 | `segmented.js` | a `<select data-seg>` of 2 to 4 options shown as a segmented control; the select stays the field (hidden), its change events as before |
 | `scrub.js` | scrub fields: a `<span class="scrub"><input data-scrub>` dragged, typed (inches read into mm) and nudged; the input stays the field; its step maths exported for `web/tests/scrub.test.mjs` |
+| `packs.js` | packs of NC exports: what each is planned as (`setupOfPack`, `inPackOrder`), a setup seen as one of its packs (`packView`), added, named, deleted; unit-tested with the engine in `web/tests/packs.test.mjs` |
 | `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports (their order and default names, `reorderExports`; the file chosen for each; whether it is in sync; dragged by the row drag the Tools list has too, `dragRows` in `tree.js`; `exportsKey`: what they were posted from, so a plan that lands after they were put in another order posts them again, and a write waits for it; unit-tested in `web/tests/exports.test.mjs`), feeds, tools, finish test, colours |
 | `exportall.js` | Export all NC (Mar, 2027-01-01): the button, which setups, where each file goes (`exportPlaces`: a folder per setup when there are several, the same for one setup as for all), what is left out and why (`whyNot`), the folder (File System Access) or the zip (`zipParts`, stored); unit-tested in `web/tests/exportall.test.mjs`. The G-code of a setup not shown: `exportsNow` in `app.js` (kept from when it was shown, in `exportsKept`, good while `setupInputs`, the setup and those its stock comes from, is the same), else `planExports`, a plan on a worker of its own (`exports`) given `planKept` and ended after; what it plans is handed to the planner |
 | `uiscale.js` | View > Text size (90% to 150%) and its keys, Ctrl+Shift+= / - / 0 (plain Ctrl+= stays the browser's zoom): `--ui-scale` on `<html>`, kept in the browser (`marcam.uiScale`, not in the project); `index.html` puts it on before the first paint; its steps and keys tested in `web/tests/uiscale.test.mjs` |
