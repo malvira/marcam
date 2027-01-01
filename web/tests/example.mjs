@@ -6,8 +6,13 @@
  *  drawn (its plan may still be coming). `js`: evaluates an expression in the page. */
 export async function loadExample(js, name, timeoutMs = 120000) {
   const until = async (expr, what) => {
-    for (const t0 = Date.now(); Date.now() - t0 < timeoutMs; await new Promise((r) => setTimeout(r, 100))) if (await js(expr)) return;
-    throw new Error(`timed out waiting for ${what}: ${await js("`${document.getElementById('status').textContent} ${document.getElementById('error').textContent}`")}`);
+    let last;
+    // (asked while the page is still being navigated to, it may have no body yet: asked again)
+    for (const t0 = Date.now(); Date.now() - t0 < timeoutMs; await new Promise((r) => setTimeout(r, 100))) {
+      try { last = await js(expr); if (last) return; } catch (e) { last = e; }
+    }
+    const said = await js("document.getElementById('status').textContent + ' ' + document.getElementById('error').textContent").catch((e) => e.message);
+    throw new Error(`timed out waiting for ${what} after ${Math.round(timeoutMs / 1000)} s (${last}): ${said}`);
   };
   await until("['ready', 'done'].includes(document.body.dataset.state)", `the app, before the ${name} example`);
   const n = await js("window.__marcam.state.projectNo || 0");
