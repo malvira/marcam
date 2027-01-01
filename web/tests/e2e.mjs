@@ -1264,6 +1264,9 @@ try {
       throw new Error(`${e.message}: ${await js("JSON.stringify({ empty: !!document.getElementById('emptyState'), state: document.body.dataset.state, status: document.getElementById('status').textContent })")}`);
     });
     // New, from a project with unsaved edits: asked first; declining keeps it
+    // (the reload above left a blank project, as the app starts with: the knob, so there is something to keep)
+    await loadExample(js, "knob");
+    await settle();
     await js("document.getElementById('job').dispatchEvent(new Event('input')); true");
     const dirty0 = await js("!document.getElementById('projectDirty').classList.contains('hidden')");
     cdp.dialogAnswer = false;
