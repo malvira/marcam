@@ -4549,7 +4549,8 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     // (a limit reset to its full range: its default, else nothing typed where it may be left out)
     const params = Object.fromEntries(ty.params.filter((p) => keys.includes(p.name)).map((p) => [p.name, { default: p.default, required: !!p.required }]));
     // (a facing's area unset is the stock's, not the part's)
-    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params, area: op.type === "face" ? "stock" : "part" };
+    // (a probe feature's top: its own Z handle, probegizmo.js)
+    return { op, keys, ownTop: op.type === "probe_feature", box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params, area: op.type === "face" ? "stock" : "part" };
   }
   /** An OpenSCAD part's text, variables and render, for its fields; null for another part. */
   function scadInfo(file) {

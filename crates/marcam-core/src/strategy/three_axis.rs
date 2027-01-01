@@ -991,6 +991,7 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
         // bounded by a face: cleared like a shaped pocket from the stock top down
         let p = Pocket {
             tool: op.tool,
+            clear_above: false,
             index_a: op.index_a,
             rect: [0.0; 4],
             paths: op.paths.clone(),

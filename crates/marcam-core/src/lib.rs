@@ -259,8 +259,8 @@ fn uses_prior(op: &Operation) -> bool {
     }
 }
 
-/// Whether an operation in the bar's box `sb` is a pocket with its rim below the bar's
-/// radius: what stands above the rim is the bar as the moves before left it.
+/// Whether an operation in the bar's box `sb` is a pocket (or a probe feature's bore) with its
+/// rim below the bar's radius: what stands above the rim is the bar as the moves before left it.
 fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
     let below = |top: Option<f64>| top.is_some_and(|t| t < sb.max[2] - 1e-6);
     match op {
@@ -268,8 +268,28 @@ fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
             o.regions.iter().any(|r| below(r.top.or(o.top)))
         }
         Operation::Pocket(o) => below(o.top),
+        Operation::Bore(o) => o.clear_above && below(o.top),
         _ => false,
     }
+}
+
+/// A circle as a closed outline.
+fn circle_path(c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
+    (0..=96)
+        .map(|k| {
+            let a = std::f64::consts::TAU * (k % 96) as f64 / 96.0;
+            [c[0] + r * a.dcos(), c[1] + r * a.dsin()]
+        })
+        .collect()
+}
+
+/// A bore as the pocket [`bar_over`] measures the stock over (its outline set by the caller).
+fn bore_outline(o: &job::Bore) -> Result<job::Pocket, String> {
+    serde_json::from_value(serde_json::json!({
+        "tool": o.tool, "index_a": o.index_a, "depth": o.depth, "top": o.top,
+        "step_down": 1.0, "stepover": o.stepover, "feed": o.feed, "plunge_feed": o.plunge_feed,
+    }))
+    .map_err(|e| e.to_string())
 }
 
 /// How high the bar (or the piece carried in) stands in the pocket `op`'s outline after the
@@ -4123,6 +4143,23 @@ fn plan_three_axis(
             _ => sb.max[2],
         })
     };
+    // (a probe feature: how high the stock stands over its outline, where that is above its
+    // top. On a vise the block's top, or the material the moves before left in its way)
+    let stock_over = |prior: &[Vec<Move>], o: &job::Pocket| {
+        let top = o.top.unwrap_or(sb.max[2]);
+        if top <= sb.min[2] + 1e-6 {
+            return Err(format!(
+                "a probe feature's top (Z{top:.3}) is at or below the bottom of the stock (Z{:.3}): raise it",
+                sb.min[2]
+            ));
+        }
+        let over = if three {
+            Some(t3::material_top(sb.max[2]))
+        } else {
+            over_bar(prior, o)?
+        };
+        Ok::<_, String>(over.filter(|&z| z > top + 1e-6))
+    };
     // (in-process stock: planned once, then again from the material left in the
     // way of its moves, when they start above it)
     let start = (b.moves.len(), b.warnings.len(), b.x, b.r, b.a, b.p3);
@@ -4309,6 +4346,19 @@ fn plan_three_axis(
                 let over = over_bar(&ctx.prior, o).map_err(err)?;
                 t3::rest_pocket(b, d, big, sb, safe_r, o, over).map_err(err)?
             }
+            Operation::Pocket(o) if o.clear_above => {
+                // (a probe pocket or boss set down in the stock: what stands over all of its
+                // outline cleared to its top, a boss's post with it)
+                let top = o.top.unwrap_or(sb.max[2]);
+                let mut above = o.clone();
+                above.paths.truncate(1);
+                if let Some(over) = stock_over(&ctx.prior, &above).map_err(err)? {
+                    above.top = Some(over);
+                    above.depth = over - top;
+                    t3::pocket(b, d, sb, safe_r, &above, None).map_err(err)?
+                }
+                t3::pocket(b, d, sb, safe_r, o, None).map_err(err)?
+            }
             Operation::Pocket(o) => {
                 let o = &o.shaped();
                 let over = over_bar(&ctx.prior, o).map_err(err)?;
@@ -4323,6 +4373,23 @@ fn plan_three_axis(
                 o.canned && job.stock_box.is_some() && o.index_a == 0.0,
             )
             .map_err(err)?,
+            Operation::Bore(o) if o.clear_above => {
+                // (a probe bore set down in the stock: its helix starts over what stands there)
+                let mut one = o.clone();
+                let r = 0.5 * o.diameter;
+                for &[x, y] in &o.points {
+                    let hole = job::Pocket {
+                        paths: vec![circle_path([x, y], r)],
+                        ..bore_outline(o).map_err(err)?
+                    };
+                    if let Some(over) = stock_over(&ctx.prior, &hole).map_err(err)? {
+                        let top = one.top.unwrap_or(sb.max[2]);
+                        one.top = Some(over.max(top));
+                        one.depth += (over - top).max(0.0);
+                    }
+                }
+                strategy::bore::bore(b, d, sb, safe_r, &one).map_err(err)?
+            }
             Operation::Bore(o) => strategy::bore::bore(b, d, sb, safe_r, o).map_err(err)?,
             Operation::Contour(o) => {
                 // (Kiri:Moto set, K8) the setup's tabs, on an outside contour with

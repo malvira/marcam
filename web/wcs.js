@@ -19,6 +19,42 @@ const plain = (z) => (z ? JSON.stringify([z.on, z.at, z.label ?? "", z.op ?? ""]
 const same = (a, b) => plain(a) === plain(b);
 const cap = (x) => x[0].toUpperCase() + x.slice(1);
 
+/** A letter or a name drawn in the view. */
+function sprite(THREE, text, colour) {
+  const c = document.createElement("canvas");
+  c.width = 160;
+  c.height = 64;
+  const g = c.getContext("2d");
+  g.font = "bold 44px system-ui, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 8;
+  g.strokeStyle = "rgba(0, 0, 0, 0.75)";
+  g.strokeText(text, 80, 32);
+  g.fillStyle = colour;
+  g.fillText(text, 80, 32);
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, depthWrite: false }));
+  m.scale.set(0.8, 0.32, 1);
+  return m;
+}
+
+/** An arm of the work zero's triad (also a probe feature's, probegizmo.js): axis `k` (0 X, 1 Y,
+ *  2 Z) from the middle out, a rod and a cone, and its letter: { arm, rod, tip, label }. */
+export function axisArm(THREE, k) {
+  const mat = () => new THREE.MeshBasicMaterial({ color: COLOURS[k], depthTest: false, depthWrite: false, transparent: true });
+  const arm = new THREE.Group();
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.78, 12), mat());
+  rod.position.y = 0.39;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 18), mat());
+  tip.position.y = 0.88;
+  arm.add(rod, tip);
+  if (k === 0) arm.rotation.z = -Math.PI / 2;
+  if (k === 2) arm.rotation.x = Math.PI / 2;
+  const label = sprite(THREE, AXES[k], `#${COLOURS[k].toString(16).padStart(6, "0")}`);
+  label.position.setComponent(k, 1.2);
+  return { arm, rod, tip, label };
+}
+
 export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, partModel, endPicking, showError }) {
   // what the engine said last, by setup: { key, result }
   const known = new Map();
@@ -203,24 +239,6 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
   }
 
   // ---------------------------------------------------------------- the triad
-  function sprite(THREE, text, colour) {
-    const c = document.createElement("canvas");
-    c.width = 160;
-    c.height = 64;
-    const g = c.getContext("2d");
-    g.font = "bold 44px system-ui, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.lineWidth = 8;
-    g.strokeStyle = "rgba(0, 0, 0, 0.75)";
-    g.strokeText(text, 80, 32);
-    g.fillStyle = colour;
-    g.fillText(text, 80, 32);
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, depthWrite: false }));
-    m.scale.set(0.8, 0.32, 1);
-    return m;
-  }
-
   /** The view's group of it all. */
   function layer(v) {
     if (!v.groups.wcs) {
@@ -235,18 +253,9 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     const root = new THREE.Group();
     root.name = "wcsTriad";
     const mat = (color) => new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true });
-    AXES.forEach((a, k) => {
-      const arm = new THREE.Group();
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.78, 12), mat(COLOURS[k]));
-      rod.position.y = 0.39;
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 18), mat(COLOURS[k]));
-      tip.position.y = 0.88;
-      arm.add(rod, tip);
-      if (k === 0) arm.rotation.z = -Math.PI / 2;
-      if (k === 2) arm.rotation.x = Math.PI / 2;
-      const l = sprite(THREE, a, `#${COLOURS[k].toString(16).padStart(6, "0")}`);
-      l.position.setComponent(k, 1.2);
-      root.add(arm, l);
+    AXES.forEach((_, k) => {
+      const { arm, label } = axisArm(THREE, k);
+      root.add(arm, label);
     });
     root.add(new THREE.Mesh(new THREE.SphereGeometry(0.085, 20, 14), mat(0xf5f5f5)));
     root.traverse((o) => {

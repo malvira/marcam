@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### X, Y and Z handles on a probe feature (2027-01-01)
+
+(Mar: "probe feature needs X Y Z handles to position it.")
+
+- A selected probe feature has three arms at its centre, as the work zero has: **X** and **Y** move it along that axis alone, **Z** moves its top up or down with its depth kept. The centre handle (X and Y together) and the size handles are as they were
+- On a 4th-axis bar: X along the bar and Z out from the axis at the feature's angle. The angle is still set by dragging the centre round the bar, so there is no Y arm
+- 0.1 mm steps, Shift 0.01 mm. X and Y snap to the middle of the part (or stock). The fields follow; one plan and one undo step on release. Double-click: X or Y back to the middle, Z back to the stock's top
+- A top below the stock's now has the stock above it cleared first, in steps; a boss's post is cut down to its top as well. Before, on a vise, the tool went straight down through that stock at the plunge feed. A top at or below the stock's bottom is refused. With the top empty, or at the stock's top, the G-code is the same as before
+- The Z arm replaces the blue top handle at the edge of the stock, for probe features only
+- Files: `web/probegizmo.js`, `web/wcs.js` (`axisArm`), `web/rangegizmo.js`, `web/tree.js`, `crates/marcam-core/src/lib.rs`, `job.rs` (`clear_above`). Tests: `tests/fast/probe_feature.rs`, the usereye sections "probe features" and "probe features on the bar"
+
 ### The 3D view's grid is a real, dimensioned one (2027-01-01)
 
 (Mar: "the marcam grid is nonsense / decoration right now. it needs to be a real dimensioned grid that subdivides properly at the current zoom level")

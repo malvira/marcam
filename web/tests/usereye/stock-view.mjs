@@ -747,6 +747,52 @@ export default async function (shared) {
     await clean("stock transform (rotate)");
   }
   // ---------------------------------------------------------------- probe features
+  // (Mar: "probe feature needs X Y Z handles to position it") an arm of the selected probe feature dragged `mm`
+  // along its axis with the real mouse, in the view's own scale there: the fields at each step, the edits made
+  // before and after it is let go, the operation then
+  const PROBE_OP = "JSON.parse(document.getElementById('job').value).setups[0].operations.find((x) => x.id === 'probe1')";
+  const PROBE_FIELDS = "(() => { const e = document.getElementById('opForm').elements; return { x: e.x.value, y: e.y.value, top: e.top.value, depth: e.depth.value, a: e.index_a?.value ?? null }; })()";
+  const probeArm = async (key, mm, { shift = false, pic = null, n = 16 } = {}) => {
+    const mods = shift ? 8 : 0;
+    await read(`(() => { const at = () => { try { return JSON.stringify(${PROBE_OP}); } catch { return null; } }; const seen = window.__armSeen = []; let last = at(); clearInterval(window.__armWatch); window.__armWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()`);
+    const g = await read(`(() => { const v = window.__marcam.state.three, st = window.__marcam.probeHandles.state, h = st.handles.${key}; const p = window.__marcam.probeHandles.screenOf('${key}'); if (!p) return null; const a = new v.THREE.Vector3(); h.userData.pick.getWorldPosition(a); const b = a.clone().add(new v.THREE.Vector3().setComponent(${"xyz".indexOf(key)}, ${mm}).applyQuaternion(st.root.quaternion)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return { p, q: [r.left + ((b.x + 1) / 2) * r.width, r.top + ((1 - b.y) / 2) * r.height], tag: document.elementFromPoint(p[0], p[1])?.tagName }; })()`);
+    if (!g) return null;
+    const was = await read(PROBE_FIELDS);
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: g.p[0], y: g.p[1] });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: g.p[0], y: g.p[1], button: "left", clickCount: 1, modifiers: mods });
+    const seen = [];
+    for (let i = 1; i <= n; i++) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: g.p[0] + ((g.q[0] - g.p[0]) * i) / n, y: g.p[1] + ((g.q[1] - g.p[1]) * i) / n, button: "left", buttons: 1, modifiers: mods });
+      seen.push(await read(PROBE_FIELDS));
+    }
+    await sleep(700);
+    const mid = await read("({ edits: window.__armSeen.length, ro: document.getElementById('probeReadout')?.textContent || '' })");
+    if (pic) await shot(pic);
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: g.q[0], y: g.q[1], button: "left", clickCount: 1, modifiers: mods });
+    await sleep(1200);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const after = await read(`({ edits: window.__armSeen.length, op: ${PROBE_OP}, sel: window.__marcam.state.tree.selected, error: document.getElementById('error')?.offsetParent ? document.getElementById('error').textContent.trim() : '' })`);
+    await read("(() => { clearInterval(window.__armWatch); return true; })()");
+    return { tag: g.tag, was, seen, last: seen[n - 1], mid, after };
+  };
+  const onGrid = (v, k) => Math.abs(v * k - Math.round(v * k)) < 1e-6;
+  /** An arm's drag: only `key` moved, `mm` of it, on the grid, in one edit on release, the operation as shown. */
+  const armOk = (d, key, mm, grid = 10) => {
+    if (!d) return false;
+    const others = ["x", "y", "top", "depth", "a"].filter((k) => k !== key);
+    return d.tag === "CANVAS" && d.seen.every((f) => onGrid(+f[key], grid) && others.every((k) => f[k] === d.was[k])) && Math.abs(+d.last[key] - +d.was[key] - mm) < 0.35
+      && d.mid.edits === 0 && d.after.edits === 1 && Math.abs(d.after.op[key] - +d.last[key]) < 1e-6 && d.after.sel === "probe1" && !d.after.error;
+  };
+  /** How near an arm's tip is to any other handle shown on the screen: the least distance (px) and which. */
+  const armsApart = () => read("(() => { const g = window.__marcam.probeHandles, at = Object.keys(g.state.handles).map((k) => [k, g.screenOf(k)]).filter((x) => x[1]); let best = [1e9]; for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) { if (at[i][0].length > 1) continue; const d = Math.hypot(at[i][1][0] - at[j][1][0], at[i][1][1] - at[j][1][1]); if (d < best[0]) best = [Math.round(d), at[i][0], at[j][0]]; } return { shown: at.map((x) => x[0]), best }; })()");
+  const dbl = async (key) => {
+    const p = await read(`window.__marcam.probeHandles.screenOf('${key}')`);
+    for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: p[0], y: p[1], button: "left", clickCount });
+    await sleep(1200);
+    await settled();
+  };
+  const lowestCut = () => read("(() => { const z = [...document.getElementById('gcode').value.matchAll(/^G[123]\\b.*?Z(-?[\\d.]+)/gm)].map((m) => +m[1]); return Math.min(...z); })()");
   // (Mar: "the features should be manually placed and moved with gizmo handles ... the operator will use
   // these features to establish the machine origin") a probe feature added from the tree's Add
   // operation, moved with its handle (the real mouse): the fields follow in 0.1 mm steps, one edit on
@@ -824,6 +870,33 @@ export default async function (shared) {
       await settled();
       const g = await read("document.getElementById('gcode').value");
       check("probe features: the G-code is the cut, no probing code", /G1/.test(g) && !/G38|G10 L20/.test(g), g.slice(0, 200));
+      // (Mar: "probe feature needs X Y Z handles to position it") an arm each
+      const apart = await armsApart();
+      check("probe features: an X, a Y and a Z arm in the view, none over another or over the size handle", ["x", "y", "z"].every((k) => apart.shown.includes(k)) && apart.best[0] >= 20, JSON.stringify(apart));
+      const ax = await probeArm("x", 8);
+      check("probe features: the X arm dragged 8 mm: X alone follows in 0.1 mm steps, one edit on release", armOk(ax, "x", 8) && /^X /.test(ax.mid.ro), JSON.stringify(ax));
+      const ay = await probeArm("y", -5);
+      check("probe features: the Y arm dragged 5 mm back: Y alone follows, one edit on release", armOk(ay, "y", -5) && /^Y /.test(ay.mid.ro), JSON.stringify(ay));
+      const low0 = await lowestCut();
+      const az = await probeArm("z", -3, { pic: "probe_feature_z_arm" });
+      // (its top empty or the stock's 0 before)
+      if (az) for (const f of [az.was, ...az.seen]) f.top = f.top || "0";
+      check("probe features: the Z arm dragged 3 mm down: its top alone follows, its depth kept, one edit on release", armOk(az, "top", -3) && /^top Z /.test(az.mid.ro), JSON.stringify(az));
+      const low1 = await lowestCut();
+      const notes = await read("document.getElementById('gcode').value");
+      check("probe features: its cut goes as much deeper, and no rapid is stopped over stock left above it", Math.abs(low1 - low0 - az.after.op.top) < 0.02 && !/rapid descent/.test(notes), JSON.stringify({ low0, low1, top: az.after.op.top }));
+      await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 2 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 2 });
+      await sleep(1200);
+      await settled();
+      const undone = await read(PROBE_OP);
+      check("probe features: one undo puts its top back", (undone.top ?? 0) === 0 && undone.x === az.after.op.x && undone.y === az.after.op.y, JSON.stringify(undone));
+      if (!(await read("!!document.getElementById('opForm') && !!window.__marcam.probeHandles.screenOf('x')"))) await click(opCss), await sleep(800);
+      const fine = await probeArm("x", 10, { shift: true });
+      check("probe features: with Shift the X arm goes in 0.01 mm steps at a tenth of the travel", armOk(fine, "x", 1, 100), JSON.stringify(fine));
+      await dbl("x");
+      const mid0 = await read(PROBE_OP);
+      check("probe features: the X arm double-clicked: X at the stock's middle, the feature still selected", mid0.x === 30 && mid0.y === fine.after.op.y && (await read("window.__marcam.state.tree.selected")) === "probe1", JSON.stringify(mid0));
     }
     // setup 2: its Work zero lists the feature and sits on it
     await click("#tree [data-setup=vise2] .tree-label").catch(() => {});
@@ -906,6 +979,17 @@ export default async function (shared) {
       const after = await read("(() => ({ edits: window.__barSeen.length, o: JSON.parse(document.getElementById('job').value).setups[0].operations.find((x) => x.id === 'probe1') }))()");
       check("probe features on the bar: let go, the hole takes the X and angle shown, once", after.edits === 1 && Math.abs(after.o.x - last[0]) < 1e-6 && Math.abs((after.o.index_a ?? 0) - last[1]) < 1e-6, JSON.stringify({ after, shown: last }));
       await read("(() => { clearInterval(window.__barWatch); return true; })()");
+      // (its arms: X along the bar, Z out from the axis at its angle; the angle is the centre's: no Y)
+      const apart = await armsApart();
+      check("probe features on the bar: an X and a Z arm, no Y, none over another", apart.shown.includes("x") && apart.shown.includes("z") && !apart.shown.includes("y") && apart.best[0] >= 20, JSON.stringify(apart));
+      const ax = await probeArm("x", -8);
+      check("probe features on the bar: the X arm dragged 8 mm along it: X alone follows, the angle kept, one edit on release", armOk(ax, "x", -8) && ax.after.op.index_a === ax.was.a * 1, JSON.stringify(ax));
+      const az = await probeArm("z", -3, { pic: "probe_feature_bar_z_arm" });
+      if (az) for (const f of [az.was, ...az.seen]) f.top = f.top || "12.5";
+      check("probe features on the bar: the Z arm dragged 3 mm in: its top alone follows, one edit on release", armOk(az, "top", -3) && /^top r /.test(az.mid.ro), JSON.stringify(az));
+      await dbl("z");
+      const back = await read(PROBE_OP);
+      check("probe features on the bar: the Z arm double-clicked: its top the stock's again", back.top == null && back.x === az.after.op.x, JSON.stringify(back));
     }
     // (the bar turned end for end: the hole where it is now, in the Work zero's list)
     await click("#tree [data-setup=bar2] .tree-label");

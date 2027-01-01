@@ -12,12 +12,23 @@
 // it comes within 1 mm of it; faint lines across the stock at those middles are drawn while it is
 // dragged, the one snapped to brighter, and the readout says "part centre" (or "stock centre").
 // Shift (fine adjust) leaves it off.
+// (Mar: "probe feature needs X Y Z handles to position it") three arms from its centre, as the work
+// zero's triad has: X and Y each move it along that axis alone (snapping to the middle as the centre
+// does), Z moves its top up and down, its depth kept: `top`, emptied (the stock's top) when it is
+// dragged back there; lower, the engine clears the stock above it first. On a bar X is along it and Z
+// out from the axis at the feature's angle; the centre sets the angle, so there is no Y arm. A double
+// click puts X or Y back to the middle, Z to the stock's top. An arm seen nearly end on is hidden (it
+// would cover the centre), and X and Y reach past the size handles.
 
 import { dragSnap } from "./dragsnap.js";
+import { axisArm } from "./wcs.js";
 
 const WHITE = 0xffffff, X = 0xff5a3c, Y = 0x35c46a, EDGE = 0xffd37a;
 const r2 = (x) => Math.round(x * 100) / 100;
 const SNAP_MM = 1;
+const AXIS = { x: 0, y: 1, z: 2 };
+// (px: an arm's length on the screen, as the triad's; how far past a size handle; where that stops)
+const ARM = 64, PAST = 36, FAR = 110;
 const DEG = Math.PI / 180;
 // (Mar: "build the 4th axis probe pocket", indexed, X and A zero) on a bar (a rotary setup) the feature
 // is indexed to an A angle: its centre handle rides on the bar, sliding along X and, dragged round
@@ -36,21 +47,24 @@ export function probeHandles({ state, $ }) {
     const f = $("opForm");
     if (!f || !f.elements.shape || !f.elements.width || !f.elements.x || !f.elements.y) return null;
     if (document.body.dataset.playback === "open") return null;
+    const s = t.doc.setups?.find((x) => x.id === t.setup);
+    const op = s?.operations?.find((o) => o.id === t.selected);
+    // (a field half typed: as the operation has it)
     const num = (k, d) => {
       const n = parseFloat(f.elements[k]?.value);
-      return Number.isFinite(n) ? n : d;
+      return Number.isFinite(n) ? n : Number.isFinite(op?.[k]) ? op[k] : d;
     };
-    const s = t.doc.setups?.find((x) => x.id === t.setup);
     const box = boxOf(v.groups.stock);
     if (!s) return null;
     const bar = !isBox(s) && !!f.elements.index_a;
     // (a bar: its radius is the top the tool comes down to)
-    const R = bar && box ? Math.max(box.max.y, box.max.z) : 0;
-    const top = (() => {
-      const n = parseFloat(f.elements.top?.value);
-      return Number.isFinite(n) ? n : bar ? R : box ? box.max.z : 0;
-    })();
-    return { shape: f.elements.shape.value || "bore", x: num("x", 0), y: num("y", 0), width: num("width", 6), height: num("height", 10), ring: num("ring", 6), top, bar, R, index: bar ? num("index_a", 0) : 0 };
+    const info = bar ? window.__marcam.tree?.rangeInfo?.() : null;
+    const R = bar ? info?.radius || (box ? Math.max(box.max.y, box.max.z) : 0) : 0;
+    const stockTop = bar ? R : box ? box.max.z : 0;
+    const top = f.elements.top?.value.trim() ? num("top", stockTop) : stockTop;
+    // (the lowest its top may be: in the stock, a bar's short of the axis)
+    const low = bar ? 0.1 : box ? box.min.z + 0.1 : -Infinity;
+    return { shape: f.elements.shape.value || "bore", x: num("x", 0), y: num("y", 0), width: num("width", 6), height: num("height", 10), ring: num("ring", 6), top, stockTop, low, bar, R, index: bar ? num("index_a", 0) : 0 };
   }
 
   function boxOf(group) {
@@ -84,6 +98,17 @@ export function probeHandles({ state, $ }) {
     return a;
   }
 
+  /** An arm along X, Y or Z from the centre, caught at its tip. */
+  function armHandle(k) {
+    const T = state.three.THREE;
+    const a = new T.Group();
+    const parts = axisArm(T, k);
+    const pick = new T.Mesh(new T.SphereGeometry(0.24, 12, 8), new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
+    a.add(parts.arm, parts.label, pick);
+    a.userData = { pick, parts, axis: k };
+    return a;
+  }
+
   function make() {
     const v = state.three, T = v.THREE;
     const root = new T.Group();
@@ -92,6 +117,9 @@ export function probeHandles({ state, $ }) {
       centre: handle(WHITE, null),
       width: handle(X, new T.Vector3(1, 0, 0)),
       height: handle(Y, new T.Vector3(0, 1, 0)),
+      x: armHandle(0),
+      y: armHandle(1),
+      z: armHandle(2),
     };
     for (const [k, h] of Object.entries(g.handles)) {
       h.userData.key = k;
@@ -117,11 +145,14 @@ export function probeHandles({ state, $ }) {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
+    el.addEventListener("dblclick", reset, true);
     $("view3d").addEventListener(
       "click",
       (ev) => {
-        if (!g.dragged) return;
-        g.dragged = false;
+        // (nor is a press on a handle that did not move a click on what is behind it: the first
+        // of a double click)
+        if (!g.dragged && !g.onHandle) return;
+        g.dragged = g.onHandle = false;
         ev.stopImmediatePropagation();
       },
       true,
@@ -137,12 +168,34 @@ export function probeHandles({ state, $ }) {
     const v = state.three;
     const h = v.renderer.domElement.clientHeight || 1;
     const w = new v.THREE.Vector3();
-    for (const a of Object.values(g.handles)) {
-      if (!a.visible) continue;
+    const size = (a) => {
       a.getWorldPosition(w);
       const d = v.camera.position.distanceTo(w);
-      const mm = v.camera.isPerspectiveCamera ? (2 * d * Math.tan((v.camera.fov * Math.PI) / 360)) / h : (v.camera.top - v.camera.bottom) / v.camera.zoom / h;
-      a.scale.setScalar(8 * mm);
+      return v.camera.isPerspectiveCamera ? (2 * d * Math.tan((v.camera.fov * Math.PI) / 360)) / h : (v.camera.top - v.camera.bottom) / v.camera.zoom / h;
+    };
+    for (const a of Object.values(g.handles)) {
+      if (a.userData.parts) {
+        const k = a.userData.axis;
+        const mm = size(a);
+        // (seen nearly end on: its tip would be over the centre)
+        const d = new v.THREE.Vector3().setComponent(k, 1).applyQuaternion(g.root.quaternion);
+        const look = v.camera.isPerspectiveCamera ? w.clone().sub(v.camera.position).normalize() : v.camera.getWorldDirection(new v.THREE.Vector3());
+        a.visible = !(k === 1 && g.now?.bar) && Math.abs(d.dot(look)) < 0.97;
+        // (X and Y: past the size handle on that side, unless it is far out)
+        const side = k === 0 ? g.now?.width : k === 1 && g.now?.shape === "pocket" ? g.now.height : 0;
+        const out = side / 2 / mm;
+        const len = (out && out < FAR ? Math.max(ARM, out + PAST) : ARM) / ARM;
+        const { rod, tip, label } = a.userData.parts;
+        rod.scale.y = (len - 0.22) / 0.78;
+        rod.position.y = (len - 0.22) / 2;
+        tip.position.y = len - 0.12;
+        label.position.setComponent(k, len + 0.2);
+        a.userData.pick.position.setComponent(k, len - 0.02);
+        a.scale.setScalar(ARM * mm);
+      } else {
+        if (!a.visible) continue;
+        a.scale.setScalar(8 * size(a));
+      }
       a.updateMatrixWorld(true);
     }
   }
@@ -186,6 +239,8 @@ export function probeHandles({ state, $ }) {
     g.handles.height.position.set(c.x, c.y + c.height / 2, z);
     g.handles.height.visible = c.shape === "pocket";
     g.handles.centre.visible = g.handles.width.visible = true;
+    for (const k of ["x", "y", "z"]) g.handles[k].position.set(c.x, c.y, z);
+    scale();
     window.__marcam.kickView?.();
   }
 
@@ -301,15 +356,26 @@ export function probeHandles({ state, $ }) {
     window.__marcam.kickView?.();
   }
 
-  function down(ev) {
-    if (!g.root?.visible || ev.button !== 0) return;
+  /** The handle under the pointer, the nearest on the screen where several are; or null. */
+  function hitAt(ev) {
     rayAt(ev);
     const picks = Object.values(g.handles).filter((h) => h.visible).map((h) => h.userData.pick);
-    const hit = g.ray.intersectObjects(picks, false)[0];
+    const keys = g.ray.intersectObjects(picks, false).map((x) => x.object.parent.userData.key);
+    const off = (k) => {
+      const p = screenOf(k);
+      return Math.hypot(p[0] - ev.clientX, p[1] - ev.clientY);
+    };
+    return [...new Set(keys)].sort((a, b) => off(a) - off(b))[0] ?? null;
+  }
+
+  function down(ev) {
+    g.onHandle = false;
+    if (!g.root?.visible || ev.button !== 0) return;
     const c = g.now;
-    if (!hit || !c) return;
+    const key = hitAt(ev);
+    if (!key || !c) return;
+    g.onHandle = true;
     const v = state.three, T = v.THREE;
-    const key = hit.object.parent.userData.key;
     ev.stopImmediatePropagation();
     ev.preventDefault();
     v.renderer.domElement.setPointerCapture?.(ev.pointerId);
@@ -318,13 +384,20 @@ export function probeHandles({ state, $ }) {
     g.dragged = false;
     const fine = ev.shiftKey;
     if (key === "centre" && c.bar) {
-      const p0 = onBar(ev, c.R);
+      const p0 = onBar(ev, Math.hypot(c.y, c.top));
       if (!p0) return up();
       g.drag = { key, c, bar: true, mid: middle(), dx: { from: c.x, t0: p0[0], k: 1, fine }, da: { from: c.index, t0: p0[1], k: 1, fine }, last: p0[1], was: { x: c.x, index_a: c.index }, now: {} };
     } else if (key === "centre") {
       const p0 = onPlane(ev, c.top);
       if (!p0) return up();
       g.drag = { key, c, mid: middle(), dx: { from: c.x, t0: p0[0], k: 1, fine }, dy: { from: c.y, t0: p0[1], k: 1, fine }, was: { x: c.x, y: c.y }, now: {} };
+    } else if (key in AXIS) {
+      const d = new T.Vector3().setComponent(AXIS[key], 1).applyQuaternion(g.root.quaternion);
+      const p = new T.Vector3();
+      g.handles[key].getWorldPosition(p);
+      const t0 = along(ev, p, d);
+      if (t0 == null) return up();
+      g.drag = { key, c, p, d, mid: key === "z" ? null : middle(), dr: { from: key === "z" ? c.top : c[key], t0, k: 1, fine, at: t0 }, now: {} };
     } else {
       const d = new T.Vector3(key === "width" ? 1 : 0, key === "height" ? 1 : 0, 0).applyQuaternion(g.root.quaternion);
       const p = new T.Vector3();
@@ -342,7 +415,7 @@ export function probeHandles({ state, $ }) {
     const v = state.three;
     let text;
     if (dr.bar) {
-      const p = onBar(ev, dr.c.R);
+      const p = onBar(ev, Math.hypot(dr.c.y, dr.c.top));
       if (!p) return;
       // (the angle kept continuous across the seam at 180)
       let th = p[1];
@@ -378,6 +451,32 @@ export function probeHandles({ state, $ }) {
       write("y", y);
       Object.assign(dr.c, { x, y });
       text = `X ${x}${lit.x ? ` (${m.of} centre)` : ""}  Y ${y}${lit.y ? ` (${m.of} centre)` : ""}`;
+    } else if (dr.key === "z") {
+      const t = along(ev, dr.p, dr.d);
+      if (t == null) return;
+      const c = dr.c;
+      let value = Math.max(r2(Math.ceil(c.low * 10 - 1e-6) / 10), r2(dragSnap(dr.dr, t, ev.shiftKey)));
+      // (at the stock's top or over it: emptied, the stock's)
+      const at = value >= c.stockTop || (!ev.shiftKey && c.stockTop - dr.dr.raw < 0.3);
+      if (at) value = r2(c.stockTop);
+      dr.dr.value = value;
+      c.top = at ? c.stockTop : value;
+      dr.now = { top: at ? "" : value };
+      write("top", dr.now.top);
+      text = `${c.bar ? "top r" : "top Z"} ${value}${at ? " (stock top)" : ""} \u00b7 double-click: stock top`;
+    } else if (dr.key in AXIS) {
+      const t = along(ev, dr.p, dr.d);
+      if (t == null) return;
+      const k = dr.key, m = dr.mid;
+      let value = r2(dragSnap(dr.dr, t, ev.shiftKey));
+      const on = !!m && !ev.shiftKey && Math.abs(value - m[k]) < SNAP_MM;
+      if (on) value = m[k];
+      dr.dr.value = value;
+      guides(m, { x: k === "x" && on, y: k === "y" && on });
+      dr.now = { [k]: value };
+      write(k, value);
+      dr.c[k] = value;
+      text = `${k.toUpperCase()} ${value}${on ? ` (${m.of} centre)` : ""} \u00b7 double-click: ${m?.of ?? "stock"} centre`;
     } else {
       const t = along(ev, dr.p, dr.d);
       if (t == null) return;
@@ -390,12 +489,10 @@ export function probeHandles({ state, $ }) {
     g.dragged = true;
     draw(dr.c);
     g.readout.textContent = text;
-    const q = new v.THREE.Vector3();
-    g.handles[dr.key].getWorldPosition(q);
-    q.project(v.camera);
+    const q = screenOf(dr.key, true);
     const r = v.renderer.domElement.getBoundingClientRect();
-    g.readout.style.left = `${((q.x + 1) / 2) * r.width + 16}px`;
-    g.readout.style.top = `${((1 - q.y) / 2) * r.height - 26}px`;
+    g.readout.style.left = `${q[0] - r.left + 16}px`;
+    g.readout.style.top = `${q[1] - r.top - 26}px`;
     g.readout.classList.remove("hidden");
   }
 
@@ -415,13 +512,30 @@ export function probeHandles({ state, $ }) {
     refresh();
   }
 
-  /** (tests) Where a handle ("centre", "width", "height") is on the screen, or null. */
-  function screenOf(key) {
+  /** A handle double-clicked: X or Y (the centre: both) back to the middle it snaps to, Z to the
+   *  stock's top. The size handles have nothing to go back to. */
+  function reset(ev) {
+    if (!g.root?.visible || g.drag) return;
+    const key = hitAt(ev);
+    const c = g.now;
+    if (!key || !c) return;
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+    const m = middle();
+    const to = key === "z" ? { top: "" } : !m ? {} : key === "x" || (key === "centre" && c.bar) ? { x: m.x } : key === "y" ? { y: m.y } : key === "centre" ? { x: m.x, y: m.y } : {};
+    const keys = Object.keys(to).filter((k) => $("opForm")?.elements[k]?.value !== String(to[k]));
+    keys.forEach((k, i) => write(k, to[k], i === keys.length - 1));
+    refresh();
+  }
+
+  /** Where a handle ("centre", "width", "height", "x", "y", "z") is on the screen (an arm: its
+   *  tip), or null; `any`: hidden too. */
+  function screenOf(key, any = false) {
     const h = g.root?.visible && g.handles[key];
-    if (!h || !h.visible) return null;
+    if (!h || (!h.visible && !any)) return null;
     const v = state.three;
     const q = new v.THREE.Vector3();
-    h.getWorldPosition(q);
+    h.userData.pick.getWorldPosition(q);
     q.project(v.camera);
     const r = v.renderer.domElement.getBoundingClientRect();
     return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height];

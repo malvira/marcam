@@ -136,6 +136,32 @@ drag handles so the zero can be moved by hand, with or without a feature:
 - Test: usereye path (select a setup, drag the X arrow, the X box and the program's `Zero:` comment
   follow, one undo restores it).
 
+## X, Y and Z handles (Mar, 2027-01-01)
+
+"probe feature needs X Y Z handles to position it." Three arms stand at the feature's centre, drawn as
+the work zero's triad (`axisArm` in `web/wcs.js`, used by both):
+
+- **X, Y**: that axis alone, 0.1 mm steps (Shift 0.01 mm at a tenth of the travel), snapping to the
+  middle as the centre handle does. The centre still drags both, the size handles are as they were.
+- **Z**: where the feature starts, its field `top`; `depth` is kept, so the floor moves with it. At the
+  stock's top (within 0.3 mm, or above it) `top` is emptied: the stock's. It stops 0.1 mm above the
+  stock's bottom.
+- **On a bar**: X along the bar, Z out from the axis at the feature's angle (`top` is then a radius, at
+  least 0.1). No Y arm: the centre handle, dragged round the bar, sets the angle.
+- A double click puts X or Y back to the middle (the centre: both; on a bar X alone), Z to the stock's top.
+- The fields follow, and it is applied on release: one edit, one plan, one undo.
+- X and Y reach 36 px past the size handle on their side. An arm seen within about 14 degrees of end on
+  is hidden. Where handles lie close, the one nearest the pointer is taken. The Z arm takes the place of
+  the blue top handle every operation with a top has (`rangegizmo.js`, `ownTop`); the depth's stays.
+
+**A top below the stock's.** The stock above the feature is cleared first, at the same steps: a bore's
+helix starts over it, a pocket is cleared down through it, and a boss's post is cut down to the top too,
+with its ring. Before, the tool went straight down through that stock at the plunge feed on a vise.
+`ProbeFeature::lower` asks for it with `clear_above` on the Bore or Pocket (a field not in the registry;
+off for ordinary bores and pockets, which plan as before). How high the stock stands is the block's top,
+or what the operations before left (in-process), and on a bar `bar_over`. A top at or below the stock's
+bottom is refused. With `top` empty, or at the stock's top, the program is the same as before.
+
 ## Snapping to the part's centre lines (Mar, 2026-12-20)
 
 Dragging a feature's centre snaps X and Y, each on its own, to the middle of the part's box (the

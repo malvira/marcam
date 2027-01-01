@@ -194,3 +194,194 @@ fn a_zero_on_a_bar_hole_in_a_vise_setup_is_left_to_the_vise() {
     let js = jobs(&project("bore"), &dir);
     assert_eq!(marcam::work_zero::zero_a(&js[1].1), None);
 }
+
+/// What a flat tool of radius `r` cuts as the moves go, `(x, across, height, rapid)` each, into a
+/// stock `top(x, across)` high on a 0.5 mm grid: the rest's height at a point; no rapid may cut
+/// and no feed take more than `bite` at once.
+fn cut(
+    moves: &[([f64; 3], bool)],
+    r: f64,
+    bite: f64,
+    top: &dyn Fn(f64, f64) -> f64,
+) -> impl Fn(f64, f64) -> f64 {
+    let cell = 0.5;
+    let key = move |v: f64| (v / cell).round() as i64;
+    let mut left: std::collections::HashMap<(i64, i64), f64> = Default::default();
+    let n = key(r);
+    for w in moves.windows(2) {
+        let (a, (b, rapid)) = (w[0].0, w[1]);
+        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        let steps = (len / 0.25).ceil().max(1.0) as usize;
+        // (what one move takes off a cell, all along it)
+        let mut before: std::collections::HashMap<(i64, i64), f64> = Default::default();
+        for k in 0..=steps {
+            let t = k as f64 / steps as f64;
+            let p = [a[0] + t * d[0], a[1] + t * d[1], a[2] + t * d[2]];
+            for i in key(p[0]) - n..=key(p[0]) + n {
+                for j in key(p[1]) - n..=key(p[1]) + n {
+                    let (x, y) = (i as f64 * cell, j as f64 * cell);
+                    if (x - p[0]).hypot(y - p[1]) > r - 0.05 {
+                        continue;
+                    }
+                    let z = left.entry((i, j)).or_insert_with(|| top(x, y));
+                    if *z > p[2] + 1e-6 {
+                        let was = *before.entry((i, j)).or_insert(*z);
+                        assert!(!rapid, "a rapid into the stock at {p:?}, {was} high");
+                        assert!(was - p[2] <= bite, "{} mm at once at {p:?}", was - p[2]);
+                        *z = p[2];
+                    }
+                }
+            }
+        }
+    }
+    let fresh: Vec<((i64, i64), f64)> = left.into_iter().collect();
+    move |x, y| {
+        let k = (key(x), key(y));
+        fresh
+            .iter()
+            .find(|(c, _)| *c == k)
+            .map_or(f64::NAN, |c| c.1)
+    }
+}
+
+/// A vise program's moves for [`cut`].
+fn vise_moves(tp: &marcam::toolpath::Toolpath) -> Vec<([f64; 3], bool)> {
+    use marcam::toolpath::Move;
+    let mut at = [0.0, 0.0, 50.0];
+    let mut out = vec![(at, true)];
+    for m in &tp.moves {
+        match *m {
+            Move::Rapid3 { x, y, z } => {
+                at = [x.unwrap_or(at[0]), y.unwrap_or(at[1]), z.unwrap_or(at[2])];
+                out.push((at, true));
+            }
+            Move::Line3 { x, y, z, .. } => {
+                at = [x, y, z];
+                out.push((at, false));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn with_top(kind: &str, top: Value) -> Value {
+    let mut v = project(kind);
+    v["setups"].as_array_mut().unwrap().truncate(1);
+    v["setups"][0]["operations"][0]["top"] = top;
+    v
+}
+
+fn tool_r(job: &Job) -> f64 {
+    match job.tools.iter().find(|t| t.number == 1).unwrap().shape {
+        marcam::job::ToolShape::Flat { diameter } => diameter / 2.0,
+        _ => panic!("a flat tool"),
+    }
+}
+
+#[test]
+fn a_top_at_the_stocks_is_the_same_program_as_none() {
+    let dir = root().join("examples/plate");
+    let m = marcam::profiles::builtin_machine("makera-carvera-4axis").unwrap();
+    for kind in ["bore", "pocket", "boss"] {
+        let g = |top: Value| -> String {
+            let tps = marcam::plan(&jobs(&with_top(kind, top), &dir)[0].1).unwrap();
+            tps.iter().map(|tp| marcam::post(tp, &m.post)).collect()
+        };
+        assert_eq!(g(Value::Null), g(json!(0.0)), "{kind}");
+    }
+}
+
+#[test]
+fn a_feature_set_down_in_the_stock_clears_what_stands_above_it() {
+    let dir = root().join("examples/plate");
+    for kind in ["bore", "pocket", "boss"] {
+        let job = &jobs(&with_top(kind, json!(-4.0)), &dir)[0].1;
+        let tps = marcam::plan(job).unwrap();
+        let notes = tps[0].notes.join("\n");
+        assert!(!notes.contains("rapid descent"), "{kind}: {notes}");
+        // (1.5 mm a pass; the bore's helix 0.5 mm a turn)
+        let bite = 1.55;
+        let left = cut(&vise_moves(&tps[0]), tool_r(job), bite, &|_, _| 0.0);
+        // the feature is 3 deep from Z-4: the middle of the hole, or the ring and the post
+        if kind == "boss" {
+            assert!((left(50.0, 15.0) + 4.0).abs() < 1e-6, "the post's top");
+            assert!((left(57.0, 15.0) + 7.0).abs() < 1e-6, "the ring's floor");
+        } else {
+            assert!((left(50.0, 15.0) + 7.0).abs() < 1e-6, "{kind}: its floor");
+        }
+    }
+}
+
+#[test]
+fn a_feature_under_a_pocket_cut_before_it_starts_at_that_pockets_floor() {
+    let dir = root().join("examples/plate");
+    let mut v = with_top("bore", json!(-4.0));
+    let pocket = json!({
+        "id": "before", "type": "pocket", "tool": 1, "rect": [42.0, 7.0, 58.0, 23.0],
+        "depth": 4.0, "step_down": 1.0, "stepover": 0.4, "feed": 300.0, "plunge_feed": 60.0
+    });
+    v["setups"][0]["operations"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, pocket);
+    v["setups"][0]["outputs"][0]["operations"] = json!(["before", "p1"]);
+    let tps = marcam::plan(&jobs(&v, &dir)[0].1).unwrap();
+    let at = tps[0]
+        .moves
+        .iter()
+        .rposition(|m| matches!(m, marcam::toolpath::Move::Operation { .. }))
+        .unwrap();
+    let highest = tps[0].moves[at..]
+        .iter()
+        .filter_map(|m| match m {
+            marcam::toolpath::Move::Line3 { z, .. } => Some(*z),
+            _ => None,
+        })
+        .fold(f64::MIN, f64::max);
+    assert!(highest < -3.4, "it cuts air from Z{highest}");
+}
+
+#[test]
+fn a_top_below_the_stock_is_refused() {
+    let dir = root().join("examples/plate");
+    for kind in ["bore", "pocket", "boss"] {
+        let e = marcam::plan(&jobs(&with_top(kind, json!(-10.0)), &dir)[0].1).unwrap_err();
+        assert!(e.to_string().contains("bottom of the stock"), "{kind}: {e}");
+    }
+}
+
+#[test]
+fn on_the_bar_a_feature_set_down_clears_what_stands_above_it() {
+    use marcam::toolpath::Move;
+    let dir = root().join("tests/fixtures/probe_feature");
+    for kind in ["bore", "pocket", "boss"] {
+        let mut v = bar(false);
+        let op = &mut v["setups"][0]["operations"][0];
+        op["shape"] = json!(kind);
+        op["top"] = json!(9.0);
+        op["height"] = json!(5.0);
+        op["ring"] = json!(4.0);
+        let job = &jobs(&v, &dir)[0].1;
+        let tps = marcam::plan(job).unwrap();
+        // (at A 60: out from the axis, and across it)
+        let (s, c) = 60f64.to_radians().sin_cos();
+        let mut moves = Vec::new();
+        for m in &tps[0].moves {
+            if let Move::Pose { tip, feed, .. } = m {
+                let across = tip[1] * c - tip[2] * s;
+                moves.push(([tip[0], across, tip[1] * s + tip[2] * c], feed.is_none()));
+            }
+        }
+        assert!(moves.len() > 10, "{kind}: {} moves", moves.len());
+        let bar = |_: f64, y: f64| (12.5f64 * 12.5 - y * y).max(0.0).sqrt();
+        let left = cut(&moves, tool_r(job), 1.3, &bar);
+        if kind == "boss" {
+            assert!((left(-20.0, 0.0) - 9.0).abs() < 1e-3, "the post's top");
+            assert!((left(-16.0, 0.0) - 6.0).abs() < 1e-3, "the ring's floor");
+        } else {
+            assert!((left(-20.0, 0.0) - 6.0).abs() < 1e-3, "{kind}: its floor");
+        }
+    }
+}

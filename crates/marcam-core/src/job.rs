@@ -1287,6 +1287,10 @@ pub struct Pocket {
     pub depth: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
+    /// Stock standing above a `top` set below the stock's is cleared on the way down (a probe
+    /// feature lowered from its `top` asks for it, [`ProbeFeature::lower`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub clear_above: bool,
     pub step_down: f64,
     /// Fraction of the tool diameter.
     pub stepover: f64,
@@ -1455,6 +1459,8 @@ pub struct ProbeFeature {
     #[serde(default = "default_probe_ring")]
     pub ring: f64,
     pub depth: f64,
+    /// Where it starts (Z; on a bar, out from the axis at its angle): `depth` is below it. None:
+    /// the stock's top. Set lower, the stock above it is cleared first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
     pub step_down: f64,
@@ -1489,6 +1495,9 @@ impl ProbeFeature {
         let pos = |v: f64| v.is_finite() && v > 0.0;
         if !(self.x.is_finite() && self.y.is_finite()) {
             return Err("a probe feature's centre must be numbers".into());
+        }
+        if self.top.is_some_and(|t| !t.is_finite()) {
+            return Err("a probe feature's top must be a number".into());
         }
         match self.shape.as_str() {
             "bore" | "boss" if !pos(self.width) => {
@@ -1530,6 +1539,7 @@ impl ProbeFeature {
         });
         if let Some(t) = self.top {
             v["top"] = serde_json::json!(t);
+            v["clear_above"] = true.into();
         }
         if self.index_a != 0.0 {
             v["index_a"] = serde_json::json!(self.index_a);
@@ -1580,6 +1590,10 @@ pub struct Bore {
     pub depth: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
+    /// Stock standing above a `top` set below the stock's is cleared on the way down (a probe
+    /// feature lowered from its `top` asks for it, [`ProbeFeature::lower`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub clear_above: bool,
     /// Descent per turn of the helix (mm).
     #[serde(default = "default_helix_pitch")]
     pub helix_pitch: f64,

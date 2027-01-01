@@ -99,7 +99,7 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     const yPlanes = rotary && !info.indexed && has.has("y_range") && !has.has("floor");
     // (3+1 on the bar: its box in the frame turned to its A)
     const three = (has.has("y_range") && !yPlanes) || has.has("floor") || (rotary && info.indexed);
-    const c = { rotary, three, yPlanes, has, R, index: rotary && three ? info.index || 0 : 0, ends: part ? [r2(part.min.x), r2(part.max.x)] : [] };
+    const c = { rotary, three, yPlanes, has, ownTop: info.ownTop, R, index: rotary && three ? info.index || 0 : 0, ends: part ? [r2(part.min.x), r2(part.max.x)] : [] };
     // X: a range, a thread's From and To, a knurl's body ends; else none to drag (the
     // operation's own outline, points or corners, else the part, for the region)
     c.xKind = has.has("x_range") ? "range" : has.has("x_start") && has.has("x_end") ? "thread" : has.has("body_back") && has.has("body_front") ? "knurl" : has.has("edge") ? "edge" : null;
@@ -367,7 +367,7 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     for (const h of g.hyb) h.visible = !!c.yPlanes;
     g.yPlanes.visible = g.yEdges.visible = !!c.yPlanes;
     const zt = c.zTop != null, zb = c.zBot != null;
-    g.ht.visible = c.has.has("top") || c.xKind === "edge";
+    g.ht.visible = (c.has.has("top") && !c.ownTop) || c.xKind === "edge";
     g.hd.visible = zb;
     g.topFace.visible = box && zt;
     g.botFace.visible = box && zb;
