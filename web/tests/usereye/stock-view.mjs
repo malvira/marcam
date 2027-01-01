@@ -776,6 +776,34 @@ export default async function (shared) {
     await read("(() => { clearInterval(window.__armWatch); return true; })()");
     return { tag: g.tag, was, seen, last: seen[n - 1], mid, after };
   };
+  // (Mar: "x and y position fields need to be scrub sliders ... 3d view should live update as it is changed") a field
+  // dragged sideways with the real mouse: where the feature stands in the view at each step, the edits and the plans
+  // begun before and after it is let go
+  const probeScrub = async (name, px) => {
+    const r = await read(`(() => { const e = document.getElementById('opForm').elements['${name}']; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { p: [b.left + b.width / 2, b.top + b.height / 2], scrub: !!e.closest('.scrub') && e.dataset.scrub != null }; })()`);
+    await read(`(() => { const at = () => { try { return JSON.stringify(${PROBE_OP}); } catch { return null; } }; const w = window.__fieldSeen = { edits: 0, plans: 0 }; let last = at(), busy = document.body.dataset.state === 'busy'; clearInterval(window.__fieldWatch); window.__fieldWatch = setInterval(() => { const v = at(); if (v !== last) w.edits++, (last = v); }, 10); window.__fieldObs?.disconnect(); (window.__fieldObs = new MutationObserver(() => { const b = document.body.dataset.state === 'busy'; if (b && !busy) w.plans++; busy = b; })).observe(document.body, { attributes: true, attributeFilter: ['data-state'] }); return true; })()`);
+    const look = () => read(`(() => { const g = window.__marcam.probeHandles, v = window.__marcam.state.three, b = new v.THREE.Box3().setFromObject(g.state.outline), m = b.getCenter(new v.THREE.Vector3()); return { value: document.getElementById('opForm').elements['${name}'].value, at: g.screenOf('centre'), out: [m.x, m.y, m.z].map((x) => +x.toFixed(3)), size: +(b.max.x - b.min.x).toFixed(3), cam: v.camera.position.toArray().map((x) => +x.toFixed(4)).join() }; })()`);
+    const was = await look();
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.p[0], y: r.p[1] });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: r.p[0], y: r.p[1], button: "left", clickCount: 1 });
+    const seen = [];
+    for (let i = 1; i <= 8; i++) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.p[0] + (px * i) / 8, y: r.p[1], button: "left", buttons: 1 });
+      seen.push(await look());
+    }
+    await sleep(700);
+    const mid = await read("({ ...window.__fieldSeen })");
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: r.p[0] + px, y: r.p[1], button: "left", clickCount: 1 });
+    await sleep(1200);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const after = { ...(await read("({ ...window.__fieldSeen })")), op: await read(PROBE_OP), ...(await look()) };
+    await read("(() => { clearInterval(window.__fieldWatch); window.__fieldObs.disconnect(); return true; })()");
+    return { scrub: r.scrub, was, seen, last: seen[7], mid, after };
+  };
+  /** A field scrubbed: a scrub field, the view followed before it was let go (`moved`), one edit and one plan after, the camera still. */
+  const scrubOk = (d, name, moved) => d.scrub && d.last.value !== d.was.value && moved(d.was, d.last) && d.mid.edits === 0 && d.mid.plans === 0 && d.after.edits === 1 && d.after.plans === 1
+    && Math.abs(d.after.op[name] - +d.last.value) < 1e-6 && d.after.value === d.last.value && [...d.seen, d.after].every((x) => x.cam === d.was.cam);
   const onGrid = (v, k) => Math.abs(v * k - Math.round(v * k)) < 1e-6;
   /** An arm's drag: only `key` moved, `mm` of it, on the grid, in one edit on release, the operation as shown. */
   const armOk = (d, key, mm, grid = 10) => {
@@ -915,6 +943,26 @@ export default async function (shared) {
     check("probe features: a bore's and a boss's size is called diameter, a pocket's width, as the shape is clicked; the value kept",
       named.start.label === "diameter (mm)" && named.bore?.label === "diameter (mm)" && named.boss?.label === "diameter (mm)" && named.pocket?.label === "width (mm)"
         && ["pocket", "boss", "bore"].every((k) => named[k].shape === k && named[k].value === named.start.value && named[k].width === named.start.width) && /diameter/.test(named.bore.title), JSON.stringify(named));
+    // (Mar: "x and y position fields need to be scrub sliders ... 3d view should live update")
+    for (const [name, px, k] of [["x", 30, 0], ["y", 120, 1]]) {
+      const d = await probeScrub(name, px);
+      if (name === "x") await shot("probe_feature_scrubbed");
+      check(`probe features: the ${name.toUpperCase()} field is a scrub slider; dragged, the outline goes with it before it is let go, then one edit and one plan`,
+        scrubOk(d, name, (a, b) => Math.abs(b.out[k] - a.out[k] - (+b.value - +a.value)) < 0.01 && Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1]) > 5), JSON.stringify(d));
+    }
+    const sw = await probeScrub("width", 18);
+    check("probe features: the diameter scrubbed: the outline grows with it before it is let go", scrubOk(sw, "width", (a, b) => Math.abs(b.size - +b.value) < 0.05 && b.size > a.size), JSON.stringify(sw));
+    const st = await probeScrub("top", -36);
+    check("probe features: the top scrubbed down from the stock's (its field empty, 0 shown grey): the outline goes down with it", scrubOk(st, "top", (a, b) => a.value === "" && +b.value < 0 && +b.value > -5 && Math.abs(b.out[2] - +b.value - 0.05) < 0.01), JSON.stringify(st));
+    // (typed: followed as it is typed)
+    const typedAt = await read("(() => { const e = document.getElementById('opForm').elements.x; e.focus(); e.select(); return window.__marcam.probeHandles.screenOf('centre'); })()");
+    await S("Input.insertText", { text: "12.5" });
+    const typedNow = await read("({ at: window.__marcam.probeHandles.screenOf('centre'), x: window.__marcam.probeHandles.state.now.x })");
+    await sleep(1500);
+    await settled();
+    const typedOp = await read(PROBE_OP);
+    check("probe features: X typed: the handles are there at once, then the operation", typedNow.x === 12.5 && Math.hypot(typedNow.at[0] - typedAt[0], typedNow.at[1] - typedAt[1]) > 5 && typedOp.x === 12.5, JSON.stringify({ typedAt, typedNow, x: typedOp.x }));
+    await read("document.activeElement.blur(), true");
     // setup 2: its Work zero lists the feature and sits on it
     await click("#tree [data-setup=vise2] .tree-label").catch(() => {});
     await sleep(600);
@@ -1004,9 +1052,13 @@ export default async function (shared) {
       const az = await probeArm("z", -3, { pic: "probe_feature_bar_z_arm" });
       if (az) for (const f of [az.was, ...az.seen]) f.top = f.top || "12.5";
       check("probe features on the bar: the Z arm dragged 3 mm in: its top alone follows, one edit on release", armOk(az, "top", -3) && /^top r /.test(az.mid.ro), JSON.stringify(az));
+      const ang = await probeScrub("index_a", -60);
+      check("probe features on the bar: the index angle scrubbed: the feature goes round the bar before it is let go, then one edit and one plan", scrubOk(ang, "index_a", (a, b) => Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1]) > 5), JSON.stringify(ang));
+      const sx = await probeScrub("x", -18);
+      check("probe features on the bar: X scrubbed: the feature goes along the bar before it is let go", scrubOk(sx, "x", (a, b) => Math.abs(b.out[0] - a.out[0] - (+b.value - +a.value)) < 0.01), JSON.stringify(sx));
       await dbl("z");
       const back = await read(PROBE_OP);
-      check("probe features on the bar: the Z arm double-clicked: its top the stock's again", back.top == null && back.x === az.after.op.x, JSON.stringify(back));
+      check("probe features on the bar: the Z arm double-clicked: its top the stock's again", back.top == null && back.x === sx.after.op.x, JSON.stringify(back));
     }
     // (the bar turned end for end: the hole where it is now, in the Work zero's list)
     await click("#tree [data-setup=bar2] .tree-label");

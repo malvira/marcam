@@ -277,7 +277,10 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   // number, and lists
   const NOT_SCRUBBED = new Set(["x", "x_start", "x_end", "top", "floor", "index_a", "rest_tool", "tool"]);
   /** Whether an operation's field is drawn as a scrub field. */
-  const scrubs = (p, v) => (p.kind === "number" || p.kind === "integer") && !NOT_SCRUBBED.has(p.name) && !TYPED_GEOMETRY.has(p.name) && !Array.isArray(v) && !Array.isArray(p.default);
+  // (Mar: "probe feature, x and y position fields need to be scrub sliders (x isn't)") a probe feature's place is
+  // dragged into position, in the view or in its fields: all of them scrub (y always did: only `x` is in both lists)
+  const PLACED = new Set(["x", "top", "index_a"]);
+  const scrubs = (p, v, type) => (p.kind === "number" || p.kind === "integer") && ((type === "probe_feature" && PLACED.has(p.name)) || (!NOT_SCRUBBED.has(p.name) && !TYPED_GEOMETRY.has(p.name))) && !Array.isArray(v) && !Array.isArray(p.default);
   function render() {
     if (held()) return void (t.renderLater = true);
     // (K8) the setup's tabs on the part: brighter while its Tabs pane is open
@@ -1666,7 +1669,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
         // a pair, as a full turn's A range [0, 360], left out of the project)
         const text = v == null ? (typeof p.default === "number" ? p.default : Array.isArray(p.default) && p.default.length ? p.default.join(", ") : "") : Array.isArray(v) ? v.join(", ") : v;
         const ph = p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.auto ? "Auto" : p.required ? "required" : "";
-        if (scrubs(p, v)) {
+        if (scrubs(p, v, op.type)) {
           // (a scrub field, see scrub.js: dragged, typed, nudged)
           const data = `data-scrub="${p.kind === "integer" ? "int" : ""}" data-unit="${esc(p.unit || "")}"${p.min != null ? ` data-min="${p.min}"` : ""}${p.max != null ? ` data-max="${p.max}"` : ""}${p.typical != null ? ` data-typical="${p.typical}"` : ""}${typeof p.default === "number" ? ` data-default="${p.default}"` : ""}`;
           html += `<label title="${esc(fieldHelp(op, p))}">${label}${scrubWrap(`<input name="${p.name}" value="${esc(text)}" placeholder="${ph}" ${data}>`)}</label>`;

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### A probe feature's position fields are scrub sliders, and the view follows them (2027-01-01)
+
+(Mar: "probe feature, x and y position fields need to be scrub sliders (x isn't). 3d view should live update as it is changed.")
+
+- **X** is a scrub slider as Y was, and so are the **top** and, on a bar, the **index angle**
+- While any of its fields is dragged, nudged or typed in, the feature's outline and handles in the 3D view move with it. It is planned once, when it is let go: one undo step. Dragging a handle still updates the fields
+- An empty top shows the stock's top in grey, and is dragged from there
+- X was left out on purpose: positions are typed fields in every operation, and Y had been missed from that list. The other operations are as they were
+- Files: `web/tree.js`, `web/probegizmo.js`. Tests: the usereye sections "probe features" and "probe features on the bar"
+
 ### A round probe feature's size is called diameter (2027-01-01)
 
 (Mar: "probe feature when in "bore" -- width parameter should become diameter.")

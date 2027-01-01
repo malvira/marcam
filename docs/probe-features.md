@@ -136,6 +136,14 @@ drag handles so the zero can be moved by hand, with or without a feature:
 - Test: usereye path (select a setup, drag the X arrow, the X box and the program's `Zero:` comment
   follow, one undo restores it).
 
+## Scrub fields that move it live (Mar, 2027-01-01)
+
+X, Y, the top and a bar's index angle are scrub fields, as the sizes and the depth are. While one is
+scrubbed, nudged or typed in, the outline and the handles follow at once from the form; it is applied on
+release: one edit, one plan, one undo. X was not one because `tree.js` keeps positions (`x`, `top`,
+`index_a`, ...) out of the scrub fields, and `y` was never on that list; the other operations' positions
+still are. An empty top shows the stock's top in grey and is scrubbed from there.
+
 ## Diameter (Mar, 2027-01-01)
 
 A bore's and a boss's size is called **diameter** in the form, its tooltip and the 3D handle's readout; a

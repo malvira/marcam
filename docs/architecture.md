@@ -1059,7 +1059,8 @@ chuck from a copy of the project with that value (`window.__marcam.previewDoc`, 
 preview })`: the part as drawn, nothing asked of the engine, at most once a frame), and the setup
 dialog draws its preview; `scrubend` says whether the value let go is new, and if it is not, the
 project's own drawing comes back (`previewEnd`). An operation's fields have nothing to draw before
-they plan, so the view waits for the release. While one is pressed or dragged the panel is not drawn again under it (`held()` in
+they plan, so the view waits for the release; but a probe feature's outline and handles follow each step, and
+each key typed (`probegizmo.js`). While one is pressed or dragged the panel is not drawn again under it (`held()` in
 `tree.js`). A click without moving (under 3 px) puts the caret where it was clicked, to type; Enter
 or leaving it sets it, Esc puts it back. What is typed may carry inches (`2in`, `2"`, `1/8 in`) and
 is read into the field's unit before the form reads it; what cannot be read or is outside the
@@ -1072,7 +1073,8 @@ A plain number box (`type=number`, no scrub field) never changes with the wheel,
 makes it read-only while the browser takes the turn, so the pane scrolls and what is typed stays.
 A field at its default is grey italic; an empty Auto field says Auto. Not scrub fields: tools,
 choices, checkboxes, positions and coordinates (`x`, `x_start`, `x_end`, `top`, `floor`,
-`index_a`, the ranges, the typed geometry under Advanced), the finish slider, lists and driven
+`index_a`, the ranges, the typed geometry under Advanced; a probe feature's `x`, `top` and `index_a` are:
+`PLACED` in `tree.js`), the finish slider, lists and driven
 fields. Every single number is centred, a scrub field or not (`input.num`, decimal and number
 inputs); names and lists stay left. The viewer's toolbar (`.view-toggles`) is a card floating at the bottom
 centre of the 3D view, over it, so the view keeps all its room; the view cube stays in its corner.

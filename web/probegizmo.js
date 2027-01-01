@@ -244,6 +244,16 @@ export function probeHandles({ state, $ }) {
     window.__marcam.kickView?.();
   }
 
+  /** The top's field left empty says the stock's top, greyed as a default is, and is dragged from there
+   *  (not from 0); typed under the stock, it says the lowest. */
+  function topField(c) {
+    const el = $("opForm").elements.top;
+    if (!el) return;
+    el.placeholder = String(r2(c.stockTop));
+    if (Number.isFinite(c.low)) el.dataset.min = String(r2(c.low));
+    el.closest(".scrub")?.classList.toggle("at-default", !el.value.trim());
+  }
+
   function refresh() {
     if (g.drag) return;
     const c = current();
@@ -257,6 +267,7 @@ export function probeHandles({ state, $ }) {
     }
     if (!g.root) make();
     g.root.visible = true;
+    topField(c);
     draw(c);
   }
 
@@ -527,6 +538,15 @@ export function probeHandles({ state, $ }) {
     keys.forEach((k, i) => write(k, to[k], i === keys.length - 1));
     refresh();
   }
+
+  // (Mar: "3d view should live update as it is changed") a field typed in, scrubbed or nudged: the
+  // outline and the handles follow at once, drawn from the form; planned once it is let go
+  const follow = (ev) => {
+    if (g.drag || !ev.target.closest?.("#opForm") || !g.root?.visible) return;
+    refresh();
+    if (ev.type !== "input") window.__marcam.rangeHandles?.refresh();
+  };
+  for (const type of ["input", "scrubstep", "scrubend"]) document.addEventListener(type, follow);
 
   /** Where a handle ("centre", "width", "height", "x", "y", "z") is on the screen (an arm: its
    *  tip), or null; `any`: hidden too. */
