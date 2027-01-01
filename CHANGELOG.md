@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Export all NC: every setup's, or one setup's (2027-01-01)
+
+(Mar: "there needs to be an 'export all NC' button. and an option to export for all setups and a way to export per setup.")
+
+- **Export all NC**, under the list of setups, writes every NC export in one go. Beside it: **All setups**, or one of them. Each setup that has NC exports also has a ⤓ on its line, for its own
+- In Chrome and Edge, on a secure address (https, or the computer itself), it asks for a folder and writes the files there. Elsewhere they are downloaded as one zip (a single file as it is)
+- A project with several setups gets a folder for each in it, named after the setup, so `1-T1-Facing.nc` of two setups are two files, with the names their own ⤓ gives them. One setup: no folder
+- The G-code is what each export's own ⤓ writes, byte for byte, and each one written says in sync. It waits for toolpaths being updated. Nothing planned is planned again; a setup not shown since the project was opened, or changed since, is planned once in the background, and the setup you work on stays as it is
+- What cannot be written whole and up to date is not written, and a list says which and why: an operation paused, in error or refused, or a setup that could not be planned. The others are written. (An export's own ⤓ still writes one without its operation in error, as before)
+- Rapids through the stock are asked about once for all the files. Only a setup that was shown has been simulated, so only its rapids are known; those not checked are named. A setup not on the screen whose plan has errors (the verifier's, a cut into the part, a holder or shank hit) is named too
+- A file already in the folder that its export did not write last is asked about before it is replaced. After this an export's own ⤓ writes to its file in that folder
+- A click on the button while it runs cancels it
+- Files: `web/exportall.js` (new), `web/app.js`, `web/tree.js`, `web/style.css`. Tests: `web/tests/exportall.test.mjs` (fast gate), the usereye section "export all NC"
+
 ### marcam starts with a blank project (2027-01-01)
 
 (Mar: "marcam should startup with a blank project.")

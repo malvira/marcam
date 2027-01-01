@@ -1390,6 +1390,15 @@ sync, nothing planned, Alt+Down, a plan landing while a line is held, a typed na
 saved and opened again; then on `tests/fixtures/rest_export` the facing not written until the pocket's
 export is before it. The files chosen for the exports (Chrome's file chooser) are in `e2e.mjs`, 8st7.
 
+Export all NC (Mar, 2027-01-01): where the files go, what is left out and why, and the zip (read back by
+Python's `zipfile`) are unit-tested in `web/tests/exportall.test.mjs` (in the fast gate). usereye's
+"export all NC" opens `tests/fixtures/export_all.marcam.toml` (three setups, two exports of the same
+name, one refused, one with a rapid through the stock) and clicks the real buttons: the zip, each file
+against what its export's own ⤓ writes, every line in sync, only the setup never shown planned; one
+setup's; a paused operation; right after an edit; cancelled. Then into a folder: the page's own private
+folder (`navigator.storage.getDirectory`) stands in for the one Chrome's chooser gives, with a file there
+that is not its own and a folder that cannot be made.
+
 Rotary flowline's Y extents (Mar, 2026-12-17: "flowline should get definable Y extents using gizmo
 handles"): the finned hub on the 4th axis, a rotary flowline on both blade sides selected, its Y
 range drawn as two planes across the bar with a handle each past the part's free end; each handle

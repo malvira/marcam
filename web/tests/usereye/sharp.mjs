@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
 import { B, RESULT_TEXT, S, SLACK, VISIBLE, appUp, check, clean, click, drag, events, key, oldPlate, projectOpened, read, root, shot,
-  softDrawn, storedZip, testsDir, type, url, viewRect, want, where } from "./common.mjs";
+  softDrawn, storedZip, testsDir, type, url, viewRect, want, where, zipEntries } from "./common.mjs";
 
 export default async function (shared) {
   const { opened, settled, typeInto } = shared;
@@ -684,6 +684,197 @@ export default async function (shared) {
     check("NC exports' order: the pocket's dragged last: neither facing is written, and each says why",
       r2.map((l) => l.name).join() === "1-facing-alone,3-facing-after,2-pocket" && r2.slice(0, 2).every((l) => l.gen === "error" && /⚠ not written/.test(l.state) && /Tick pocket1/.test(l.why)) && r2[2].gen === "ready" && !readdirSync(dl).some((f) => /facing/.test(f)), JSON.stringify({ r2, files: readdirSync(dl) }));
     await B("Browser.setDownloadBehavior", { behavior: "default" });
+    rmSync(dl, { recursive: true, force: true });
+  }
+  // ---------------------------------------------------------------- export all NC
+  // (Mar, 2027-01-01: "there needs to be an 'export all NC' button. and an option to export for all
+  // setups and a way to export per setup") tests/fixtures/export_all: three setups, two with an export
+  // of the same name, one export that is refused, one with a rapid through the stock. Every setup's in
+  // one zip (this browser writes no files of its own), byte for byte what each one's ⤓ then writes;
+  // one setup's from the choice beside the button and from its line; a paused operation's left out;
+  // then into a folder (the browser's own folder kept for a page stands in for the one its chooser
+  // gives, as a test cannot drive that one)
+  if (want("export all NC")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-eye-all-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("window.confirm = () => true");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [join(testsDir, "..", "..", "tests", "fixtures", "export_all.marcam.toml")], nodeId });
+    await projectOpened(2);
+    await settled();
+    const plans = () => read("window.__marcam.calls.planAndPost || 0");
+    const status = () => read("document.getElementById('status').textContent");
+    const over = () => waitFor(() => read("document.getElementById('exportAll')?.textContent === 'Export all NC' && document.body.dataset.state !== 'busy'"), "the export over", 120000 * SLACK);
+    const dialog = (id) => waitFor(() => read(`(() => { const d = document.getElementById('${id}'); return d?.open ? d.innerText : null; })()`), `the dialog ${id}`, 60000 * SLACK).catch(() => null);
+    const answer = async (id, text) => {
+      await click(`#${id} button`, text);
+      await waitFor(() => read(`!document.getElementById('${id}')?.open`), `${id} closed`, 10000);
+    };
+    const show = async (id) => {
+      await click(`#tree .tree-setup[data-setup="${id}"] > .tree-setuphead .tree-label`);
+      await waitFor(() => read(`window.__marcam.state.result?.setupId === '${id}' && window.__marcam.planIdle()`), `setup ${id} planned`, 60000 * SLACK);
+      await settled();
+    };
+    const states = () => read("Object.fromEntries([...document.querySelectorAll('#treeExports .tree-exp')].map((r) => [r.dataset.export, r.querySelector('.exp-state').textContent]))");
+    /** The next file downloaded, whole. */
+    const downloaded = async (act) => {
+      const had = new Set(readdirSync(dl));
+      await act();
+      const f = await waitFor(() => readdirSync(dl).find((x) => !had.has(x) && !/\.crdownload$|^\./.test(x)), "the file saved", 60000 * SLACK);
+      await sleep(300);
+      const bytes = readFileSync(join(dl, f));
+      rmSync(join(dl, f));
+      return { f, bytes };
+    };
+    // (opened, the setup's name is ready to be typed: the panel is scrolled to it)
+    await read("document.getElementById('tree').scrollIntoView({ block: 'start' })");
+    const look = await read(`(() => { const b = document.getElementById('exportAll'), r = b.getBoundingClientRect(); return { text: b.textContent, seen: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b, of: [...document.getElementById('exportAllOf').options].map((o) => o.text), lines: document.querySelectorAll('#tree .setup-exp').length }; })()`);
+    check("export all NC: the button in sight, All setups or one of them beside it, one of its own on each setup's line",
+      look.text === "Export all NC" && look.seen && look.of.join() === "All setups,Top side,Flip,4th axis" && look.lines === 3, JSON.stringify(look));
+    await shot("export_all");
+
+    // the 4th axis shown and simulated, then the first setup again; Flip never shown
+    await show("rotary1");
+    await waitFor(() => read("window.__marcam.rapidsOf(null).ops.length > 0"), "the rapid found", 120000 * SLACK);
+    await show("vise1");
+    const p0 = await plans();
+    await click("#exportAll");
+    const asked = await dialog("rapidsDialog");
+    await shot("export_all_rapids");
+    const all = await downloaded(() => answer("rapidsDialog", "Continue"));
+    const report = await dialog("exportReport");
+    await shot("export_all_report");
+    const zip = zipEntries(all.bytes);
+    const p1 = await plans();
+    check("export all NC: the rapid through the stock found when the 4th axis was shown is asked about, its file and operation named", /4th_axis\/1-T1-Groove\.nc, Groove \(op1\): 1 rapid/.test(asked || ""), asked);
+    check("export all NC: one zip, a folder for each setup, the two 1-T1-Pocket apart, the refused one not in it",
+      all.f === "export_all_nc.zip" && [...zip.keys()].join() === "Top_side/1-T1-Pocket.nc,Top_side/2-T1-Facing.nc,Flip/1-T1-Pocket.nc,4th_axis/1-T1-Groove.nc,4th_axis/2-T1-Clean_pass.nc" && !zip.get("Top_side/1-T1-Pocket.nc").equals(zip.get("Flip/1-T1-Pocket.nc")), JSON.stringify([all.f, ...zip.keys()]));
+    check("export all NC: what was not written is said, with why, and what was", /Wrote 5 of 6 NC files/.test(report || "") && /Flip\/1-facing-alone\.nc: face2 skips what slot2 cleared/.test(report || "") && /✓ Flip\/1-T1-Pocket\.nc/.test(report || ""), report);
+    check("export all NC: only the setup never shown was planned, once; the one shown stays", p1 - p0 === 1 && (await read("window.__marcam.tree.state.setup")) === "vise1", `${p1 - p0} plan(s)`);
+    await answer("exportReport", "Close");
+    await over();
+
+    // in sync, each; and each one's own ⤓ writes the same bytes
+    const same = [], sync = [];
+    for (const [id, dir] of [["vise1", "Top_side"], ["vise2", "Flip"], ["rotary1", "4th_axis"]]) {
+      if (id !== "vise1") await show(id);
+      const st = await states();
+      for (const name of Object.keys(st)) {
+        sync.push(`${dir}/${name}: ${st[name]}`);
+        if (name === "1-facing-alone") continue;
+        const one = await downloaded(async () => {
+          await click(`#treeExports .tree-exp[data-export="${name}"] button[data-act=writeexp]`);
+          if (name === "1-T1-Groove" && (await dialog("rapidsDialog"))) await answer("rapidsDialog", "Continue");
+        });
+        same.push(one.bytes.equals(zip.get(`${dir}/${name}.nc`)) && one.bytes.length > 50);
+        await settled();
+      }
+    }
+    check("export all NC: every file written says in sync on its line, the other not written", sync.length === 6 && sync.filter((x) => /✓ in sync/.test(x)).length === 5 && /not written/.test(sync.find((x) => /facing-alone/.test(x))), JSON.stringify(sync));
+    check("export all NC: each file is byte for byte what that export's own ⤓ writes", same.length === 5 && same.every(Boolean), JSON.stringify(same));
+
+    // one setup: from its line, then from the choice beside the button
+    await show("vise1");
+    const p2 = await plans();
+    const top = await downloaded(() => click(`#tree .tree-setup[data-setup="vise1"] .setup-exp`));
+    await over();
+    check("export all NC: a setup's own ⤓: that setup's files only, nothing planned, no dialog when all are written",
+      top.f === "export_all_Top_side_nc.zip" && [...zipEntries(top.bytes).keys()].join() === "Top_side/1-T1-Pocket.nc,Top_side/2-T1-Facing.nc" && (await plans()) === p2 && /^Wrote 2 NC files to export_all_Top_side_nc\.zip/.test(await status()) && !(await read("!!document.querySelector('dialog[open]:not(.embedded)')")), JSON.stringify([top.f, await status()]));
+    await read("(() => { const s = document.getElementById('exportAllOf'); s.value = 'vise2'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    const flip = await downloaded(() => click("#exportAll"));
+    const r2 = await dialog("exportReport");
+    await answer("exportReport", "Close");
+    await over();
+    check("export all NC: Flip chosen beside the button: its file only, as it is; the other said", flip.f === "1-T1-Pocket.nc" && flip.bytes.equals(zip.get("Flip/1-T1-Pocket.nc")) && /Wrote 1 of 2 NC files/.test(r2 || "") && (await plans()) === p2, JSON.stringify([flip.f, r2]));
+    await read("(() => { const s = document.getElementById('exportAllOf'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+
+    // an operation paused: its export is left out, the other written
+    await click(`#tree .tree-op[data-op="face1"] .op-state`);
+    await settled();
+    const pz = await downloaded(() => click(`#tree .tree-setup[data-setup="vise1"] .setup-exp`));
+    const r3 = await dialog("exportReport");
+    await answer("exportReport", "Close");
+    await over();
+    check("export all NC: a paused operation's export is not written, and why; the other is", pz.f === "1-T1-Pocket.nc" && pz.bytes.equals(zip.get("Top_side/1-T1-Pocket.nc")) && /2-T1-Facing\.nc: face1 is paused/.test(r3 || ""), JSON.stringify([pz.f, r3]));
+    await click(`#tree .tree-op[data-op="face1"] .op-state`);
+    await settled();
+
+    // an edit just before: the files are of the toolpaths after it, never those before
+    await click(`#tree .tree-op[data-op="pocket1"] .tree-label`);
+    await sleep(500);
+    await typeInto("#opForm [name=feed]", "333");
+    const edited = zipEntries((await downloaded(() => click(`#tree .tree-setup[data-setup="vise1"] .setup-exp`))).bytes);
+    await over();
+    const g = (b) => b.toString("utf8");
+    check("export all NC: pressed right after an edit, it waits for the new toolpaths", /F333\b/.test(g(edited.get("Top_side/1-T1-Pocket.nc"))) && !/F300\b/.test(g(edited.get("Top_side/1-T1-Pocket.nc"))));
+    await settled();
+
+    // into a folder: the chooser's answer stood in for
+    await read(`(async () => {
+      const root = await navigator.storage.getDirectory();
+      for await (const k of root.keys()) await root.removeEntry(k, { recursive: true });
+      window.__folder = await root.getDirectoryHandle("nc", { create: true });
+      window.showSaveFilePicker = async () => { throw new DOMException("no", "AbortError"); };
+      window.showDirectoryPicker = async () => { window.__picks = (window.__picks || 0) + 1; if (!navigator.userActivation.isActive) throw new DOMException("no click", "SecurityError"); return window.__folder; };
+      return true;
+    })()`);
+    const folder = () => read(`(async () => { const out = {}; const walk = async (d, at) => { for await (const [k, h] of d.entries()) h.kind === "directory" ? await walk(h, at + k + "/") : (out[at + k] = await (await h.getFile()).text()); }; await walk(window.__folder, ""); return out; })()`);
+    await click("#exportAll");
+    await dialog("rapidsDialog");
+    await answer("rapidsDialog", "Continue");
+    const r4 = await dialog("exportReport");
+    await shot("export_all_folder");
+    await answer("exportReport", "Close");
+    await over();
+    const f1 = await folder();
+    check("export all NC: into the folder chosen once, as in the zip, the same bytes",
+      Object.keys(f1).sort().join() === [...zip.keys()].sort().join() && [...zip].every(([k, b]) => k === "Top_side/1-T1-Pocket.nc" || f1[k] === g(b)) && f1["Top_side/1-T1-Pocket.nc"] === g(edited.get("Top_side/1-T1-Pocket.nc")) && (await read("window.__picks")) === 1 && /to the folder nc/.test(r4 || "") && Object.values(await states()).every((x) => /✓ in sync/.test(x)), JSON.stringify([Object.keys(f1), r4]));
+    // again: its own files are written over with no question; one that is not its own is asked about
+    await click(`#tree .tree-setup[data-setup="vise1"] .setup-exp`);
+    await sleep(500);
+    await over();
+    const again = await status();
+    await read(`(async () => { const d = await window.__folder.getDirectoryHandle("other", { create: true }); const t = await d.getDirectoryHandle("Top_side", { create: true }); const w = await (await t.getFileHandle("1-T1-Pocket.nc", { create: true })).createWritable(); await w.write("someone else's"); await w.close(); await d.getFileHandle("Flip", { create: true }); window.__nc = window.__folder; window.__folder = d; return true; })()`);
+    await click(`#tree .tree-setup[data-setup="vise1"] .setup-exp`);
+    const q = await dialog("exportReplace");
+    await shot("export_all_replace");
+    await answer("exportReplace", "Cancel");
+    await over();
+    const f2 = await folder();
+    check("export all NC: written again, no question; a file there that is not its own is asked about, and Cancel writes nothing",
+      /^Wrote 2 NC files to the folder nc/.test(again) && /Top_side\/1-T1-Pocket\.nc/.test(q || "") && !/Facing/.test(q || "") && f2["Top_side/1-T1-Pocket.nc"] === "someone else's" && Object.keys(f2).length === 2, JSON.stringify([again, q, Object.keys(f2)]));
+    // a setup's folder that cannot be made (a file has its name): its files fail, the others are written
+    await click("#exportAll");
+    await dialog("rapidsDialog");
+    await answer("rapidsDialog", "Continue");
+    await dialog("exportReplace");
+    await answer("exportReplace", "Replace");
+    const r5 = await dialog("exportReport");
+    await answer("exportReport", "Close");
+    await over();
+    const f3 = await folder();
+    check("export all NC: a file the folder refuses does not stop the others", /Wrote 4 of 6/.test(r5 || "") && /Flip\/1-T1-Pocket\.nc: /.test(r5 || "") && f3["Top_side/1-T1-Pocket.nc"] === f1["Top_side/1-T1-Pocket.nc"] && !!f3["4th_axis/2-T1-Clean_pass.nc"], JSON.stringify([r5, Object.keys(f3)]));
+
+    // stopped while a setup is being planned: nothing written, and it can be asked again
+    await read("(async () => { window.__folder = await window.__nc.getDirectoryHandle('stopped', { create: true }); return true; })()");
+    await click(`#tree .tree-setup[data-setup="vise2"] > .tree-setuphead .tree-label`);
+    await waitFor(() => read("window.__marcam.state.result?.setupId === 'vise2' && window.__marcam.planIdle()"), "Flip shown", 60000 * SLACK);
+    await settled();
+    await click(`#tree .tree-op[data-op="pocket2"] .tree-label`);
+    await sleep(500);
+    await typeInto("#opForm [name=feed]", "344");
+    await click("#exportAll");
+    const mid = await read("document.getElementById('exportAll').textContent");
+    await click("#exportAll");
+    await over();
+    check("export all NC: Cancel export while it waits: nothing written, said", mid === "Cancel export" && /nothing written/.test(await status()) && !Object.keys(await folder()).length, JSON.stringify([mid, await status()]));
+    await settled();
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    await clean("export all NC");
     rmSync(dl, { recursive: true, force: true });
   }
   // ---- (Mar, 2026-12-08: "if there is already a path generated and you change the starting depth,

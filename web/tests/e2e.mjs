@@ -3414,6 +3414,25 @@ try {
     })()`);
     check("the NC exports in another order: renumbered, their G-code made again and nothing planned; a chosen file named after its export stays with its old name, one of the person's own name follows it",
       order.rows === "1-T1-Clean_pass,2-T1-Groove" && order.same && order.titles.join() === "(1-T1-Clean_pass),(2-T1-Groove)" && order.files["1-T1-Clean_pass"] === "my own.nc" && !order.files["2-T1-Groove"] && order.files["1-T1-Groove"] === "1-T1-Groove.nc" && order.files["2-T1-Clean_pass"] === "my own.nc", JSON.stringify(order));
+    // (Mar, 2027-01-01) Export all NC where the browser gives no folder: both in one zip, stored as
+    // they are; a rapid asked about once; nothing planned
+    const all = await js(`await (async () => {
+      const wait = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 50)); return f(); };
+      const pick = window.showDirectoryPicker, make = URL.createObjectURL;
+      let blob = null;
+      window.showDirectoryPicker = undefined;
+      URL.createObjectURL = (b) => (blob = b, make.call(URL, b));
+      const plans = window.__marcam.calls.planAndPost;
+      document.getElementById('exportAll').click();
+      await wait(() => blob || document.getElementById('rapidsDialog')?.open);
+      if (!blob) document.getElementById('rapidsContinue').click();
+      await wait(() => blob && document.getElementById('exportAll').textContent === 'Export all NC');
+      window.showDirectoryPicker = pick;
+      URL.createObjectURL = make;
+      const text = blob ? await blob.text() : '';
+      return { type: blob?.type, has: window.__marcam.state.result.exports.map((e) => text.includes(e.gcode) && text.includes(e.name + '.nc')), planned: window.__marcam.calls.planAndPost - plans, status: document.getElementById('status').textContent };
+    })()`);
+    check("Export all NC: every export in one zip, as posted, nothing planned", all.type === "application/zip" && all.has.join() === "true,true" && !all.planned && /^Wrote 2 NC files/.test(all.status), JSON.stringify(all));
     await js("window.showSaveFilePicker = window.__pickerWas; true");
     check("an NC export with a rapid through the stock, its file chosen anew: asked before the file chooser (also with an update pending); Cancel opens no chooser, Continue opens it after; an export without one opens it at once",
       !!xCancel.d && xCancel.before === 0 && !xCancel.picks.length && !!xGo.d && xGo.before === 0 && xGo.picks.join() === "false"

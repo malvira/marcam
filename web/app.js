@@ -13,6 +13,7 @@ import { attachedPartName, jawGrip, lyingBar, meshFileOf, migrateOperations, par
 import { CHUCK_D, stockHandleMode } from "./stockpane.js";
 import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
+import { exportsKey } from "./exports.js";
 import { setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
 import { rangeHandles } from "./rangegizmo.js";
@@ -85,7 +86,7 @@ function startWorker(which = "main") {
     }
     // (an operation planned, as the planner keeps it: kept here too, see dropPlan)
     if (ev.data.cached) {
-      if (p.cmd === "planAndPost") planKept.set(ev.data.cached[0], ev.data.cached[1]);
+      if (p.cmd === "planAndPost") (planKept.set(ev.data.cached[0], ev.data.cached[1]), p.worker === "exports" && planKeptBy.get(EXPORTING)?.add(ev.data.cached[0]));
       return;
     }
     // (where the call is, as it goes: for the diagnostics)
@@ -196,15 +197,15 @@ function workerNotStarted(which, w, why) {
     p.reject(new Error(`the engine could not be started (${why || "its files could not be loaded"}): try again, or reload the page`));
   }
 }
-/** Worker `which`, started if it is not there; a planner is given the operations planned so far (planKept). */
+/** Worker `which`, started if it is not there; a planner (that of Export all NC too) is given the operations planned so far (planKept). */
 function needWorker(which) {
   if (workers[which]) return;
   startWorker(which);
-  if (which !== "main" || !planKept.size) return;
+  if ((which !== "main" && which !== "exports") || !planKept.size) return;
   // (not the plan in step's own call)
   const step = stepCall;
   stepCall = null;
-  engineOn("main", "seedPlanCache", `[${[...planKept].map(([k, op]) => `[${JSON.stringify(k)},${op}]`).join(",")}]`).catch(() => {});
+  engineOn(which, "seedPlanCache", `[${[...planKept].map(([k, op]) => `[${JSON.stringify(k)},${op}]`).join(",")}]`).catch(() => {});
   stepCall = step;
 }
 /** Worker `which`'s engine stopped in call `p` (a panic in the engine, which `error` names with
@@ -236,7 +237,7 @@ const IDLE_MS = 15000;
  *  in step for the next edit's plan. */
 const STEP_IDLE_MS = 10 * 60000;
 function endWhenIdle(which, w) {
-  if (!/^pool\d+$|^edit$|^rest$|^held$/.test(which)) return;
+  if (!/^pool\d+$|^edit$|^rest$|^held$|^exports$/.test(which)) return;
   clearTimeout(w.idleTimer);
   w.idleTimer = setTimeout(() => {
     if (workers[which] !== w || [...pending.values()].some((p) => p.worker === which)) return;
@@ -311,6 +312,18 @@ function engineId() {
     .then((b) => crypto.subtle.digest("SHA-256", b))
     .then((d) => [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join(""))
     .catch(() => null));
+}
+/** How often the export's worker was dropped: a plan for it under way then is not waited for. */
+let exportsDrop = 0;
+/** Export all NC's worker (see planExports) ended, what it was planning with it: it is started for the
+ *  setups with no results of their own, and not kept. */
+function dropExports(why = "done") {
+  exportsDrop++;
+  planKeptBy.delete(EXPORTING);
+  if (!workers.exports) return;
+  workers.exports.terminate();
+  for (const [id, p] of [...pending.entries()]) if (p.worker === "exports") (pending.delete(id), p.reject(new Error(why)));
+  delete workers.exports;
 }
 /** Whether the planning worker is planning (a plan asked for and not answered). */
 const planRunning = () => [...pending.values()].some((p) => p.worker === "main" && p.cmd === "planAndPost");
@@ -1205,6 +1218,9 @@ async function resetProject(msg, actions) {
   // (and its rest material warnings: not shown for the next project)
   restPage.clear();
   dropRest("superseded");
+  // (and its setups' NC exports, kept or being planned)
+  exportsKept.clear();
+  dropExports("superseded");
   // (a plan still finding indexed roughing's angles holds no planAndPost yet: dropPlan left it
   // marked planning, and the run, superseded, never cleared it. The next project then never
   // said it was opened, and never settled)
@@ -1737,6 +1753,7 @@ async function generate(opts = {}) {
     if (run !== state.genRun || !planned) return;
     const setupArg = job.schema_version === "0.2" ? setupId : undefined;
     const libs = libraries();
+    const exportInputs = setupInputs(job, setupArg);
     // (cache_known: the operations planKept has; one the engine reuses that it has not, as when
     // a project is opened again and its worker still keeps them, is told as well: Mar's
     // impeller-15 saved "with toolpaths" held none)
@@ -1770,6 +1787,8 @@ async function generate(opts = {}) {
     delete result.plan_cache_keys;
     // (the setup the results are for: its NC exports' states are read from them)
     result.setupId = setupArg ?? null;
+    // (and what its NC exports are made from: see exportsNow)
+    result.exportInputs = exportInputs;
     // (its toolpaths drawn as they came: gone once the results' own are drawn, see pathsDrawn,
     // nothing in between; a paused operation's stay as far as they got)
     partialDropFor = result;
@@ -1842,6 +1861,95 @@ async function generate(opts = {}) {
     checkSettled();
   }
 }
+
+// ---- (Mar, 2027-01-01: "export all NC") every setup's NC exports, with one setup's results in the
+// page at a time: those of the others kept as they were when last shown, good as long as what they
+// are made from is the same; a setup with none is planned, once, on a worker of its own
+/** Setup id -> { inputs, of, exports, issues, rapids, simulated }, or { inputs, error } when its plan failed.
+ *  (rapids: those through the stock its simulation found, by operation; none found where it was
+ *  never shown, and so not simulated.) */
+const exportsKept = new Map();
+/** Where planKeptBy has the operations of the export's plan under way. */
+const EXPORTING = "(exporting)";
+/** What setup `setupId`'s toolpaths and G-code are made from in `job` (as planned): planInputs with
+ *  only that setup and those its stock comes from, so that an edit of another leaves it as it was. */
+function setupInputs(job, setupId) {
+  const all = job?.setups;
+  if (!all || !setupId) return planInputs(job, setupId);
+  const chain = [];
+  for (let id = setupId; id; ) {
+    const s = all.find((x) => x.id === id);
+    if (!s || chain.some((x) => x.id === id)) break;
+    const stock = stockByName(job, s);
+    chain.unshift({ ...s, stock });
+    id = stock?.shape === "from_previous" ? stock.from : null;
+  }
+  return planInputs({ ...job, setups: chain }, setupId);
+}
+/** The errors of a plan: the verifier's, cuts into the part, and the programs whose holder or shank hits something. */
+const issuesIn = (result) => result.programs.reduce((n, p) => n + p.issues.length + (p.warnings || []).filter((w) => /^GOUGE: /.test(w)).length + (p.collisions?.count || p.collisions?.error ? 1 : 0), 0);
+/** The results shown, as [`exportsKept`] keeps them. */
+function exportsShown() {
+  const r = state.result;
+  if (!r?.exports || r.setupId == null || !r.exportInputs) return null;
+  return { inputs: r.exportInputs, of: r.exportsOf ?? exportsKey(state.job?.setups?.find((x) => x.id === r.setupId)), exports: r.exports, issues: issuesIn(r), rapids: rapidsOf(null).ops, simulated: !!state.sim };
+}
+/** Another setup is shown from now on: the one before's exports kept. */
+function keepExports() {
+  const now = exportsShown();
+  if (now) exportsKept.set(state.result.setupId, now);
+}
+/** Setup `setupId`'s NC exports posted from toolpaths that are current ({ exports, issues, rapids }),
+ *  why it could not be planned ({ error }), or null: to be planned. */
+function exportsNow(setupId) {
+  const job = effective(readJob());
+  const inputs = setupInputs(job, setupId);
+  const of = exportsKey(job.setups?.find((x) => x.id === setupId));
+  const good = (x) => x && x.inputs === inputs && (x.error != null || x.of === of);
+  const shown = state.result?.setupId === setupId ? exportsShown() : null;
+  if (good(shown)) return shown;
+  const kept = exportsKept.get(setupId);
+  return good(kept) ? kept : null;
+}
+/** Setup `setupId` planned for its NC exports, as `generate` plans the one shown, which goes on
+ *  undisturbed: the operations planned before are given to the worker (see needWorker), and those
+ *  it plans to the planner, which then has them when the setup is shown. */
+async function planExports(setupId) {
+  const job = effective(readJob());
+  const inputs = setupInputs(job, setupId);
+  const of = exportsKey(job.setups.find((x) => x.id === setupId));
+  const epoch = state.projectNo;
+  // (a worker of its own for each setup: given what is planned by now)
+  dropExports();
+  const drop = exportsDrop;
+  const gone = () => state.projectNo !== epoch || exportsDrop !== drop;
+  try {
+    const planned = await withGapAngles(job, setupId, gone).catch(() => job);
+    // (the machine, a tool or the part changed during the search: not what `inputs` says; asked again)
+    if (!planned || gone() || setupInputs(job, setupId) !== inputs) return;
+    needWorker("exports");
+    // (those it plans, kept also when a plan of the setup shown ends meanwhile: see planKeptOnly)
+    planKeptBy.set(EXPORTING, new Set());
+    const known = new Set(planKept.keys());
+    const { result } = await engineOn("exports", "planAndPost", planned, machineArg(), state.mesh, { max_points: 1000, libraries: libraries(), setup: setupId, stream: false, cache_out: true, cache_known: [...known] });
+    if (gone()) return;
+    exportsKept.set(setupId, { inputs, of, exports: result.exports, issues: issuesIn(result), rapids: [], simulated: false });
+    const keys = result.plan_cache_keys || [];
+    planKeptBy.set(setupId, new Set(keys));
+    const made = keys.filter((k) => !known.has(k) && planKept.has(k));
+    if (made.length) engineOn("main", "seedPlanCache", `[${made.map((k) => `[${JSON.stringify(k)},${planKept.get(k)}]`).join(",")}]`).catch(() => {});
+  } catch (e) {
+    // (stopped: whoever stopped it says so)
+    if (!gone()) exportsKept.set(setupId, { inputs, error: e.message });
+  } finally {
+    if (exportsDrop === drop) planKeptBy.delete(EXPORTING);
+  }
+}
+/** Setups that could not be planned for an export before: tried again by the next. */
+function retryExports() {
+  for (const [id, x] of [...exportsKept]) if (x.error != null) exportsKept.delete(id);
+}
+Object.assign(window.__marcam, { exportsNow, planExports, dropExports, retryExports });
 
 /** A rest material warning ("REST: ...": a finishing operation leaving over a tenth of its picked
  *  faces uncut). `restPage` has, by setup, what the engine last answered, `{key, byProgram}`:
@@ -4483,7 +4591,7 @@ new ResizeObserver(() => drawSide()).observe($("side"));
 // ---------------------------------------------------------------- project tree (0.2)
 window.__marcam.showError = showError;
 window.__marcam.setStatus = setStatus;
-window.__marcam.setupSwitched = () => markStale();
+window.__marcam.setupSwitched = () => (keepExports(), markStale());
 window.__marcam.handles = setupHandles({ state, edit: (fn) => window.__marcam.tree?.edit(fn) });
 window.__marcam.partingHandles = partingHandles({ state, $, opInfo: () => window.__marcam.tree?.opInfo() ?? null });
 window.__marcam.rangeHandles = rangeHandles({ state, $, rangeInfo: () => window.__marcam.tree?.rangeInfo?.() ?? null });

@@ -30,7 +30,7 @@ export const FILE_FORMAT = "marcam-project";
 export const LEGACY_FILE_FORMATS = ["4cam-project"];
 
 /** A text as a file name: no characters Windows refuses, spaces as _. */
-const fileName = (x) => String(x).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_").replace(/[._]+$/, "");
+export const fileName = (x) => String(x).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_").replace(/[._]+$/, "");
 /** The operation's part of a default file name: its name, or with none its type's title less its
  *  qualifier ("Facing (3-axis)" -> "Facing"). */
 export const opFileName = (op, title) => fileName(op.name || String(title(op)).replace(/\s*\([^)]*\)$/, ""));

@@ -34,8 +34,8 @@ async function dbDo(mode, fn) {
     db.close();
   }
 }
-const getHandle = (k) => dbDo("readonly", (s) => s.get(k)).catch(() => null);
-const putHandle = (k, h) => dbDo("readwrite", (s) => s.put(h, k)).catch(() => {});
+export const getHandle = (k) => dbDo("readonly", (s) => s.get(k)).catch(() => null);
+export const putHandle = (k, h) => dbDo("readwrite", (s) => s.put(h, k)).catch(() => {});
 const delHandle = (k) => dbDo("readwrite", (s) => s.delete(k)).catch(() => {});
 
 /** Whether writes go to a file the person chose (and stay there). */
