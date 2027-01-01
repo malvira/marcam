@@ -13,7 +13,7 @@ import { attachedPartName, jawGrip, lyingBar, meshFileOf, migrateOperations, par
 import { CHUCK_D, stockHandleMode } from "./stockpane.js";
 import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
-import { setupHandles } from "./handles.js";
+import { apply as applyMat, carryMove, carryPose, setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
 import { rangeHandles } from "./rangegizmo.js";
 import { stockHandles } from "./stockgizmo.js";
@@ -3192,8 +3192,9 @@ function toXYZ(x, r, aDeg) {
  */
 async function drawModel(opts) {
   // (Mar: "using the blender sliders should live update the view") `opts.preview`: a copy of the
-  // project with a size being dragged: the stock and its holding drawn from it at once, the part
-  // as it is (nothing asked of the engine, nothing planned); the project's own draw after
+  // project with a size being dragged, or the stock moved or turned: the stock and its holding drawn
+  // from it at once, the part as it is (a carried piece's goes with it; nothing asked of the engine,
+  // nothing planned); the project's own draw after
   const preview = opts?.preview || null;
   const v = await getThree();
   if (!v || v.failed) return;
@@ -3219,15 +3220,33 @@ async function drawModel(opts) {
     state.tree?.wcs?.refresh();
     if (v.modelKey === key) return;
     v.modelKey = key;
-  } else if (carried) return;
+  }
   // built aside and swapped in at once when complete: the old part stays shown meanwhile
   const partNew = [], stockNew = [];
+  // what a carried piece's (or a file's stock's) shape depends on: all but where this setup puts it
+  // (`own`: of this setup alone)
+  const toBlock = setup?.kind === "vise" || setup?.holding?.kind === "vise";
+  const ownKeyOf = () => {
+    const { offset, rotate, min, max, ...st } = setup.stock;
+    if (st.shape === "from_previous") delete st.turn;
+    return JSON.stringify([setup.id, stockKey(st), toBlock]);
+  };
+  const shapeKeyOf = () => JSON.stringify([ownKeyOf(), setup.part, doc.setups.slice(0, doc.setups.indexOf(setup)), doc.models, doc.tools, state.mesh?.length || 0, state.meshesGen, colorsGen]);
   // the part: a mesh model (as the engine places it) or a revolved profile
   const partMat = new THREE.MeshStandardMaterial({ color: colorNum("part"), metalness: 0.3, roughness: 0.5 });
   const mesh = v2 ? models.find((m) => m.kind === "mesh") : doc.part?.mesh;
   // carried: the stock and the part as the engine turns them from the setup before
   let frame = null;
-  if (carried) {
+  // (Mar: "when postioning stock with handles, the stock needs to live update as the handles are
+  // moved") a carried piece or a stock from a file dragged: what is drawn is moved as the engine will
+  // place it (handles.js carryMove), nothing asked of the engine
+  let moved = null;
+  if (preview && carried) {
+    // (the drawing it moves is this setup's, of this stock: a copy of the project, the rest as it was)
+    moved = v.carry?.own === ownKeyOf() ? carryMove(v.carry, setup.stock) : null;
+    if (!moved) return;
+    frame = movedFrame(v.carry, moved, setup.stock);
+  } else if (carried) {
     try {
       ({ result: frame } = await engine("setupFrame", doc, { setup: setup.id }));
     } catch (e) {
@@ -3238,7 +3257,7 @@ async function drawModel(opts) {
   // (carried: the part as the engine turns it, if it goes on at all)
   const prof = frame ? frame.profile?.points : v2 ? models.find((m) => m.kind === "profile")?.points : doc.part?.profile?.points;
   let bounds = null;
-  if (preview) bounds = v.partBounds ?? null;
+  if (preview) bounds = moved && setup.stock.shape !== "file" ? movedBox(v.partBounds, moved) : v.partBounds ?? null;
   else if (mesh && state.mesh && (!frame || frame.mesh)) {
     try {
       // (a part being drawn: tests wait for it)
@@ -3329,12 +3348,56 @@ async function drawModel(opts) {
   // above until it is worked out, and if it cannot be). (The walkthrough: the part and the
   // stock waited ~10 s for it each time the piece was turned) drawn at once as its box,
   // swapped for the cut result when that comes
-  const carriedLater = !!(carried && frame);
-  clear(groups.stock);
+  const carriedLater = !!(carried && frame && !preview);
+  // (let go, or an offset typed: the piece drawn, the same but for where it is, put there at once and
+  // kept until the engine's comes, never its box for a moment)
+  // (after a drag only its edit is new: the engine may have written the rest of the project out anew)
+  const same = carriedLater && (v.carry?.shape === shapeKeyOf() || (!!v.moved && v.carry?.own === ownKeyOf()));
+  const keep = same && groups.stock.children.some((c) => c.userData.carried) ? carryMove(v.carry, setup.stock) : null;
+  const was = v.stockBox, partWas = v.partBox;
+  // (the stock's box as the work zero's anchors have it; a bar's: its ends, on the axis)
+  let boxNow = sb ? [sb.min, sb.max] : null;
+  if (!sb && st0) {
+    const front = carried ? setup.stock.offset?.[0] || 0 : 0;
+    boxNow = [[front - (st0.length || 0), 0, 0], [front, 0, 0]];
+  }
+  if (preview) {
+    // the simulated stock is of where the stock was: aside until it is simulated again
+    // (the fixture's sizes dragged: the stock is as it was, its simulation with it)
+    const other = stockKey(setup?.stock) !== v.drawnStock;
+    if (other) {
+      if (v.simAside !== state.sim) v.asideFrom = `${setup?.id} ${v.drawnStock}`;
+      v.simAside = state.sim;
+    } else if (v.asideNow) v.simAside = null;
+    v.asideNow = other;
+    v.moved = moved;
+    if (moved) {
+      placeMoved(THREE, groups.stock, moved);
+      if (setup.stock.shape !== "file") placeMoved(THREE, groups.part, moved);
+    }
+    if (was && boxNow) state.tree?.wcs?.follow(was, boxNow, moved && partWas ? () => [partWas, drawnBox(THREE, groups.part)] : null);
+  } else {
+    v.moved = null;
+    v.asideNow = false;
+    v.drawnStock = stockKey(setup?.stock);
+    // (undone: the simulated stock is right again)
+    if (v.simAside && v.asideFrom === `${setup?.id} ${v.drawnStock}`) v.simAside = null;
+    v.stockBox = boxNow;
+    if (keep) {
+      placeMoved(THREE, groups.stock, keep);
+      // (where it is now is where it rests)
+      for (const c of groups.stock.children) delete c.userData.rest;
+    }
+    v.carry = carried && frame ? { shape: shapeKeyOf(), st: structuredClone(setup.stock), own: ownKeyOf(), toBlock, frame, prev: same ? v.carry.prev : null } : null;
+    if (v.carry && setup.stock.shape === "from_previous") carryFrom(v, doc, setup, v.carry);
+  }
+  if (!moved && !keep) clear(groups.stock);
   if (!preview) clear(groups.part);
   setTimeout(() => (window.__marcam.handles?.refresh?.(), window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh(), window.__marcam.stockHandles?.refresh(), window.__marcam.probeHandles?.refresh()), 0);
   if (!preview) for (const o of partNew) groups.part.add(o);
-  for (const o of stockNew) groups.stock.add(o);
+  if (!preview) v.partBox = carried && setup.stock.shape !== "file" ? drawnBox(THREE, groups.part) : null;
+  const addStock = () => stockNew.forEach((o) => groups.stock.add(o));
+  if (!moved && !keep) addStock();
   if (carriedLater) {
     (async () => {
       try {
@@ -3359,7 +3422,12 @@ async function drawModel(opts) {
           // (Mar: "the UI makes all of this very unclear") on the 4th axis: the A axis, and
           // which end is in the chuck and which stands free
           if (!sb && r.bounds) groups.stock.add(carryGuide(THREE, r.bounds));
+          // (a handle held meanwhile: where it has it)
+          if (v.moved) placeMoved(THREE, groups.stock, v.moved);
           window.__marcam.kickView?.();
+        } else if (keep) {
+          clear(groups.stock);
+          addStock();
         }
       } catch (e) {
         if (e?.message === "cancelled" || e?.message === "superseded") {
@@ -3368,6 +3436,10 @@ async function drawModel(opts) {
           return;
         }
         console.warn(`the carried stock is drawn as its box: ${e?.message}`);
+        if (keep && v.modelKey === key) {
+          clear(groups.stock);
+          addStock();
+        }
         v.carriedError = e?.message || String(e);
       }
     })();
@@ -3474,6 +3546,7 @@ async function drawModel(opts) {
     ? "Drag to orbit, scroll to zoom. Blue: cuts, red: rapids. Vise setup: the block stays put and the tool moves in X, Y and Z (Z0 = top of the stock)."
     : "Drag to orbit, scroll to zoom. Blue: cuts, red: rapids. The part turns, so the path is drawn around it (A rotates about X).";
   legacyLayers();
+  if (!preview) window.__marcam.previewHeld?.(setup?.stock);
   v.renderer.render(v.scene, v.camera);
 }
 
@@ -3496,6 +3569,72 @@ function resultId(res) {
   return resultIds.get(res);
 }
 
+/** The setup before's stock, for turning a carried piece as it is dragged (handles.js carryPose):
+ *  asked once the piece is drawn, kept with what is drawn (`base`). */
+function carryFrom(v, doc, setup, base) {
+  const id = setup.stock.from || doc.setups[doc.setups.indexOf(setup) - 1]?.id;
+  engine("setupFrame", doc, { setup: id }).then(({ result: r }) => {
+    base.prev = r.stock_box ? { ...r.stock_box, block: true } : { min: [-r.stock.length, -r.stock.radius, -r.stock.radius], max: [0, r.stock.radius, r.stock.radius], block: false };
+    // (a ring held since before it came)
+    window.__marcam.previewHeld?.();
+  }).catch((e) => {
+    if (e?.message === "cancelled" || e?.message === "superseded") return void (v.carry === base && setTimeout(() => carryFrom(v, doc, setup, base), 100));
+    console.warn(`a carried piece is turned when its ring is let go, not before: ${e?.message}`);
+  });
+}
+
+/** A stock as a key: its fields in one order, those unset or 0 left out (the engine writes them). */
+function stockKey(st) {
+  const unset = (x) => !x || x === "none" || (Array.isArray(x) && x.every((y) => !y));
+  return JSON.stringify(Object.entries(st || {}).filter(([, x]) => !unset(x)).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** The frame (as the engine's setupFrame has it) of the piece drawn for `base`, moved by `mv`. */
+function movedFrame(base, mv, st) {
+  const { stock, stock_box } = base.frame;
+  if (stock_box) return { stock, stock_box: mv.pose ? { min: mv.pose.min, max: mv.pose.max } : { min: stock_box.min.map((x, k) => x + mv.d[k]), max: stock_box.max.map((x, k) => x + mv.d[k]) } };
+  const pose = mv.pose || (base.prev && carryPose(base.prev, st, base.toBlock));
+  if (!pose?.mesh) return { stock };
+  // (a bar: as far out as its corners are, moved off the axis that much more)
+  const far = [1, 2].map((k) => (pose.max[k] - pose.min[k]) / 2 + Math.abs(st.offset?.[k] || 0));
+  return { stock: { radius: Math.hypot(...far), length: pose.max[0] - pose.min[0] } };
+}
+
+/** The box `b` ([low, high], or null) moved by `mv`. */
+function movedBox(b, { R, d }) {
+  if (!b) return null;
+  const pts = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => applyMat(R, [0, 1, 2].map((k) => b[(i >> k) & 1][k])).map((x, k) => x + d[k]));
+  return [Math.min, Math.max].map((f) => [0, 1, 2].map((k) => f(...pts.map((p) => p[k]))));
+}
+
+/** The box round what `group` draws (its guides aside), to the vertex: [low, high], or null. */
+function drawnBox(THREE, group) {
+  const b = new THREE.Box3();
+  for (const c of group.children) {
+    if (c.userData.guide) continue;
+    c.updateWorldMatrix(true, true);
+    c.traverse((o) => o.isMesh && b.expandByObject(o, true));
+  }
+  return b.isEmpty() ? null : [b.min.toArray(), b.max.toArray()];
+}
+
+/** What `group` draws moved by `mv` (handles.js carryMove) from where it was drawn. */
+function placeMoved(THREE, group, mv) {
+  const [a, b, c] = mv.R;
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(...a, 0, ...b, 0, ...c, 0, 0, 0, 0, 1));
+  const d = new THREE.Vector3(...mv.d);
+  for (const o of group.children) {
+    if (o.userData.guide) continue;
+    const rest = (o.userData.rest ||= { p: o.position.clone(), q: o.quaternion.clone() });
+    o.position.copy(rest.p).applyQuaternion(q).add(d);
+    o.quaternion.copy(rest.q).premultiply(q);
+  }
+  // (the A axis and its ends' names beside the piece: where the piece's ends are)
+  const guide = group.children.find((o) => o.userData.ends);
+  const box = guide && drawnBox(THREE, group);
+  if (box) guide.userData.ends(box);
+}
+
 /** A carried cut piece (triangles, x y z each) as a solid: its vertices shared, so it shades
  *  smoothly, in the colour of uncut stock, opaque, as a simulated stock is drawn. */
 /** The A axis through a carried piece (dashed), its chuck side and its free end labelled. */
@@ -3508,7 +3647,7 @@ function carryGuide(THREE, [lo, hi]) {
   line.renderOrder = 10;
   g.add(line);
   const R = Math.max(Math.abs(lo[1]), Math.abs(hi[1]), Math.abs(lo[2]), Math.abs(hi[2]));
-  const label = (text, x) => {
+  const label = (text) => {
     const c = document.createElement("canvas");
     c.width = 256;
     c.height = 64;
@@ -3523,12 +3662,22 @@ function carryGuide(THREE, [lo, hi]) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
     const w = Math.max(6, R * 1.2);
     sp.scale.set(w, w / 4, 1);
-    sp.position.set(x, 0, R + w / 6);
     sp.renderOrder = 11;
     sp.userData.label = text;
     return sp;
   };
-  g.add(label("chuck side", lo[0]), label("free end", hi[0]), label("A axis", hi[0] + 10 + Math.max(6, R * 1.2)));
+  const names = ["chuck side", "free end", "A axis"].map(label);
+  g.add(...names);
+  // (put at the piece's ends, again as it is moved by its handles)
+  g.userData.ends = ([low, high]) => {
+    const up = Math.max(Math.abs(low[1]), Math.abs(high[1]), Math.abs(low[2]), Math.abs(high[2])) + Math.max(6, R * 1.2) / 6;
+    [low[0], high[0], high[0] + 10 + Math.max(6, R * 1.2)].forEach((x, i) => names[i].position.set(x, 0, up));
+    line.geometry.dispose();
+    line.geometry.setFromPoints([new THREE.Vector3(low[0] - 10, 0, 0), new THREE.Vector3(high[0] + 10, 0, 0)]);
+    line.computeLineDistances();
+    line.geometry.computeBoundingSphere();
+  };
+  g.userData.ends([lo, hi]);
   return g;
 }
 
@@ -3716,8 +3865,10 @@ function legacyLayers() {
   const partScreen = state.tree?.focus === "part" && !state.tree?.selected;
   // (the work zero picked: on the part's faces and the stock's box, the toolpaths aside)
   const wcs = !!state.tree?.wcsPick;
-  const simShown = !!groups.sim.children.length && sim && !partScreen && !wcs;
-  groups.sim.visible = sim && !partScreen && !wcs;
+  // (nor the simulated stock of where a stock was, being moved by its handles: see simAside)
+  const aside = !!state.sim && v.simAside === state.sim;
+  const simShown = !!groups.sim.children.length && sim && !partScreen && !wcs && !aside;
+  groups.sim.visible = sim && !partScreen && !wcs && !aside;
   // (picking: the faces to pick on stand in for the part)
   groups.part.visible = part && !simShown && !state.tree?.pickMesh && !state.tree?.wcsPick?.mesh;
   // (Mar: "Stock doesn't show up" on a new 4th-axis setup: its outline turned off on an earlier visit,
@@ -4560,8 +4711,22 @@ window.__marcam.drawModel = drawModel;
 // project's own drawing back when it is let go unchanged)
 {
   let wanted = null, queued = false;
+  // (what is held: { doc, setup, until }, `until` once it is let go, its edit on its way)
+  let held = null;
+  /** The drag held drawn again over the project's own drawing, when that came in meanwhile (an edit
+   *  before it, a plan): `stock` is the stock just drawn, the drag's own once its edit is in. Whether
+   *  one is held. */
+  window.__marcam.previewHeld = (stock) => {
+    if (!held) return false;
+    const s = held.doc.setups?.find((x) => x.id === held.setup);
+    if (held.setup !== state.tree?.setup || (held.until && (performance.now() > held.until || (stock && stockKey(stock) === stockKey(s?.stock))))) return !!(held = null);
+    drawModel({ preview: held.doc });
+    return true;
+  };
+  window.__marcam.previewing = () => !!held;
   window.__marcam.previewDoc = (doc) => {
     wanted = doc;
+    held = { doc, setup: state.tree?.setup, until: 0 };
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
@@ -4573,9 +4738,12 @@ window.__marcam.drawModel = drawModel;
   };
   window.__marcam.previewEnd = async (redraw = true) => {
     wanted = null;
+    if (redraw) held = null;
+    else if (held) held.until = performance.now() + 3000;
     if (!redraw) return;
     const v = await getThree();
     if (!v || v.failed) return;
+    v.simAside = null;
     v.modelKey = null;
     await drawModel();
   };

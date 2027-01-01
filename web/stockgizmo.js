@@ -340,6 +340,9 @@ export function stockHandles({ state, $, modeOf = () => "size" }) {
     }
     if (!g.root) make();
     g.root.visible = true;
+    // (a carried piece being turned: its ring stays as it was taken hold of, not resized or moved
+    // under the pointer as the piece's box changes)
+    if (g.drag?.ring && g.drag.id !== "stAngle") return;
     place(c);
   }
 
@@ -455,7 +458,8 @@ export function stockHandles({ state, $, modeOf = () => "size" }) {
     state.three.controls.enabled = true;
     const el = document.getElementById(dr.id) || dr.el;
     if (dr.value != null && String(dr.shown) !== dr.was) {
-      // (as typed: the pane applies it, one edit)
+      // (as typed: the pane applies it, one edit; no step of the drag drawn after it)
+      window.__marcam.previewEnd?.(false);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     } else {

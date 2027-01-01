@@ -1055,7 +1055,11 @@ events: the forms see nothing until it is let go, then one `input` and one `chan
 operation plans once. Each step of a drag or a nudge sends a bubbling `scrubstep` for the view: a
 stock or holding size in the Stock's pane (`tree.js`) draws the stock, the vise's jaws and the
 chuck from a copy of the project with that value (`window.__marcam.previewDoc`, `drawModel({
-preview })`: the part as drawn, nothing asked of the engine, at most once a frame), and the setup
+preview })`: the part as drawn, nothing asked of the engine, at most once a frame; a carried piece
+or a stock from a file: what is drawn is moved and turned to where the engine will place it,
+`carryMove` in `handles.js`, the same rule as `mesh_carry_frame` in `project.rs`, a carried piece's
+part with it; the simulated stock of where the stock was steps aside until the next one,
+`state.three.simAside`; the work zero's axes follow, `wcs.js` `follow`), and the setup
 dialog draws its preview; `scrubend` says whether the value let go is new, and if it is not, the
 project's own drawing comes back (`previewEnd`). An operation's fields have nothing to draw before
 they plan, so the view waits for the release. While one is pressed or dragged the panel is not drawn again under it (`held()` in

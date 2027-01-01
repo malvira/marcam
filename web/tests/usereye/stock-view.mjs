@@ -1,12 +1,15 @@
 // usereye: the view and the stock: scrub fields, the wheel over plain number boxes, view modes, only
-// the selected, the stock live, its snaps and handles, probe features, facing after a deeper cut, the
+// the selected, the stock live, its snaps and handles, the stock following them, probe features, facing after a deeper cut, the
 // part pane, the fixture.
 // Run by web/tests/usereye.mjs, in its order (after the views before it); the harness (the browser,
 // check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
 // before it come in `shared`.
 
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
+import { stl } from "../open_pockets.mjs";
 import { S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, drag, key, read, shot, testsDir, type, url,
   want } from "./common.mjs";
 
@@ -745,6 +748,185 @@ export default async function (shared) {
       await read("clearInterval(window.__xfWatch); true");
     }
     await clean("stock transform (rotate)");
+  }
+  // ---------------------------------------------------------------- the stock follows its handles
+  // (Mar, 2027-01-01: "when postioning stock with handles, the stock needs to live update as the handles
+  // are moved") a handle pressed, moved and held: the stock on the screen (whichever of the view's
+  // drawings of it is shown) has gone by the handle's amount, with its jaws, its part (a carried piece)
+  // and its fields, nothing applied or planned; let go: it stays there at every frame until the plan is
+  // in, one edit, one plan, the engine's own drawing in the same place; Undo takes it back whole. The
+  // kinds that stood still: a stock from a file, a carried piece (moved, turned, and by its Part's
+  // handles), and any stock with Simulated stock on. A plain block, which did follow, with them.
+  if (want("the stock follows its handles")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const SHOWN = `(() => { const v = window.__marcam.state.three, T = v.THREE;
+      const vis = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+      const box = (list) => { const b = new T.Box3(); for (const r of list) if (!r.userData.guide) { r.updateWorldMatrix(true, true); r.traverse((o) => o.isMesh && vis(o) && b.expandByObject(o, true)); } return b.isEmpty() ? null : [...b.min.toArray(), ...b.max.toArray()].map((x) => +x.toFixed(2)); };
+      const g = v.groups, copies = (k) => (g.work?.children || []).filter((c) => c.userData.copy === k);
+      return { stock: box([...g.stock.children, ...copies('outline'), ...(g.simFinal?.children || [])]), part: box([...g.part.children, ...copies('part')]), jaws: box(g.jaws?.children || []), zero: v.axes.position.toArray().map((x) => +x.toFixed(2)) }; })()`;
+    const PLANS = "((window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0))";
+    const calls = () => read("Object.values(window.__marcam.calls).reduce((a, b) => a + b, 0)");
+    const now = () => read(`(() => { const s = ${SHOWN}; const t = window.__marcam.state.tree; const val = (id) => { const e = document.getElementById(id); return e ? +e.value : null; }; return { ...s, plans: ${PLANS}, stockDef: JSON.stringify(JSON.parse(document.getElementById('job').value).setups.find((x) => x.id === t.setup).stock), fields: Object.fromEntries(['stPX', 'stX', 'stFOffX', 'stOffX', 'stRotZ'].map((id) => [id, val(id)])), cam: window.__marcam.state.three.camera.position.toArray().map((x) => +x.toFixed(3)).join() }; })()`);
+    const settle = async () => {
+      await sleep(700);
+      await settled();
+      await waitFor(() => read("!window.__marcam.state.three.drawing"), "the stock drawn", 120000 * SLACK);
+      await sleep(400);
+    };
+    const near = (a, b, e = 0.15) => !!a && !!b && a.every((x, k) => Math.abs(x - b[k]) < e);
+    const by = (b, d) => b?.map((x, k) => x + d[k % 3]);
+    const along = (id, mm) => read(`(() => { const sh = window.__marcam.stockHandles; const p = sh.screenOf('${id}'); if (!p) return null; const h = sh.state.handles.find((x) => x.visible && x.userData.id === '${id}'); const v = window.__marcam.state.three; const w = new v.THREE.Vector3(); h.getWorldPosition(w); w[h.userData.ax] += ${mm} * h.userData.sign; w.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [p, [r.left + ((w.x + 1) / 2) * r.width, r.top + ((1 - w.y) / 2) * r.height]]; })()`);
+    const line = ([a, b], n = 10) => Array.from({ length: n + 1 }, (_, i) => [0, 1].map((k) => a[k] + ((b[k] - a[k]) * i) / n));
+    /** The points `path` dragged along with the button held (then what is there), then let go. */
+    const held = async (name, path) => {
+      const rest = await now(), c0 = await calls();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: path[0][0], y: path[0][1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: path[0][0], y: path[0][1], button: "left", clickCount: 1 });
+      for (const q of path.slice(1)) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: q[0], y: q[1], button: "left", buttons: 1 });
+        await sleep(20);
+      }
+      await sleep(350);
+      const mid = { ...(await now()), calls: (await calls()) - c0 };
+      await shot(`stock_follows_${name}_mid`);
+      // (every frame from here on: no frame may show it anywhere else, or none at all)
+      await read(`(() => { const seen = window.__followSeen = []; const st = window.__followOn = {}; const at = () => { if (window.__followOn !== st) return; const t = JSON.stringify(${SHOWN}.stock); if (seen.at(-1) !== t) seen.push(t); requestAnimationFrame(at); }; at(); return true; })()`);
+      const q = path.at(-1);
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: q[0], y: q[1], button: "left", clickCount: 1 });
+      await settle();
+      const seen = (await read("(() => { window.__followOn = null; return window.__followSeen; })()")).map((t) => JSON.parse(t));
+      return { rest, mid, end: await now(), seen };
+    };
+    /** What every kind is held to: `moved` the stock's box where the handle has it (mid-drag). */
+    const follows = (name, r, moved, e = 0.15) => {
+      const said = JSON.stringify({ rest: r.rest, mid: r.mid, end: r.end });
+      check(`the stock follows its handles: ${name}: held, the stock on the screen has gone with the handle`, near(r.mid.stock, moved, e), `want ${JSON.stringify(moved)} ${said}`);
+      check(`the stock follows its handles: ${name}: held, nothing applied, planned or asked of the engine`, r.mid.calls === 0 && r.mid.plans === r.rest.plans && r.mid.stockDef === r.rest.stockDef && r.mid.cam === r.rest.cam, said);
+      check(`the stock follows its handles: ${name}: let go, one plan, the stock, jaws, part and zero where they were drawn`, r.end.plans === r.rest.plans + 1 && r.end.stockDef !== r.rest.stockDef && near(r.end.stock, r.mid.stock, 0.55) && near(r.end.jaws, r.mid.jaws) && (r.end.part === null || near(r.end.part, r.mid.part)) && near(r.end.zero, r.mid.zero) && r.end.cam === r.rest.cam, said);
+      // (half a simulated cell and the faced top: the cut stock is a little inside the block)
+      check(`the stock follows its handles: ${name}: no frame after it shows the stock elsewhere, or not at all`, r.seen.every((b) => near(b, r.mid.stock, 0.55)), JSON.stringify(r.seen));
+    };
+    const undone = async (name, r) => {
+      await read("document.activeElement?.blur?.(); true");
+      await key("z", 2);
+      await settle();
+      const u = await now();
+      check(`the stock follows its handles: ${name}: one Undo takes the drag back`, near(u.stock, r.rest.stock, 0.55) && near(u.jaws, r.rest.jaws), JSON.stringify({ rest: r.rest, undone: u }));
+    };
+    const plate = async () => {
+      await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock?.shape === 'box' && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+      await settle();
+      await click("#tree .tree-setup.active [data-act=stock]");
+      await settle();
+    };
+
+    // ---- a block
+    await plate();
+    let r = await held("block", line(await along("stPX", 12)));
+    let d = [r.mid.fields.stPX - r.rest.fields.stPX, 0, 0];
+    check("the stock follows its handles: a block: its field says how far", d[0] > 8, JSON.stringify(d));
+    follows("a block", r, by(r.rest.stock, d));
+    await undone("a block", r);
+    // ---- the same with Simulated stock on: the cut stock of where it was steps aside
+    await click("[data-v=stock]");
+    await waitFor(() => read("!!window.__marcam.state.sim && window.__marcam.state.three.groups.simFinal?.children.length > 0"), "the simulated stock", 240000 * SLACK);
+    await settle();
+    r = await held("simulated", line(await along("stPX", 12)));
+    d = [r.mid.fields.stPX - r.rest.fields.stPX, 0, 0];
+    const whole = JSON.parse(r.rest.stockDef);
+    follows("a block shown simulated", r, by([...whole.min, ...whole.max], d));
+    await click("[data-v=stock]");
+    await settle();
+
+    // ---- a stock from a file: a slab with a step
+    await plate();
+    const L = [[0, -10], [60, -10], [60, -2], [30, -2], [30, 0], [0, 0]], T = [];
+    const P = (q, y) => [q[0], y, q[1]];
+    for (let k = 1; k + 1 < L.length; k++) T.push([P(L[0], 0), P(L[k], 0), P(L[k + 1], 0)], [P(L[0], 40), P(L[k + 1], 40), P(L[k], 40)]);
+    L.forEach((a, k) => { const b = L[(k + 1) % L.length]; T.push([P(a, 0), P(a, 40), P(b, 40)], [P(a, 0), P(b, 40), P(b, 0)]); });
+    const slab = join(mkdtempSync(join(tmpdir(), "marcam-slab-")), "slab.stl");
+    writeFileSync(slab, stl({ triangles: () => T }));
+    await read("(() => { const s = document.getElementById('stType'); s.value = 'file'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(500);
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#stockFile" });
+      await S("DOM.setFileInputFiles", { files: [slab], nodeId });
+    }
+    await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried)"), "the file's solid", 120000 * SLACK);
+    await settle();
+    r = await held("file", line(await along("stFOffX", 10)));
+    d = [r.mid.fields.stFOffX - r.rest.fields.stFOffX, 0, 0];
+    check("the stock follows its handles: a stock from a file: its Offset field follows, its jaws with it, the part stays", d[0] > 6 && near(r.mid.jaws, by(r.rest.jaws, d)) && near(r.mid.part, r.rest.part), JSON.stringify({ rest: r.rest, mid: r.mid }));
+    follows("a stock from a file", r, by(r.rest.stock, d));
+    await undone("a stock from a file", r);
+    // (its other arrows, the ones the Part has too)
+    let ax = await read("window.__marcam.handles.screenOf('translate', 'X')");
+    r = await held("file_arrows", line([ax, [ax[0] + 60, ax[1]]]));
+    d = [r.mid.fields.stFOffX - r.rest.fields.stFOffX, 0, 0];
+    check("the stock follows its handles: a stock from a file by its long arrows: its Offset field follows", d[0] > 1, JSON.stringify(r.mid.fields));
+    follows("a stock from a file by its long arrows", r, by(r.rest.stock, d));
+
+    // ---- a carried piece, turned over: what the first setup left
+    await plate();
+    await click("#treeAddSetup");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups.length === 2"), "the second setup", 60000);
+    await settle();
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settle();
+    await read("(() => { const e = document.getElementById('stTurn'); e.value = 'x180'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settle();
+    await waitFor(() => read("(() => { const v = window.__marcam.state.three; return v.carry?.prev && v.carry.st.turn === 'x180' && !v.drawing && v.groups.stock.children.some((o) => o.userData.carried); })()").catch(() => false), "the piece turned over", 120000 * SLACK).catch(() => {});
+    await settle();
+    r = await held("carried", line(await along("stOffX", 12)));
+    d = [r.mid.fields.stOffX - r.rest.fields.stOffX, 0, 0];
+    check("the stock follows its handles: a carried piece: its part, its jaws and its work zero go with it", d[0] > 8 && near(r.mid.part, by(r.rest.part, d)) && near(r.mid.jaws, by(r.rest.jaws, d)) && near(r.mid.zero, r.end.zero), JSON.stringify({ rest: r.rest, mid: r.mid, end: r.end }));
+    follows("a carried piece", r, by(r.rest.stock, d));
+    const look = await read("(() => { const g = window.__marcam.state.three.groups.stock; let solid = 0, seeThrough = 0, lines = 0; g.traverse((o) => { if (o.isLineSegments) lines++; else if (o.isMesh) o.material.transparent && o.material.opacity < 0.9 ? seeThrough++ : solid++; }); return { solid, seeThrough, lines }; })()");
+    check("the stock follows its handles: a carried piece stays see-through, with its outline", look.solid === 0 && look.seeThrough === 1 && look.lines >= 1, JSON.stringify(look));
+    await undone("a carried piece", r);
+    // (let go and taken hold of again at once, then held still: the first drag's own drawing, come in
+    // meanwhile, leaves it in the hand)
+    {
+      const [a, b] = line(await along("stOffX", 8), 1), c = await now();
+      const mouse = (type, q, o = {}) => S("Input.dispatchMouseEvent", { type, x: q[0], y: q[1], button: "left", clickCount: 1, ...o });
+      for (const [p, q] of [[a, b], [b, a.map((x, k) => 2 * b[k] - x)]]) {
+        await mouse("mousePressed", p);
+        for (const w of line([p, q], 6).slice(1)) await mouse("mouseMoved", w, { buttons: 1 });
+        if (p === a) await mouse("mouseReleased", q), await sleep(60);
+      }
+      await sleep(300);
+      const held2 = await now();
+      await sleep(2500 * Math.min(SLACK, 4));
+      const later = await now();
+      await mouse("mouseReleased", a.map((x, k) => 2 * b[k] - x));
+      await settle();
+      const e = await now();
+      const said = JSON.stringify({ c, held2, later, e });
+      check("the stock follows its handles: a second drag right after the first: held still, it stays in the hand as the first one's plan comes in", held2.stock[0] - c.stock[0] > 8 && near(later.stock, held2.stock) && near(later.jaws, held2.jaws) && near(later.part, held2.part), said);
+      check("the stock follows its handles: a second drag right after the first: let go, both are in the project", near(e.stock, held2.stock) && near(e.stock, by(c.stock, [e.fields.stOffX - c.fields.stOffX, 0, 0])), said);
+    }
+    await click("#stockPane [data-shmode=turn]");
+    await sleep(800);
+    const ring = [];
+    for (let i = 0; i <= 10; i++) ring.push(await read(`window.__marcam.stockHandles.screenOf('stRotZ', ${40 + 2.5 * i})`));
+    r = await held("carried_turn", ring);
+    check("the stock follows its handles: a carried piece turned: its angle field follows", Math.abs(r.mid.fields.stRotZ) > 15, JSON.stringify(r.mid.fields));
+    // (the plate's 60 x 40, turned: wider than it was)
+    const a = (r.mid.fields.stRotZ * Math.PI) / 180, w = 60 * Math.cos(a) + 40 * Math.sin(a), l = 60 * Math.sin(a) + 40 * Math.cos(a);
+    follows("a carried piece turned", r, [r.rest.stock[0], r.rest.stock[1], r.rest.stock[2], r.rest.stock[0] + w, r.rest.stock[1] + l, r.rest.stock[5]], 0.3);
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settle();
+    ax = await read("window.__marcam.handles.screenOf('translate', 'X')");
+    r = await held("carried_part", line([ax, [ax[0] + 60, ax[1]]]));
+    d = [r.end.stock[0] - r.rest.stock[0], 0, 0];
+    follows("a carried piece by its Part's arrows", r, by(r.rest.stock, d));
+    check("the stock follows its handles: a carried piece by its Part's arrows: it moved", d[0] > 1, JSON.stringify(d));
+    await clean("the stock follows its handles");
   }
   // ---------------------------------------------------------------- probe features
   // (Mar: "the features should be manually placed and moved with gizmo handles ... the operator will use

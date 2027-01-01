@@ -26,6 +26,9 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
   let triad = null;
   let pick = null; // the picking under way: { setup, points, byFace, regions, mesh, dots, hot }
   let starting = false;
+  // (the stock being moved or sized by its handles) how far its zero went with it: { id, d }, until
+  // the engine says where it is (see follow)
+  let shift = null;
 
   /** What a setup's work zero depends on. */
   function keyOf(s) {
@@ -46,6 +49,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     const s = setup();
     if (!s || !t.doc) return place();
     const key = keyOf(s);
+    if (known.get(s.id)?.key === key && !window.__marcam.previewing?.()) shift = null;
     place();
     if (known.get(s.id)?.key === key || asking === key) return;
     asking = key;
@@ -53,6 +57,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
       const { result } = await engine("workZero", t.doc, { setup: s.id }, state.mesh);
       if (asking !== key) return;
       known.set(s.id, { key, result });
+      shift = null;
     } catch (e) {
       // (the engine restarted under it: asked again with the next draw)
       if (e?.message === "cancelled" || e?.message === "superseded") {
@@ -61,6 +66,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
         return;
       }
       if (asking !== key) return;
+      shift = null;
       // (kept as it was, said in the pane)
       known.set(s.id, { key, result: { ...(known.get(s.id)?.result || {}), error: e.message } });
     }
@@ -454,6 +460,27 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     return !t.selected && !t.draft && (!t.focus || t.focus === "setup") && !state.machining?.playing;
   }
 
+  /** The stock drawn from `was` to `now` (its boxes, [low, high]), nothing applied: a zero on a
+   *  corner or a centre of it goes with it at once, as the engine will have it. `part`: gives the same
+   *  of the part when it goes with the stock (a carried piece), else null. */
+  function follow(was, now, part) {
+    const s = setup();
+    if (!s) return;
+    const zero = s.post?.zero;
+    const p = zero && known.get(s.id)?.result?.points?.find((x) => same(x.zero, zero));
+    const [a, b] = p?.kind === "stock" ? [was, now] : p?.kind === "part" && part ? part() : [null, null];
+    shift = null;
+    if (a && b) {
+      const d = p.at.map((v, k) => {
+        const len = a[1][k] - a[0][k];
+        return b[0][k] + (len > 1e-9 ? (v - a[0][k]) / len : 0) * (b[1][k] - b[0][k]) - v;
+      });
+      if (isRotary(s)) d[1] = d[2] = 0;
+      shift = { id: s.id, d };
+    }
+    place();
+  }
+
   /** The axes (and the triad) where the zero is. */
   function place() {
     const v = state.three;
@@ -464,7 +491,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
       return;
     }
     if (!triad) makeTriad(v);
-    const o = originOf(s);
+    const o = shift?.id === s.id ? originOf(s).map((x, k) => x + shift.d[k]) : originOf(s);
     v.axes?.position.set(...o);
     triad.root.position.set(...o);
     const reg = s.post?.work_offset || "";
@@ -695,5 +722,5 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     asking = null;
   }
 
-  return { pane, fill, refresh, place, onField, handleAt, startPick, endPick, check, reset, originOf: () => (setup() ? originOf(setup()) : null), get picking() { return !!pick; } };
+  return { pane, fill, refresh, place, follow, onField, handleAt, startPick, endPick, check, reset, originOf: () => (setup() ? originOf(setup()) : null), get picking() { return !!pick; } };
 }
