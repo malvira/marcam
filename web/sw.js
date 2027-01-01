@@ -17,7 +17,7 @@ const CACHE = "marcam-" + (BUILD.startsWith("__") ? "dev" : BUILD);
 // web/tests/pwa.test.mjs checks that every web/*.js, the CSS, fonts, gpu and vendor files are listed.
 const SHELL = [
   "./", "index.html", "style.css", "manifest.webmanifest", "app.js", "pwa.js",
-  "aheadpool.js", "colors.js", "dragsnap.js", "exports.js", "feeds.js", "finishtest.js", "fixturepresets.js",
+  "aheadpool.js", "colors.js", "dragsnap.js", "exportall.js", "exports.js", "feeds.js", "finishtest.js", "fixturepresets.js",
   "follow.js", "handles.js", "machining.js", "meshes.js", "opkeep.js", "partgizmo.js", "pickhighlight.js",
   "probegizmo.js", "project.js", "protractor.js", "rangegizmo.js", "scad-worker.js", "scad.js", "scalegizmo.js",
   "scrub.js", "segmented.js", "setupdialog.js", "setupoptions.js", "setuptabs.js", "shading.js",

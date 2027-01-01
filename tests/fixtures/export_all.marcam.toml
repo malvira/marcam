@@ -1,0 +1,208 @@
+# Every NC export at once (web/tests/usereye/sharp.mjs, "export all NC"): three setups. "Top side" and
+# "Flip" both have an export named 1-T1-Pocket, of different depths; Flip's 1-facing-alone skips what
+# its slot cleared, which no export holds, so it is never written (see rest_export); "4th axis" has
+# Groove's rapid into the stock (see rapid_into_stock.marcam.toml).
+schema_version = "0.2"
+name = "export all"
+models = []
+
+[[tools]]
+number = 1
+description = "3 mm flat"
+kind = "flat"
+diameter = 3.0
+flute_length = 12.0
+
+[[setups]]
+id = "vise1"
+name = "Top side"
+kind = "vise"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "pocket1"
+name = "Pocket"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [8.0, 8.0, 32.0, 32.0]
+depth = 5.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "face1"
+name = "Facing"
+type = "face"
+tool = 1
+index_a = 0.0
+depth = 3.0
+step_down = 1.0
+stepover = 0.6
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "vise1"
+title = "Top side"
+reset_a = false
+operations = ["pocket1", "face1"]
+
+[[setups.exports]]
+name = "1-T1-Pocket"
+operations = ["pocket1"]
+
+[[setups.exports]]
+name = "2-T1-Facing"
+operations = ["face1"]
+
+[[setups]]
+id = "vise2"
+name = "Flip"
+kind = "vise"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "pocket2"
+name = "Pocket"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [8.0, 8.0, 32.0, 32.0]
+depth = 4.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "slot2"
+name = "Slot"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [42.0, 8.0, 52.0, 32.0]
+depth = 4.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "face2"
+name = "Facing"
+type = "face"
+tool = 1
+index_a = 0.0
+depth = 3.0
+step_down = 1.0
+stepover = 0.6
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "vise2"
+title = "Flip"
+reset_a = false
+operations = ["pocket2", "slot2", "face2"]
+
+[[setups.exports]]
+name = "1-T1-Pocket"
+operations = ["pocket2"]
+
+[[setups.exports]]
+name = "1-facing-alone"
+operations = ["face2"]
+
+[[setups]]
+id = "rotary1"
+name = "4th axis"
+kind = "rotary"
+machine = "makera-z1-4axis"
+clearance = 3.0
+spindle_rpm = 12000
+part = []
+
+[setups.stock]
+shape = "cylinder"
+radius = 12.5
+length = 60.0
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+
+[[setups.operations]]
+id = "op1"
+name = "Groove"
+type = "custom"
+tool = 1
+feed = 600.0
+plunge_feed = 60.0
+gcode = """
+G21 G90
+M3 S12000
+G0 X-20 Z20 A0
+G0 Z6
+G1 A90 F600
+G0 Z20
+M5
+"""
+
+[[setups.operations]]
+id = "op2"
+name = "Clean pass"
+type = "custom"
+tool = 1
+feed = 600.0
+plunge_feed = 60.0
+gcode = """
+G21 G90
+M3 S12000
+G0 X-40 Z20 A0
+G0 Z15
+G1 Z12 F60
+G1 A90 F600
+G0 Z20
+M5
+"""
+
+[[setups.outputs]]
+name = "groove"
+title = "groove"
+reset_a = false
+operations = ["op1", "op2"]
+
+[[setups.exports]]
+name = "1-T1-Groove"
+operations = ["op1"]
+
+[[setups.exports]]
+name = "2-T1-Clean_pass"
+operations = ["op2"]

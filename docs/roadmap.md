@@ -142,7 +142,7 @@ Steps 3, 5 and 6 wait for Mar.
   collisions, rapids through stock confirmed in 3D, overloaded moves, 3D left material, machining
   time estimates, GPU simulation, the sharp stock view for every setup, a mesh of it while the view moves and the playback plays.
 - **Live app:** no Generate button; plans and simulates in the background; parts as STEP (SolidCraft's
-  kernel) and OpenSCAD (its Customizer variables as live fields); NC exports, dragged into order; custom toolpaths;
+  kernel) and OpenSCAD (its Customizer variables as live fields); NC exports, dragged into order, written all at once; custom toolpaths;
   finer surface picking (patches, grow, brush).
 - **Planning speed, phase 1** (2026-12-02, Mar asked; merged 2026-12-03 after the first stable): drop-cutter indexes made once a plan and faster, the gouge and holder checks taken up
   where the last run left off, the setup before a carried stock planned with the plan cache; the same
