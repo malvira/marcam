@@ -9,6 +9,8 @@
 //! the Y offset it was planned with, then (at the safe height) over the point it starts from
 //! and down to it.
 
+use crate::collision::ToolBody;
+use crate::job::{Job, ToolShape};
 use crate::toolpath::{Move, Toolpath};
 
 /// What the machine is at, as far as the moves so far say.
@@ -346,6 +348,183 @@ pub fn left_out(
         }
     }
     out
+}
+
+/// [`left_out`] of `job`'s toolpaths, less the operations whose cuts the one posted without them
+/// never comes near ([`apart`]): a drill at the block's other end.
+pub fn left_out_of(
+    job: &Job,
+    tps: &[Toolpath],
+    picked: &dyn Fn(u32) -> bool,
+    before: &dyn Fn(u32) -> bool,
+) -> Vec<(u32, Vec<u32>)> {
+    let mut out = left_out(tps, picked, before);
+    for (id, need) in &mut out {
+        need.retain(|n| !apart(job, tps, *id, *n));
+    }
+    out.retain(|(_, need)| !need.is_empty());
+    out
+}
+
+/// An operation of plain moves of an upright tool.
+struct Upright {
+    tool: u32,
+    /// Each move: from (where known), to, whether it is a feed.
+    moves: Vec<(Option<[f64; 3]>, [f64; 3], bool)>,
+    /// The lowest it goes before its place over the block is known.
+    unplaced: f64,
+}
+
+/// Operation `id` as [`Upright`] moves; None when one of them is another kind.
+fn upright(tps: &[Toolpath], id: u32) -> Option<Upright> {
+    let mut out = Vec::new();
+    let mut unplaced = f64::INFINITY;
+    let mut tool = None;
+    for tp in tps {
+        let mut at: [Option<f64>; 3] = [None; 3];
+        let mut mine = false;
+        let mut had = None;
+        for m in &tp.moves {
+            let (to, cut) = match m {
+                Move::Operation {
+                    id: i, verbatim, ..
+                } => {
+                    mine = *i == id;
+                    if mine && verbatim.is_some() {
+                        return None;
+                    }
+                    continue;
+                }
+                Move::ToolChange { tool: t, .. } => {
+                    // (a second tool in it, as an imported program has: not told apart)
+                    if mine && !out.is_empty() {
+                        return None;
+                    }
+                    had = Some(*t);
+                    continue;
+                }
+                Move::Comment { .. } | Move::Stop { .. } | Move::Dwell { .. } => continue,
+                Move::Rapid3 { x, y, z } => ([x.or(at[0]), y.or(at[1]), z.or(at[2])], false),
+                Move::Line3 { x, y, z, axis, .. } if *axis == [0.0, 0.0, 1.0] => {
+                    ([Some(*x), Some(*y), Some(*z)], true)
+                }
+                _ if mine => return None,
+                _ => {
+                    at = [None; 3];
+                    continue;
+                }
+            };
+            if mine {
+                tool = had;
+                let whole = |p: [Option<f64>; 3]| Some([p[0]?, p[1]?, p[2]?]);
+                match whole(to) {
+                    Some(q) => out.push((whole(at), q, cut)),
+                    // (a height with no place yet; a place with no height: how low is not known)
+                    None => unplaced = unplaced.min(to[2]?),
+                }
+            }
+            at = to;
+        }
+    }
+    Some(Upright {
+        tool: tool?,
+        moves: out,
+        unplaced,
+    })
+}
+
+/// (Machine safety) Whether operation `id`, posted with the cuts of operation `other` not made, meets
+/// none of what those would have taken: the tool of `id`, its shank and its holder stay clear, seen
+/// from above, of everywhere `other` cuts, wherever they are below the stock's top. What `other`
+/// would have taken lies within its tool of its path, so the stock `id` meets is then the stock it was
+/// planned on. Only for upright tools on a block in the vise; false when it is not known.
+fn apart(job: &Job, tps: &[Toolpath], id: u32, other: u32) -> bool {
+    /// The cells (mm) the paths are laid on, and how far apart they are followed.
+    const CELL: f64 = 1.0;
+    const STEP: f64 = 0.5;
+    // (a cell's diagonal for each of the two, and what lies between two places followed)
+    const MARGIN: f64 = 2.0 * 1.4143 * CELL + STEP;
+    let Some(sb) = job.stock_box else {
+        return false;
+    };
+    let top = sb.max[2];
+    let (Some(mine), Some(cuts)) = (upright(tps, id), upright(tps, other)) else {
+        return false;
+    };
+    if mine.unplaced < top || cuts.unplaced < top {
+        return false;
+    }
+    let (Some(t), Some(ot)) = (job.tool(mine.tool), job.tool(cuts.tool)) else {
+        return false;
+    };
+    // (how wide it cuts is not said by its diameter, or not at all)
+    let sized = |t: &crate::job::Tool| {
+        !matches!(
+            t.shape,
+            ToolShape::TaperedBall { .. } | ToolShape::Vbit { diameter: None, .. }
+        )
+    };
+    if !sized(t) || !sized(ot) {
+        return false;
+    }
+    let (body, obody) = (ToolBody::of(t), ToolBody::of(ot));
+    let cutter = |b: &ToolBody| b.cut_radius.max(b.neck_radius);
+    let whole = |b: &ToolBody| cutter(b).max(b.shank_radius).max(b.holder_radius);
+    let cell = |p: [f64; 2]| ((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64);
+    type Cells = std::collections::HashSet<(i64, i64)>;
+    let along = |a: [f64; 3], b: [f64; 3], into: &mut Cells| {
+        let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / STEP).ceil().max(1.0) as usize;
+        for k in 0..=n {
+            let t = k as f64 / n as f64;
+            into.insert(cell([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]));
+        }
+    };
+    // where the other one cuts: its rapids too, should one be low
+    let mut taken = Cells::new();
+    for &(from, to, cut) in &cuts.moves {
+        let low = to[2].min(from.map_or(to[2], |f| f[2]));
+        if cut || low < top {
+            let Some(from) = from else { return false };
+            along(from, to, &mut taken);
+        }
+    }
+    // where this one is below the stock's top: with its cutter only, or its shank or holder too
+    let (mut tip, mut deep) = (Cells::new(), Cells::new());
+    let bare = body.flute_length.min(body.stickout);
+    for &(from, to, _) in &mine.moves {
+        let low = to[2].min(from.map_or(to[2], |f| f[2]));
+        if low >= top {
+            continue;
+        }
+        let Some(from) = from else { return false };
+        along(
+            from,
+            to,
+            if low + bare < top {
+                &mut deep
+            } else {
+                &mut tip
+            },
+        );
+    }
+    let clear = |path: &Cells, reach: f64| {
+        let n = (reach / CELL).ceil() as i64;
+        let near: Vec<(i64, i64)> = (-n..=n)
+            .flat_map(|i| (-n..=n).map(move |j| (i, j)))
+            .filter(|&(i, j)| (i as f64 * CELL).hypot(j as f64 * CELL) <= reach)
+            .collect();
+        // (from the one with fewer cells: near is the same both ways)
+        let (few, many) = if path.len() <= taken.len() {
+            (path, &taken)
+        } else {
+            (&taken, path)
+        };
+        few.iter()
+            .all(|&(x, y)| near.iter().all(|&(i, j)| !many.contains(&(x + i, y + j))))
+    };
+    // (its tool may cut with its shank where it goes deep: as wide as it is, but for the holder)
+    let wide = cutter(&obody).max(obody.shank_radius) + MARGIN;
+    clear(&tip, cutter(&body) + wide) && clear(&deep, whole(&body) + wide)
 }
 
 /// The planning numbers of `ids` (operation ids) in a setup planned in the order `planned`

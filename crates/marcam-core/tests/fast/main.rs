@@ -17,6 +17,7 @@ mod collision;
 mod coverage_meshes;
 mod custom;
 mod export;
+mod export_apart;
 mod flowline_picked_strict;
 mod golden;
 mod gouge25d;

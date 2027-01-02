@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: an NC export is not refused for an earlier cut it never comes near (2027-01-02)
+
+- An operation that skips what was cleared before it (a facing, a pocket, a rest roughing) is not exported without those cuts. Any earlier cut counted, even a drill at the block's other end. Now one counts only if the tool, its shank or its holder comes within reach of what it takes while below the stock's top
+- On a block in the vise, with plain 3-axis moves. On the rotary axis, with a tapered ball, an imported program or anything else not known to be clear, every earlier cut counts as before
+- Files: `crates/marcam-core/src/export.rs` (`left_out_of`, `apart`), `crates/marcam-wasm/src/lib.rs`. Tests: `fast::export_apart` (each one let through is simulated with that cut not made: it takes the same material)
+
 ### Fix: a rest roughing is not exported without its roughing (2027-01-02)
 
 - A rest roughing (3D roughing and rotary roughing with Rest, a rotary pocket that starts from what is left) cuts only what the operations before it left. An NC export of it was written even when no export up to it holds those operations, and run that way it goes through the whole stock. It is now refused, as a facing or a pocket that skips what was cleared already is, and the message names the operations to tick

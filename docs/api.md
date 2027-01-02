@@ -216,7 +216,8 @@ fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fin
 left_out}`. `refused` (else null): why the export is not written, no G-code: it holds an operation
 planned on the stock earlier ones left (`Move::Operation`'s `on_stock_from`: a facing or a pocket that
 skips what they cleared, a rest roughing) without one of them,
-and no export before it (exports run in their order) holds it (`left_out`); or it holds an operation
+and no export before it (exports run in their order) holds it (`left_out`; on a block in the vise only
+a cut its tool, shank or holder comes near, `left_out_of`); or it holds an operation
 in error, without its tool or with nothing picked (not one turned off), which has no toolpath. A refused
 export counts as not run for those after it.
 Rest material (`rest_check.rs`, a check of its own beside the gouge and collision checks, never run by
