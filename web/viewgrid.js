@@ -275,7 +275,10 @@ export function addViewGrid(v, host, ground) {
     const own = ground();
     const dark = own ? hex(own).reduce((s, c, i) => s + c * [0.3, 0.59, 0.11][i], 0) < 0.5 : scheme.matches;
     m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    const key = [W, H, px, zero, lo, hi, floor, m4.elements, v.controls.target.toArray(), own, dark].join();
+    // (rounded, far below a pixel: the controls round the camera's place a little, ~1e-14 mm, on each of the
+    // ~110 frames after a view is framed, and the grid was drawn again on every one)
+    const near = (a) => a.map((x) => Math.round(x * 1e9));
+    const key = [W, H, px, near(zero), near(lo), near(hi), near([floor]), near(m4.elements), near(v.controls.target.toArray()), own, dark].join();
     if (key === last) return;
     last = key;
     if (lines.width !== W || lines.height !== H) for (const c of [lines, text]) Object.assign(c, { width: W, height: H });

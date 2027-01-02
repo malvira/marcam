@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fix: the view's grid rests when the view does (2027-01-02)
+
+- After a project is framed, the controls round the camera's place by about a hundred-trillionth of a millimetre on each of the next 110 frames or so, and the grid was drawn again on every one. Without a graphics card those frames took about twice as long. It is now drawn again only when what it shows can have changed
+- Files: `web/viewgrid.js`. Tests: a check in the usereye section "the view's grid"
+
 ### Fix: a contour or outline set below uncut stock no longer plunges through it (2027-01-02)
 
 - On a vise, a **2D contour** or an **Outline** whose top was set below stock still standing there fed straight down through it, then cut along the wall at that depth: with the top 4 mm down and a 1 mm step, 5 mm deep at once. Clear width could also come down by rapid into it

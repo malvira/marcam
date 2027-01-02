@@ -60,6 +60,25 @@ export default async function (shared) {
       await loadExample(read, "plate");
       await settled();
       await sleep(1500);
+      // framed again, as a project opened is: drawn once, not on each of the ~110 frames after in which the controls
+      // still round the camera's place (1e-14 mm a frame; on a software renderer each took twice as long)
+      await read(`(() => {
+        const v = window.__marcam.state.three, c = v.controls.target.toArray(), w = (window.__redrawn = { n: 0, frames: 0 });
+        new MutationObserver(() => w.n++).observe(document.getElementById('viewGrid'), { attributes: true });
+        v.camera.position.set(c[0] - 64 * 0.3, c[1] - 64 * 1.2, c[2] + 64 * 0.9);
+        v.controls.update();
+        const f = () => { if (++w.frames < 120) requestAnimationFrame(f); };
+        requestAnimationFrame(f);
+        return true;
+      })()`);
+      await waitFor(() => read("window.__redrawn.frames >= 120"), "120 frames", 60000 * SLACK);
+      const redrawn = await read("window.__redrawn.n");
+      check(`${scheme}: the view framed: the grid drawn for it, then at rest`, redrawn >= 1 && redrawn <= 3, `drawn ${redrawn} times in 120 frames`);
+      await S("Page.navigate", { url });
+      await appUp();
+      await loadExample(read, "plate");
+      await settled();
+      await sleep(1500);
       // (the view cube's Top, as it stands in the home view)
       const [x0, y0, w, h] = await viewRect();
       for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: x0 + w - 57, y: y0 + 35, button: "left", clickCount: 1 });
