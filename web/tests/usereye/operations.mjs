@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
-import { S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, projectOpened, read, root, shot, storedZip, testsDir, url,
+import { S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, knobUp, projectOpened, read, root, shot, storedZip, testsDir, url,
   viewRect, want, where } from "./common.mjs";
 
 export default async function (shared) {
@@ -381,7 +381,8 @@ export default async function (shared) {
     const slow = new URL(url);
     slow.searchParams.set("testPlanBusyMs", "2000");
     await S("Page.navigate", { url: slow.href });
-    await appUp();
+    // (the plan of the one before: the knob's; the app starts with a blank project, nothing to plan)
+    await knobUp();
     await opened();
     // (each status said, and whether a plan was under way then)
     await read("(() => { window.confirm = () => true; const M = window.__marcam; M.callBusy.bundleRead = 12000; const w = (window.__said = []); let last = null; const f = () => { const s = `${document.body.dataset.state}: ${document.getElementById('status').textContent}`; if (s !== last) w.push([(last = s), !!M.state.planning]); }; f(); new MutationObserver(f).observe(document.body, { attributes: true, attributeFilter: ['data-state'], childList: true, characterData: true, subtree: true }); return true; })()");

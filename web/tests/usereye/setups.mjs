@@ -9,6 +9,7 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadExample } from "../example.mjs";
 import { capWait, sleep, waitFor } from "../harness.mjs";
 import { B, S, SLACK, VISIBLE, appUp, check, clean, click, events, key, partDrawn, read, root, shot,
   solidcraftSection, storedZip, type, url, viewRect, want, where, zipEntries } from "./common.mjs";
@@ -815,7 +816,9 @@ export default async function (shared) {
       await appUp();
       await sleep(1000);
       await read("(() => { window.confirm = () => true; return true; })()");
-      // (the knob first, its setup's form in its details: the one that was left behind)
+      // (the knob first, its setup's form in its details: the one that was left behind; the app starts with a
+      // blank project)
+      await loadExample(read, "knob");
       await waitFor(() => read("!!document.querySelector('#setupHost #setupDialog[open]')"), "the knob's setup form", 60000 * SLACK);
     };
     const pickExample = (ex) => `(() => { const s = document.getElementById('example'); s.value = '${ex}'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()`;
