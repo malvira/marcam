@@ -147,6 +147,10 @@ export default async function (shared) {
     await openSetup();
     const p0 = await pane();
     const t0 = await triad("wcs_pane");
+    // (the view at rest first: for ~110 frames after a project is framed, each frame's update of the camera still
+    // rounds its place a little, ~1e-12 mm in all, and the checks below compare it exactly)
+    await read("(() => { const v = window.__marcam.state.three, w = (window.__still = { at: '', n: 0 }); const f = () => { const s = [...v.camera.position.toArray(), ...v.controls.target.toArray()].join(); w.n = s === w.at ? w.n + 1 : 0; w.at = s; if (w.n < 60) requestAnimationFrame(f); }; f(); return true; })()");
+    await waitFor(() => read("window.__still.n >= 60"), "the view at rest", 60000 * SLACK);
     const cam0 = await camera();
     const usable = await where("#wcsPick");
     check("the setup's details have its work zero: the setup's own (an older project's), the points of the stock and the part in a list, offsets X Y Z at 0, the register, Pick", !!usable && /^Setup zero$/.test(p0.at) && p0.points > 20 && p0.fields === "X0 Y0 Z0" && p0.reg === "", JSON.stringify(p0));
