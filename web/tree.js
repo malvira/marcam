@@ -876,7 +876,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   function exportsList(s) {
     const rows = (s.exports || [])
       .map((e) => {
-        const st = exportStatus(e, exportResult(s, e.name));
+        const st = statusNow(s, e);
         const n = e.operations.length;
         return `<div class="tree-exp ${t.focus === "export" && !t.selected && t.export === e.name ? "sel" : ""}" data-export="${esc(e.name)}" draggable="true" title="Drag to reorder (or Alt+Up / Alt+Down)">
           <span class="tree-label" data-act="export" title="This export's operations and file">${esc(e.name)}.nc <span class="muted">${n} op${n === 1 ? "" : "s"}</span></span>
@@ -889,9 +889,15 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     return `<div class="tree-exports" id="treeExports"><div class="tree-exphead"><span class="muted">NC exports</span>
       <button type="button" id="treeAddExport" title="A named set of operations written to a .nc file of its own${esc(picked)}">+ New</button></div>${rows}</div>`;
   }
+  /** [`exportStatus`], and out of sync while the toolpaths shown are not of the project as it is. */
+  function statusNow(s, e) {
+    const st = exportStatus(e, exportResult(s, e.name));
+    const why = st.kind === "ok" && window.__marcam.outdated?.(s.id, e.operations);
+    return why ? { kind: "stale", text: "⚠ out of sync", long: `Out of sync: ${why}. Writing it plans them first.` } : st;
+  }
   /** An export's details: its name, its operations (ticked), its state, Write. */
   function exportPane(s, e) {
-    const st = exportStatus(e, exportResult(s, e.name));
+    const st = statusNow(s, e);
     const on = new Set(e.operations);
     const ops = opsInOrder(s)
       .map((op) => `<label class="exp-op ${op.enabled === false ? "off" : ""}"><input type="checkbox" data-exp-op="${esc(op.id)}" ${on.has(op.id) ? "checked" : ""}> ${esc(op.name || typeOf(op.type)?.title || op.type)} <span class="muted">${esc(op.id)} · T${op.tool}</span></label>`)
@@ -942,7 +948,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     for (const el of document.querySelectorAll("#tree [data-exp-state]")) {
       const e = s.exports?.find((x) => x.name === el.dataset.expState);
       if (!e) continue;
-      const st = exportStatus(e, exportResult(s, e.name));
+      const st = statusNow(s, e);
       if (el.textContent !== st.text) el.textContent = st.text;
       if (!el.classList.contains(st.kind)) el.className = `exp-state ${st.kind}`;
       if (el.title !== st.long) el.title = st.long;
@@ -950,7 +956,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     const pane = $("expStatus");
     const e = t.focus === "export" && s.exports?.find((x) => x.name === t.export);
     if (pane && e) {
-      const st = exportStatus(e, exportResult(s, e.name));
+      const st = statusNow(s, e);
       if (pane.textContent !== st.long) pane.textContent = st.long;
       pane.className = `small exp-status ${st.kind}`;
     }
@@ -1097,6 +1103,13 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
     // (Mar) an operation of it paused: its file would be written without it
     const paused = window.__marcam.pausedAmong?.(sid, e.operations) || [];
     if (paused.length) return showError(`${name}.nc is not written: ${paused.join(", ")} ${paused.length === 1 ? "is" : "are"} paused or waiting on a paused operation. Click the pause mark in the tree to resume, then write it.`);
+    // (known already not to be written: said before the file chooser, as Chrome empties the file
+    // chosen when the chooser closes)
+    if (window.__marcam.planIdle()) {
+      const { why, now } = window.__marcam.currentNow();
+      const refused = why ?? (now && !exportsBehind(s) ? exportResult(s, name)?.refused?.replace(/^Not written: /, "") : null);
+      if (refused) return showError(`${name}.nc is not written: ${refused}`);
+    }
     (t.expWrites ||= new Set()).add(w);
     try {
       const done = await writeExport({
@@ -1104,7 +1117,10 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
         key: expKey(s, name),
         pick,
         whenSettled: async () => {
-          await window.__marcam.whenSettled();
+          await window.__marcam.whenCurrent();
+          // (one paused meanwhile: see above)
+          const held = window.__marcam.pausedAmong?.(sid, t.doc.setups.find((x) => x.id === sid)?.exports?.find((x) => x.name === w.name)?.operations || []) || [];
+          if (held.length) throw new Error(`${held.join(", ")} ${held.length === 1 ? "is" : "are"} paused or waiting on a paused operation.`);
           // (the exports put in another order, or edited, just before: posted as they are now, or
           // one that must not be written in this order would be)
           const s = t.doc.setups.find((x) => x.id === sid);

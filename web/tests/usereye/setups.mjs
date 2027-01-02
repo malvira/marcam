@@ -15,7 +15,7 @@ import { B, S, SLACK, VISIBLE, appUp, check, clean, click, events, key, partDraw
   solidcraftSection, storedZip, type, url, viewRect, want, where, zipEntries } from "./common.mjs";
 
 export default async function (shared) {
-  const { settled } = shared;
+  const { settled, typeInto } = shared;
   // ---------------------------------------------------------------- the work zero (WCS)
   // (Mar: "need a way to pick / edit the WCS for a setup") the setup's name clicked: its work
   // zero in its details, its triad in the view; Pick, the dots of the stock and the part, a hole;
@@ -1617,6 +1617,107 @@ export default async function (shared) {
     const g = [await listed(), (await written()) === flip];
     check("each setup's machine: opened again, each its own", g[0] === LINUXCNC && g[1], JSON.stringify(g));
     await clean("each setup's own machine");
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    rmSync(dl, { recursive: true, force: true });
+  }
+  // ---------------------------------------------------------------- G-code saved is of the project as it is
+  // (2027-01-02) with Update automatically off, or after a plan that failed, an export's ⤓ and Download
+  // .nc saved the G-code of the project before its last change, and the export said in sync.
+  // tests/fixtures/two_machines, its first setup: a feed typed, each saved at once; then an edit that
+  // cannot be planned: nothing saved, and why
+  if (want("G-code saved is current")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-current-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "two_machines.marcam.toml")], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#treeExports .tree-exp').length === 2"), "the project opened", 30000 * SLACK);
+    await settled();
+    const error = () => read("document.getElementById('error').textContent");
+    const line = () => read("document.querySelector(\"#treeExports .tree-exp[data-export='1-T1-Pocket'] .exp-state\").textContent");
+    const auto = (on) => read(`(() => { const a = document.getElementById('autoGen'); a.checked = ${on}; a.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    /** The file `button` saves, or null when it says why not. */
+    const saved = async (button) => {
+      for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+      await read("document.getElementById('error').textContent = ''");
+      await click(button);
+      const f = await waitFor(async () => readdirSync(dl).find((x) => x.endsWith(".nc")) || ((await error()) ? "error" : null), "a file, or why not", 60000 * SLACK);
+      await sleep(600);
+      const at = readdirSync(dl).find((x) => x.endsWith(".nc"));
+      await settled();
+      return f === "error" && !at ? null : readFileSync(join(dl, at), "utf8");
+    };
+    const EXPORT = "#treeExports .tree-exp[data-export='1-T1-Pocket'] button[data-act=writeexp]";
+    const feed = async (v) => {
+      // (a click on the one already open closes it)
+      if (!(await read("!!document.querySelector('#opForm [name=feed]')?.offsetParent"))) await click("#tree .tree-op[data-op='pocket1'] .tree-label");
+      await sleep(500);
+      await typeInto("#opForm [name=feed]", String(v));
+      await sleep(1000);
+    };
+    const has = (g, v) => !!g && new RegExp(`F${v}\\b`).test(g);
+    const g0 = await saved(EXPORT);
+    check("G-code saved is current: as opened: its own feed, in sync", has(g0, 300) && /✓ in sync/.test(await line()), await line());
+    await auto(false);
+    await feed(333);
+    const l1 = await line();
+    const g1 = await saved(EXPORT);
+    const l2 = await line();
+    check("G-code saved is current: Update automatically off, the feed changed: the export's line says out of sync", /⚠ out of sync/.test(l1), l1);
+    check("G-code saved is current: its ⤓ plans it first: the file has the new feed, and is in sync", has(g1, 333) && !has(g1, 300) && /✓ in sync/.test(l2), JSON.stringify([has(g1, 333), has(g1, 300), l2]));
+    await feed(344);
+    const g2 = await saved("#download");
+    check("G-code saved is current: Download .nc too", has(g2, 344) && !has(g2, 333), JSON.stringify([has(g2, 344), has(g2, 333)]));
+    await saved(EXPORT);
+    // an operation of it turned off: no longer what was written
+    const off = (on) => read(`(() => { const t = document.getElementById('job'), j = JSON.parse(t.value); j.setups[0].operations.find((o) => o.id === 'pocket1').enabled = ${on}; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await off(false);
+    await waitFor(async () => /out of sync|nothing/.test(await line()), "the line after it is turned off", 15000 * SLACK).catch(() => {});
+    const l5 = await line();
+    await off(true);
+    await sleep(1500);
+    check("G-code saved is current: its operation turned off: no longer in sync", /⚠ out of sync|nothing to write/.test(l5), l5);
+    // the second of two G-code files shown, the feed changed: that one is saved
+    await read("(() => { const t = document.getElementById('job'), j = JSON.parse(t.value), s = j.setups[0]; s.outputs = [{ name: 'one', title: 'one', operations: ['pocket1'] }, { name: 'two', title: 'two', operations: ['face1'] }]; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await sleep(1500);
+    await read("document.getElementById('generate').click()");
+    await waitFor(() => read("window.__marcam.planIdle() && window.__marcam.state.result?.programs.length === 2"), "the two files", 60000 * SLACK);
+    await settled();
+    await click("#tabs button", "two");
+    await sleep(300);
+    await read("(() => { const t = document.getElementById('job'), j = JSON.parse(t.value); j.setups[0].operations.find((o) => o.id === 'face1').feed = 355; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await sleep(1000);
+    const g5 = await saved("#download");
+    check("G-code saved is current: Download .nc with the second file shown saves the second, as it is now", /^\(two\)/.test(g5 || "") && has(g5, 355), (g5 || "").slice(0, 60));
+    await auto(true);
+    // an edit that cannot be planned (both in one file: the facing's stock is then what the pocket leaves)
+    await read("(() => { const t = document.getElementById('job'), j = JSON.parse(t.value); j.setups[0].outputs = [{ name: 'one', title: 'one', operations: ['pocket1', 'face1'] }]; j.setups[0].operations.find((o) => o.id === 'pocket1').step_down = -1; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await waitFor(() => read("!!window.__marcam.state.planError && window.__marcam.planIdle()"), "the plan failed", 60000 * SLACK);
+    await sleep(500);
+    const l3 = await line();
+    const g3 = await saved(EXPORT), why3 = await error();
+    const g4 = await saved("#download"), why4 = await error();
+    await shot("saved_current_failed");
+    check("G-code saved is current: a plan that failed: the line says out of sync; neither button saves the G-code from before, each says why",
+      /⚠ out of sync/.test(l3) && g3 === null && g4 === null && /could not be planned/.test(why3) && /could not be planned/.test(why4), JSON.stringify([l3, why3, why4, !!g3, !!g4]));
+    // (Chrome empties a file chosen as its chooser closes: not opened for one that will not be written)
+    await read("(() => { window.__asked = 0; window.__was = window.showSaveFilePicker; window.showSaveFilePicker = async () => { window.__asked++; throw new DOMException('no', 'AbortError'); }; return true; })()");
+    await click(EXPORT);
+    await sleep(1500);
+    const asked = await read("window.__asked");
+    await read("(() => { window.showSaveFilePicker = window.__was; return true; })()");
+    check("G-code saved is current: no file is asked for when it is known that nothing will be written", asked === 0 && /could not be planned/.test(await error()), `${asked}; ${await error()}`);
+    // the edit put right: planned, and saved again
+    await read("(() => { const t = document.getElementById('job'), j = JSON.parse(t.value); j.setups[0].operations.find((o) => o.id === 'pocket1').step_down = 1; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await sleep(1500);
+    await settled();
+    const g6 = await saved(EXPORT);
+    check("G-code saved is current: the edit put right: written again, in sync", has(g6, 344) && /✓ in sync/.test(await line()), JSON.stringify([!!g6, await line(), await error()]));
+    await clean("G-code saved is current");
     await B("Browser.setDownloadBehavior", { behavior: "default" });
     rmSync(dl, { recursive: true, force: true });
   }
