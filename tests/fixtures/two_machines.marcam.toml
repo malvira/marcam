@@ -1,0 +1,138 @@
+schema_version = "0.2"
+name = "two machines"
+models = []
+
+[[tools]]
+number = 1
+description = "3 mm flat"
+kind = "flat"
+diameter = 3.0
+flute_length = 12.0
+
+[[setups]]
+id = "vise1"
+name = "Top side"
+kind = "vise"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "pocket1"
+name = "Pocket"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [8.0, 8.0, 32.0, 32.0]
+depth = 5.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "face1"
+name = "Facing"
+type = "face"
+tool = 1
+index_a = 0.0
+depth = 3.0
+step_down = 1.0
+stepover = 0.6
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "vise1"
+title = "Top side"
+reset_a = false
+operations = ["pocket1", "face1"]
+
+[[setups.exports]]
+name = "1-T1-Pocket"
+operations = ["pocket1"]
+
+[[setups.exports]]
+name = "2-T1-Facing"
+operations = ["face1"]
+
+[[setups]]
+id = "vise2"
+name = "Flip"
+kind = "vise"
+machine = "linuxcnc-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "pocket2"
+name = "Pocket"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [8.0, 8.0, 32.0, 32.0]
+depth = 4.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "slot2"
+name = "Slot"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [42.0, 8.0, 52.0, 32.0]
+depth = 4.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "face2"
+name = "Facing"
+type = "face"
+tool = 1
+index_a = 0.0
+depth = 3.0
+step_down = 1.0
+stepover = 0.6
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "vise2"
+title = "Flip"
+reset_a = false
+operations = ["pocket2", "slot2", "face2"]
+
+[[setups.exports]]
+name = "1-T1-Pocket"
+operations = ["pocket2"]
+
+[[setups.exports]]
+name = "1-facing-alone"
+operations = ["face2"]
+
