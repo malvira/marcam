@@ -244,11 +244,16 @@ fn moves_key(prior: &[Vec<Move>], before: &[Move]) -> u64 {
 }
 
 /// Whether an operation is planned on the stock the moves before it left (so its plan
-/// depends on them).
-fn uses_prior(op: &Operation) -> bool {
+/// depends on them); `carried`: in a setup whose stock the one before left. Every planner that
+/// reads them is here, or is planned with them in its key otherwise (`aware`, `over_rim`): one left
+/// out is replayed from the plan cache on stock that is no longer there (fast::plan_cache_prior).
+fn uses_prior(op: &Operation, carried: bool) -> bool {
     match op {
-        Operation::Rough3d(r) => r.rest || !r.indexes.is_empty() || r.index_count > 0,
+        Operation::Rough3d(r) => r.rest || carried || !r.indexes.is_empty() || r.index_count > 0,
         Operation::RotaryRough(r) => r.rest,
+        Operation::RotaryPocket(r) => r.rest,
+        // (round a boss: the side it goes in on; the shank and the holder clear of the bar)
+        Operation::ThreadMill(_) | Operation::RotaryDeburr(_) => true,
         // (its rapids just over the material left)
         Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => true,
         // (its approach from the bar as the moves before left it; a parting's start; a thread's)
@@ -2977,7 +2982,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         // one on its own: its own tool alone, below)
         // (a pocket under the bar's surface: what stands above its rim)
         let over_rim = !three && stock_box.as_ref().is_some_and(|sb| under_bar(op, sb));
-        let on_prior = uses_prior(op) || aware || over_rim;
+        let on_prior = uses_prior(op, job.carried.is_some()) || aware || over_rim;
         let tools_so_far: Vec<_> = if on_prior {
             ctx.tools_so_far.iter().map(|&n| job.tool(n)).collect()
         } else {
@@ -6236,7 +6241,8 @@ fn op_cache_key(
             // roughing, rotary rest roughing): and the moves before it (an earlier
             // operation changed, it is planned again; changed itself or after, the
             // ones before are kept)
-            (uses_prior(op) || over_rim).then(|| moves_key(&ctx.prior, &b.moves)),
+            (uses_prior(op, cx.job.carried.is_some()) || over_rim)
+                .then(|| moves_key(&ctx.prior, &b.moves)),
             // in-process stock: and the moves before it (what they left)
             aware.then(|| cuts_key(&ctx.prior, &b.moves)),
         ))

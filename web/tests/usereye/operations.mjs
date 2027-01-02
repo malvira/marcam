@@ -401,4 +401,38 @@ export default async function (shared) {
       landed && from >= 0 && said[from][1] && /^ready: Opened|^busy: Updating/.test(next?.[0] ?? ""), JSON.stringify({ landed, said }));
     await clean("a project opened as the one before is planned");
   }
+  // ---------------------------------------------------------------- a rest pocket after an edited one
+  // (2027-01-02, machine safety) tests/fixtures/rest_after_edit: a rotary pocket, a short one and a third with
+  // Rest. The first made shallower: the third kept the toolpath of the stock as it was, from the plan
+  // cache, and went through what the first no longer takes. The G-code is what the engine makes of the
+  // project from nothing
+  if (want("a rest pocket after an edited one")) {
+    const { load } = await import("../../pkg/marcam.js");
+    const cam = await load(readFileSync(join(root, "web", "pkg", "marcam.wasm")));
+    const fx = join(root, "tests", "fixtures"), part = readFileSync(join(fx, "finned_hub.stl"));
+    const p = cam.checkProject(readFileSync(join(fx, "rest_after_edit.marcam.toml"), "utf8")).project;
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-rest-edit-")), "rest_after_edit.marcam");
+    writeFileSync(file, storedZip([["rest_after_edit.project.json", Buffer.from(JSON.stringify(p))], ["finned_hub.stl", part]]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 3 && window.__marcam.planIdle() && window.__marcam.state.result?.programs?.length === 1"), "the project planned", 240000 * SLACK);
+    await settled();
+    const gcode = () => read("window.__marcam.state.result.programs[0].gcode");
+    /** The project as it is in the page, planned by an engine that has planned nothing. */
+    const fresh = async () => cam.planAndPost(await read("document.getElementById('job').value"), "makera-z1-4axis", part, { setup: "setup1", max_points: 1000 }).programs[0].gcode;
+    const g0 = await gcode();
+    await read("(() => { const t = document.getElementById('job'), j = JSON.parse(t.value); j.setups[0].operations[0].min_radius = 12; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await sleep(1500);
+    await waitFor(() => read("window.__marcam.planIdle()"), "planned again", 240000 * SLACK);
+    await settled();
+    const g1 = await gcode(), f1 = await fresh();
+    await shot("rest_after_edit");
+    check("a rest pocket after an edited one: the first made shallower: the G-code is of the stock it leaves now", g1 !== g0 && g1 === f1, JSON.stringify({ lines: g1.split("\n").length, fresh: f1.split("\n").length, before: g0.split("\n").length }));
+    await clean("a rest pocket after an edited one");
+  }
 }
