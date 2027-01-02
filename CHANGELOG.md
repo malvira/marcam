@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The 3D view's grid is a real, dimensioned one (2027-01-01)
+
+(Mar: "the marcam grid is nonsense / decoration right now. it needs to be a real dimensioned grid that subdivides properly at the current zoom level")
+
+- The grid was wallpaper: 24-pixel squares behind the view, in the dark theme only, that did not move with it. Now its lines are at round millimetres from the setup's work zero, so what it reads is the G-code's X and Y
+- It subdivides as you zoom: lines 0.1, 1, 10, 100 mm apart and so on, every tenth heavier, finer ones fading in before they would be crowded
+- Numbers along X and Y, with the unit, stand beside the work and stay at the view's edge when you zoom in past it. The lines through zero are red (X) and green (Y), blue for Z
+- It lies under the stock and its vise. In the view cube's front and side views it faces you and shows Z
+- In the light theme too, and over a background colour of your own (View > Colours)
+- It follows the work zero as you drag or pick it. Its lines are behind everything, so they never cover the part, and neither they nor the numbers take a click
+- Files: `web/viewgrid.js`, `web/app.js`, `web/style.css`, `web/sw.js`. Tests: `web/tests/viewgrid.test.mjs` (in the fast gate), the usereye section "the view's grid"
+
 ### marcam starts with a blank project (2027-01-01)
 
 (Mar: "marcam should startup with a blank project.")

@@ -142,6 +142,7 @@ if [ "$1" = "--fast" ]; then
   step "the tool list: remove, reorder, renumber" node web/tests/toolorder.test.mjs
   step "NC exports: put in another order, renumbered, their status" node web/tests/exports.test.mjs
   step "View > Text size: steps, keys, remembered" node web/tests/uiscale.test.mjs
+  step "the 3D view's grid: steps, numbers, where they are" node web/tests/viewgrid.test.mjs
   step "SolidCraft parts: parameters, values, files" node web/tests/solidcraft.test.mjs
   step "installable app: manifest, icons, worker shell, serve.py headers" node web/tests/pwa.test.mjs
   step "docs name only paths that exist" node scripts/check-doc-paths.mjs
@@ -220,6 +221,7 @@ step "the handles' snaps: 0.1 mm, Shift fine" $RETRY web/tests/dragsnap.test.mjs
 step "the tool list: remove, reorder, renumber" $RETRY web/tests/toolorder.test.mjs
 step "NC exports: put in another order, renumbered, their status" $RETRY web/tests/exports.test.mjs
 step "View > Text size: steps, keys, remembered" $RETRY web/tests/uiscale.test.mjs
+step "the 3D view's grid: steps, numbers, where they are" $RETRY web/tests/viewgrid.test.mjs
 step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
 step "SolidCraft parts: parameters, values, files" $RETRY web/tests/solidcraft.test.mjs
 step "installable app: manifest, icons, worker shell, serve.py headers" $RETRY web/tests/pwa.test.mjs

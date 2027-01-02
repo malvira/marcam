@@ -22,7 +22,7 @@ const SHELL = [
   "probegizmo.js", "project.js", "protractor.js", "rangegizmo.js", "scad-worker.js", "scad.js", "scalegizmo.js",
   "scrub.js", "segmented.js", "setupdialog.js", "setupoptions.js", "setuptabs.js", "shading.js",
   "solidcraft-worker.js", "solidcraft.js", "splitters.js", "step.js", "stl-worker.js", "stl.js", "stockgizmo.js",
-  "stockpane.js", "surfacepick.js", "tooldialog.js", "toolorder.js", "tree.js", "uiscale.js", "viewcube.js",
+  "stockpane.js", "surfacepick.js", "tooldialog.js", "toolorder.js", "tree.js", "uiscale.js", "viewcube.js", "viewgrid.js",
   "wcs.js", "worker.js",
   "gpu/exact.js", "gpu/exactmesh.js", "gpu/exacttail.js", "gpu/gpusim.js", "gpu/stamp.wgsl",
   "vendor/three-0.160.0/build/three.module.js", "vendor/three-0.160.0/examples/jsm/controls/OrbitControls.js",

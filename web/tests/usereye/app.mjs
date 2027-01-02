@@ -7,13 +7,99 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadExample } from "../example.mjs";
 import { sleep, waitFor } from "../harness.mjs";
 import { stepPart, stl } from "../open_pockets.mjs";
 import { S, SLACK, VISIBLE, appUp, check, clean, click, events, key, knobUp, openIssues, partDrawn, read, root, shot, storedZip,
-  testsDir, url, views, want, where } from "./common.mjs";
+  testsDir, url, viewRect, views, want, where } from "./common.mjs";
 
 export default async function (shared) {
   const { pocketEye, settled, typeInto } = shared;
+  // ---------------------------------------------------------------- the view's grid
+  // (Mar, 2027-01-01: "it needs to be a real dimensioned grid that subdivides properly at the current zoom level")
+  // the plate from the top, light and dark: the numbers written beside it (a canvas's, so read off the element that
+  // says what is written and where) against the screen's own pixels: a line of the grid at each, and the vise's jaws,
+  // 8 mm in front of the stock (Y 0 to 40) and behind it, where the numbers say -8 and 48; the wheel makes the step
+  // finer and coarser, the jaws still where the numbers say; the work zero picked on the stock's corner through the
+  // grid: its 0 goes there
+  if (want("the view's grid")) {
+    const plans = () => read("document.getElementById('status').textContent");
+    const grid = () => read("(() => { const e = document.getElementById('viewGrid'); const r = document.querySelector('#view3d canvas').getBoundingClientRect(); return { step: +e.dataset.step, numbers: JSON.parse(e.dataset.numbers).map(([axis, text, x, y]) => ({ axis, v: +text, x: x + r.left, y: y + r.top })) }; })()");
+    /** Where a value of an axis is on the screen, by its two numbers furthest apart (a face view: evenly spaced). */
+    const at = (g, axis, v) => {
+      const k = axis === "X" ? "x" : "y", list = g.numbers.filter((q) => q.axis === axis).sort((a, b) => a.v - b.v);
+      const [a, b] = [list[0], list[list.length - 1]];
+      return a[k] + ((v - a.v) * (b[k] - a[k])) / (b.v - a.v);
+    };
+    const wheel = async (n) => {
+      const [x, y, w, h] = await viewRect();
+      for (let i = 0; i < Math.abs(n); i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: x + w / 2, y: y + h / 2, deltaX: 0, deltaY: n > 0 ? -120 : 120 });
+        await sleep(30);
+      }
+      await sleep(900);
+    };
+    const lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    /** How far (px) the edge of the jaw at Y `v` is from where the numbers say it is: the strongest step between two
+     *  rows within 4 px of it, each row averaged along the jaw (a number's text or tick is a small part of it). */
+    const edgeOff = (img, g, v) => {
+      const y = at(g, "Y", v), [x0, x1] = [1, 59].map((x) => Math.round(at(g, "X", x)));
+      const row = (j) => { let t = 0; for (let x = x0; x <= x1; x++) t += lum(img.at(x, j)) / (x1 - x0 + 1); return t; };
+      let best = [0, 99];
+      for (let j = Math.round(y) - 4; j <= y + 4; j++) {
+        const d = Math.abs(row(j) - row(j - 1));
+        if (d > best[0]) best = [d, Math.abs(j - y)];
+      }
+      return best[0] > 4 ? best[1] : 99;
+    };
+    const jaws = (img, g) => [-8, 48].map((v) => +edgeOff(img, g, v).toFixed(1));
+    for (const scheme of ["light", "dark"]) {
+      await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await S("Page.navigate", { url });
+      await appUp();
+      await loadExample(read, "plate");
+      await settled();
+      await sleep(1500);
+      // (the view cube's Top, as it stands in the home view)
+      const [x0, y0, w, h] = await viewRect();
+      for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: x0 + w - 57, y: y0 + 35, button: "left", clickCount: 1 });
+      await sleep(1500);
+      const was = await plans();
+      const g = await grid(), img = await shot(`grid_${scheme}_top`);
+      // a line at each ten, over the empty ground above the vise
+      const column = (x) => { let t = 0; for (let y = y0 + 3; y < y0 + 15; y++) t += lum(img.at(x, y)) / 12; return t; };
+      const tens = g.numbers.filter((q) => q.axis === "X" && q.v % 10 === 0 && q.x < x0 + w - 160 && q.x > x0 + 130);
+      const lines = tens.map((q) => Math.max(...[-1, 0, 1].map((d) => Math.abs(column(Math.round(q.x) + d) - (column(Math.round(q.x) - 4) + column(Math.round(q.x) + 4)) / 2))));
+      check(`${scheme}: from the top, numbers on both axes and a line of the grid at every ten`, g.step === 1 && tens.length >= 3 && g.numbers.some((q) => q.axis === "Y") && lines.every((d) => d > 5), JSON.stringify({ step: g.step, tens: tens.map((q) => q.v), lines: lines.map((d) => +d.toFixed(1)) }));
+      check(`${scheme}: the jaws' faces are where the numbers say Y -8 and 48`, jaws(img, g).every((d) => d <= 1.5), `px off: ${jaws(img, g)}`);
+      await wheel(-18);
+      const far = await grid(), farImg = await shot(`grid_${scheme}_far`);
+      check(`${scheme}: the wheel out: a coarser step, the jaws still where the numbers say`, far.step === 10 && jaws(farImg, far).every((d) => d <= 1.5), JSON.stringify({ step: far.step, off: jaws(farImg, far) }));
+      await wheel(78);
+      const close = await grid();
+      await shot(`grid_${scheme}_close`);
+      const gap = (q) => { const v = q.numbers.filter((p) => p.axis === "X").map((p) => p.v).sort((a, b) => a - b); return Math.min(...v.slice(1).map((c, i) => c - v[i])); };
+      check(`${scheme}: the wheel in: finer steps and numbers, those of both axes still in the view`, close.step <= 0.1 && gap(close) < gap(g) && ["X", "Y"].every((a) => close.numbers.filter((q) => q.axis === a).length >= 2), JSON.stringify({ step: close.step, gap: [gap(g), gap(close)] }));
+      await wheel(-60);
+      const back = await grid();
+      check(`${scheme}: back out: the grid as it was, nothing planned`, back.step === g.step && Math.abs(at(back, "X", 0) - at(g, "X", 0)) < 1 && (await plans()) === was, JSON.stringify({ step: back.step, x0: [at(g, "X", 0), at(back, "X", 0)] }));
+      // the work zero picked through it
+      const corner = [at(back, "X", 60), at(back, "Y", 40)];
+      const under = await read(`(() => { const e = document.elementFromPoint(${g.numbers[0].x}, ${g.numbers[0].y}); return e?.tagName + ' ' + !!e?.closest('#view3d'); })()`);
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await waitFor(() => read("document.getElementById('wcsZero')?.options.length > 3"), "the points of the stock", 60000);
+      await click("#wcsPick");
+      await waitFor(() => read("document.getElementById('wcsPick')?.getAttribute('aria-pressed') === 'true'"), "the picking", 30000);
+      await sleep(600);
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: corner[0], y: corner[1] });
+      for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: corner[0], y: corner[1], button: "left", clickCount: 1 });
+      const moved = await waitFor(async () => { const q = await grid(); return Math.abs(at(q, "X", 0) - corner[0]) < 1.5 && Math.abs(at(q, "Y", 0) - corner[1]) < 1.5 && q; }, "the grid's 0 on the corner", 20000).catch(() => null);
+      await shot(`grid_${scheme}_zero`);
+      check(`${scheme}: the work zero picked on the stock's corner through the grid: the grid's 0 is there`, !!moved && under === "CANVAS true", JSON.stringify({ corner: corner.map(Math.round), under }));
+      await clean(`${scheme}: the view's grid`);
+    }
+    await S("Emulation.setEmulatedMedia", { features: [] });
+  }
   // ---------------------------------------------------------------- text size
   // (Mar 2026-12-14: "add a way to scale the font size / UI. The text is all a little small")
   // View > Text size found by its name as a person finds it, made larger: the menus, the tree and

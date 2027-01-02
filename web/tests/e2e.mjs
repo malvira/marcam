@@ -2834,6 +2834,21 @@ try {
       keys.length >= 8 && !keys.includes("cut") && got.part === "ff8800" && /17, 34, 51|#112233/.test(got.bg) && got.stored.rapid === "#00ff00" &&
       !reset.bg && (reset.stored === "{}" || reset.stored === null),
       `${keys.join(",")}; ${JSON.stringify(got)}; reset ${JSON.stringify(reset)}`);
+    // (Mar, 2027-01-01: "a real dimensioned grid that subdivides properly at the current zoom level") X and Y under
+    // the plate, X and Z from the front, finer nearer; its canvases no 3D view of their own (usereye's "the view's
+    // grid" holds it against the screen's pixels)
+    const grid = () => js("(() => { const e = document.getElementById('viewGrid'); return { step: +e.dataset.step, axes: [...new Set(JSON.parse(e.dataset.numbers).map((n) => n[0]))].join('') }; })()");
+    const home = await grid();
+    await js("window.__marcam.viewCube.goTo([0, -1, 0]); true");
+    await waitFor(async () => (await grid()).axes === "XZ", "the grid from the front", 10000).catch(() => {});
+    const front = await grid();
+    await js("(() => { const c = window.__marcam.state.three.camera; c.zoom *= 30; c.updateProjectionMatrix(); return true; })()");
+    await waitFor(async () => (await grid()).step < front.step, "the grid's finer step", 10000).catch(() => {});
+    const near = await grid();
+    const canvases = await js("document.querySelectorAll('#view3d canvas').length");
+    await js("window.__marcam.viewCube.goTo([-0.35, -1, 0.75]); true");
+    await sleep(1000);
+    check("the view's grid: X and Y under the work, X and Z from the front, a finer step nearer, still one 3D view", home.axes === "XY" && front.axes === "XZ" && near.step < front.step && canvases === 1, JSON.stringify({ home, front, near, canvases }));
   }
 
   // 8z. (Mar) a project's own cutting data for a library tool (Tools > Tool numbers): kept in

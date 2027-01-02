@@ -37,7 +37,7 @@
     --warn: #f0a27a; --warn-bg: #3a2a22;
     --bad: #ff9c98; --bad-bg: #4e2a2c;
     --viewport: #2e3440;
-    --viewport-bg: linear-gradient(#3b414c 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, #3b414c 1px, transparent 1px) 0 0 / 24px 24px, #2e3440;
+    --viewport-bg: #2e3440;
   }
 }
 * { box-sizing: border-box; }
@@ -135,6 +135,8 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 #viewWrap { flex: 3; display: flex; flex-direction: column; min-width: 0; }
 #view3d { flex: 1; min-height: calc(260 * var(--u)); border: 1px solid var(--line); border-radius: 6px; background: var(--viewport-bg); position: relative; overflow: hidden; }
 #view3d canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; }
+/* (its grid's lines, viewgrid.js, are behind its canvas, over this ground) */
+#view3d { isolation: isolate; }
 #side { width: 100%; height: calc(180 * var(--u)); min-height: calc(80 * var(--u)); border: 1px solid var(--line); border-radius: 6px; background: var(--viewport); }
 #codeWrap { flex: 2; display: flex; flex-direction: column; min-width: calc(200 * var(--u)); }
 #viewWrap { min-width: calc(280 * var(--u)); }

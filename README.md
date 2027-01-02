@@ -692,6 +692,10 @@ it only over HTTPS: `scripts/serve.py --cert FILE --key FILE` serves over TLS
   Tailstock (L), and Play (Space). The simulated stock appears with nothing clicked: the
   uncut bar at once, the simulation's stock when it lands (progress in the ring in the
   view's corner), then its 3D surface.
+- **The grid** behind it is in mm from the setup's work zero, so what it reads is the G-code's
+  coordinate. Its lines are 0.1, 1, 10, 100 mm apart and so on, finer ones coming in as you zoom;
+  numbers along X and Y stand beside the work, the lines through zero are red (X) and green (Y).
+  In the view cube's front and side views it shows Z too.
 - **Playback:** the tool at its place, the toolpath drawn as it is played (each operation in
   its colour), the stock simulated along in 3D. Speed in machine time, ×1 (real time) to
   ×1000 on a log scale; Step; ⏮ ⏭ to the start of the operation before or after (the Left and

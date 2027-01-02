@@ -4,6 +4,7 @@ import { blockSolid, cylinder, heightmapSolid, revolveProfile, stockObject, STOC
 import { gpuDevice, simulateOnGpu } from "./gpu/gpusim.js";
 import { setupMachining } from "./machining.js";
 import { addViewCube } from "./viewcube.js";
+import { addViewGrid } from "./viewgrid.js";
 import { setupToolDialogs } from "./tooldialog.js";
 import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
@@ -2866,6 +2867,8 @@ async function makeThree() {
       window.__marcam.machining?.syncFrame?.();
       // (the playback's exact stock drawn on while the view rests: see machining.js exactStep)
       const exactBusy = window.__marcam.machining?.exactStep?.() || false;
+      // (the grid behind it all, in the same frame as the view: nothing to do unless the camera moved)
+      grid.draw();
       const sig = signature();
       const busy = t < activeUntil || state.machining?.playing || cube.busy() || exactBusy;
       if (!busy && sig === lastSig && t - lastDraw < 500) return;
@@ -2880,8 +2883,9 @@ async function makeThree() {
         if (e) (window.__marcam.glErrors ||= []).push([Math.round(t), e]);
       }
     };
-    requestAnimationFrame(loop);
     state.three = { THREE, renderer, scene, get camera() { return camera; }, controls, groups, axes, fitted: null, cube, toOrtho, toPerspective, persp, ortho };
+    const grid = addViewGrid(state.three, host, () => color("background"));
+    requestAnimationFrame(loop);
     window.__marcam.viewCube = cube;
     $("viewNote").textContent = "Drag to orbit, scroll to zoom. Blue: cuts, red: rapids. The part turns, so the path is drawn around it (A rotates about X).";
   } catch (e) {

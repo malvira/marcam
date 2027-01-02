@@ -1214,6 +1214,12 @@ Rules:
   modes" starts from a fresh browser on the plate and reads the toggles' pressed state as a person
   sees them. It opens and closes the playback, changes a toggle in each mode, and checks that each
   mode comes back as it was left, with nothing planned and the camera still.
+- The 3D view's grid: the user-eye section "the view's grid" loads the plate, light and dark, and clicks
+  the view cube's Top. The numbers are on a canvas, so it reads them off `#viewGrid` (`data-numbers`: what
+  is written and where) and checks them against the screen's pixels: a line at every ten, the jaws' faces
+  where the numbers say Y -8 and 48, at two zooms. The real wheel makes the step finer and coarser with
+  nothing planned; the work zero is picked on the stock's corner through the grid, whose 0 goes there. The
+  maths is unit-tested in `web/tests/viewgrid.test.mjs` (in the fast gate).
 - Only the selected operation's toolpath (the corner toggle, O) with the playback closed: the
   user-eye section "only the selected, the playback closed" clicks the plate's operations in the
   tree and the toggle, and counts the cuts drawn per operation in whichever lines are shown (the

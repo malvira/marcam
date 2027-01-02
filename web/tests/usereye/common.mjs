@@ -372,6 +372,7 @@ export const SECTION_S = {
   "material left in the vise": [0, 0],
   "the surface finish view": [0, 0],
   "an open relief in the vise": [0, 0],
+  "the view's grid": [40, 60],
 };
 export let shardPlan = null;
 export const shardOf = (heading) => {
