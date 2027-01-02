@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: an NC export with an operation in error is not written (2027-01-02)
+
+- An export holding an operation in error (a picked face the model no longer has) was written without it, and only its tooltip said so. It now says "not written", and the message names the operation and why. Put it right, or untick it in the export
+- So is one holding an operation whose tool is no longer in the project, or with nothing picked for it
+- A refused export counts as not run: an export after it that skips what its operations would have cleared is refused too
+- An operation you turned off is still left out on purpose, and its export written
+- Files: `crates/marcam-wasm/src/lib.rs` (the export's `refused`, for every program that asks the engine). Test: `web/tests/exportrefused.test.mjs`, in the fast gate
+
 ### Fix: an NC file saved is always of the project as it is (2027-01-02)
 
 - With **Update automatically** off, an export's ⤓ and **Download .nc** saved the G-code from before the last change, and the export said "in sync". Both now plan the change first, then save

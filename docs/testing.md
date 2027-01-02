@@ -511,6 +511,9 @@ setup on the Makera Z1 and one on LinuxCNC: each one's file is byte for byte the
 custom JSON for one only; neither naming one).
 G-code saved is of the project as it is: usereye's "G-code saved is current" (Update automatically off and a
 feed typed, an export's ⤓ and Download .nc each plan it first; a plan that failed: neither saves, and why).
+An NC export with an operation in error: `web/tests/exportrefused.test.mjs` (fast gate, the engine in
+`web/pkg`): no G-code, and which and why; the other exports byte for byte as before; an operation turned
+off still left out and the export written.
 Adaptive 3D roughing's flats: `crates/marcam-core/tests/fast/rough_flats.rs` (a block with a pocket whose
 floor is between two step-downs: a level at the floor, with the floors' stock to leave 0 and 0.2, the
 simulated floor at that height, no gouge; a floor on a step-down adds no level; survey item 45's ridge
