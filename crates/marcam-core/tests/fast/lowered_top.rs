@@ -355,6 +355,61 @@ fn on_a_bar_cut_down_to_their_top_they_start_there() {
     }
 }
 
+/// (Machine safety) Posted without the operation that cleared the stock above its top, each would
+/// rapid into it: such an NC export is not written, whether it was cleared in the same output or in one
+/// before. With that one in an export before it, or nothing cut before it, it is.
+#[test]
+fn on_a_bar_one_set_down_is_not_exported_without_what_cleared_above_it() {
+    let cleared = json!({"type": "pocket", "rect": [-32.0, -9.0, -2.0, 9.0], "depth": 4.0,
+                         "step_down": 1.0, "stepover": 0.4});
+    let left = |job: &Job, n: u32, before: &dyn Fn(u32) -> bool| {
+        let tps = marcam::plan(job).unwrap();
+        marcam::export::left_out_of(job, &tps, &|k| k == n, before)
+    };
+    for (kind, op, _) in on_the_bar() {
+        let one = bar_job(vec![cleared.clone(), op.clone()]);
+        for job in [one.clone(), apart(one)] {
+            assert_eq!(left(&job, 1, &|_| false), [(1, vec![0])], "{kind}");
+            assert!(
+                left(&job, 1, &|k| k == 0).is_empty(),
+                "{kind}: exported before"
+            );
+        }
+        assert!(
+            left(&bar_job(vec![op]), 0, &|_| false).is_empty(),
+            "{kind}: alone"
+        );
+    }
+}
+
+/// (Machine safety) The same on a block: a drill too, whether what cleared above it is in its output
+/// or in one before (an output before was not counted for a drill).
+#[test]
+fn on_a_block_one_set_down_is_not_exported_without_what_cleared_above_it() {
+    let drill = |top: f64| {
+        json!({"type": "drill", "points": [[30.0, 20.0]], "depth": 3.0, "peck": 1.0,
+               "retract": 1.0, "top": top})
+    };
+    let left = |job: &Job| {
+        let tps = marcam::plan(job).unwrap();
+        marcam::export::left_out_of(job, &tps, &|k| k == 1, &|_| false)
+    };
+    for (kind, op) in [
+        ("drill", drill(-4.0)),
+        ("bore", bore(-4.0)),
+        ("pocket", pocket(-4.0)),
+        ("contour", contour(-4.0, json!({}))),
+    ] {
+        let one = job([-10.0, 0.0], vec![face(4.0), op]);
+        for job in [one.clone(), apart(one)] {
+            assert_eq!(left(&job), [(1, vec![0])], "{kind}");
+        }
+    }
+    // (from the block's top it needs nothing cleared)
+    let whole = job([-10.0, 0.0], vec![face(4.0), drill(0.0)]);
+    assert!(left(&apart(whole)).is_empty());
+}
+
 /// A contour's outline on the bar as a picked region.
 fn on_bar(x: [f64; 2], y: [f64; 2], top: f64, depth: f64) -> Value {
     let path = [

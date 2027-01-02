@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: a cut set down in the stock is not exported without what cleared above it (2027-01-02)
+
+- An operation whose top is set down in the stock rapids to that top where an operation before it cleared the way. Two kinds of NC export were written without that one, in no export up to them, and would have gone into the stock in rapid: a pocket, a bore, a drilling or a contour on a bar, and on a block in the vise a drilling when the clearing was in another output. They are refused now, and the message names the operations to tick
+- A rest roughing on a bar after an indexed cut (a pocket at an angle of A) is refused without it too: only rotary cuts counted
+- On a bar every earlier cut counts, also one at its other end. On a block only one the tool comes near
+- No toolpath changes
+- Files: `crates/marcam-core/src/lib.rs` (`set_down_in`, `cuts_any`). Tests: `fast::lowered_top`, two
+
 ### Fix: an NC export is not refused for an earlier cut it never comes near (2027-01-02)
 
 - An operation that skips what was cleared before it (a facing, a pocket, a rest roughing) is not exported without those cuts. Any earlier cut counted, even a drill at the block's other end. Now one counts only if the tool, its shank or its holder comes within reach of what it takes while below the stock's top

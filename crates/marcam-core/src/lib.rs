@@ -216,6 +216,8 @@ struct Ctx<'a> {
     /// The same when only the stock above a top set down in it is looked up ([`Ctx::before`]):
     /// apart, so that nothing else plans around an earlier program it did not use to see.
     left: Vec<Vec<Move>>,
+    /// Whether a program planned so far cuts anything.
+    cut_before: bool,
     /// The tools of the operations so far (this one's included): part of each cache key, so an
     /// operation added with a new tool after it leaves it planned (Mar: "adding a new operation
     /// will trigger a full toolpath regen")
@@ -328,6 +330,17 @@ fn under_block(op: &Operation, sb: &job::StockBox) -> bool {
         Operation::Contour(o) => below(o.top),
         Operation::Outline(o) => below(o.top),
         _ => false,
+    }
+}
+
+/// Whether an operation starts from a top set down in the stock, on a vise's block (`three`) or in the
+/// bar's box `sb`: posted without the operations that cleared what stood above it, it would go through
+/// that.
+fn set_down_in(op: &Operation, three: bool, sb: &job::StockBox) -> bool {
+    match op {
+        Operation::Drill(o) if three => o.top.is_some_and(|t| t < sb.max[2] - 1e-6),
+        _ if three => under_block(op, sb),
+        _ => under_bar(op, sb),
     }
 }
 
@@ -1436,6 +1449,14 @@ fn has_cuts(prior: &[Vec<Move>], before: &[Move]) -> bool {
             Move::Line3 { .. } | Move::Cut { .. } | Move::Plunge { .. }
         )
     })
+}
+
+/// [`has_cuts`], and the cuts of a tool tilted or at an index of the bar: for what an NC export
+/// needs before it, not for how an operation is planned.
+fn cuts_any(prior: &[Vec<Move>], before: &[Move]) -> bool {
+    has_cuts(prior, before)
+        || (prior.iter().flatten().chain(before))
+            .any(|m| matches!(m, Move::Pose { feed: Some(_), .. }))
 }
 
 /// The highest a move of `moves` cuts at (its feed moves' ends).
@@ -3423,17 +3444,18 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         // (nor without the ones that cleared the stock above a top set down in it)
         let in_block = three && stock_box.as_ref().is_some_and(|sb| under_block(op, sb));
         // (and rest roughing, which cuts only what they left)
-        let on_rest = cuts_rest(op, three, job.carried.is_some()) && has_cuts(&ctx.prior, &b.moves);
+        let on_rest = cuts_rest(op, three, job.carried.is_some()) && cuts_any(&ctx.prior, &b.moves);
+        let sunk = stock_box
+            .as_ref()
+            .is_some_and(|sb| set_down_in(op, three, sb));
         let on_stock_from = (aware
             || on_rest
-            || (in_block && (job.carried.is_some() || has_cuts(ctx.before(), &b.moves))))
-        .then_some(
-            if ctx.prior.is_empty() && !(in_block && !ctx.left.is_empty()) {
-                prog_first
-            } else {
-                0
-            },
-        );
+            || (sunk && (job.carried.is_some() || ctx.cut_before || cuts_any(&[], &b.moves))))
+        .then_some(if ctx.prior.is_empty() && !(sunk && ctx.cut_before) {
+            prog_first
+        } else {
+            0
+        });
         // planned before with everything the same: replay it (renumbered)
         if !ctx.tools_so_far.contains(&number) {
             ctx.tools_so_far.push(number);
@@ -7051,6 +7073,7 @@ fn plan_cached(
         cache,
         prior: Vec::new(),
         left: Vec::new(),
+        cut_before: false,
         tools_so_far: Vec::new(),
     };
     // (a rest roughing works on what the programs before it left)
@@ -7124,6 +7147,7 @@ fn plan_cached(
         if let Some(hm) = before {
             feed_schedule(job, &all_ops, &hm, &mut tp.moves);
         }
+        ctx.cut_before |= cuts_any(&[], &tp.moves);
         if rest {
             ctx.prior.push(tp.moves.clone());
         } else if set_down {
