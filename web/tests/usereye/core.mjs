@@ -776,7 +776,7 @@ export default async function (shared) {
   const r1 = await partDrawn();
   const line1 = await read("document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || ''");
   const err1 = await read("document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent");
-  check("Replace model on the knob (a revolved profile): the Part line names the new file, no error", /dome/.test(line1) && !err1, `${line0.trim()} -> ${line1.trim()}; ${err1}`);
+  check("Replace model on the knob (a revolved profile): the Part line names the new file, the turning and the chamfer that do not fit it said to be removed, no other error", /dome/.test(line1) && /^Setup changed: removed \(they do not fit this setup\): op1 \(rotary_turning: [^)]*\), op3 \(flank_chamfer: [^)]*\)$/.test(err1), `${line0.trim()} -> ${line1.trim()}; ${err1}`);
   check("the part on the screen is the new one", !!(r0 && r1 && (Math.abs(r1.w - r0.w) > 6 || Math.abs(r1.h - r0.h) > 6 || Math.abs(r1.cx - r0.cx) > 6)), `${JSON.stringify(r0 && [r0.cx.toFixed(0), r0.w, r0.h])} -> ${JSON.stringify(r1 && [r1.cx.toFixed(0), r1.w, r1.h])}`);
   await read("document.activeElement?.blur?.(); true");
   await key("z", 2);

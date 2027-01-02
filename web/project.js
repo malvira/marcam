@@ -961,9 +961,9 @@ export function setupProject(ctx) {
   }
   /** Something in the project changed: unsaved, and (unless `stale: false`, a colour or a
    *  name) any results are out of date. Nothing is planned here (see auto-regenerate). */
-  function changed({ stale = true, typing = false } = {}) {
+  function changed({ stale = true, typing = false, written = false } = {}) {
     if (!h.restoring) mainPartFollow();
-    record({ typing });
+    record({ typing, written });
     p.dirty = true;
     show();
     if (stale) ctx.markStale();
@@ -1031,7 +1031,7 @@ export function setupProject(ctx) {
   function checkpoint() {
     h.loading = false;
   }
-  function record({ typing = false } = {}) {
+  function record({ typing = false, written = false } = {}) {
     if (h.restoring) return;
     if (!h.cur) h.cur = snap();
     h.loading = false;
@@ -1041,6 +1041,7 @@ export function setupProject(ctx) {
       h.label = null;
       return;
     }
+    if (!written) ctx.keepError("");
     const t = performance.now();
     const merge = typing && h.typingAt && t - h.typingAt < TYPING_MS && h.undo.length && !h.redo.length;
     if (!merge) h.undo.push({ ...h.cur, label: h.label || (typing ? "Edited the JSON." : "") });
@@ -1088,6 +1089,7 @@ export function setupProject(ctx) {
   }
   /** The project as it was in `e` (text and mesh), without recording it as an edit. */
   async function restore(e) {
+    ctx.keepError("");
     h.restoring = true;
     try {
       $("job").value = e.text;
@@ -1899,14 +1901,18 @@ export function setupProject(ctx) {
     // (the part moved or turned: its operations' picks where it is now)
     if (!followed) doc = (await window.__marcam.picksFollow?.(doc)) ?? doc;
     writeJob(doc);
-    if (undoOf) keepUndo(undoOf.label, undoOf.job);
-    const s0 = doc.setups.find((s) => s.id === state.tree?.setup) ?? doc.setups[0];
-    const place = state.mesh && s0 ? placeInfo(doc, s0) : "";
-    $("meshInfo").textContent = `${partLabel(doc, s0)}${place ? `: ${place}` : ""}`;
     const notes = [];
     if (report?.removed?.length) notes.push(`removed (they do not fit this setup): ${report.removed.join(", ")}`);
     if (report?.added?.length) notes.push(`added: ${report.added.join(", ")}`);
     if (report?.warn) notes.push(report.warn);
+    const said = notes.length ? `Setup changed: ${notes.join("; ")}` : "";
+    // (an operation removed is said until the next change: the plan this one sets off cleared it, unless it came first)
+    const kept = !!report?.removed?.length;
+    if (kept) ctx.keepError(said);
+    if (undoOf) keepUndo(undoOf.label, undoOf.job);
+    const s0 = doc.setups.find((s) => s.id === state.tree?.setup) ?? doc.setups[0];
+    const place = state.mesh && s0 ? placeInfo(doc, s0) : "";
+    $("meshInfo").textContent = `${partLabel(doc, s0)}${place ? `: ${place}` : ""}`;
     if (planNow && doc.setups.some((s) => s.operations.some((o) => o.enabled !== false))) {
       clearResults("");
       await refreshAll();
@@ -1923,7 +1929,7 @@ export function setupProject(ctx) {
       ctx.markStale();
       setStatus("Setup changed", "ready");
     }
-    if (notes.length) showError(`Setup changed: ${notes.join("; ")}`);
+    if (said && !kept) showError(said);
   }
 
   /** The name the part's line gives setup `s`'s part, beside placeInfo's size: the project's

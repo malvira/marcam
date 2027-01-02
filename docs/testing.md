@@ -1459,7 +1459,8 @@ own".
 
 A changed part imported under its old name: the operation whose feature is gone says so, painted faces are to be
 painted again, and the part as it was changes nothing; a file in the place of the knob's profile, its knurl picked on
-a band: usereye's "a changed part imported under its old name".
+a band: usereye's "a changed part imported under its old name". The operation removed with the
+knob's profile stays said in red over the plan that follows, a plan's own words under it, and goes with the next change.
 
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The

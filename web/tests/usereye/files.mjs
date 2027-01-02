@@ -226,8 +226,8 @@ export default async function (shared) {
       await settled();
       return now();
     };
-    // (the note of the operation that does not fit, a profile's turning, comes a moment after the plan: read before or after)
-    const said = (n) => n.error.replace(/^Setup changed: removed \(they do not fit this setup\): op1 \(rotary_turning: [^)]*\)$/, "");
+    // (the operation that does not fit, the knob's profile turning, said in red, and still once it is planned again)
+    const noted = (n, example) => (example === "knob" ? /^Setup changed: removed \(they do not fit this setup\): op1 \(rotary_turning: [^)]*\)$/.test(n.error) : !n.error);
     // (each done on the example with its own stock as well: the same operations, programs and issues. The plate's dome is
     // put in the middle of the block, under the pocket, which then cuts into it: an issue on either stock)
     for (const [example, stock, what, selector, file, ops] of [
@@ -254,7 +254,7 @@ export default async function (shared) {
       const [w, b] = got;
       check(`the part replaced, its stock from a file: ${what} on the ${example} keeps the operations that fit, planned as with its own stock, and the stock where it was`,
         w.ops.join() === ops && w.tabs.length > 0 && a.shape === "file" && b.shape === "file" && b.file === file && b.ops.join() === ops && b.states.length > 0 && b.states.every((x) => x === "planned") &&
-        JSON.stringify([b.tabs, said(b)]) === JSON.stringify([w.tabs, said(w)]) && JSON.stringify(a.box) === JSON.stringify(b.box), JSON.stringify({ own: w, before: a, after: b }));
+        JSON.stringify(b.tabs) === JSON.stringify(w.tabs) && noted(b, example) && noted(w, example) && JSON.stringify(a.box) === JSON.stringify(b.box), JSON.stringify({ own: w, before: a, after: b }));
     }
     // (the engine turns the stock's file as the part's is: a part drawn along Z turns the bar, and that is said)
     {
@@ -511,7 +511,9 @@ export default async function (shared) {
       const at = all.find((x) => /^Cone X-15/.test(x.label));
       if (!at) return { none: all.map((x) => x.kind) };
       Object.assign(o, { picks: [at.signature] }, (await M.engine('applyPicks', d, { type: o.type, ids: [at.id], setup: s.id, tool: o.tool, op: o }, null)).result.params);
-      await M.project.openText(JSON.stringify({ format: "marcam-project", version: 1, project: d, meshes: {} }), "knob.marcam.json");
+      s.exports = [{ name: "chamfer_only", operations: [s.operations.find((x) => x.type === "flank_chamfer").id] }];
+      window.__knobText = JSON.stringify({ format: "marcam-project", version: 1, project: d, meshes: {} });
+      await M.project.openText(window.__knobText, "knob.marcam.json");
       return { at: at.label, model: d.models.map((m) => m.kind).join(), id: o.id };
     })()`);
     await settled();
@@ -521,6 +523,62 @@ export default async function (shared) {
     const now = await op(), what = await info();
     check("a changed part imported under its old name: a file in the place of the knob's profile: its knurl, picked on a band the file does not have, is marked",
       knurl.model === "profile" && was === "1" && /mesh bar\.stl$/.test(what) && /^1.*: not on the new model$/.test(now), JSON.stringify({ knurl, was, now, what }));
+    // what was removed stays said (Mar, 2027-01-02): over the plan that follows by itself, what a plan says shown under
+    // it, the view and the tree used, and a save; gone with the next change, an undo or another project
+    const red = () => read("(() => { const e = document.getElementById('error'); return e.classList.contains('hidden') || !e.offsetHeight ? '' : e.textContent; })()");
+    const removed = /^Setup changed: removed \(they do not fit this setup\): op1 \(rotary_turning: [^)]*\)$/;
+    const r0 = await red();
+    await shot("removed_note_after_replan");
+    await read("(() => { window.__marcam.showError('a plan says this'); return true; })()");
+    const r1 = await red();
+    await read("(() => { document.getElementById('generate').click(); return true; })()");
+    await settled();
+    const r2 = await red();
+    const [vx, vy, vw, vh] = await viewRect();
+    await drag([vx + vw * 0.3, vy + vh * 0.7], [vx + vw * 0.4, vy + vh * 0.6]);
+    await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: vx + vw / 2, y: vy + vh / 2, deltaX: 0, deltaY: -120 });
+    await click("#tree .tree-op");
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await sleep(1000);
+    const r3 = await red();
+    const dl = mkdtempSync(join(tmpdir(), "marcam-note-save-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await read("(() => { window.prompt = () => 'noted'; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectSaveAs");
+    await waitFor(() => existsSync(join(dl, "noted.marcam")), "noted.marcam saved", 30000 * SLACK);
+    await sleep(500);
+    const r5 = await red();
+    // (and a .nc written: its export says so in the project, no change of the person's)
+    await read("(() => { window.showSaveFilePicker = undefined; document.querySelector('#tree [data-act=writeexp]').click(); return true; })()");
+    const nc = join(dl, "chamfer_only.nc");
+    await waitFor(async () => existsSync(nc) ? read("!!JSON.parse(document.getElementById('job').value).setups[0].exports[0].posted") : (await read("document.getElementById('rapidsContinue')?.click()"), false), "chamfer_only.nc written", 60000 * SLACK);
+    await sleep(500);
+    const r6 = await red();
+    check("a changed part imported under its old name: the operation removed is still said once it is planned again, with what a plan says under it, and with the view turned, zoomed, an operation selected, the project saved and a .nc written",
+      removed.test(r0) && r1 === `${r0}\na plan says this` && r2 === r0 && r3 === r0 && r5 === r0 && r6 === r0, JSON.stringify({ r0, r1, r2, r3, saved: r5, written: r6 }));
+    await read("(() => { window.__marcam.tree.edit((d) => ((d.setups[0].operations[0].feed = 321), 'Edited the feed.')); return true; })()");
+    await settled();
+    const r4 = await red(), fed = await read("JSON.parse(document.getElementById('job').value).setups[0].operations[0].feed");
+    check("a changed part imported under its old name: the next change takes the message away", r4 === "" && fed === 321, JSON.stringify({ r4, fed }));
+    // (the knob's profile and its turning back, and the bar in their place again)
+    const again = async () => {
+      await read("window.__marcam.project.openText(window.__knobText, 'knob.marcam.json').then(() => true)");
+      await settled();
+      await give(join(dirs[1], "bar.stl"));
+      return red();
+    };
+    const u0 = await again();
+    await read("(() => { document.activeElement?.blur?.(); return true; })()");
+    await key("z", 2);
+    await settled();
+    const u1 = await red(), o0 = await again();
+    await read("(() => { const e = document.getElementById('example'); e.value = 'plate'; e.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('loadExample').click(); return true; })()");
+    const o1 = await red();
+    await settled();
+    const o2 = await red();
+    check("a changed part imported under its old name: an undo takes the message away, and so does another project, as it begins to load", removed.test(u0) && u1 === "" && removed.test(o0) && o1 === "" && o2 === "", JSON.stringify({ u0, u1, o0, o1, o2 }));
     await clean("a changed part imported under its old name");
   }
   // ---------------------------------------------------------------- a CLI bundle with a stock from a file

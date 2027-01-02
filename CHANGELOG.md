@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: what a new part removed stays said until the next change (2027-01-02)
+
+(Mar: "Keep it up")
+
+- When a part or a setup's type is changed and an operation no longer fits, it is removed and the page says which, in red. The plan that followed by itself usually wiped the message within a second. It now stays until you change the project again, undo, or open or start another one
+- What a plan has to say is shown under it. Turning or zooming the view, selecting, saving, writing a .nc or Generate leaves it there
+- Files: `web/app.js`, `web/project.js`, `web/tree.js`. Tests: three checks in the usereye section "a changed part imported under its old name"; the Replace model check and `step.mjs` expect it
+
 ### Fix: the view's grid rests when the view does (2027-01-02)
 
 - After a project is framed, the controls round the camera's place by about a hundred-trillionth of a millimetre on each of the next 110 frames or so, and the grid was drawn again on every one. Without a graphics card those frames took about twice as long. It is now drawn again only when what it shows can have changed

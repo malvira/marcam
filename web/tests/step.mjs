@@ -104,7 +104,8 @@ try {
 
   // a file that is not STEP inside: a clear error, nothing breaks
   await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([new TextEncoder().encode("ISO-10303-21;\\nHEADER;\\nENDSEC;\\nDATA;\\nENDSEC;\\nEND-ISO-10303-21;\\n")], "empty.step")); const i = document.getElementById('importStlFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-  await waitFor(() => js("!!document.getElementById('error').textContent"), "the error", 60000);
+  // (beside what the vise before removed, which stays said)
+  await waitFor(() => js("/empty\\.step/.test(document.getElementById('error').textContent)"), "the error", 60000);
   const err = await js("document.getElementById('error').textContent");
   check("an empty STEP file is refused with the reason", /empty\.step/.test(err) && /STEP|nothing/.test(err), err);
 

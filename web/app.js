@@ -586,10 +586,20 @@ function statusRapids() {
   $("status").textContent = p.text;
 }
 
+const red = { kept: "", said: "" };
 function showError(msg) {
-  const el = $("error");
-  el.textContent = msg || "";
-  el.classList.toggle("hidden", !msg);
+  red.said = msg || "";
+  const el = $("error"), all = [red.kept, red.said].filter(Boolean).join("\n");
+  el.textContent = all;
+  el.classList.toggle("hidden", !all);
+}
+/** What a change took out of the project, in red until the project is next changed or another is opened (Mar,
+ *  2027-01-02): the plan that follows by itself clears only what was said by `showError`. "": gone. */
+function keepError(msg) {
+  if (!msg && !red.kept) return;
+  red.kept = msg;
+  // (in the place of what was said before the change; with nothing to keep, what was said since stays)
+  showError(msg ? "" : red.said);
 }
 
 // ---------------------------------------------------------------- job editing
@@ -603,7 +613,8 @@ function readJob() {
 
 /** Write the project into the editor. An edit (the default) marks the project unsaved and
  *  its results stale; `{ display: true }` (a colour, a name) only unsaved; `{ load: true }` is
- *  a project being opened or reset. */
+ *  a project being opened or reset; `{ written: true }` notes that a file was written, no change of
+ *  the person's (see keepError). */
 function writeJob(job, opts = {}) {
   $("job").value = JSON.stringify(job, null, 2);
   // (an opened project: the undo history starts here)
@@ -611,7 +622,7 @@ function writeJob(job, opts = {}) {
   // (a change that plans nothing, as an NC export's, is planned after all when what is planned
   // differs from the results anyway, as a 0.1 project's first edit writing it as 0.2 does: an
   // operation is never left marked "changed" with nothing planned)
-  else window.__marcam.project?.changed({ stale: !opts.display || differsFromPlanned(effective(job)), typing: !!opts.typing });
+  else window.__marcam.project?.changed({ stale: !opts.display || differsFromPlanned(effective(job)), typing: !!opts.typing, written: !!opts.written });
 }
 /** (Mar: "Center on axis: operation "op4": model "part" has no faces to select") `doc` with its
  *  operations' picks found again where the part is, when an edit moved or turned it (a face's id
@@ -1215,6 +1226,8 @@ async function resetProject(msg, actions) {
   // (which project this is: a setup's form open for the one before is not that of a setup of
   // the same id in this one; the plate and the plaque both have a vise1)
   state.projectNo = (state.projectNo || 0) + 1;
+  // (what was taken out of the project before: not said over this one while it loads)
+  keepError("");
   // (the form open for its setup: out of sight while the next is loaded, not left under the
   // page with its fields to type in)
   window.__marcam.project?.hideSetupForm?.();
@@ -4758,7 +4771,7 @@ window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries(
 
 // ---------------------------------------------------------------- project workflow
 window.__marcam.project = setupProject({
-  $, engine, state, readJob, writeJob, setMesh, showError, setStatus, generate, refreshAll, clearResults, markStale, resetProject,
+  $, engine, state, readJob, writeJob, setMesh, showError, keepError, setStatus, generate, refreshAll, clearResults, markStale, resetProject,
   machineArg, currentMachine, selectMachine: (id) => renderMachines(id),
 });
 

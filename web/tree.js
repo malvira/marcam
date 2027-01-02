@@ -1133,7 +1133,7 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
       x.posted = done.fingerprint;
       x.posted_at = new Date().toISOString();
       delete x.posted_as;
-      await commit({ label: `Wrote ${w.name}.nc.`, display: true });
+      await commit({ label: `Wrote ${w.name}.nc.`, display: true, written: true });
       const since = !was ? "" : was === done.fingerprint ? ": the same G-code as its last write (its toolpaths have not changed)" : ": its G-code changed since its last write";
       window.__marcam.setStatus?.(`Wrote ${done.file} (${done.lines.toLocaleString("en")} lines) from the current toolpaths${since}`, "done");
     } catch (err) {
