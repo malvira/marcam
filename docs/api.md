@@ -215,7 +215,9 @@ posted_at = "2026-11-28T05:10:00Z"
 fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint,
 left_out}`. `refused` (else null): why the export is not written, no G-code: it holds an operation
 planned on the stock earlier ones left (`Move::Operation`'s `on_stock_from`) without one of them,
-and no export before it (exports run in their order) holds it (`left_out`).
+and no export before it (exports run in their order) holds it (`left_out`); or it holds an operation
+in error, without its tool or with nothing picked (not one turned off), which has no toolpath. A refused
+export counts as not run for those after it.
 Rest material (`rest_check.rs`, a check of its own beside the gouge and collision checks, never run by
 planning): `rest_check::check(job, tps, mesh)` (Rust) lists the rotary finishing operations (finish,
 parallel, flowline, adaptive finish) with picked faces that leave more than 10% of them uncut, as "REST:
