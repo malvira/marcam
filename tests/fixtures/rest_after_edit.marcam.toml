@@ -1,0 +1,88 @@
+# A rotary pocket, a short one, and a third with Rest: it takes what the first left. Opened by usereye's
+# "a rest pocket after an edited one" (the engine's own check: crates/marcam-core/tests/fast/plan_cache_prior.rs).
+schema_version = "0.2"
+name = "hub"
+
+[[models]]
+id = "part"
+name = "finned_hub.stl"
+kind = "mesh"
+file = "finned_hub.stl"
+axis = "x"
+translate = [-30.0, 0.0, 0.0]
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[tools]]
+number = 2
+description = "V-bit 90"
+kind = "vbit"
+angle = 90.0
+diameter = 4.0
+flute_length = 2.0
+stickout = 12.0
+
+[[setups]]
+id = "setup1"
+name = "Setup 1"
+machine = "makera-z1-4axis"
+kind = "rotary"
+clearance = 3.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "cylinder"
+radius = 14.0
+length = 40.0
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+chuck = 8.0
+
+[[setups.operations]]
+id = "op1"
+type = "rotary_pocket"
+tool = 1
+x_range = [-28.0, -2.0]
+a_range = [0.0, 360.0]
+step_down = 1.0
+stepover = 0.4
+rest = false
+feed = 500.0
+plunge_feed = 150.0
+
+[[setups.operations]]
+id = "between"
+type = "rotary_pocket"
+tool = 1
+x_range = [-14.0, -3.0]
+a_range = [0.0, 90.0]
+step_down = 1.0
+stepover = 0.4
+min_radius = 12.5
+rest = false
+feed = 500.0
+plunge_feed = 150.0
+
+[[setups.operations]]
+id = "op2"
+type = "rotary_pocket"
+tool = 1
+x_range = [-28.0, -2.0]
+a_range = [0.0, 360.0]
+step_down = 1.0
+stepover = 0.4
+rest = true
+feed = 500.0
+plunge_feed = 150.0
+
+[[setups.outputs]]
+name = "hub"
+title = "hub"
+reset_a = false
+operations = ["op1", "between", "op2"]
