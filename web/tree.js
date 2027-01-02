@@ -277,6 +277,8 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
   const scrubs = (p, v) => (p.kind === "number" || p.kind === "integer") && !NOT_SCRUBBED.has(p.name) && !TYPED_GEOMETRY.has(p.name) && !Array.isArray(v) && !Array.isArray(p.default);
   function render() {
     if (held()) return void (t.renderLater = true);
+    // (the machine list: this setup's)
+    window.__marcam.showMachine?.();
     // (K8) the setup's tabs on the part: brighter while its Tabs pane is open
     setTimeout(() => window.__marcam.refreshSetupTabs?.(), 0);
     const box = $("tree");
