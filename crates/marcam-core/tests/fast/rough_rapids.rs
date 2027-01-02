@@ -173,3 +173,47 @@ fn rest_roughing_crosses_what_is_left_without_low_rapids() {
         &hits[..hits.len().min(3)]
     );
 }
+
+/// (Machine safety) a rest roughing cuts only what the roughing before it left: an NC export of it
+/// with that roughing in no export up to it would go through the whole block, so it is refused.
+#[test]
+fn an_export_of_a_rest_roughing_needs_the_roughing_before_it() {
+    let needs = |rest: bool, rough_first: bool, pattern: &str| {
+        let mut j = job(json!({}));
+        let mut second = j.programs[0].operations[0].clone();
+        if let marcam::job::Operation::Rough3d(r) = &mut second {
+            r.tool = 2;
+            r.rest = rest;
+            r.stepover = 0.8;
+            r.pattern = pattern.into();
+        }
+        if rough_first {
+            j.programs[0].operations.push(second);
+        } else {
+            j.programs[0].operations = vec![second];
+        }
+        let mesh = load_mesh(&j, &dir()).unwrap();
+        let tps = plan_with_mesh(&j, mesh.as_ref()).unwrap();
+        move |picked: &[u32], before: &[u32]| {
+            marcam::export::left_out(&tps, &|k| picked.contains(&k), &|k| before.contains(&k))
+        }
+    };
+    for pattern in ["zigzag", "adaptive"] {
+        assert_eq!(
+            needs(true, true, pattern)(&[1], &[]),
+            vec![(1, vec![0])],
+            "{pattern}"
+        );
+        assert!(
+            needs(false, true, pattern)(&[1], &[]).is_empty(),
+            "{pattern}"
+        );
+    }
+    let rest = needs(true, true, "zigzag");
+    // the roughing in an export before it, or in the same one: written; and the roughing alone
+    assert!(rest(&[1], &[0]).is_empty());
+    assert!(rest(&[0, 1], &[]).is_empty());
+    assert!(rest(&[0], &[]).is_empty());
+    // with nothing cut before it: it takes the block as it comes
+    assert!(needs(true, false, "zigzag")(&[0], &[]).is_empty());
+}

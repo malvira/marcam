@@ -4,11 +4,11 @@
 // check, shot, want, SECTION_S, the options) is ./common.mjs. The helpers it takes from the views
 // before it come in `shared`.
 
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep, waitFor } from "../harness.mjs";
-import { S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, projectOpened, read, root, shot, storedZip, testsDir, url,
+import { B, S, SLACK, SUMMARY_LINES, VISIBLE, appUp, check, clean, click, projectOpened, read, root, shot, storedZip, testsDir, url,
   viewRect, want, where } from "./common.mjs";
 
 export default async function (shared) {
@@ -432,5 +432,54 @@ export default async function (shared) {
     await shot("rest_after_edit");
     check("a rest pocket after an edited one: the first made shallower: the G-code is of the stock it leaves now", g1 !== g0 && g1 === f1, JSON.stringify({ lines: g1.split("\n").length, fresh: f1.split("\n").length, before: g0.split("\n").length }));
     await clean("a rest pocket after an edited one");
+  }
+  // ---------------------------------------------------------------- an export of a rest roughing alone
+  // (2027-01-02, machine safety) tests/fixtures/rough_flats with a second, finer roughing of what the
+  // first left (Rest): an NC export of it alone was written, though it goes through what the first was
+  // to take. Not written, and why; the first's export put before it: written
+  if (want("a rest roughing's export")) {
+    const { load } = await import("../../pkg/marcam.js");
+    const cam = await load(readFileSync(join(root, "web", "pkg", "marcam.wasm")));
+    const fx = join(root, "tests", "fixtures", "rough_flats");
+    const p = cam.checkProject(readFileSync(join(fx, "rough_flats.marcam.toml"), "utf8")).project, s = p.setups[0];
+    p.tools.push({ number: 2, description: "2 mm flat", kind: "flat", diameter: 2, flute_length: 12 });
+    s.operations[0].pattern = "zigzag";
+    s.operations.push({ ...structuredClone(s.operations[0]), id: "rest2", name: "Rest", tool: 2, rest: true, step_down: 1 });
+    s.outputs[0].operations = ["rough1", "rest2"];
+    s.exports = [{ name: "rest", operations: ["rest2"] }];
+    const dir = mkdtempSync(join(tmpdir(), "marcam-rest-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir });
+    const openIt = async (name) => {
+      const file = join(dir, `${name}.marcam`);
+      writeFileSync(file, storedZip([[`${name}.project.json`, Buffer.from(JSON.stringify(p))], ["pocket_block.stl", readFileSync(join(fx, "pocket_block.stl"))]]));
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await waitFor(() => read(`document.querySelectorAll('#treeExports .tree-exp').length === ${s.exports.length} && window.__marcam.state.result?.exports?.length === ${s.exports.length} && window.__marcam.planIdle()`), "the project planned", 120000 * SLACK);
+      await settled();
+    };
+    /** The rest's export written by its ⤓: its line's state, the error, the file. */
+    const press = async () => {
+      const state = await read("document.querySelector(\"#treeExports .tree-exp[data-export='rest'] .exp-state\").textContent");
+      await click("#treeExports .tree-exp[data-export='rest'] button[data-act=writeexp]");
+      const file = await waitFor(async () => readdirSync(dir).find((f) => f === "rest.nc") || ((await read("document.getElementById('error').textContent")) ? "error" : null), "the file, or why not", 30000 * SLACK);
+      await sleep(500);
+      return { state, file, error: await read("document.getElementById('error').textContent") };
+    };
+    await openIt("rest_alone");
+    const a = await press();
+    await shot("rest_export_alone");
+    check("a rest roughing's export, the roughing in no export: not written, and why", /not written/.test(a.state) && a.file === "error" && !readdirSync(dir).includes("rest.nc") && /rest2 skips what rough1 cleared/.test(a.error), JSON.stringify(a));
+    s.exports.unshift({ name: "rough", operations: ["rough1"] });
+    await openIt("rest_after");
+    const b = await press();
+    check("a rest roughing's export after the roughing's: written", b.file === "rest.nc" && !b.error, JSON.stringify(b));
+    await clean("a rest roughing's export");
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    rmSync(dir, { recursive: true, force: true });
   }
 }
