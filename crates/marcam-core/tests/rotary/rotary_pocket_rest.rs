@@ -54,6 +54,10 @@ fn a_new_rotary_pocket_starts_from_what_is_left() {
         let tps = marcam::plan_with_mesh(&job, mesh.as_ref()).unwrap();
         let g = marcam::gouge_check(&job, &tps, mesh.as_ref()).unwrap();
         assert!(g[0].max_depth < 0.01, "gouge {}", g[0].max_depth);
+        // (machine safety) an NC export of the pocket without the roughing: refused when it starts
+        // from what the roughing left, not when it takes the bar
+        let alone = marcam::export::left_out(&tps, &|k| k == 1, &|_| false);
+        assert_eq!(alone, if rest { vec![(1, vec![0])] } else { vec![] });
         let pt = marcam::estimate::estimate_toolpath(&tps[0], &profile);
         pt.ops.iter().find(|o| o.1 == "rotary_pocket").unwrap().2
     };
