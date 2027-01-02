@@ -493,6 +493,8 @@ pocket it skips (and none before it with the pocket): `in_process.rs` (`export::
 pocket; with it in the export or one before, nothing) and usereye's "an export without the cut it
 skips" (`tests/fixtures/rest_export`: the facing's export first not written, its row saying to tick
 pocket1; the pocket's export, then the facing's again, written).
+An earlier cut the export never comes near does not refuse it: `fast::export_apart` (60 pairs of cuts about a
+block: each let through by `export::left_out_of` takes the same material with the earlier one not made).
 An NC export of a rest roughing without the roughing before it: `rough_rapids.rs` and
 `rotary_pocket_rest.rs` (`export::left_out` names the roughing), and usereye's "a rest roughing's export"
 (`tests/fixtures/rough_flats` with a finer Rest roughing: not written, then written with the roughing's
