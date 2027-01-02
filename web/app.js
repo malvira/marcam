@@ -923,6 +923,44 @@ function checkSettled() {
   settleWaiters = [];
   w.forEach((f) => f());
 }
+/** Resolves once the results shown are of the project as it is, for G-code to be saved from them:
+ *  planned first when nothing else does (Update automatically off). Throws, saying why, when they
+ *  cannot be: the last ones, of the project before its last change, were saved as if they were. */
+async function whenCurrent() {
+  for (let n = 0; n < 5; n++) {
+    await whenSettled();
+    const { why, now } = currentNow();
+    if (why) throw new Error(why);
+    if (now) return;
+    await generate({});
+  }
+  throw new Error("the project kept changing. Try again");
+}
+/** With nothing being planned: { now: true } when the results shown are of the project as it is,
+ *  { why } when they cannot be, neither when it is to be planned first. */
+function currentNow() {
+  const job = readJob(), doc = effective(job);
+  if (!hasEnabledOps(job)) return state.result ? { why: "no operation can be planned: each is turned off, in error or without its tool" } : { now: true };
+  if (!hasEnabledOps(doc)) return { why: "every operation is paused. Click a pause mark in the tree to resume" };
+  const inputs = planInputs(doc, job.schema_version === "0.2" ? state.tree?.setup : undefined);
+  if (state.planError?.inputs === inputs) return { why: `the toolpaths could not be planned: ${state.planError.message} (Tools > Replan all tries again)` };
+  return { now: !!state.result && !state.planError && state.planned === inputs };
+}
+window.__marcam.whenCurrent = whenCurrent;
+window.__marcam.currentNow = currentNow;
+/** Why the G-code shown of operations `ids` of setup `setupId` is not of the project as it is, with
+ *  nothing planning it again: Update automatically off, or the plan failed. Null: it is, or will be. */
+function outdated(setupId, ids) {
+  if (!state.result || !planIdle() || (state.result.setupId ?? null) !== setupId) return null;
+  if (state.planError) return `its toolpaths could not be planned again: ${state.planError.message}`;
+  if (autoOn()) return null;
+  const at = (doc) => effective(doc)?.setups?.find((x) => x.id === setupId)?.operations || [];
+  const was = new Map((state.job?.setups?.find((x) => x.id === setupId)?.operations || []).map((o) => [o.id, o.enabled !== false]));
+  // (turned on or off since, or changed)
+  const changed = at(readJob()).some((o) => ids.includes(o.id) && !cleared(o) && (was.get(o.id) !== (o.enabled !== false) || (o.enabled !== false && opState(setupId, o.id) === "none")));
+  return changed ? "the project changed since its toolpaths were planned" : null;
+}
+window.__marcam.outdated = outdated;
 
 // ---- each operation's state, for the tree's badges
 /** What of a setup decides its operations' toolpaths besides the operations themselves. */
@@ -1879,7 +1917,7 @@ async function generate(opts = {}) {
   } catch (e) {
     if (run === state.genRun) {
       dropPartial((op) => op != null && state.tree?.setup != null && isPaused(state.tree.setup, op));
-      state.planError = { doc: job, message: e.message };
+      state.planError = { doc: job, message: e.message, inputs: planInputs(job, job.schema_version === "0.2" ? state.tree?.setup : undefined) };
       uncoverPaths();
       showError(e.message);
       planStatus("Failed", "error");
@@ -2696,13 +2734,22 @@ function confirmRapids(file, found) {
 }
 
 async function download() {
+  // (the file shown now: a plan shows the setup's first)
+  const shown = state.result?.programs[state.tab]?.name, setup = state.tree?.setup;
   // the G-code of the project as it is: after any update waiting or running
   if (!planIdle()) {
     setStatus("Waiting for the toolpaths to update before saving the G-code...", "busy");
-    await whenSettled();
   }
-  const p = state.result?.programs[state.tab];
+  try {
+    await whenCurrent();
+  } catch (e) {
+    return showError(`The G-code is not saved: ${e.message}`);
+  }
+  if (state.tree?.setup !== setup) return showError("The G-code is not saved: another setup was shown meanwhile. Press Download .nc again for its file.");
+  const at = state.result?.programs.findIndex((x) => x.name === shown) ?? -1;
+  const p = state.result?.programs[at < 0 ? state.tab : at];
   if (!p) return;
+  if (at >= 0 && at !== state.tab) selectTab(at);
   // (Mar, 2026-12-26: "Warn, but allow the download") a rapid through the stock in it, found by
   // the simulation of these results: asked first (Cancel focused; Escape is Cancel)
   if (!(await confirmRapids(`${p.name}.nc`, rapidsOf([state.tab])))) return;
