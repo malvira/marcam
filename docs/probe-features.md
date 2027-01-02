@@ -171,9 +171,11 @@ the work zero's triad (`axisArm` in `web/wcs.js`, used by both):
 **A top below the stock's.** The stock above the feature is cleared first, at the same steps: a bore's
 helix starts over it, a pocket is cleared down through it, and a boss's post is cut down to the top too,
 with its ring. Before, the tool went straight down through that stock at the plunge feed on a vise.
-`ProbeFeature::lower` asks for it with `clear_above` on the Bore or Pocket (a field not in the registry;
-off for ordinary bores and pockets, which plan as before). How high the stock stands is the block's top,
-or what the operations before left (in-process), and on a bar `bar_over`. A top at or below the stock's
+On a vise this is how any bore or pocket is planned ([architecture.md](architecture.md), "A top set down
+in the block"). `ProbeFeature::lower` adds `clear_above` to the Bore or Pocket (a field not in the
+registry): a boss's post is cleared with its ring, and a bore on a bar starts over the stock too, which an
+ordinary one there does not. How high the stock stands is what the operations before left along its cuts
+(`stock_above`), and on a bar `bar_over`. A top at or below the stock's
 bottom is refused. With `top` empty, or at the stock's top, the program is the same as before.
 
 ## Snapping to the part's centre lines (Mar, 2026-12-20)

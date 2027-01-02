@@ -1287,8 +1287,9 @@ pub struct Pocket {
     pub depth: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
-    /// Stock standing above a `top` set below the stock's is cleared on the way down (a probe
-    /// feature lowered from its `top` asks for it, [`ProbeFeature::lower`]).
+    /// A probe feature's ([`ProbeFeature::lower`]): the stock above a `top` set down in it is
+    /// cleared over all of the outline, its islands too (a boss's post cut to its top). Any
+    /// pocket has the stock above its rim cleared outside its islands.
     #[serde(default, skip_serializing_if = "is_false")]
     pub clear_above: bool,
     pub step_down: f64,
@@ -1590,8 +1591,8 @@ pub struct Bore {
     pub depth: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
-    /// Stock standing above a `top` set below the stock's is cleared on the way down (a probe
-    /// feature lowered from its `top` asks for it, [`ProbeFeature::lower`]).
+    /// A probe feature's ([`ProbeFeature::lower`]): the stock above a `top` set down in it is
+    /// cleared on a bar too. On a vise any bore's is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub clear_above: bool,
     /// Descent per turn of the helix (mm).

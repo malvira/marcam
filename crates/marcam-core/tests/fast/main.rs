@@ -23,6 +23,7 @@ mod gouge25d;
 mod gouge_touch;
 mod in_process;
 mod left_walls;
+mod lowered_top;
 mod nc_sanity;
 mod plan_pins;
 mod pocket_corner_clear;

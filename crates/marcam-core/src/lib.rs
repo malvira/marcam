@@ -213,10 +213,24 @@ struct Ctx<'a> {
     job_key: u64,
     /// The moves of the programs planned so far, kept when a rest roughing needs them.
     prior: Vec<Vec<Move>>,
+    /// The same when only the stock above a top set down in it is looked up ([`Ctx::before`]):
+    /// apart, so that nothing else plans around an earlier program it did not use to see.
+    left: Vec<Vec<Move>>,
     /// The tools of the operations so far (this one's included): part of each cache key, so an
     /// operation added with a new tool after it leaves it planned (Mar: "adding a new operation
     /// will trigger a full toolpath regen")
     tools_so_far: Vec<u32>,
+}
+
+impl Ctx<'_> {
+    /// The programs planned so far, for the stock standing above an operation's top.
+    fn before(&self) -> &[Vec<Move>] {
+        if self.left.is_empty() {
+            &self.prior
+        } else {
+            &self.left
+        }
+    }
 }
 
 /// A hasher fed by a writer (a value serialised straight into it, without the text).
@@ -269,6 +283,22 @@ fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
         }
         Operation::Pocket(o) => below(o.top),
         Operation::Bore(o) => o.clear_above && below(o.top),
+        _ => false,
+    }
+}
+
+/// Whether an operation on a vise's block `sb` is a pocket or a bore with its top below the
+/// block's: the stock above it, as the moves before left it, is cleared on the way down. (Not a
+/// pocket to the part's floor: that one starts at the block's top whatever was cut before.)
+fn under_block(op: &Operation, sb: &job::StockBox) -> bool {
+    let below = |top: Option<f64>| top.is_some_and(|t| t < sb.max[2] - 1e-6);
+    match op {
+        Operation::Pocket(o) if !o.regions.is_empty() => o
+            .regions
+            .iter()
+            .any(|r| !r.follow_floor && below(r.top.or(o.top))),
+        Operation::Pocket(o) => !o.follow_floor && below(o.top),
+        Operation::Bore(o) => below(o.top),
         _ => false,
     }
 }
@@ -1172,7 +1202,139 @@ fn material_in_way(
 ) -> Result<Option<f64>, String> {
     let cell = (r / 4.0).clamp(0.05, 0.25);
     let hm = cut_heightmap(job, prior, before, sb, cell, r, "in-process stock")?;
-    let reach = r + cell * 0.75;
+    Ok(highest_within(&hm, ops, r + cell * 0.75))
+}
+
+/// (Mar's project, 2027-01-02: a bore and a pocket with their top set 4 mm into uncut stock fed
+/// straight down through it, the pocket then cut sideways 5 mm deep at a 1 mm step) how high the
+/// stock stands, as the moves before left it, where a pocket or bore on a vise goes: `plan` plans
+/// it from its `top` and is taken back, and the highest material under the tool along it is
+/// looked up (a cell less than its radius: walls beside it are not in its way). None: no higher
+/// than its top, so it is planned as it is. Its own allowance of work, not the operation's: an
+/// operation that could be planned still can.
+#[allow(clippy::too_many_arguments)]
+fn stock_above(
+    job: &Job,
+    prior: &[Vec<Move>],
+    stock: &mut BlockLeft,
+    b: &mut Builder,
+    sb: &job::StockBox,
+    r: f64,
+    top: f64,
+    plan: &dyn Fn(&mut Builder) -> Result<(), String>,
+) -> Result<Option<f64>, String> {
+    if top >= sb.max[2] - 1e-6 {
+        return Ok(None);
+    }
+    let at = (b.moves.len(), b.warnings.len(), b.reliefs.len());
+    let was = (b.x, b.r, b.a, b.p3, b.linked, b.hold);
+    // (not drawn as it is planned)
+    b.hold = true;
+    let aside = budget::set_aside();
+    budget::start(budget::OP_LIMIT);
+    let planned = plan(b);
+    budget::put_back(aside);
+    let tail = b.moves.split_off(at.0);
+    b.warnings.truncate(at.1);
+    b.reliefs.truncate(at.2);
+    (b.x, b.r, b.a, b.p3, b.linked, b.hold) = was;
+    planned?;
+    let Some(hm) = stock.now(job, prior, &b.moves, sb, r) else {
+        let w = "the stock above the operation's top is too much to simulate: not looked for, so not cleared in steps (face or clear it first)";
+        if !b.warnings.iter().any(|have| have == w) {
+            b.warnings.push(w.into());
+        }
+        return Ok(None);
+    };
+    // (from where the tool was: the first move starts there)
+    let over = highest_within(hm, &tail, r - hm.cell);
+    Ok(over.filter(|&z| z > top + INTO).map(|z| z.min(sb.max[2])))
+}
+
+/// The block as the moves before left it, for [`stock_above`]: simulated once an operation, then
+/// only cut on by the moves it has made since (its holes and regions before).
+struct BlockLeft {
+    /// How many of the program's moves were there when the operation started.
+    from: usize,
+    /// The block then, and as the moves up to now left it, with how many cuts of the program's
+    /// are in it. None: not looked at yet.
+    maps: Option<(sim3::Heightmap3, usize, sim3::Heightmap3, usize)>,
+    /// Too much to simulate at any cell the tool can be measured with.
+    too_much: bool,
+}
+
+impl BlockLeft {
+    fn new(from: usize) -> Self {
+        BlockLeft {
+            from,
+            maps: None,
+            too_much: false,
+        }
+    }
+
+    /// The operation is planned again from its start: the block as it was then.
+    fn restart(&mut self) {
+        if let Some((base, n, map, done)) = &mut self.maps {
+            map.clone_from(base);
+            *done = *n;
+        }
+    }
+
+    /// The block as `prior` and the program's `moves` left it, for a tool of radius `r`.
+    fn now(
+        &mut self,
+        job: &Job,
+        prior: &[Vec<Move>],
+        moves: &[Move],
+        sb: &job::StockBox,
+        r: f64,
+    ) -> Option<&sim3::Heightmap3> {
+        let cutter_of = |t: u32| tool_cutter(job, t);
+        let cut = |hm: &mut sim3::Heightmap3, segs: &[sim::Segment]| {
+            let cell = hm.cell;
+            for seg in segs {
+                let c = seg.tool.and_then(cutter_of);
+                sim3::apply_segment3(hm, seg, c.as_ref(), cell);
+            }
+        };
+        if self.maps.is_none() && !self.too_much {
+            let mut segs: Vec<sim::Segment> = Vec::new();
+            for (p, m) in prior.iter().enumerate() {
+                segs.extend(sim3::segments_of3(m, p as u16));
+            }
+            let own = sim3::segments_of3(&moves[..self.from], prior.len() as u16);
+            let n = own.len();
+            segs.extend(own);
+            // (coarser for a big job, up to half the tool's radius)
+            let most = r / 2.0;
+            let mut cell = (r / 4.0).clamp(0.05, 0.25).min(most);
+            loop {
+                let cells = (sb.max[0] - sb.min[0]) * (sb.max[1] - sb.min[1]) / (cell * cell);
+                let work =
+                    sim3::work_estimate3(cell, sb.min[2], sb.max[2], &segs, &cutter_of, cell);
+                if work + cells <= budget::OP_LIMIT as f64 {
+                    break;
+                }
+                if cell >= most {
+                    self.too_much = true;
+                    return None;
+                }
+                cell = (2.0 * cell).min(most);
+            }
+            let mut hm = sim3::Heightmap3::of_job(job, sb, cell);
+            cut(&mut hm, &segs);
+            self.maps = Some((hm.clone(), n, hm, n));
+        }
+        let (_, _, map, done) = self.maps.as_mut()?;
+        let own = sim3::segments_of3(moves, prior.len() as u16);
+        cut(map, &own[*done..]);
+        *done = own.len();
+        Some(map)
+    }
+}
+
+/// The highest the block `hm` stands within `reach` of the feed moves of `ops`.
+fn highest_within(hm: &sim3::Heightmap3, ops: &[Move], reach: f64) -> Option<f64> {
     let mut top: Option<f64> = None;
     for seg in sim3::segments_of3(ops, 0) {
         let (Some(a), false) = (seg.from, seg.rapid) else {
@@ -1209,7 +1371,7 @@ fn material_in_way(
             }
         }
     }
-    Ok(top)
+    top
 }
 
 /// (Mar's impeller) The bar as the programs before left it (the carried bar, or the job's),
@@ -2839,6 +3001,8 @@ struct OpCx<'a> {
     op_id: u32,
     /// A pocket under the bar's surface: what stands above its rim.
     over_rim: bool,
+    /// A pocket or a bore on a vise with its top below the block's ([`under_block`]).
+    in_block: bool,
     /// In-process stock: a 2D operation that starts at the material the cuts before left.
     aware: bool,
     /// In-process stock: the first operation whose cuts it planned around.
@@ -2988,7 +3152,17 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             && (job.carried.is_some() || has_cuts(&ctx.prior, &b.moves));
         // (an NC export of some of the operations: it needs the ones whose cuts this one
         // planned around, see export::left_out)
-        let on_stock_from = aware.then_some(if ctx.prior.is_empty() { prog_first } else { 0 });
+        // (nor without the ones that cleared the stock above a top set down in it)
+        let in_block = three && stock_box.as_ref().is_some_and(|sb| under_block(op, sb));
+        let on_stock_from = (aware
+            || (in_block && (job.carried.is_some() || has_cuts(ctx.before(), &b.moves))))
+        .then_some(
+            if ctx.prior.is_empty() && !(in_block && !ctx.left.is_empty()) {
+                prog_first
+            } else {
+                0
+            },
+        );
         // planned before with everything the same: replay it (renumbered)
         if !ctx.tools_so_far.contains(&number) {
             ctx.tools_so_far.push(number);
@@ -2997,7 +3171,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         // one on its own: its own tool alone, below)
         // (a pocket under the bar's surface: what stands above its rim)
         let over_rim = !three && stock_box.as_ref().is_some_and(|sb| under_bar(op, sb));
-        let on_prior = uses_prior(op) || aware || over_rim;
+        let on_prior = uses_prior(op) || aware || over_rim || in_block;
         let tools_so_far: Vec<_> = if on_prior {
             ctx.tools_so_far.iter().map(|&n| job.tool(n)).collect()
         } else {
@@ -3013,6 +3187,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             safe_r,
             op_id,
             over_rim,
+            in_block,
             aware,
             on_stock_from,
             prog,
@@ -4143,22 +4318,37 @@ fn plan_three_axis(
             _ => sb.max[2],
         })
     };
-    // (a probe feature: how high the stock stands over its outline, where that is above its
-    // top. On a vise the block's top, or the material the moves before left in its way)
-    let stock_over = |prior: &[Vec<Move>], o: &job::Pocket| {
-        let top = o.top.unwrap_or(sb.max[2]);
-        if top <= sb.min[2] + 1e-6 {
-            return Err(format!(
-                "a probe feature's top (Z{top:.3}) is at or below the bottom of the stock (Z{:.3}): raise it",
-                sb.min[2]
-            ));
-        }
-        let over = if three {
-            Some(t3::material_top(sb.max[2]))
+    // (a pocket: how high the stock stands above its top; on a vise along what `plan` cuts)
+    let block = std::cell::RefCell::new(BlockLeft::new(b.moves.len()));
+    type Plan<'a> = &'a dyn Fn(&mut Builder) -> Result<(), String>;
+    let over_pocket = |prior: &[Vec<Move>], b: &mut Builder, o: &job::Pocket, plan: Plan| {
+        if three {
+            {
+                let top = o.top.unwrap_or(sb.max[2]);
+                stock_above(
+                    job,
+                    prior,
+                    &mut block.borrow_mut(),
+                    b,
+                    sb,
+                    d / 2.0,
+                    top,
+                    plan,
+                )
+            }
         } else {
-            over_bar(prior, o)?
-        };
-        Ok::<_, String>(over.filter(|&z| z > top + 1e-6))
+            over_bar(prior, o)
+        }
+    };
+    // (a probe feature set down as far as the stock goes)
+    let in_stock = |top: Option<f64>| {
+        match top {
+        Some(top) if top <= sb.min[2] + 1e-6 => Err(format!(
+            "a probe feature's top (Z{top:.3}) is at or below the bottom of the stock (Z{:.3}): raise it",
+            sb.min[2]
+        )),
+        _ => Ok(()),
+    }
     };
     // (in-process stock: planned once, then again from the material left in the
     // way of its moves, when they start above it)
@@ -4190,6 +4380,7 @@ fn plan_three_axis(
         _ => None,
     };
     loop {
+        block.borrow_mut().restart();
         let mut clear = clearing.clone();
         let mut cut_to = b.moves.len();
         let guard = t3::MaterialGuard::set(material);
@@ -4226,13 +4417,14 @@ fn plan_three_axis(
                         }
                         let mesh = ctx.surface(&prog.name)?.rotated_x(index);
                         let c = cutter_for(o.tool, shape)?;
-                        let over = over_floor(&ctx.prior, &one).map_err(err)?;
+                        let over = over_floor(ctx.before(), &one).map_err(err)?;
                         strategy::pocket_floor::pocket_on_floor(
                             b, c, &mesh, sb, safe_r, &one, left.1, over,
                         )
                         .map_err(err)?
                     } else {
-                        let over = over_bar(&ctx.prior, &one).map_err(err)?;
+                        let plan = |b: &mut Builder| t3::pocket(b, d, sb, safe_r, &one, None);
+                        let over = over_pocket(ctx.before(), b, &one, &plan).map_err(err)?;
                         t3::pocket(b, d, sb, safe_r, &one, over).map_err(err)?
                     }
                 }
@@ -4324,7 +4516,7 @@ fn plan_three_axis(
                 }
                 let mesh = ctx.surface(&prog.name)?.rotated_x(index);
                 let c = cutter_for(o.tool, shape)?;
-                let over = over_floor(&ctx.prior, o).map_err(err)?;
+                let over = over_floor(ctx.before(), o).map_err(err)?;
                 strategy::pocket_floor::pocket_on_floor(b, c, &mesh, sb, safe_r, o, left.1, over)
                     .map_err(err)?
             }
@@ -4343,16 +4535,20 @@ fn plan_three_axis(
                         o.rest_tool
                     )));
                 }
-                let over = over_bar(&ctx.prior, o).map_err(err)?;
+                let plan = |b: &mut Builder| t3::rest_pocket(b, d, big, sb, safe_r, o, None);
+                let over = over_pocket(ctx.before(), b, o, &plan).map_err(err)?;
                 t3::rest_pocket(b, d, big, sb, safe_r, o, over).map_err(err)?
             }
             Operation::Pocket(o) if o.clear_above => {
                 // (a probe pocket or boss set down in the stock: what stands over all of its
                 // outline cleared to its top, a boss's post with it)
+                in_stock(o.top).map_err(err)?;
                 let top = o.top.unwrap_or(sb.max[2]);
                 let mut above = o.clone();
                 above.paths.truncate(1);
-                if let Some(over) = stock_over(&ctx.prior, &above).map_err(err)? {
+                let whole = above.clone();
+                let plan = |b: &mut Builder| t3::pocket(b, d, sb, safe_r, &whole, None);
+                if let Some(over) = over_pocket(ctx.before(), b, &whole, &plan).map_err(err)? {
                     above.top = Some(over);
                     above.depth = over - top;
                     t3::pocket(b, d, sb, safe_r, &above, None).map_err(err)?
@@ -4361,7 +4557,8 @@ fn plan_three_axis(
             }
             Operation::Pocket(o) => {
                 let o = &o.shaped();
-                let over = over_bar(&ctx.prior, o).map_err(err)?;
+                let plan = |b: &mut Builder| t3::pocket(b, d, sb, safe_r, o, None);
+                let over = over_pocket(ctx.before(), b, o, &plan).map_err(err)?;
                 t3::pocket(b, d, sb, safe_r, o, over).map_err(err)?
             }
             // (a canned cycle: on a vise, the drill along Z)
@@ -4373,24 +4570,45 @@ fn plan_three_axis(
                 o.canned && job.stock_box.is_some() && o.index_a == 0.0,
             )
             .map_err(err)?,
-            Operation::Bore(o) if o.clear_above => {
-                // (a probe bore set down in the stock: its helix starts over what stands there)
-                let mut one = o.clone();
-                let r = 0.5 * o.diameter;
-                for &[x, y] in &o.points {
-                    let hole = job::Pocket {
-                        paths: vec![circle_path([x, y], r)],
-                        ..bore_outline(o).map_err(err)?
-                    };
-                    if let Some(over) = stock_over(&ctx.prior, &hole).map_err(err)? {
-                        let top = one.top.unwrap_or(sb.max[2]);
-                        one.top = Some(over.max(top));
-                        one.depth += (over - top).max(0.0);
-                    }
+            Operation::Bore(o) => {
+                if o.clear_above {
+                    in_stock(o.top).map_err(err)?;
                 }
-                strategy::bore::bore(b, d, sb, safe_r, &one).map_err(err)?
+                // (set down in the stock: each hole's helix starts over what stands there. An
+                // ordinary bore on a bar: not looked up, as before)
+                let mut over = Vec::new();
+                for &p in &o.points {
+                    let hole = job::Bore {
+                        points: vec![p],
+                        ..o.clone()
+                    };
+                    over.push(if three {
+                        let top = o.top.unwrap_or(sb.max[2]);
+                        let plan =
+                            |b: &mut Builder| strategy::bore::bore(b, d, sb, safe_r, &hole, &[]);
+                        stock_above(
+                            job,
+                            ctx.before(),
+                            &mut block.borrow_mut(),
+                            b,
+                            sb,
+                            d / 2.0,
+                            top,
+                            &plan,
+                        )
+                        .map_err(err)?
+                    } else if o.clear_above {
+                        let hole = job::Pocket {
+                            paths: vec![circle_path(p, 0.5 * o.diameter)],
+                            ..bore_outline(o).map_err(err)?
+                        };
+                        over_bar(ctx.before(), &hole).map_err(err)?
+                    } else {
+                        None
+                    });
+                }
+                strategy::bore::bore(b, d, sb, safe_r, o, &over).map_err(err)?
             }
-            Operation::Bore(o) => strategy::bore::bore(b, d, sb, safe_r, o).map_err(err)?,
             Operation::Contour(o) => {
                 // (Kiri:Moto set, K8) the setup's tabs, on an outside contour with
                 // none of its own that cuts the part free
@@ -6282,6 +6500,7 @@ fn op_cache_key(
         stock_box,
         safe_r,
         over_rim,
+        in_block,
         aware,
         ..
     } = *cx;
@@ -6303,9 +6522,9 @@ fn op_cache_key(
             // roughing, rotary rest roughing): and the moves before it (an earlier
             // operation changed, it is planned again; changed itself or after, the
             // ones before are kept)
-            (uses_prior(op) || over_rim).then(|| moves_key(&ctx.prior, &b.moves)),
+            (uses_prior(op) || over_rim).then(|| moves_key(ctx.before(), &b.moves)),
             // in-process stock: and the moves before it (what they left)
-            aware.then(|| cuts_key(&ctx.prior, &b.moves)),
+            (aware || in_block).then(|| cuts_key(ctx.before(), &b.moves)),
         ))
         .unwrap_or_default(),
     ));
@@ -6524,6 +6743,7 @@ fn plan_cached(
         },
         cache,
         prior: Vec::new(),
+        left: Vec::new(),
         tools_so_far: Vec::new(),
     };
     // (a rest roughing works on what the programs before it left)
@@ -6539,6 +6759,17 @@ fn plan_cached(
             // (a pocket on a bar: what stands above its rim)
             Operation::Pocket(_) => job.stock_box.is_none(),
             _ => false,
+        })
+    });
+    // (and so does one whose top is set down in the stock)
+    let bar_box = job::StockBox {
+        min: [-job.stock.length, -job.stock.radius, -job.stock.radius],
+        max: [0.0, job.stock.radius, job.stock.radius],
+    };
+    let set_down = job.programs.iter().any(|p| {
+        p.operations.iter().any(|o| match &job.stock_box {
+            Some(sb) => under_block(o, sb),
+            None => under_bar(o, &bar_box),
         })
     });
     let mut next_op = 0;
@@ -6588,6 +6819,8 @@ fn plan_cached(
         }
         if rest {
             ctx.prior.push(tp.moves.clone());
+        } else if set_down {
+            ctx.left.push(tp.moves.clone());
         }
         tps.push(tp);
     }

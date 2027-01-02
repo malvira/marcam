@@ -67,12 +67,15 @@ pub fn ring_radii(
     Ok((passes, finish))
 }
 
+/// `over`: for each hole, how high the stock stands there when that is above the top: its
+/// helices start over it, and go down through it at the same pitch.
 pub fn bore(
     b: &mut Builder,
     tool_d: f64,
     stock: &StockBox,
     safe: f64,
     op: &Bore,
+    over: &[Option<f64>],
 ) -> Result<(), String> {
     let tool_r = tool_d / 2.0;
     let hole_r = op.diameter / 2.0;
@@ -96,10 +99,11 @@ pub fn bore(
     };
     let sgn = if ccw { 1.0 } else { -1.0 };
     let pitch = op.helix_pitch.max(0.01);
-    // (the operations before it having cut the material down: the helix starts there)
-    let start_z = super::three_axis::material_top(top) + 0.5;
     b.comment("--- boring ---");
-    for &[cx, cy] in &op.points {
+    for (i, &[cx, cy]) in op.points.iter().enumerate() {
+        // (the operations before it having cut the material down: the helix starts there)
+        let from = over.get(i).copied().flatten().map_or(top, |z| z.max(top));
+        let start_z = super::three_axis::material_top(from) + 0.5;
         for &r in &passes {
             if crate::budget::over() {
                 break;

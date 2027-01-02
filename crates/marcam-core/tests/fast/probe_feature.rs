@@ -198,7 +198,7 @@ fn a_zero_on_a_bar_hole_in_a_vise_setup_is_left_to_the_vise() {
 /// What a flat tool of radius `r` cuts as the moves go, `(x, across, height, rapid)` each, into a
 /// stock `top(x, across)` high on a 0.5 mm grid: the rest's height at a point; no rapid may cut
 /// and no feed take more than `bite` at once.
-fn cut(
+pub(crate) fn cut(
     moves: &[([f64; 3], bool)],
     r: f64,
     bite: f64,
@@ -246,7 +246,7 @@ fn cut(
 }
 
 /// A vise program's moves for [`cut`].
-fn vise_moves(tp: &marcam::toolpath::Toolpath) -> Vec<([f64; 3], bool)> {
+pub(crate) fn vise_moves(tp: &marcam::toolpath::Toolpath) -> Vec<([f64; 3], bool)> {
     use marcam::toolpath::Move;
     let mut at = [0.0, 0.0, 50.0];
     let mut out = vec![(at, true)];
