@@ -3395,7 +3395,8 @@ try {
     const xClean = await write("clean_only", null);
     // (Mar, 2026-12-30) the exports put in another order (Alt+Down on the open one) with files chosen
     // for them: one named after its export stays with the old number (never written over), one of
-    // the person's own name follows its export; the G-code made again with the new names, nothing planned
+    // the person's own name follows its export; planned again in the new order (Mar, 2027-01-01: each
+    // file runs on what those before it left), the G-code with the new names
     const order = await js(`await (async () => {
       const wait = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 50)); return f(); };
       const j = JSON.parse(document.getElementById('job').value);
@@ -3413,14 +3414,23 @@ try {
       document.querySelector('#treeExports .tree-exp [data-act="export"]').click();
       const was = window.__marcam.state.result;
       document.getElementById('tree').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }));
-      await wait(() => rows() === '1-T1-Clean_pass,2-T1-Groove' && window.__marcam.state.result.exports?.[0]?.gcode.startsWith('(1-T1-Clean_pass)'));
+      await wait(() => rows() === '1-T1-Clean_pass,2-T1-Groove');
+      // (Update automatically is off here: written at once after it, it is planned in the new order first)
+      const cancels = window.showSaveFilePicker;
+      const mine = await (await navigator.storage.getDirectory()).getFileHandle('my own.nc', { create: true });
+      window.showSaveFilePicker = async () => mine;
+      document.querySelector('#treeExports .tree-exp[data-export="1-T1-Clean_pass"] [data-act="writeexp"]').click();
+      const text = async () => (await mine.getFile()).text();
+      for (let i = 0; i < 200 && !(await text()); i++) await new Promise((r) => setTimeout(r, 50));
+      window.showSaveFilePicker = cancels;
+      await wait(() => rows() === '1-T1-Clean_pass,2-T1-Groove' && window.__marcam.state.result.exports?.[0]?.gcode.startsWith('(1-T1-Clean_pass)') && window.__marcam.planIdle() && window.__marcam.state.result !== was);
       await new Promise((r) => setTimeout(r, 500));
       const files = {};
       for (const n of ['1-T1-Groove', '2-T1-Clean_pass', '1-T1-Clean_pass', '2-T1-Groove']) files[n] = await chosenFile(key(n));
-      return { rows: rows(), files, same: was === window.__marcam.state.result, titles: window.__marcam.state.result.exports.map((e) => e.gcode.split(String.fromCharCode(10))[0].trim()) };
+      return { rows: rows(), files, written: (await text()) === window.__marcam.state.result.exports[0].gcode, programs: window.__marcam.state.result.programs.map((p) => p.name).join(), titles: window.__marcam.state.result.exports.map((e) => e.gcode.split(String.fromCharCode(10))[0].trim()) };
     })()`);
-    check("the NC exports in another order: renumbered, their G-code made again and nothing planned; a chosen file named after its export stays with its old name, one of the person's own name follows it",
-      order.rows === "1-T1-Clean_pass,2-T1-Groove" && order.same && order.titles.join() === "(1-T1-Clean_pass),(2-T1-Groove)" && order.files["1-T1-Clean_pass"] === "my own.nc" && !order.files["2-T1-Groove"] && order.files["1-T1-Groove"] === "1-T1-Groove.nc" && order.files["2-T1-Clean_pass"] === "my own.nc", JSON.stringify(order));
+    check("the NC exports in another order: renumbered, planned in that order, their G-code made again, the one written at once after it too; a chosen file named after its export stays with its old name, one of the person's own name follows it",
+      order.written && order.rows === "1-T1-Clean_pass,2-T1-Groove" && order.programs === "1-T1-Clean_pass,2-T1-Groove" && order.titles.join() === "(1-T1-Clean_pass),(2-T1-Groove)" && order.files["1-T1-Clean_pass"] === "my own.nc" && !order.files["2-T1-Groove"] && order.files["1-T1-Groove"] === "1-T1-Groove.nc" && order.files["2-T1-Clean_pass"] === "my own.nc", JSON.stringify(order));
     // (Mar, 2027-01-01) Export all NC where the browser gives no folder: both in one zip, stored as
     // they are; a rapid asked about once; nothing planned
     const all = await js(`await (async () => {

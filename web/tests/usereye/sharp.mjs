@@ -457,9 +457,9 @@ export default async function (shared) {
   // export of each of three operations, the first written: the last one's line dragged with the real
   // mouse above the first (Escape first: nothing moves), a feed's plan landing while it is held; the
   // drop line, the order, the numbers in the default names, the file written under the old number
-  // said out of sync and left as it was, nothing planned; Alt+Down; a typed name kept; Undo; saved
-  // and opened again. Then tests/fixtures/rest_export: the facing alone is not written until the
-  // pocket's export is dragged before it
+  // said out of sync and left as it was, the operations planned in the new order; Alt+Down; a typed name kept; Undo; saved
+  // and opened again. Then tests/fixtures/rest_export: what the facing cuts follows
+  // where the pocket's export is
   if (want("NC exports dragged into another order")) {
     const dl = mkdtempSync(join(tmpdir(), "marcam-eye-exp-"));
     await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
@@ -558,7 +558,7 @@ export default async function (shared) {
     const p1 = await inProject();
     check("NC exports' order: dropped: it is first, in the list and in the project, each with its own operation, the names numbered by their new places",
       d1.started && d1.marks === `${n0[0]}:before` && l1.map((l) => l.name).join() === want1.join() && l1.every((l) => l.text === `${l.name}.nc`) && JSON.stringify(p1) === JSON.stringify(want1.map((name, i) => ({ name, ops: [[ops[2], ops[0], ops[1]][i]] }))), JSON.stringify({ d1, l1: l1.map((l) => l.name), p1 }));
-    check("NC exports' order: nothing planned again; every export's G-code ready under its new name", (await read("window.__was === window.__marcam.state.result && [...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')")) && l1.every((l) => l.gen === "ready") && (await read("window.__marcam.state.result.exports.every((e) => e.gcode.startsWith('(' + e.name + ')'))")), JSON.stringify(l1.map((l) => l.gen)));
+    check("NC exports' order: the operations planned in the exports' new order; every export's G-code ready under its new name", (await read(`window.__was !== window.__marcam.state.result && window.__marcam.state.result.programs.slice(0, 3).map((p) => p.name).join() === ${JSON.stringify(want1.join())}`)) && (await read("[...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')")) && l1.every((l) => l.gen === "ready") && (await read("window.__marcam.state.result.exports.every((e) => e.gcode.startsWith('(' + e.name + ')'))")), JSON.stringify(l1.map((l) => l.gen)));
     check("NC exports' order: the one written says out of sync, and under which name it was written; the file is as it was, no other file",
       /out of sync/.test(l1[1].state) && l1[1].why.includes(`as ${n0[0]}.`) && l1[1].why.includes(`as ${want1[1]}.`) && /not written/.test(l1[0].state) && readFileSync(file, "utf8") === written && readdirSync(dl).length === 1, JSON.stringify({ l: l1[1], files: readdirSync(dl) }));
     check("NC exports' order: the details stay open on the export moved, its new name in them", (await read("document.getElementById('expName')?.value")) === want1[0]);
@@ -665,24 +665,29 @@ export default async function (shared) {
     const f4 = fresh();
     check("NC exports' order: written as a plan runs and moved meanwhile: one file, under the name it has then, in sync", early === 0 && f4.join() === `2${tail(w0[0])}.nc` && (await names())[1] === `2${tail(w0[0])}` && /✓ in sync/.test((await lines())[1].state) && readFileSync(join(dl, f4[0]), "utf8").startsWith(`(${f4[0].replace(/( \(\d+\))?\.nc$/, "")})`) && f4[0].includes(tail(w0[0])), JSON.stringify({ d4, early, f4, w0, now: await names() }));
     await clean("NC exports' order");
-    // the order counts: the facing skips what the pocket cleared
+    // the order counts: the facing skips what the pocket cleared, where the pocket's export is before it
     await openFile(join(testsDir, "..", "..", "tests", "fixtures", "rest_export", "rest_export.marcam.toml"), 3);
-    const r0 = await lines();
+    const long = () => read("Object.fromEntries(window.__marcam.state.result.exports.map((e) => [e.name, e.lines]))");
+    const r0 = await lines(), c0 = await long();
     await dragExport("2-pocket", "1-facing-alone", 0.2);
     await sleep(300);
     await ready();
-    const r1 = await lines();
-    check("NC exports' order: the facing alone, not written as no export before it holds the pocket; the pocket's dragged before it: ready",
-      /⚠ not written/.test(r0[0].state) && r1.map((l) => l.name).join() === "2-pocket,1-facing-alone,3-facing-after" && r1.every((l) => l.gen === "ready" && !/⚠/.test(l.state)), JSON.stringify({ r0, r1 }));
+    const r1 = await lines(), c1 = await long();
+    check("NC exports' order: the facing's export first: it faces all of the plate; the pocket's dragged before it: it skips what the pocket cleared; all ready",
+      r1.map((l) => l.name).join() === "2-pocket,1-facing-alone,3-facing-after" && [...r0, ...r1].every((l) => l.gen === "ready" && !/⚠/.test(l.state)) && c0["1-facing-alone"] !== c1["1-facing-alone"] && c0["2-pocket"] === c1["2-pocket"], JSON.stringify({ r0, c0, r1, c1 }));
     await dragExport("2-pocket", "3-facing-after", 0.8);
-    await sleep(300);
-    await ready();
-    const r2 = await lines();
-    // (written at once after a drop: refused too, never the G-code of the order before)
+    // (the list drawn in the new order first: aimed at before, the click came down on the line there since)
+    const t2 = Date.now();
+    await waitFor(async () => (await names()).join() === "1-facing-alone,3-facing-after,2-pocket", "the list in its new order", 10000 * SLACK);
+    const drawn = Date.now() - t2;
+    // (written at once after a drop: what is cut in the new order, never the G-code of the order before)
     await click("#treeExports .tree-exp[data-export='3-facing-after'] button[data-act=writeexp]");
-    await sleep(1500);
-    check("NC exports' order: the pocket's dragged last: neither facing is written, and each says why",
-      r2.map((l) => l.name).join() === "1-facing-alone,3-facing-after,2-pocket" && r2.slice(0, 2).every((l) => l.gen === "error" && /⚠ not written/.test(l.state) && /Tick pocket1/.test(l.why)) && r2[2].gen === "ready" && !readdirSync(dl).some((f) => /facing/.test(f)), JSON.stringify({ r2, files: readdirSync(dl) }));
+    await waitFor(() => readdirSync(dl).some((f) => f === "3-facing-after.nc"), "the facing written", 60000 * SLACK).catch(() => {});
+    await ready();
+    const r2 = await lines(), c2 = await long();
+    const wrote = readdirSync(dl).includes("3-facing-after.nc") ? readFileSync(join(dl, "3-facing-after.nc"), "utf8") : "";
+    check("NC exports' order: the pocket's dragged last: the facing faces all of it again, and so does its file written at once after the drop",
+      r2.map((l) => l.name).join() === "1-facing-alone,3-facing-after,2-pocket" && r2.every((l) => l.gen === "ready") && JSON.stringify(c2["1-facing-alone"]) === JSON.stringify(c0["1-facing-alone"]) && wrote === (await read("window.__marcam.state.result.exports.find((e) => e.name === '3-facing-after').gcode")), JSON.stringify({ drawn, r2, c2, files: readdirSync(dl) }));
     await B("Browser.setDownloadBehavior", { behavior: "default" });
     rmSync(dl, { recursive: true, force: true });
   }
@@ -879,6 +884,166 @@ export default async function (shared) {
     await settled();
     await B("Browser.setDownloadBehavior", { behavior: "default" });
     await clean("export all NC");
+    rmSync(dl, { recursive: true, force: true });
+  }
+  // ---------------------------------------------------------------- NC export packs
+  // (Mar, 2027-01-01: "a way to make alternate NC export packs for a setup. each pack should be considered
+  // independant from each other for the ourpose of ordering and stock / crash detection")
+  // tests/fixtures/export_packs: the same facing and pocket in two packs, the other way round in the second,
+  // where the short tool's holder goes into the stock. Each shown by itself, with what it crashes into; each
+  // in a folder of its own in Export all NC; the next setup on the stock of the one chosen; added, named,
+  // reordered, deleted, undone, saved and opened again
+  if (want("NC export packs")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-eye-packs-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    const openFile = async (f, n) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("window.confirm = () => true");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [f], nodeId });
+      await waitFor(() => read(`document.querySelectorAll('#treeExports .tree-exp').length === ${n}`), "the project opened", 120000 * SLACK);
+      await ready();
+      await read("document.getElementById('tree').scrollIntoView({ block: 'start' })");
+    };
+    const ready = async () => {
+      await settled();
+      await waitFor(() => read("window.__marcam.planIdle() && [...document.querySelectorAll('#tree [data-exp-gen]')].every((e) => /ready|error/.test(e.className))"), "the exports' G-code made", 60000 * SLACK);
+    };
+    const names = () => read("[...document.querySelectorAll('#treeExports .tree-exp')].map((e) => e.dataset.export).join()");
+    const states = () => read("[...document.querySelectorAll('#treeExports .tree-exp .exp-state')].map((e) => e.textContent).join()");
+    const choose = (id, text) => read(`(() => { const s = document.getElementById('${id}'); s.value = [...s.options].find((o) => o.text === ${JSON.stringify(text)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const pack = async (name) => {
+      await choose("packShown", name);
+      await sleep(300);
+      await ready();
+    };
+    const packNames = () => read("[...(document.getElementById('packShown')?.options || [])].map((o) => o.text).join()");
+    const show = async (id) => {
+      await click(`#tree .tree-setup[data-setup="${id}"] > .tree-setuphead .tree-label`);
+      await waitFor(() => read(`window.__marcam.state.result?.setupId === '${id}' && window.__marcam.planIdle()`), `setup ${id} planned`, 60000 * SLACK);
+      await ready();
+    };
+    /** The holder's hits by program, as in the results shown, and the page's words for them. */
+    const crash = async () => ({ hits: await read("window.__marcam.state.result.programs.filter((p) => p.collisions?.count).map((p) => p.name).join()"), pack: await read("document.getElementById('issuesPack')?.textContent || ''"), badge: await read("!!document.getElementById('issuesErrors')") });
+    const downloaded = async (act) => {
+      const had = new Set(readdirSync(dl));
+      await act();
+      const f = await waitFor(() => readdirSync(dl).find((x) => !had.has(x) && !/\.crdownload$|^\./.test(x)), "the file saved", 60000 * SLACK);
+      await sleep(300);
+      const bytes = readFileSync(join(dl, f));
+      rmSync(join(dl, f));
+      await waitFor(() => read("document.getElementById('exportAll')?.textContent === 'Export all NC' && document.body.dataset.state !== 'busy'"), "the export over", 60000 * SLACK);
+      return { f, bytes };
+    };
+    const fixtures = join(testsDir, "..", "..", "tests", "fixtures");
+
+    await openFile(join(fixtures, "export_all.marcam.toml"), 2);
+    check("NC export packs: a setup with one pack: no choice of pack, only + Pack beside + New", !(await read("!!document.getElementById('packRow')")) && (await read("document.getElementById('treeAddPack')?.textContent")) === "+ Pack");
+
+    await openFile(join(fixtures, "export_packs.marcam.toml"), 2);
+    const one = { names: await names(), packs: await packNames(), ...(await crash()) };
+    await shot("packs_first");
+    check("NC export packs: opened: the first pack, its two exports, and no crash", one.names === "1-T1-Facing,2-T2-Pocket" && one.packs === "Faced first,Pocket first" && !one.hits && !one.badge, JSON.stringify(one));
+    await pack("Pocket first");
+    const first = await read("window.__marcam.state.result.programs[0].name");
+    await read(`window.__marcam.selectTab(0)`);
+    const two = { names: await names(), ...(await crash()) };
+    await shot("packs_second");
+    check("NC export packs: the other pack: its own exports in its own order, its pocket's holder into the stock, and the warnings say which pack",
+      two.names === "1-T2-Pocket,2-T1-Facing,3-T1-Ledge" && first === "1-T2-Pocket" && two.hits === "1-T2-Pocket" && /Pocket first/.test(two.pack) && two.badge, JSON.stringify({ two, first }));
+    check("NC export packs: an operation of the other pack only is not planned in this one, and says so", await (async () => {
+      await pack("Faced first");
+      return (await read("document.querySelector('#tree .tree-op[data-op=ledge1] .op-state').dataset.state")) === "unpacked" && !(await crash()).hits;
+    })());
+
+    // every pack of every setup, then one pack
+    let said = "";
+    const all = await downloaded(async () => {
+      await click("#exportAll");
+      await waitFor(() => read("document.getElementById('exportReport')?.open"), "the report", 60000 * SLACK).catch(() => {});
+      said = await read("document.getElementById('exportReport')?.innerText || ''");
+      await shot("packs_export_report");
+      await click("#exportReport button", "Close");
+    });
+    const zip = zipEntries(all.bytes);
+    check("NC export packs: Export all NC: the pack not shown that crashes is named, all files written", /Wrote 6 NC files/.test(said) && /First side, Pocket first has 1 error: open it/.test(said) && !/Faced first has/.test(said) && !/Not written/.test(said), said);
+    check("NC export packs: Export all NC: each pack in a folder of its own in its setup's; a setup with one pack as before",
+      [...zip.keys()].join() === ["Faced_first/1-T1-Facing", "Faced_first/2-T2-Pocket", "Pocket_first/1-T2-Pocket", "Pocket_first/2-T1-Facing", "Pocket_first/3-T1-Ledge"].map((x) => `First_side/${x}.nc`).concat("Second_side/1-T1-Ledge.nc").join(), JSON.stringify([...zip.keys()]));
+    const s1 = await states();
+    const solo = await downloaded(() => click("#packExport"));
+    const mine = zipEntries(solo.bytes);
+    check("NC export packs: the pack's own ⤓: its files only, the same bytes", solo.f === "export_packs_First_side_Faced_first_nc.zip" && [...mine.keys()].join() === "First_side/Faced_first/1-T1-Facing.nc,First_side/Faced_first/2-T2-Pocket.nc" && [...mine].every(([k, b]) => b.equals(zip.get(k))) && !/not|out/.test(s1), JSON.stringify([solo.f, [...mine.keys()], s1]));
+
+    // the next setup on the second pack's stock
+    await choose("packCarry", "Pocket first");
+    await ready();
+    check("NC export packs: another pack's stock carried on: this setup's files stay in sync", !/not|out/.test(await states()), await states());
+    await show("vise2");
+    check("NC export packs: the next setup's toolpaths follow the pack it continues from: its file is out of sync", /out of sync/.test(await states()), await states());
+    await show("vise1");
+
+    // moved, and undone before it is planned again: in sync, as it was
+    await click("#treeExports .tree-exp[data-export='1-T1-Facing'] .tree-label");
+    await sleep(300);
+    await key("ArrowDown", 1);
+    await sleep(100);
+    await key("z", 2);
+    await sleep(800);
+    await ready();
+    check("NC export packs: an export moved and the move undone at once: as before, in sync", (await names()) === one.names && !/not|out/.test(await states()), JSON.stringify([await names(), await states()]));
+
+    // the second pack's pocket moved after its facing: clear; the first as it was
+    await pack("Pocket first");
+    await click("#treeExports .tree-exp[data-export='1-T2-Pocket'] .tree-label");
+    await sleep(300);
+    await key("ArrowDown", 1);
+    await sleep(600);
+    await ready();
+    const moved = { names: await names(), ...(await crash()) };
+    await pack("Faced first");
+    check("NC export packs: a pack's export moved: its crash is gone, and the other pack is as it was, in sync",
+      moved.names === "1-T1-Facing,2-T2-Pocket,3-T1-Ledge" && !moved.hits && (await names()) === one.names && !/not|out/.test(await states()), JSON.stringify([moved, await names(), await states()]));
+
+    // a copy, named, deleted, undone
+    await click("#treeAddPack");
+    await sleep(500);
+    await ready();
+    const copy = { names: await names(), packs: await packNames(), states: await states() };
+    await click("#packRename");
+    await key("a", 2);
+    for (const ch of "Brass") await type(ch);
+    await key("Enter");
+    await sleep(500);
+    await ready();
+    const named = await packNames();
+    await shot("packs_three");
+    check("NC export packs: + Pack: a copy of the one shown, nothing of it written; named by typing", copy.names === one.names && copy.packs === "Faced first,Pocket first,Pack 2" && copy.states === "not written,not written" && named === "Faced first,Pocket first,Brass", JSON.stringify({ copy, named }));
+    await click("#packDelete");
+    await sleep(500);
+    await ready();
+    const gone = await packNames();
+    await key("z", 2);
+    await sleep(500);
+    await ready();
+    check("NC export packs: deleted, and Ctrl+Z brings it back", gone === "Faced first,Pocket first" && (await packNames()) === named, JSON.stringify([gone, await packNames()]));
+
+    // saved and opened again
+    await read("(() => { window.prompt = () => 'packs-kept'; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectSaveAs");
+    const saved = join(dl, "packs-kept.marcam");
+    await waitFor(() => existsSync(saved), "the project saved", 30000 * SLACK);
+    await sleep(500);
+    await openFile(saved, 2);
+    const kept = await packNames(), carry = await read("document.getElementById('packCarry')?.selectedOptions[0].text");
+    await pack("Pocket first");
+    check("NC export packs: saved and opened again: the packs, their orders and the one that carries on", kept === named && carry === "Pocket first" && (await names()) === moved.names, JSON.stringify([kept, carry, await names()]));
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    await clean("NC export packs");
     rmSync(dl, { recursive: true, force: true });
   }
   // ---- (Mar, 2026-12-08: "if there is already a path generated and you change the starting depth,
