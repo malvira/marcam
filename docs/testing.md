@@ -514,6 +514,10 @@ feed typed, an export's ⤓ and Download .nc each plan it first; a plan that fai
 An NC export with an operation in error: `web/tests/exportrefused.test.mjs` (fast gate, the engine in
 `web/pkg`): no G-code, and which and why; the other exports byte for byte as before; an operation turned
 off still left out and the export written.
+An NC export of a rest roughing without the roughing before it: `rough_rapids.rs` and
+`rotary_pocket_rest.rs` (`export::left_out` names the roughing), and usereye's "a rest roughing's export"
+(`tests/fixtures/rough_flats` with a finer Rest roughing: not written, then written with the roughing's
+export before it).
 Adaptive 3D roughing's flats: `crates/marcam-core/tests/fast/rough_flats.rs` (a block with a pocket whose
 floor is between two step-downs: a level at the floor, with the floors' stock to leave 0 and 0.2, the
 simulated floor at that height, no gouge; a floor on a step-down adds no level; survey item 45's ridge

@@ -222,7 +222,8 @@ part's floor), rows of facing to the stock's edges and adaptive pockets' wall la
 adaptive pocket clears only the cells where the block stands above the level (`standing`). With
 nothing cut before (or the material all along a pass) a pass is planned byte for byte as before.
 Such an operation's `Move::Operation` carries `on_stock_from`: the first operation whose cuts it
-planned around (the program's first, or the setup's first when it saw the programs before). A named
+planned around (the program's first, or the setup's first when it saw the programs before); so does a
+rest roughing (`cuts_rest`), which cuts only what they left. A named
 NC export posts the operations as planned for the setup (`export::splice`), so one that holds it
 without one of those (and with no export before it holding it, the exports run in their order) would
 cut stock it took for air: `export::left_out` names them, and the app does not write that export but
