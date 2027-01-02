@@ -330,8 +330,13 @@ pub mod api {
         }
     }
 
-    /// A plan's toolpaths, its operations' ids in planning order, and its post.
-    type LastPost = (Vec<Toolpath>, Option<Vec<String>>, marcam::machine::Machine);
+    /// A plan's toolpaths, its operations' ids in planning order, its post, and its job.
+    type LastPost = (
+        Vec<Toolpath>,
+        Option<Vec<String>>,
+        marcam::machine::Machine,
+        Job,
+    );
 
     thread_local! {
         /// Operations planned before (see marcam::PlanCache).
@@ -353,6 +358,7 @@ pub mod api {
         tps: &[Toolpath],
         op_ids: &Option<Vec<String>>,
         machine: &marcam::machine::Machine,
+        job: &Job,
     ) -> Vec<Value> {
         let planned = op_ids.clone().unwrap_or_default();
         let name = |n: u32| {
@@ -369,7 +375,7 @@ pub mod api {
                 let (nums, missing) = marcam::export::numbers_of(&planned, &e.operations);
                 // (machine safety) an operation planned on the stock earlier ones left, posted
                 // without them: not written, and why
-                let left = marcam::export::left_out(tps, &|k| nums.contains(&k), &|k| before.contains(&k));
+                let left = marcam::export::left_out_of(job, tps, &|k| nums.contains(&k), &|k| before.contains(&k));
                 // (an operation in error makes no toolpath: a file without it would say nothing of
                 // the cut it lacks)
                 let in_error: Vec<&(String, String)> =
@@ -426,8 +432,8 @@ pub mod api {
             .unwrap_or(Value::Null);
         let exports = with_setup(&opts_v, || setup_exports(job_json)).unwrap_or_default();
         LAST_POST.with(|l| match &*l.borrow() {
-            Some((tps, op_ids, machine)) => {
-                json!({ "exports": exports_json(&exports, tps, op_ids, machine) })
+            Some((tps, op_ids, machine, job)) => {
+                json!({ "exports": exports_json(&exports, tps, op_ids, machine, job) })
             }
             None => err("nothing planned yet"),
         })
@@ -1055,9 +1061,12 @@ pub mod api {
             &tps,
             &op_ids,
             &machine,
+            &job,
         );
         // (kept: an export changed later is posted from them, see post_exports)
-        LAST_POST.with(|l| *l.borrow_mut() = Some((tps.clone(), op_ids.clone(), machine.clone())));
+        LAST_POST.with(|l| {
+            *l.borrow_mut() = Some((tps.clone(), op_ids.clone(), machine.clone(), job.clone()))
+        });
         json!({
             "machine": machine.name,
             "machine_id": profile.id,
