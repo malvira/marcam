@@ -904,7 +904,7 @@ function planInputs(job, setupArg) {
     const keep = (ids) => (ids || []).filter((id) => !gone.has(`${s.id}/${id}`));
     return { ...s, operations: ops, outputs: s.outputs?.map((o) => ({ ...o, operations: keep(o.operations) })) };
   });
-  return JSON.stringify([planKey(setups ? { ...job, setups } : job, setupArg, libraries()), machineArg()]);
+  return JSON.stringify([planKey(setups ? { ...job, setups } : job, setupArg, libraries()), machineArg(setupArg, job)]);
 }
 
 // ---- when the results are current: nothing waiting, nothing being planned
@@ -1222,6 +1222,10 @@ async function resetProject(msg, actions) {
   // the same ids came up paused, and every one after them held. It starts with none, as a
   // reload does)
   pausedOps.clear();
+  // (nor the machine chosen for a setup of the same id)
+  machineChosen.clear();
+  machineJsons.clear();
+  machineJsonOf = null;
   clearTimeout(autoTimer);
   autoTimer = null;
   autoPending = false;
@@ -1451,16 +1455,74 @@ function setMesh(bytes, name, source = null, file) {
   $("meshInfo").textContent = bytes ? `${name}: ${(bytes.length / 1024).toFixed(0)} KiB` : "No mesh loaded";
 }
 
-/** The machine for the engine: a built-in id, an imported profile object, or custom JSON. */
-function machineArg() {
-  const v = $("machine").value;
-  if (v === "custom") return $("machineJson").value;
+// (each setup is planned and posted for its own machine: one chosen in the list for the whole page
+// posted a second setup, on another machine, for the first's)
+/** An imported machine, or custom JSON, chosen here for a setup, by its id: the project names only
+ *  a built-in one. */
+const machineChosen = new Map();
+/** The machine last chosen: for a setup that names none. */
+let machineLast = "makera-z1-4axis";
+/** The list's entry for the machine of setup `setupId` (the one shown) of project `doc`. */
+function machineValue(setupId = state.tree?.setup, doc) {
+  try {
+    doc ??= readJob();
+  } catch {}
+  const s = doc?.setups?.find((x) => x.id === setupId) ?? (setupId == null ? doc?.setups?.[0] : null);
+  if (!s) return machineLast;
+  return machineChosen.get(s.id) ?? (s.machine ? machineOption(s.machine) : machineLast);
+}
+/** The list's entry for the machine a project or a setup names. */
+function machineOption(id) {
+  const alias = { "makera-z1": "makera-z1-4axis", z1: "makera-z1-4axis", carvera: "makera-carvera-4axis", "carvera-air": "makera-carvera-air-4axis", linuxcnc: "linuxcnc-4axis" };
+  const want = alias[id] || id;
+  const values = [...$("machine").options].map((o) => o.value);
+  return values.includes(want) ? want : values.includes(`user:${want}`) ? `user:${want}` : "makera-z1-4axis";
+}
+/** The machine chosen (a list entry) for setup `setupId`, and for it only. */
+function chooseMachine(v, setupId = state.tree?.setup) {
+  // (the others that name none keep the one they have)
+  try {
+    for (const s of readJob().setups || []) if (s.id !== setupId && !s.machine && !machineChosen.has(s.id)) machineChosen.set(s.id, machineLast);
+  } catch {}
+  machineLast = v;
+  if (setupId == null) return;
+  if (v === "custom" || v.startsWith("user:")) machineChosen.set(setupId, v);
+  else machineChosen.delete(setupId);
+}
+/** Each setup's custom JSON, by its id: the field has the one of the setup shown. */
+const machineJsons = new Map();
+let machineJsonOf = null;
+/** The list shows the machine of the setup shown, and the field its custom JSON. */
+function showMachine() {
+  const sel = $("machine"), v = machineValue(), id = state.tree?.setup ?? null;
+  if (!sel.options.length) return;
+  if (v === "custom" && id !== machineJsonOf) {
+    const was = $("machineJson").value;
+    if (machineJsonOf != null) machineJsons.set(machineJsonOf, was);
+    $("machineJson").value = machineJsons.get(id) ?? was;
+    machineJsonOf = id;
+  }
+  if (sel.value === v) return;
+  sel.value = v;
+  $("machineJson").classList.toggle("hidden", v !== "custom");
+  renderMachineInfo();
+}
+window.__marcam.showMachine = showMachine;
+
+/** The machine for the engine, of setup `setupId` (the one shown) of project `doc`: a built-in id,
+ *  an imported profile object, or custom JSON. */
+function machineArg(setupId, doc) {
+  const v = machineValue(setupId, doc);
+  if (v === "custom") {
+    const id = setupId ?? state.tree?.setup ?? null;
+    return (id !== machineJsonOf && machineJsons.get(id)) || $("machineJson").value;
+  }
   if (v.startsWith("user:")) return userMachines().find((m) => `user:${m.id}` === v) || null;
   return v;
 }
 
 function currentMachine() {
-  const v = $("machine").value;
+  const v = machineValue();
   if (v.startsWith("user:")) return userMachines().find((m) => `user:${m.id}` === v);
   return state.registry.machines.find((m) => m.id === v);
 }
@@ -1743,7 +1805,7 @@ async function generate(opts = {}) {
     // impeller-15 saved "with toolpaths" held none)
     // (cache_out: each operation planned told as it is kept, see planKept; planned in step with
     // the pool's helpers where there are any, see planInStep)
-    const call = planInStep(planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM, cache_out: true, cache_known: [...planKept.keys()] });
+    const call = planInStep(planned, machineArg(setupArg, planned), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM, cache_out: true, cache_known: [...planKept.keys()] });
     // (its toolpaths drawn as they come, as this run's)
     for (const p of pending.values()) if (p.cmd === "planAndPost" && p.run == null) p.run = run;
     const { result } = await call;
@@ -3023,7 +3085,7 @@ function previewDraft(doc, setupId, opId) {
       return;
     }
     try {
-      const { result } = await engine("planPreview", doc, machineArg(), state.mesh, { max_points: 60000, libraries: libraries(), setup: setupId });
+      const { result } = await engine("planPreview", doc, machineArg(setupId, doc), state.mesh, { max_points: 60000, libraries: libraries(), setup: setupId });
       if (run !== draftRun) return;
       let pts = null;
       for (const p of result.programs) {
@@ -3929,7 +3991,10 @@ $("generate").addEventListener("click", generate);
 $("simulate").addEventListener("click", simulate);
 $("download").addEventListener("click", download);
 $("machine").addEventListener("change", () => {
+  chooseMachine($("machine").value);
   const custom = $("machine").value === "custom";
+  // (the field is this setup's from now on, its own text in it when it had one)
+  if (custom) showMachine();
   $("machineJson").classList.toggle("hidden", !custom);
   if (custom && !$("machineJson").value) {
     const z1 = state.registry.machines.find((m) => m.id === "makera-z1-4axis");
@@ -3946,6 +4011,10 @@ $("machine").addEventListener("change", () => {
       s.machine = id;
       writeJob(doc);
       window.__marcam.tree?.refresh();
+    } else if (!doc.setups && doc.machine && doc.machine !== id && state.registry.machines.some((m) => m.id === id)) {
+      // (a 0.1 job names its one machine itself: the first edit makes it a project, its setup on that one)
+      doc.machine = id;
+      writeJob(doc);
     } else window.__marcam.project?.changed();
   } catch {
     window.__marcam.project?.changed();
@@ -4068,7 +4137,7 @@ function initLibraries() {
   store("marcam.libraries", [{ ...structuredClone(starter), id: "my-tools", name: "My tools (from Makera starter)" }]);
 }
 
-function renderMachines(selected) {
+function renderMachines(selected, setupId) {
   const sel = $("machine");
   sel.innerHTML = "";
   const opt = (value, text) => {
@@ -4080,10 +4149,8 @@ function renderMachines(selected) {
   for (const m of state.registry.machines) opt(m.id, m.name);
   for (const m of userMachines()) opt(`user:${m.id}`, `${m.name} (imported)`);
   opt("custom", "Custom JSON...");
-  const alias = { "makera-z1": "makera-z1-4axis", z1: "makera-z1-4axis", carvera: "makera-carvera-4axis", "carvera-air": "makera-carvera-air-4axis", linuxcnc: "linuxcnc-4axis" };
-  const want = alias[selected] || selected;
-  const values = [...sel.options].map((o) => o.value);
-  sel.value = values.includes(want) ? want : values.includes(`user:${want}`) ? `user:${want}` : "makera-z1-4axis";
+  chooseMachine(machineOption(selected), setupId);
+  sel.value = machineValue();
   $("machineJson").classList.toggle("hidden", sel.value !== "custom");
   renderMachineInfo();
 }
@@ -4591,7 +4658,7 @@ window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries(
 // ---------------------------------------------------------------- project workflow
 window.__marcam.project = setupProject({
   $, engine, state, readJob, writeJob, setMesh, showError, setStatus, generate, refreshAll, clearResults, markStale, resetProject,
-  machineArg, currentMachine, selectMachine: (id) => renderMachines(id),
+  machineArg, currentMachine, selectMachine: (id, setupId) => renderMachines(id, setupId), machineValue, chooseMachine,
 });
 
 // ---------------------------------------------------------------- machining simulation
