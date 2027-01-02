@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fix: an NC file saved is always of the project as it is (2027-01-02)
+
+- With **Update automatically** off, an export's ⤓ and **Download .nc** saved the G-code from before the last change, and the export said "in sync". Both now plan the change first, then save
+- After a plan that failed they saved the G-code from before it. Now nothing is saved, and the message says why it could not be planned. With every operation paused nothing is saved either
+- That is said before a file is chosen, as Chrome empties the file chosen when its chooser closes
+- **Download .nc** saves the file you were looking at, also when the plan it waits for shows another
+- An export whose toolpaths are not of the project as it is now says "out of sync" on its line, and why
+- Files: `web/app.js` (`whenCurrent`, `outdated`), `web/tree.js`. Test: the usereye section "G-code saved is current" (`web/tests/usereye/setups.mjs`, `tests/fixtures/two_machines.marcam.toml`)
+
 ### marcam starts with a blank project (2027-01-01)
 
 (Mar: "marcam should startup with a blank project.")
