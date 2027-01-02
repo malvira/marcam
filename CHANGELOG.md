@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: each setup's files are for its own machine (2027-01-02)
+
+- In a project whose setups are on different machines, every setup was planned, checked and written for the one machine in the list, the first setup's when a project was opened: a second setup on LinuxCNC got the Makera Z1's G-code. Each setup is now planned, checked and written for the machine it names
+- The machine list shows the machine of the setup you are in. One chosen there, built in, imported or custom JSON, is for that setup only. As before, the project keeps only a built-in one; an imported or custom one lasts until another project is opened
+- A setup that names no machine keeps the one it had when another is chosen for another setup; a new one starts on the last chosen. Editing a setup's form no longer drops an imported machine chosen for it
+- Files: `web/app.js`, `web/project.js`, `web/tree.js`. Test: the usereye section "each setup's own machine" (`web/tests/usereye/setups.mjs`, `tests/fixtures/two_machines.marcam.toml`)
+
 ### Fix: an operation on what the ones before left is planned again when they change (2027-01-02)
 
 - After an edit to an earlier operation, some operations could keep the toolpath planned on the old stock. On the test part a rotary pocket with Rest kept one that skipped two thirds of its G-code, as if the material the edit left standing were gone

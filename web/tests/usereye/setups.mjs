@@ -1531,4 +1531,93 @@ export default async function (shared) {
     await read("(() => { if (window.__confirmWas) window.confirm = window.__confirmWas; delete window.__confirmWas; return true; })()");
     await clean("a setup's STEP that can't be read");
   }
+  // ---------------------------------------------------------------- each setup's own machine
+  // (Mar's project thread, 2027-01-02) tests/fixtures/two_machines: the first setup on the Makera Z1,
+  // the second on LinuxCNC. Each one's file, from the real ⤓, is the engine's G-code for that setup's
+  // own machine (the second's was posted for the first's); one chosen in the list is for the setup
+  // shown only, and a project opened after starts with its own
+  if (want("each setup's own machine")) {
+    const file = join(root, "tests", "fixtures", "two_machines.marcam.toml");
+    const { load } = await import("../../pkg/marcam.js");
+    const cam = await load(readFileSync(join(root, "web", "pkg", "marcam.wasm")));
+    const project = cam.checkProject(readFileSync(file, "utf8")).project;
+    const byEngine = (setup, machine) => cam.planAndPost(JSON.stringify(project), machine, null, { setup, max_points: 1000 }).exports[0].gcode;
+    const Z1 = "makera-z1-4axis", LINUXCNC = "linuxcnc-4axis";
+    const dl = mkdtempSync(join(tmpdir(), "marcam-machines-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    const openIt = async () => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await waitFor(() => read("document.querySelectorAll('#treeExports .tree-exp').length === 2"), "the project opened", 30000 * SLACK);
+      await settled();
+    };
+    const show = async (id) => {
+      await click(`#tree .tree-setup[data-setup="${id}"] > .tree-setuphead .tree-label`);
+      await waitFor(() => read(`window.__marcam.state.result?.setupId === '${id}' && window.__marcam.planIdle()`), `setup ${id} planned`, 60000 * SLACK);
+      await settled();
+    };
+    const listed = () => read("document.getElementById('machine').value");
+    const choose = async (v) => {
+      await read(`(() => { const m = document.getElementById('machine'); m.value = '${v}'; m.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await sleep(1000);
+      await settled();
+      await read("document.getElementById('generate').click()");
+      await sleep(500);
+      await settled();
+    };
+    /** The setup shown's 1-T1-Pocket, written by its ⤓. */
+    const written = async () => {
+      for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+      await click("#treeExports .tree-exp[data-export='1-T1-Pocket'] button[data-act=writeexp]");
+      const f = await waitFor(() => readdirSync(dl).find((x) => x.endsWith(".nc")), "the .nc file", 30000 * SLACK);
+      await sleep(400);
+      return readFileSync(join(dl, f), "utf8");
+    };
+    const top = byEngine("vise1", Z1), flip = byEngine("vise2", LINUXCNC);
+    check("each setup's machine: the two machines' G-code is not the same (what this looks at)", flip !== byEngine("vise2", Z1) && top !== byEngine("vise1", LINUXCNC));
+    await openIt();
+    const a = [await listed(), (await written()) === top];
+    check("each setup's machine: the first setup's file is the Makera Z1's", a[0] === Z1 && a[1], JSON.stringify(a));
+    await show("vise2");
+    const b = [await listed(), (await written()) === flip, await read("window.__marcam.state.result.machine")];
+    await shot("setup_machine_second");
+    check("each setup's machine: the second setup's file is LinuxCNC's, and the list shows it", b[0] === LINUXCNC && b[1], JSON.stringify(b));
+    // custom JSON (the Z1's, to begin with) chosen for the second: that one's only
+    await choose("custom");
+    const c = [await listed(), (await written()) === byEngine("vise2", Z1)];
+    await show("vise1");
+    const d = [await listed(), (await written()) === top];
+    await show("vise2");
+    const e = [await listed(), (await written()) === byEngine("vise2", Z1)];
+    check("each setup's machine: a custom one chosen for the second setup is used for it, kept while the first is shown, and not used for the first",
+      c[0] === "custom" && c[1] && d[0] === Z1 && d[1] && e[0] === "custom" && e[1], JSON.stringify({ c, d, e }));
+    // the first changed to LinuxCNC in the list: its file, and its setup in the project, not the second's
+    await show("vise1");
+    await choose(LINUXCNC);
+    const f = [await listed(), (await written()) === byEngine("vise1", LINUXCNC), await read("JSON.parse(document.getElementById('job').value).setups.map((s) => s.machine).join()")];
+    check("each setup's machine: another chosen in the list for the first: its file is for it", f[0] === LINUXCNC && f[1] && f[2] === `${LINUXCNC},${LINUXCNC}`, JSON.stringify(f));
+    // neither setup names one: each keeps the one chosen for it
+    await openIt();
+    await read("(() => { const t = document.getElementById('job'), j = JSON.parse(t.value); for (const s of j.setups) delete s.machine; t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await sleep(1500);
+    await settled();
+    await show("vise2");
+    await choose(LINUXCNC);
+    const h = [(await written()) === flip];
+    await show("vise1");
+    h.push(await listed(), (await written()) === top);
+    check("each setup's machine: none named in the project: LinuxCNC chosen for the second leaves the first on the Makera Z1", h[0] && h[1] === Z1 && h[2], JSON.stringify(h));
+    await openIt();
+    await show("vise2");
+    const g = [await listed(), (await written()) === flip];
+    check("each setup's machine: opened again, each its own", g[0] === LINUXCNC && g[1], JSON.stringify(g));
+    await clean("each setup's own machine");
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    rmSync(dl, { recursive: true, force: true });
+  }
 }
