@@ -1256,7 +1256,11 @@ try {
       return { part: v.groups.part.children.length, stock: v.groups.stock.children.length, path: v.groups.path.children.length, side: ink, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent), ops: document.querySelectorAll('#tree .tree-op').length, stale: document.body.classList.contains('stale') }; })()`);
     // (Mar: no setup dialogs) New: an empty project at once; an STL: placed at once, planned
     const newProject = async () => {
+      // (from an empty project, emptyReady is true at once: the new one begun and its tree drawn too, or
+      // what is read next is not there yet)
+      const no = await js("window.__marcam.state.projectNo ?? 0");
       await js("document.getElementById('projectNew').click(); true");
+      await waitFor(() => js(`(window.__marcam.state.projectNo ?? 0) !== ${no} && !!document.getElementById('treeAddKind')`), "the new project's tree", 60000);
       await emptyReady();
     };
     const doc = async () => JSON.parse(await js("document.getElementById('job').value"));
