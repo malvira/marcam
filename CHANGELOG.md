@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fix: an operation on what the ones before left is planned again when they change (2027-01-02)
+
+- After an edit to an earlier operation, some operations could keep the toolpath planned on the old stock. On the test part a rotary pocket with Rest kept one that skipped two thirds of its G-code, as if the material the edit left standing were gone
+- It took another operation between the two, one that ends in the same place whatever the edit. Then the plan cache saw nothing that had changed
+- Four kinds: a rotary pocket with **Rest**, 3D roughing on a block carried over from the setup before, a thread milled round a boss, and a rotary deburr. They are now planned again whenever a cut before them changes
+- A project saved with its toolpaths (**File > Include toolpaths**) could carry such a toolpath with it. Opened in this version these four are planned again
+- Files: `crates/marcam-core/src/lib.rs` (`uses_prior`). Tests: `fast::plan_cache_prior`, the usereye section "a rest pocket after an edited one" (`tests/fixtures/rest_after_edit.marcam.toml`)
+
+### The 3D view's grid is a real, dimensioned one (2027-01-01)
+
 ### Export all NC: every setup's, or one setup's (2027-01-01)
 
 (Mar: "there needs to be an 'export all NC' button. and an option to export for all setups and a way to export per setup.")
