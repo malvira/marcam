@@ -173,8 +173,7 @@ helix starts over it, a pocket is cleared down through it, and a boss's post is 
 with its ring. Before, the tool went straight down through that stock at the plunge feed on a vise.
 On a vise this is how any bore or pocket is planned ([architecture.md](architecture.md), "A top set down
 in the block"). `ProbeFeature::lower` adds `clear_above` to the Bore or Pocket (a field not in the
-registry): a boss's post is cleared with its ring, and a bore on a bar starts over the stock too, which an
-ordinary one there does not. How high the stock stands is what the operations before left along its cuts
+registry): a boss's post is cleared with its ring. How high the stock stands is what the operations before left along its cuts
 (`stock_above`), and on a bar `bar_over`. A top at or below the stock's
 bottom is refused. With `top` empty, or at the stock's top, the program is the same as before.
 

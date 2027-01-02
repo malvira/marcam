@@ -131,7 +131,7 @@ fn a_probe_feature_without_a_stepover_takes_the_default() {
 
 /// The bar fixture: setup 1 mills a probe hole at A 60, 20 mm from the front; setup 2 is the bar
 /// turned end for end, its zero on that hole.
-fn bar(extra_op: bool) -> Value {
+pub(crate) fn bar(extra_op: bool) -> Value {
     let text =
         std::fs::read_to_string(root().join("tests/fixtures/probe_feature/probe_bar.marcam.toml"))
             .unwrap();
@@ -266,6 +266,20 @@ pub(crate) fn vise_moves(tp: &marcam::toolpath::Toolpath) -> Vec<([f64; 3], bool
     out
 }
 
+/// A program's moves on the bar at A 60 for [`cut`]: along it, across, and out from the axis.
+pub(crate) fn bar_moves(tp: &marcam::toolpath::Toolpath) -> Vec<([f64; 3], bool)> {
+    use marcam::toolpath::Move;
+    let (s, c) = 60f64.to_radians().sin_cos();
+    let mut moves = Vec::new();
+    for m in &tp.moves {
+        if let Move::Pose { tip, feed, .. } = m {
+            let across = tip[1] * c - tip[2] * s;
+            moves.push(([tip[0], across, tip[1] * s + tip[2] * c], feed.is_none()));
+        }
+    }
+    moves
+}
+
 fn with_top(kind: &str, top: Value) -> Value {
     let mut v = project(kind);
     v["setups"].as_array_mut().unwrap().truncate(1);
@@ -354,7 +368,6 @@ fn a_top_below_the_stock_is_refused() {
 
 #[test]
 fn on_the_bar_a_feature_set_down_clears_what_stands_above_it() {
-    use marcam::toolpath::Move;
     let dir = root().join("tests/fixtures/probe_feature");
     for kind in ["bore", "pocket", "boss"] {
         let mut v = bar(false);
@@ -365,15 +378,7 @@ fn on_the_bar_a_feature_set_down_clears_what_stands_above_it() {
         op["ring"] = json!(4.0);
         let job = &jobs(&v, &dir)[0].1;
         let tps = marcam::plan(job).unwrap();
-        // (at A 60: out from the axis, and across it)
-        let (s, c) = 60f64.to_radians().sin_cos();
-        let mut moves = Vec::new();
-        for m in &tps[0].moves {
-            if let Move::Pose { tip, feed, .. } = m {
-                let across = tip[1] * c - tip[2] * s;
-                moves.push(([tip[0], across, tip[1] * s + tip[2] * c], feed.is_none()));
-            }
-        }
+        let moves = bar_moves(&tps[0]);
         assert!(moves.len() > 10, "{kind}: {} moves", moves.len());
         let bar = |_: f64, y: f64| (12.5f64 * 12.5 - y * y).max(0.0).sqrt();
         let left = cut(&moves, tool_r(job), 1.3, &bar);

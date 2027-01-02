@@ -2023,12 +2023,15 @@ pub const MAX_PECKS: f64 = 10_000.0;
 /// every other check use them). A peck of 0 is no pecking: the hole in one pass, to its depth
 /// (a project file, the command line or the API can set it; the form's least is 0.01, and a
 /// peck of 0 never finished planning). A negative peck, or not a number, is refused.
+/// `over`: for each of `op.points`, how high the stock stands there when that is above the top:
+/// pecked from there.
 pub fn drill(
     b: &mut Builder,
     stock: &StockBox,
     safe: f64,
     op: &Drill,
     canned: bool,
+    over: &[Option<f64>],
 ) -> Result<(), String> {
     if !op.peck.is_finite() || op.peck < 0.0 {
         return Err(format!(
@@ -2089,8 +2092,10 @@ pub fn drill(
     }
     b.comment("--- drilling ---");
     // (the operations before it having cut the material down: the pecks start there)
-    let from = material_top(top);
     for &[x, y] in &points {
+        let i = op.points.iter().position(|p| *p == [x, y]);
+        let over = i.and_then(|i| over.get(i).copied().flatten());
+        let from = material_top(over.map_or(top, |z| z.max(top)));
         b.rapid3(None, None, Some(safe));
         b.rapid3(Some(x), Some(y), None);
         b.rapid3(None, None, Some(from + op.retract));
@@ -2098,7 +2103,12 @@ pub fn drill(
         // (chip breaking: back up only the chip break's height, out at the bottom)
         let mut z = from;
         while z > bottom + 1e-9 {
-            let next = (z - peck).max(bottom);
+            // (a mark is one pass from its top; the stock standing over that is pecked through)
+            let next = if marking && op.peck > 0.0 && z > top + 1e-9 {
+                (z - op.peck).max(top)
+            } else {
+                (z - peck).max(bottom)
+            };
             // (always deeper: a peck too small to move z is the last one, to the bottom)
             let next = if next < z { next } else { bottom };
             b.line3(x, y, next, UP, op.feed);

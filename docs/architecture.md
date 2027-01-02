@@ -240,7 +240,13 @@ else the planner does with them (`Ctx::prior`) is only for the jobs that had the
 from it at its step down (`pocket_levels`), a bore's helix starts over it at its pitch, each hole from its
 own. Where nothing does (faced or cleared before), it is planned from its top, byte for byte as before.
 This does not depend on `in_process`: the plan depends on the cuts before it (its cache key has them, and
-it carries `on_stock_from`). A pocket to the part's floor (`follow_floor`) starts at the block's top. The other operations with a `top` start at it: on a vise
+it carries `on_stock_from`). A pocket to the part's floor (`follow_floor`) starts at the block's top.
+On a bar (`bar_at`: the bar in 3D over the operation's box, looked at once an operation) a pocket, a bore
+and a drilling are measured inside their outlines (`bar_over`, `bar_over_holes`), a contour along its own
+cuts, planned from its top and taken back (`bar_over_along`). A bore's helix and a drill's pecks start from
+there, and a contour is planned as one that much taller with the same bottom (`raised`), so its levels,
+ramps, leads and tabs need nothing of their own. Less than `BAR_KNOWN` (0.06 mm) above the top does not
+count; on a bar carried in or not round, known on a map round the axis (`bar_blur`), `BAR_MAP_KNOWN` (0.1 mm). The other operations with a `top` start at it: on a vise
 `guard_descents` stops their rapid 0.5 mm over the stock and feeds down, with a warning.
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`

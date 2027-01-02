@@ -273,8 +273,8 @@ fn uses_prior(op: &Operation) -> bool {
     }
 }
 
-/// Whether an operation in the bar's box `sb` is a pocket (or a probe feature's bore) with its
-/// rim below the bar's radius: what stands above the rim is the bar as the moves before left it.
+/// Whether an operation in the bar's box `sb` is a pocket, a bore, a drilling or a contour with
+/// its top below the bar's radius: what stands above it is the bar as the moves before left it.
 fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
     let below = |top: Option<f64>| top.is_some_and(|t| t < sb.max[2] - 1e-6);
     match op {
@@ -282,7 +282,12 @@ fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
             o.regions.iter().any(|r| below(r.top.or(o.top)))
         }
         Operation::Pocket(o) => below(o.top),
-        Operation::Bore(o) => o.clear_above && below(o.top),
+        Operation::Bore(o) => below(o.top),
+        Operation::Drill(o) => below(o.top),
+        Operation::Contour(o) if !o.regions.is_empty() => {
+            o.regions.iter().any(|r| below(r.top.or(o.top)))
+        }
+        Operation::Contour(o) => below(o.top),
         _ => false,
     }
 }
@@ -303,6 +308,44 @@ fn under_block(op: &Operation, sb: &job::StockBox) -> bool {
     }
 }
 
+/// One picked outline of a contour as a contour of its own.
+fn region_contour(o: &job::Contour, r: &job::Region) -> job::Contour {
+    let mut one = o.clone();
+    one.regions.clear();
+    one.path = r.path.clone();
+    if let Some(side) = &r.side {
+        one.side = side.clone();
+    }
+    one.top = r.top.or(o.top);
+    one.depth = r.depth;
+    one
+}
+
+/// The box round all of a contour's picked outlines and what it cuts beside them (about: its tool,
+/// its leads and passes), and the lowest of their tops. Nothing for one outline: what it cuts is
+/// box enough.
+fn contour_box(op: &Operation, d: f64) -> ([f64; 2], [f64; 2], f64) {
+    let mut low = f64::INFINITY;
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    if let Operation::Contour(o) = op {
+        let beside = o.xy_stepover.unwrap_or(0.4 * d) * o.xy_passes.max(1) as f64
+            + o.finish_pass
+            + o.lead_in.max(o.lead_out)
+            + o.clear_width
+            + d;
+        for g in o.regions.iter().filter(|_| o.regions.len() > 1) {
+            low = low.min(g.top.or(o.top).unwrap_or(f64::INFINITY));
+            for p in &g.path {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(p[k] - beside);
+                    hi[k] = hi[k].max(p[k] + beside);
+                }
+            }
+        }
+    }
+    (lo, hi, low)
+}
+
 /// A circle as a closed outline.
 fn circle_path(c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
     (0..=96)
@@ -313,13 +356,231 @@ fn circle_path(c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
         .collect()
 }
 
-/// A bore as the pocket [`bar_over`] measures the stock over (its outline set by the caller).
-fn bore_outline(o: &job::Bore) -> Result<job::Pocket, String> {
-    serde_json::from_value(serde_json::json!({
-        "tool": o.tool, "index_a": o.index_a, "depth": o.depth, "top": o.top,
-        "step_down": 1.0, "stepover": o.stepover, "feed": o.feed, "plunge_feed": o.plunge_feed,
+/// Less than this above an operation's top (mm) is how finely the bar is known.
+const BAR_KNOWN: f64 = 0.06;
+/// The bar's cells, where the stock above a top set down in it is looked up (mm).
+const BAR_H: f64 = 0.1;
+
+/// How coarsely the bar is known where it is not looked at in 3D but on its map round the axis (a
+/// bar carried in, or not a round one): a wall on it is this far from where it is (mm), its
+/// cells' width at the bar's surface, and a floor up to [`BAR_MAP_KNOWN`] over where it is.
+fn bar_blur(job: &Job) -> f64 {
+    if job.carried.is_some() || job.stock.section.is_some() {
+        std::f64::consts::TAU * job.stock.radius / 240.0
+    } else {
+        0.0
+    }
+}
+
+/// [`BAR_KNOWN`] on the map round the axis (mm).
+const BAR_MAP_KNOWN: f64 = 0.1;
+
+/// The height the bar stands at somewhere, turned to an operation's angle.
+type BarAt = Box<dyn Fn(f64, f64) -> Option<f64>>;
+
+/// How high the bar (or the piece carried in) stands between `lo` and `hi` in X and Y after the
+/// moves before, turned to `index_a`; none where it is no higher than `top`.
+#[allow(clippy::too_many_arguments)]
+fn bar_at(
+    job: &Job,
+    prior: &[Vec<Move>],
+    before: &[Move],
+    sb: &job::StockBox,
+    index_a: f64,
+    top: f64,
+    lo: [f64; 2],
+    hi: [f64; 2],
+) -> Result<BarAt, String> {
+    const H: f64 = BAR_H;
+    let most = sb.max[2];
+    if job.carried.is_some() || job.stock.section.is_some() {
+        let mut map = indexed_bar(job, prior);
+        // (past the part's own stretch of the bar: as far as asked)
+        let mut area = *sb;
+        for k in 0..2 {
+            area.min[k] = area.min[k].min(lo[k]);
+            area.max[k] = area.max[k].max(hi[k]);
+        }
+        let (hm, _) = indexed_stock(job, &mut map, &mut 0, before, &area, 0.25, index_a)?;
+        return Ok(Box::new(move |x, y| Some(hm.at(x, y))));
+    }
+    // the bar in 3D, above the top in the box only
+    let (mut a, mut b) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for c in 0..8 {
+        let pick = |k: usize, l: f64, h: f64| if (c >> k) & 1 == 0 { l } else { h };
+        let (p, _) = dexel::pose(
+            pick(0, lo[0], hi[0]),
+            pick(1, lo[1], hi[1]),
+            pick(2, top, most),
+            index_a,
+        );
+        for k in 0..3 {
+            a[k] = a[k].min(p[k] - 2.0 * H);
+            b[k] = b[k].max(p[k] + 2.0 * H);
+        }
+    }
+    let mut dx = dexel::Dexel::bar_within(job.stock.radius, job.stock.length, H, a, b);
+    let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
+    let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &moves)])
+        .into_iter()
+        .filter(|s| !s.rapid)
+        .collect();
+    dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
+    Ok(Box::new(move |x, y| {
+        dx.column(x, y, index_a, top, most, 0.5 * H).map(|c| c.0)
     }))
-    .map_err(|e| e.to_string())
+}
+
+/// The bar over a box of an operation's outlines, above `top` ([`bar_at`]).
+struct BarSeen {
+    lo: [f64; 2],
+    hi: [f64; 2],
+    top: f64,
+    at: BarAt,
+}
+
+/// How high the bar stands over each round hole of a bore or a drilling, where that is above its
+/// top: the bar looked at once for all of them.
+#[allow(clippy::too_many_arguments)]
+fn bar_over_holes(
+    job: &Job,
+    prior: &[Vec<Move>],
+    before: &[Move],
+    sb: &job::StockBox,
+    index_a: f64,
+    top: f64,
+    points: &[[f64; 2]],
+    d: f64,
+) -> Result<Vec<Option<f64>>, String> {
+    if top >= sb.max[2] - 1e-6 || points.is_empty() {
+        return Ok(vec![None; points.len()]);
+    }
+    // (not so small a hole that it falls between the bar's cells)
+    let r = (0.5 * d).max(0.25);
+    let regions: Vec<engrave::Region> = points
+        .iter()
+        .map(|&p| engrave::Region::new(&[circle_path(p, r)], 1.0))
+        .collect();
+    let end = |k: usize, f: fn(f64, f64) -> f64, of: &dyn Fn(&engrave::Region) -> [f64; 2]| {
+        regions.iter().map(|g| of(g)[k]).reduce(f).unwrap_or(0.0)
+    };
+    let lo = [0, 1].map(|k| end(k, f64::min, &|g| g.lo));
+    let hi = [0, 1].map(|k| end(k, f64::max, &|g| g.hi));
+    let at = bar_at(job, prior, before, sb, index_a, top, lo, hi)?;
+    let blur = bar_blur(job);
+    let (known, off) = if blur > 0.0 {
+        (BAR_MAP_KNOWN, (1.5 * BAR_H + blur).min(0.6 * r))
+    } else {
+        (BAR_KNOWN, 1.5 * BAR_H)
+    };
+    Ok(regions
+        .iter()
+        .map(|g| bar_highest(g, &at, top, sb, known, off))
+        .collect())
+}
+
+/// How high the bar stands under a tool of radius `r` along the feed moves of `tail`, an
+/// operation planned from its `top` at `index_a`; None where that is no higher than its top. (A
+/// cell less than the radius, as on a vise: the walls beside it are not in its way.) `seen`: the bar
+/// as looked at for the operation's outlines before, over all of them at once (`all`: their box and
+/// lowest top). `made`: the operation's own moves so far, and its cutter.
+#[allow(clippy::too_many_arguments)]
+fn bar_over_along(
+    job: &Job,
+    prior: &[Vec<Move>],
+    before: &[Move],
+    sb: &job::StockBox,
+    index_a: f64,
+    top: f64,
+    r: f64,
+    tail: &[Move],
+    made: (&[Move], &Cutter),
+    all: ([f64; 2], [f64; 2], f64),
+    seen: &mut Option<BarSeen>,
+) -> Result<Option<f64>, String> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for seg in sim3::segments_of3(tail, 0) {
+        for p in seg.from.iter().filter(|_| !seg.rapid).chain([&seg.to]) {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k] - r);
+                hi[k] = hi[k].max(p[k] + r);
+            }
+        }
+    }
+    // (no further than the bar itself: `sb` is only the part's stretch of it)
+    let rad = job.stock.radius.max(sb.max[2]);
+    let (least, most) = ([-job.stock.length, -rad], [0.0, rad]);
+    for k in 0..2 {
+        (lo[k], hi[k]) = (lo[k].max(least[k]), hi[k].min(most[k]));
+    }
+    if !(hi[0] > lo[0] && hi[1] > lo[1]) {
+        return Ok(None);
+    }
+    let has = |s: &BarSeen| {
+        (0..2).all(|k| s.lo[k] <= lo[k] + 1e-9 && s.hi[k] >= hi[k] - 1e-9) && s.top <= top
+    };
+    if !seen.as_ref().is_some_and(has) {
+        let (mut a, mut b, mut low) = (lo, hi, top);
+        for (l, h, t) in [all]
+            .into_iter()
+            .chain(seen.as_ref().map(|s| (s.lo, s.hi, s.top)))
+        {
+            for k in 0..2 {
+                a[k] = a[k].min(l[k].max(least[k]));
+                b[k] = b[k].max(h[k].min(most[k]));
+            }
+            low = low.min(t);
+        }
+        let at = bar_at(job, prior, before, sb, index_a, low, a, b)?;
+        *seen = Some(BarSeen {
+            lo: a,
+            hi: b,
+            top: low,
+            at,
+        });
+    }
+    let at = &seen.as_ref().expect("looked at above").at;
+    // (finer than the tool, but no more than some 200,000 cells)
+    let cell = (r / 4.0)
+        .clamp(0.05, 0.25)
+        .max(((hi[0] - lo[0]) * (hi[1] - lo[1]) / 200_000.0).sqrt())
+        .min(r / 2.0);
+    let area = job::StockBox {
+        min: [lo[0], lo[1], sb.min[2]],
+        max: [hi[0], hi[1], sb.max[2]],
+    };
+    let mut hm = sim3::Heightmap3::new(&area, cell);
+    for j in 0..hm.ny {
+        for i in 0..hm.nx {
+            let (x, y) = hm.centre(i, j);
+            hm.z[j * hm.nx + i] = at(x, y).unwrap_or(f64::NEG_INFINITY);
+        }
+    }
+    // (what its outlines before this one cut: one under another starts at that one's floor)
+    for seg in sim3::segments_of3(made.0, 0) {
+        sim3::apply_segment3(&mut hm, &seg, Some(made.1), cell);
+    }
+    let blur = bar_blur(job);
+    let known = if blur > 0.0 { BAR_MAP_KNOWN } else { BAR_KNOWN };
+    let inside = hm.cell + blur.min(0.5 * r);
+    let over = highest_within(&hm, tail, r - inside).unwrap_or(f64::NEG_INFINITY);
+    if over <= top + known {
+        return Ok(None);
+    }
+    // (down the bar's side the stock is highest at the tool's very edge, in the cell left out:
+    // as much higher there as the round bar is, no more, where a wall stands beside it)
+    let out = tail
+        .iter()
+        .filter_map(|m| match m {
+            Move::Line3 { y, .. } => Some(y.abs()),
+            _ => None,
+        })
+        .fold(0.0, f64::max);
+    let round = |y: f64| (rad * rad - y.max(0.0).powi(2)).max(0.0).sqrt();
+    let edge = (round(out - r) - round(out - r + inside)).max(0.0);
+    let most = highest_within(&hm, tail, r + hm.cell).unwrap_or(over);
+    let over = most.min(over + edge);
+    Ok(Some((over + 0.5 * BAR_H).min(sb.max[2])))
 }
 
 /// How high the bar (or the piece carried in) stands in the pocket `op`'s outline after the
@@ -331,9 +592,6 @@ fn bar_over(
     sb: &job::StockBox,
     op: &job::Pocket,
 ) -> Result<Option<f64>, String> {
-    /// Less than this above the rim (mm) is how finely the bar is known.
-    const KNOWN: f64 = 0.06;
-    const H: f64 = 0.1;
     let Some(top) = op.top.filter(|&t| t < sb.max[2] - 1e-6) else {
         return Ok(None);
     };
@@ -348,60 +606,39 @@ fn bar_over(
     if !(hi[0] > lo[0] && hi[1] > lo[1]) {
         return Ok(None);
     }
-    let mut best = f64::NEG_INFINITY;
-    // (the cells' middles, in the outline: not the hair a tool before left beside its walls)
-    let mut over = |cell: f64, at: &dyn Fn(f64, f64) -> Option<f64>| {
-        let n = |k: usize| (((hi[k] - lo[k]) / cell).ceil() as usize).max(1);
-        let (nx, ny) = (n(0), n(1));
-        for j in 0..ny {
-            let y = lo[1] + (hi[1] - lo[1]) * (j as f64 + 0.5) / ny as f64;
-            let spans = region.spans(y);
-            for i in 0..nx {
-                let x = lo[0] + (hi[0] - lo[0]) * (i as f64 + 0.5) / nx as f64;
-                if spans.iter().any(|&(a, b)| x >= a && x < b)
-                    && region.distance([x, y], 1.0) > 1.5 * H
-                {
-                    best = best.max(at(x, y).unwrap_or(f64::NEG_INFINITY));
-                }
-            }
-        }
-    };
+    let at = bar_at(job, prior, before, sb, op.index_a, top, lo, hi)?;
+    Ok(bar_highest(&region, &at, top, sb, BAR_KNOWN, 1.5 * BAR_H))
+}
+
+/// The highest the bar stands in an outline, where that is more than `known` above `top`, no nearer
+/// its edge than `off`.
+fn bar_highest(
+    region: &engrave::Region,
+    at: &BarAt,
+    top: f64,
+    sb: &job::StockBox,
+    known: f64,
+    off: f64,
+) -> Option<f64> {
+    let (lo, hi) = (region.lo, region.hi);
     let cell = (((hi[0] - lo[0]) * (hi[1] - lo[1])) / 20_000.0)
         .sqrt()
         .max(0.2);
-    if job.carried.is_none() && job.stock.section.is_none() {
-        // the bar in 3D, above the rim in the outline's box only
-        let (mut a, mut b) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        for c in 0..8 {
-            let pick = |k: usize, l: f64, h: f64| if (c >> k) & 1 == 0 { l } else { h };
-            let (p, _) = dexel::pose(
-                pick(0, lo[0], hi[0]),
-                pick(1, lo[1], hi[1]),
-                pick(2, top, sb.max[2]),
-                op.index_a,
-            );
-            for k in 0..3 {
-                a[k] = a[k].min(p[k] - 2.0 * H);
-                b[k] = b[k].max(p[k] + 2.0 * H);
+    let n = |k: usize| (((hi[k] - lo[k]) / cell).ceil() as usize).max(1);
+    let (nx, ny) = (n(0), n(1));
+    let mut best = f64::NEG_INFINITY;
+    // (the cells' middles, in the outline: not the hair a tool before left beside its walls)
+    for j in 0..ny {
+        let y = lo[1] + (hi[1] - lo[1]) * (j as f64 + 0.5) / ny as f64;
+        let spans = region.spans(y);
+        for i in 0..nx {
+            let x = lo[0] + (hi[0] - lo[0]) * (i as f64 + 0.5) / nx as f64;
+            if spans.iter().any(|&(a, b)| x >= a && x < b) && region.distance([x, y], 1.0) > off {
+                best = best.max(at(x, y).unwrap_or(f64::NEG_INFINITY));
             }
         }
-        let mut dx = dexel::Dexel::bar_within(job.stock.radius, job.stock.length, H, a, b);
-        let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
-        let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &moves)])
-            .into_iter()
-            .filter(|s| !s.rapid)
-            .collect();
-        dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
-        over(cell, &|x, y| {
-            dx.column(x, y, op.index_a, top, sb.max[2], 0.5 * H)
-                .map(|c| c.0)
-        });
-    } else {
-        let mut map = indexed_bar(job, prior);
-        let (hm, _) = indexed_stock(job, &mut map, &mut 0, before, sb, 0.25, op.index_a)?;
-        over(cell, &|x, y| Some(hm.at(x, y)));
     }
-    Ok((best > top + KNOWN).then(|| (best + 0.5 * H).min(sb.max[2])))
+    (best > top + known).then(|| (best + 0.5 * BAR_H).min(sb.max[2]))
 }
 
 /// Where the moves before cut (not how fast), for an in-process operation's cache key: a
@@ -1205,6 +1442,26 @@ fn material_in_way(
     Ok(highest_within(&hm, ops, r + cell * 0.75))
 }
 
+/// The moves `plan` plans, taken back out of the builder, on an allowance of work of its own.
+fn planned_aside(
+    b: &mut Builder,
+    plan: &dyn Fn(&mut Builder) -> Result<(), String>,
+) -> Result<Vec<Move>, String> {
+    let at = (b.moves.len(), b.warnings.len(), b.reliefs.len());
+    let was = (b.x, b.r, b.a, b.p3, b.linked, b.hold);
+    // (not drawn as it is planned)
+    b.hold = true;
+    let aside = budget::set_aside();
+    budget::start(budget::OP_LIMIT);
+    let planned = plan(b);
+    budget::put_back(aside);
+    let tail = b.moves.split_off(at.0);
+    b.warnings.truncate(at.1);
+    b.reliefs.truncate(at.2);
+    (b.x, b.r, b.a, b.p3, b.linked, b.hold) = was;
+    planned.map(|()| tail)
+}
+
 /// (Mar's project, 2027-01-02: a bore and a pocket with their top set 4 mm into uncut stock fed
 /// straight down through it, the pocket then cut sideways 5 mm deep at a 1 mm step) how high the
 /// stock stands, as the moves before left it, where a pocket or bore on a vise goes: `plan` plans
@@ -1226,19 +1483,7 @@ fn stock_above(
     if top >= sb.max[2] - 1e-6 {
         return Ok(None);
     }
-    let at = (b.moves.len(), b.warnings.len(), b.reliefs.len());
-    let was = (b.x, b.r, b.a, b.p3, b.linked, b.hold);
-    // (not drawn as it is planned)
-    b.hold = true;
-    let aside = budget::set_aside();
-    budget::start(budget::OP_LIMIT);
-    let planned = plan(b);
-    budget::put_back(aside);
-    let tail = b.moves.split_off(at.0);
-    b.warnings.truncate(at.1);
-    b.reliefs.truncate(at.2);
-    (b.x, b.r, b.a, b.p3, b.linked, b.hold) = was;
-    planned?;
+    let tail = planned_aside(b, plan)?;
     let Some(hm) = stock.now(job, prior, &b.moves, sb, r) else {
         let w = "the stock above the operation's top is too much to simulate: not looked for, so not cleared in steps (face or clear it first)";
         if !b.warnings.iter().any(|have| have == w) {
@@ -4340,6 +4585,42 @@ fn plan_three_axis(
             over_bar(prior, o)
         }
     };
+    // (a contour whose top is down in a bar: from what stands along its cuts instead, the same
+    // bottom. Everything measured from the bottom stays: its tabs, its finishing pass)
+    let bar_seen = std::cell::RefCell::new(None);
+    let raised = |prior: &[Vec<Move>],
+                  b: &mut Builder,
+                  o: job::Contour,
+                  clear: Option<&strategy::contour_clear::Clearing>| {
+        let top = o.top.unwrap_or(sb.max[2]);
+        if three || top >= sb.max[2] - 1e-6 {
+            return Ok::<_, String>(o);
+        }
+        let tail = planned_aside(b, &|b| {
+            t3::contour(b, d, sb, safe_r, &o, clear.cloned().as_mut())
+        })?;
+        let over = bar_over_along(
+            job,
+            prior,
+            &before,
+            sb,
+            o.index_a,
+            top,
+            d / 2.0,
+            &tail,
+            (&b.moves[indexed_from..], &Cutter::Flat { radius: d / 2.0 }),
+            contour_box(op3, d),
+            &mut bar_seen.borrow_mut(),
+        )?;
+        Ok(match over {
+            Some(over) => job::Contour {
+                top: Some(over),
+                depth: o.depth + over - top,
+                ..o
+            },
+            None => o,
+        })
+    };
     // (a probe feature set down as far as the stock goes)
     let in_stock = |top: Option<f64>| {
         match top {
@@ -4439,35 +4720,26 @@ fn plan_three_axis(
                     && o.tab_at.is_empty() =>
             {
                 let order = job::region_order(&o.regions, [sb.min[0], sb.min[1]]);
-                let slices: Vec<Vec<(f64, f64)>> = order
-                    .iter()
-                    .map(|&i| {
-                        let r = &o.regions[i];
-                        let top = r.top.or(o.top).unwrap_or(sb.max[2]);
-                        let zs = t3::levels(top, top - r.depth, o.step_down);
-                        let mut above = top;
+                let mut slices: Vec<Vec<(f64, f64)>> = Vec::new();
+                for &i in &order {
+                    let one = region_contour(o, &o.regions[i]);
+                    let one = raised(ctx.before(), b, one, clear.as_ref()).map_err(err)?;
+                    let top = one.top.unwrap_or(sb.max[2]);
+                    let zs = t3::levels(top, top - one.depth, o.step_down);
+                    let mut above = top;
+                    slices.push(
                         zs.into_iter()
-                            .map(|z| {
-                                let s = (above, z);
-                                above = z;
-                                s
-                            })
-                            .collect()
-                    })
-                    .collect();
+                            .map(|z| (std::mem::replace(&mut above, z), z))
+                            .collect(),
+                    );
+                }
                 let deepest = slices.iter().map(Vec::len).max().unwrap_or(0);
                 for k in 0..deepest {
                     for (n, &i) in order.iter().enumerate() {
                         let Some(&(top, z)) = slices[n].get(k) else {
                             continue;
                         };
-                        let r = &o.regions[i];
-                        let mut one = o.clone();
-                        one.regions.clear();
-                        one.path = r.path.clone();
-                        if let Some(side) = &r.side {
-                            one.side = side.clone();
-                        }
+                        let mut one = region_contour(o, &o.regions[i]);
                         one.top = Some(top);
                         one.depth = top - z;
                         one.step_down = top - z;
@@ -4480,15 +4752,8 @@ fn plan_three_axis(
             }
             Operation::Contour(o) if !o.regions.is_empty() => {
                 for i in job::region_order(&o.regions, [sb.min[0], sb.min[1]]) {
-                    let r = &o.regions[i];
-                    let mut one = o.clone();
-                    one.regions.clear();
-                    one.path = r.path.clone();
-                    if let Some(side) = &r.side {
-                        one.side = side.clone();
-                    }
-                    one.top = r.top.or(o.top);
-                    one.depth = r.depth;
+                    let one = region_contour(o, &o.regions[i]);
+                    let one = raised(ctx.before(), b, one, clear.as_ref()).map_err(err)?;
                     t3::contour(b, d, sb, safe_r, &one, clear.as_mut()).map_err(err)?;
                     if let Some(c) = &mut clear {
                         c.cut(&b.moves[std::mem::replace(&mut cut_to, b.moves.len())..]);
@@ -4562,51 +4827,46 @@ fn plan_three_axis(
                 t3::pocket(b, d, sb, safe_r, o, over).map_err(err)?
             }
             // (a canned cycle: on a vise, the drill along Z)
-            Operation::Drill(o) => t3::drill(
-                b,
-                sb,
-                safe_r,
-                o,
-                o.canned && job.stock_box.is_some() && o.index_a == 0.0,
-            )
-            .map_err(err)?,
+            Operation::Drill(o) => {
+                // (set down in a bar: each hole pecked from what stands over it)
+                let over = if over_rim {
+                    let top = o.top.unwrap_or(sb.max[2]);
+                    bar_over_holes(job, ctx.before(), &before, sb, o.index_a, top, &o.points, d)
+                        .map_err(err)?
+                } else {
+                    Vec::new()
+                };
+                let canned = o.canned && job.stock_box.is_some() && o.index_a == 0.0;
+                t3::drill(b, sb, safe_r, o, canned, &over).map_err(err)?
+            }
             Operation::Bore(o) => {
                 if o.clear_above {
                     in_stock(o.top).map_err(err)?;
                 }
-                // (set down in the stock: each hole's helix starts over what stands there. An
-                // ordinary bore on a bar: not looked up, as before)
-                let mut over = Vec::new();
-                for &p in &o.points {
-                    let hole = job::Bore {
-                        points: vec![p],
-                        ..o.clone()
-                    };
-                    over.push(if three {
-                        let top = o.top.unwrap_or(sb.max[2]);
+                // (set down in the stock: each hole's helix starts over what stands there)
+                let top = o.top.unwrap_or(sb.max[2]);
+                let over = if three {
+                    let mut over = Vec::new();
+                    for &p in &o.points {
+                        let hole = job::Bore {
+                            points: vec![p],
+                            ..o.clone()
+                        };
                         let plan =
                             |b: &mut Builder| strategy::bore::bore(b, d, sb, safe_r, &hole, &[]);
-                        stock_above(
-                            job,
-                            ctx.before(),
-                            &mut block.borrow_mut(),
-                            b,
-                            sb,
-                            d / 2.0,
-                            top,
-                            &plan,
-                        )
+                        let block = &mut block.borrow_mut();
+                        let r = d / 2.0;
+                        over.push(
+                            stock_above(job, ctx.before(), block, b, sb, r, top, &plan)
+                                .map_err(err)?,
+                        );
+                    }
+                    over
+                } else {
+                    let (at, wide) = (&o.points, o.diameter);
+                    bar_over_holes(job, ctx.before(), &before, sb, o.index_a, top, at, wide)
                         .map_err(err)?
-                    } else if o.clear_above {
-                        let hole = job::Pocket {
-                            paths: vec![circle_path(p, 0.5 * o.diameter)],
-                            ..bore_outline(o).map_err(err)?
-                        };
-                        over_bar(ctx.before(), &hole).map_err(err)?
-                    } else {
-                        None
-                    });
-                }
+                };
                 strategy::bore::bore(b, d, sb, safe_r, o, &over).map_err(err)?
             }
             Operation::Contour(o) => {
@@ -4631,7 +4891,8 @@ fn plan_three_axis(
                     }
                     _ => o,
                 };
-                t3::contour(b, d, sb, safe_r, o, clear.as_mut()).map_err(err)?
+                let o = raised(ctx.before(), b, o.clone(), clear.as_ref()).map_err(err)?;
+                t3::contour(b, d, sb, safe_r, &o, clear.as_mut()).map_err(err)?
             }
             Operation::Chamfer(o) if o.edges == "part" => {
                 let half = match tool.shape {

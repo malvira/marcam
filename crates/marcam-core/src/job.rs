@@ -1592,7 +1592,7 @@ pub struct Bore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
     /// A probe feature's ([`ProbeFeature::lower`]): the stock above a `top` set down in it is
-    /// cleared on a bar too. On a vise any bore's is.
+    /// cleared, as any bore's is; and a `top` at the stock's bottom is refused.
     #[serde(default, skip_serializing_if = "is_false")]
     pub clear_above: bool,
     /// Descent per turn of the helix (mm).

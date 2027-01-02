@@ -2,7 +2,7 @@
 //! stands above it is cleared in steps, never plunged through nor cut sideways deeper than a
 //! step. Where nothing stands there, they are planned from their top as before.
 
-use crate::probe_feature::{cut, vise_moves};
+use crate::probe_feature::{bar, bar_moves, cut, vise_moves};
 use marcam::job::Job;
 use marcam::toolpath::{Move, Toolpath};
 use serde_json::{json, Value};
@@ -225,5 +225,198 @@ fn many_holes_and_pockets_on_a_big_block_are_planned() {
             let uncut = heights(&plan(&wide(&job([-10.0, 0.0], vec![op]))));
             assert!(uncut[0] > -1.01, "{}", uncut[0]);
         }
+    }
+}
+
+/// Operations on the probe fixture's 25 mm bar, at A 60 about X -20.
+fn bar_job(ops: Vec<Value>) -> Job {
+    let mut v = bar(false);
+    let was = v["setups"][0]["operations"][0].clone();
+    let mut ids = Vec::new();
+    let list: Vec<Value> = ops
+        .into_iter()
+        .enumerate()
+        .map(|(k, o)| {
+            ids.push(format!("o{k}"));
+            let mut one = json!({"id": ids[k], "index_a": 60.0, "tool": was["tool"],
+                                 "feed": 300.0, "plunge_feed": 60.0});
+            for (k, x) in o.as_object().unwrap() {
+                one[k] = x.clone();
+            }
+            one
+        })
+        .collect();
+    let s = &mut v["setups"][0];
+    s["operations"] = json!(list);
+    s["outputs"] = json!([{"name": "a", "title": "a", "reset_a": true, "operations": ids}]);
+    v["setups"] = json!([s]);
+    let libs = marcam::profiles::builtin_libraries();
+    marcam::project::jobs_from_any_with(&v.to_string(), &libs, &|_| None)
+        .unwrap()
+        .remove(0)
+        .1
+}
+
+/// Each operation that goes down from a top, 8.5 out from the axis, and a point it cuts.
+fn on_the_bar() -> Vec<(&'static str, Value, [f64; 2])> {
+    let path = json!([
+        [-26.0, -4.0],
+        [-14.0, -4.0],
+        [-14.0, 4.0],
+        [-26.0, 4.0],
+        [-26.0, -4.0]
+    ]);
+    let contour = json!({"type": "contour", "path": path, "side": "inside", "depth": 3.0,
+                         "step_down": 1.0, "top": 8.5});
+    let region = json!([{"path": path, "side": "inside", "depth": 3.0, "top": 8.5},
+                        {"path": [[-10.0, -3.0], [-5.0, -3.0], [-5.0, 3.0], [-10.0, 3.0], [-10.0, -3.0]],
+                         "side": "inside", "depth": 3.0, "top": 8.5}]);
+    vec![
+        (
+            "bore",
+            json!({"type": "bore", "points": [[-20.0, 0.0]], "diameter": 8.0, "depth": 3.0,
+                        "helix_pitch": 0.5, "top": 8.5}),
+            [-20.0, 0.0],
+        ),
+        (
+            "drill",
+            json!({"type": "drill", "points": [[-12.0, 0.0], [-20.0, 0.0]], "depth": 3.0,
+                         "peck": 1.0, "retract": 1.0, "order": "shortest", "top": 8.5}),
+            [-20.0, 0.0],
+        ),
+        ("contour", contour.clone(), [-20.0, 2.5]),
+        (
+            "led in",
+            with(contour.clone(), json!({"lead_in": 1.0, "lead_out": 1.0})),
+            [-20.0, 2.5],
+        ),
+        (
+            "spiral",
+            with(contour.clone(), json!({"spiral": true})),
+            [-20.0, 2.5],
+        ),
+        (
+            "ramped",
+            with(contour.clone(), json!({"ramp": 5.0})),
+            [-20.0, 2.5],
+        ),
+        (
+            "picked",
+            with(contour.clone(), json!({"regions": region})),
+            [-20.0, 2.5],
+        ),
+        (
+            "by level",
+            with(contour, json!({"regions": region, "order": "level"})),
+            [-20.0, 2.5],
+        ),
+    ]
+}
+
+#[test]
+fn on_a_bar_they_go_down_through_the_uncut_stock_in_steps() {
+    for (kind, op, at) in on_the_bar() {
+        let tp = marcam::plan(&bar_job(vec![op])).unwrap().remove(0);
+        let surface = |_: f64, y: f64| (12.5f64 * 12.5 - y * y).max(0.0).sqrt();
+        // (the rapid down, the pecks, and no more than a step at once)
+        let left = cut(&bar_moves(&tp), R, 1.07, &surface);
+        let z = left(at[0], at[1]);
+        assert!((z - 5.5).abs() < 1e-3, "{kind}: its floor {z}");
+    }
+}
+
+#[test]
+fn on_a_bar_cut_down_to_their_top_they_start_there() {
+    let cleared = json!({"type": "pocket", "rect": [-32.0, -9.0, -2.0, 9.0], "depth": 4.0,
+                         "step_down": 1.0, "stepover": 0.4});
+    for (kind, op, _) in on_the_bar() {
+        let tp = marcam::plan(&bar_job(vec![cleared.clone(), op]))
+            .unwrap()
+            .remove(0);
+        let at = tp
+            .moves
+            .iter()
+            .rposition(|m| matches!(m, Move::Operation { .. }))
+            .unwrap();
+        let (s, c) = 60f64.to_radians().sin_cos();
+        let high = tp.moves[at..]
+            .iter()
+            .filter_map(|m| match m {
+                Move::Pose {
+                    tip, feed: Some(_), ..
+                } => Some(tip[1] * s + tip[2] * c),
+                _ => None,
+            })
+            .fold(f64::NEG_INFINITY, f64::max);
+        // (a ramp and a helix come in from a little over the top)
+        assert!(high < 9.51, "{kind}: cuts {high} out");
+    }
+}
+
+/// A contour's outline on the bar as a picked region.
+fn on_bar(x: [f64; 2], y: [f64; 2], top: f64, depth: f64) -> Value {
+    let path = [
+        [x[0], y[0]],
+        [x[1], y[0]],
+        [x[1], y[1]],
+        [x[0], y[1]],
+        [x[0], y[0]],
+    ];
+    json!({"path": path, "side": "inside", "depth": depth, "top": top})
+}
+
+/// (review of the fix on a bar, each a case it had wrong)
+#[test]
+fn on_a_bar_the_stock_is_looked_up_where_the_tool_goes() {
+    let surface = |_: f64, y: f64| (12.5f64 * 12.5 - y * y).max(0.0).sqrt();
+    let base = json!({"type": "contour", "side": "inside", "depth": 3.0, "step_down": 1.0,
+                      "top": 8.5, "path": []});
+    // down the bar's side, where the stock is highest at the tool's edge
+    for y in [9.5, 11.0, 12.0] {
+        let top = surface(0.0, y) - 2.0;
+        let op = with(
+            base.clone(),
+            json!({"path": [[-30.0, y], [-10.0, y]], "open": true,
+                                           "side": "on", "top": top, "depth": 1.0}),
+        );
+        let tp = marcam::plan(&bar_job(vec![op])).unwrap().remove(0);
+        // (no rapid into it: what one pass takes at the edge is as steep as the bar is there)
+        let _ = cut(&bar_moves(&tp), R, 9.0, &surface);
+    }
+    // a second outline under the first one's floor starts there, not at the bar's surface
+    let (x, y) = ([-26.0, -14.0], [-4.0, 4.0]);
+    let stacked = json!([on_bar(x, y, 12.5, 4.0), on_bar(x, y, 8.5, 3.0)]);
+    let tp = marcam::plan(&bar_job(vec![with(
+        base.clone(),
+        json!({"regions": stacked}),
+    )]))
+    .unwrap()
+    .remove(0);
+    let down = bar_moves(&tp)
+        .windows(2)
+        .filter(|w| !w[1].1 && w[1].0[2] < w[0].0[2] - 0.5)
+        .count();
+    assert_eq!(down, 7, "4 levels and 3");
+    // a mark under standing stock is pecked down to
+    let mark = json!({"type": "drill", "points": [[-20.0, 0.0]], "depth": 3.0, "peck": 1.0,
+                      "retract": 1.0, "mark": 0.5, "top": 8.5});
+    let tp = marcam::plan(&bar_job(vec![mark])).unwrap().remove(0);
+    let left = cut(&bar_moves(&tp), R, 1.07, &surface);
+    assert!((left(-20.0, 0.0) - 8.0).abs() < 1e-3);
+}
+
+#[test]
+fn on_a_bar_stock_cleared_in_an_output_before_counts() {
+    let cleared = json!({"type": "pocket", "rect": [-32.0, -9.0, -2.0, 9.0], "depth": 4.0,
+                         "step_down": 1.0, "stepover": 0.4});
+    for (kind, op, _) in on_the_bar() {
+        let ops = vec![cleared.clone(), op];
+        let one = marcam::plan(&bar_job(ops.clone())).unwrap().remove(0);
+        let two = marcam::plan(&apart(bar_job(ops))).unwrap().remove(1);
+        let cuts = |tp: &Toolpath| bar_moves(tp).iter().filter(|m| !m.1).count();
+        let first = marcam::plan(&bar_job(vec![cleared.clone()]))
+            .unwrap()
+            .remove(0);
+        assert_eq!(cuts(&two), cuts(&one) - cuts(&first), "{kind}");
     }
 }
