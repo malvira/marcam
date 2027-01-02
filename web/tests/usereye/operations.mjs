@@ -304,9 +304,10 @@ export default async function (shared) {
     await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
-    // (each setup name's place on the screen, from the moment the page says the project is Opened
-    // until its first plan's times are in)
-    await read("(() => { window.__tops = []; const t0 = performance.now(); const f = () => { const h = [...document.querySelectorAll('#tree .tree-setup[data-setup] > .tree-setuphead')]; if (/^Opened/.test(document.getElementById('status')?.textContent || '')) window.__open = true; if (window.__open && h.length > 3) window.__tops.push(h.map((e) => Math.round(e.getBoundingClientRect().top))); if (performance.now() - t0 < 120000) setTimeout(f, 30); }; f(); return true; })()");
+    // (each setup name's place on the screen, from the moment the project is opened until its first plan's
+    // times are in. The page says "Opened" then, but not when its plan began first: the end of its opening
+    // counts as well)
+    await read("(() => { window.__tops = []; const t0 = performance.now(); const f = () => { const h = [...document.querySelectorAll('#tree .tree-setup[data-setup] > .tree-setuphead')]; const o = !!window.__marcam.state.opening; if (/^Opened/.test(document.getElementById('status')?.textContent || '') || (window.__opening && !o)) window.__open = true; window.__opening = o; if (window.__open && h.length > 3) window.__tops.push(h.map((e) => Math.round(e.getBoundingClientRect().top))); if (performance.now() - t0 < 120000) setTimeout(f, 30); }; f(); return true; })()");
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
