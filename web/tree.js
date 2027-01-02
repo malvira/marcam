@@ -1186,7 +1186,9 @@ export function setupTree({ engine, engineOn, $, state, readJob, writeJob, showE
           const s = now();
           if (!s?.exports?.some((x) => x.name === w.name)) throw new Error(`the export was renamed or deleted meanwhile.`);
           if (setup()?.id === sid && exportsBehind(s)) await postExportsNow();
-          if (exportsBehind(now() || s) || window.__marcam.orderChanged(sid, pack)) throw new Error(`its G-code is not up to date${t.expErr.has(expKey(s, w.name)) ? ` (${t.expErr.get(expKey(s, w.name))})` : ". Write it again"}.`);
+          // (Update automatically off: no write makes the plan for the new order)
+          if (window.__marcam.orderChanged(sid, pack)) throw new Error("the order its files run in has changed since the toolpaths were made. Tools > Replan all, then write it.");
+          if (exportsBehind(now() || s)) throw new Error(`its G-code is not up to date${t.expErr.has(expKey(s, w.name)) ? ` (${t.expErr.get(expKey(s, w.name))})` : ". Write it again"}.`);
         },
         now: () => ({ name: w.name, key: expKey(s, w.name) }),
         current: () => exportResult(now() || s, w.name),

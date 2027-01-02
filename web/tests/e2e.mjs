@@ -3407,14 +3407,20 @@ try {
       document.querySelector('#treeExports .tree-exp [data-act="export"]').click();
       const was = window.__marcam.state.result;
       document.getElementById('tree').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }));
+      await wait(() => rows() === '1-T1-Clean_pass,2-T1-Groove');
+      // (Update automatically is off here: not written until it is planned in the new order)
+      window.__pick = [];
+      document.querySelector('#treeExports .tree-exp[data-export="1-T1-Clean_pass"] [data-act="writeexp"]').click();
+      const refused = !!(await wait(() => /Replan all, then write it/.test(document.body.innerText))) && !window.__pick.length;
+      document.getElementById('generate').click();
       await wait(() => rows() === '1-T1-Clean_pass,2-T1-Groove' && window.__marcam.state.result.exports?.[0]?.gcode.startsWith('(1-T1-Clean_pass)') && window.__marcam.planIdle() && window.__marcam.state.result !== was);
       await new Promise((r) => setTimeout(r, 500));
       const files = {};
       for (const n of ['1-T1-Groove', '2-T1-Clean_pass', '1-T1-Clean_pass', '2-T1-Groove']) files[n] = await chosenFile(key(n));
-      return { rows: rows(), files, programs: window.__marcam.state.result.programs.map((p) => p.name).join(), titles: window.__marcam.state.result.exports.map((e) => e.gcode.split(String.fromCharCode(10))[0].trim()) };
+      return { rows: rows(), files, refused, programs: window.__marcam.state.result.programs.map((p) => p.name).join(), titles: window.__marcam.state.result.exports.map((e) => e.gcode.split(String.fromCharCode(10))[0].trim()) };
     })()`);
-    check("the NC exports in another order: renumbered, planned in that order, their G-code made again; a chosen file named after its export stays with its old name, one of the person's own name follows it",
-      order.rows === "1-T1-Clean_pass,2-T1-Groove" && order.programs === "1-T1-Clean_pass,2-T1-Groove" && order.titles.join() === "(1-T1-Clean_pass),(2-T1-Groove)" && order.files["1-T1-Clean_pass"] === "my own.nc" && !order.files["2-T1-Groove"] && order.files["1-T1-Groove"] === "1-T1-Groove.nc" && order.files["2-T1-Clean_pass"] === "my own.nc", JSON.stringify(order));
+    check("the NC exports in another order: renumbered, planned in that order, their G-code made again, none written before that; a chosen file named after its export stays with its old name, one of the person's own name follows it",
+      order.refused && order.rows === "1-T1-Clean_pass,2-T1-Groove" && order.programs === "1-T1-Clean_pass,2-T1-Groove" && order.titles.join() === "(1-T1-Clean_pass),(2-T1-Groove)" && order.files["1-T1-Clean_pass"] === "my own.nc" && !order.files["2-T1-Groove"] && order.files["1-T1-Groove"] === "1-T1-Groove.nc" && order.files["2-T1-Clean_pass"] === "my own.nc", JSON.stringify(order));
     // (Mar, 2027-01-01) Export all NC where the browser gives no folder: both in one zip, stored as
     // they are; a rapid asked about once; nothing planned
     const all = await js(`await (async () => {
