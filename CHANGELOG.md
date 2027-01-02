@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fix: a contour or outline set below uncut stock no longer plunges through it (2027-01-02)
+
+- On a vise, a **2D contour** or an **Outline** whose top was set below stock still standing there fed straight down through it, then cut along the wall at that depth: with the top 4 mm down and a 1 mm step, 5 mm deep at once. Clear width could also come down by rapid into it
+- It now goes down through that stock first, at its own step down. A contour is cut the same way all the way down (ramps, spiral, leads, tabs, several passes, Clear width and Clear the rest). An outline goes round each path that lies under that stock at every step from there, also where a wall starts lower down (a flange, a part lower than the top); the part's walls above the top are still left alone
+- What counts is the stock the operations before left along the cut: where it was faced or cleared down to the top, the G-code is the same as before, byte for byte
+- **The G-code of an existing project changes** where such an operation is under uncut stock, a block a little taller than the part and never faced too: one or more passes more. None of the examples or test fixtures that plan from the command line changes
+- Not changed: an outline whose top is not set below the block's, on a part that starts lower, still cuts its first pass there at full depth. Where a wall leans out going down, the strip each level takes beside the one above (up to half the tool's radius wide) is cut at the stock's full height, as before
+- Drill, chamfer, thread mill, engrave and V-carve on a vise are as before: they feed down to their top, with the warning
+- Files: `crates/marcam-core/src/lib.rs` (`raised`, `t3_outline`), `strategy/outline.rs`. Test: `tests/fast/lowered_top.rs`
+
 ### Fix: on a bar, a bore, drill or contour set below uncut stock no longer rapids into it (2027-01-02)
 
 - On the 4th axis, a **Bore**, **Drill** or **Contour** whose top was set below stock still standing there came down by rapid into that stock. The rapid check reported it ("RAPIDS THROUGH THE STOCK"), but the program was written
@@ -18,7 +28,7 @@
 - It now clears the stock above its top on the way down, at the same step down (a bore: the same helix pitch). Picked pockets, pockets with islands, adaptive and rest pockets too. An island is left standing as high as the stock is there
 - What counts is the stock the operations before left: where it was faced or cleared down to the top, the G-code is the same as before, byte for byte
 - **The G-code of an existing project changes** where such a bore or pocket is under uncut stock: more passes, and a longer time. A pocket picked low in a tall part, with nothing roughed before it, is one. Of the examples and test fixtures only `tests/fixtures/solidcraft/bracket.marcam.toml` changes: its pocket is 31 mm down in the uncut block, 2 min before and 11 min now
-- Only these two operations. Contour, outline, drill, chamfer, thread mill, engrave and V-carve set below uncut stock still feed down to their top, with the warning
+- Only these two operations here (contour and outline: the entry above)
 - Files: `crates/marcam-core/src/lib.rs` (`stock_above`), `strategy/bore.rs`. Test: `tests/fast/lowered_top.rs`
 
 ### A probe feature's position fields are scrub sliders, and the view follows them (2027-01-01)

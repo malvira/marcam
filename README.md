@@ -402,7 +402,7 @@ finishing, deburring, parting), played back:
     (`area_smooth`), cleared by its walls' lap alone (`walls_only`), or with a `finish_cut` before
     that lap. A `pocket` with `rest_tool` (survey item 43: the bigger tool an earlier pocket
     cleared it with) cuts only what that one could not reach, its corners and narrow slots.
-    A `pocket` or a `bore` (on a bar a `drill` or a `contour` too) whose `top` is below stock still
+    A `pocket`, a `bore` or a `contour`, an `outline` on a vise and a `drill` on a bar whose `top` is below stock still
     standing there clears that stock on the way down, at its own step down, helix pitch or peck.
   - A flat tool given a `corner_radius` in the project (survey item 41) is a bull nose to the 3D
     finishes and roughing: dropped as one, and a `raster3d`'s scallop sets its stepover (the

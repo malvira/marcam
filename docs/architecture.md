@@ -228,26 +228,30 @@ without one of those (and with no export before it holding it, the exports run i
 cut stock it took for air: `export::left_out` names them, and the app does not write that export but
 says which operation to tick (`exports_json`'s `refused`).
 
-**A top set down in the block (`lib.rs`, `stock_above`).** A bore or a pocket on a vise (each picked
-region, a rest pocket and a probe feature too) whose `top` is below the block's is planned once from its
-top and taken back, and the highest stock the moves before left under the tool along it is looked up
-(`highest_within`, a cell inside the tool's radius, so the walls of an earlier cut beside it do not
-count, nor a skin thinner than about a cell, at most 0.25 mm, left on them: that is cut at full depth, as a
-finishing pass is). The block is simulated once an operation (`BlockLeft`), then only cut on by its own
+**A top set down in the block (`lib.rs`, `stock_above`).** A bore, a pocket, a contour or an outline on a
+vise (each picked region, a rest pocket and a probe feature too) whose `top` is below the block's is planned
+once from its top and taken back, and the highest stock the moves before left under the tool along it is
+looked up (`highest_within`, a cell inside the tool's radius, so the walls of an earlier cut beside it do
+not count, nor a skin thinner than about a cell, at most 0.25 mm, left on them: that is cut at full depth,
+as a finishing pass is). The block is simulated once an operation (`BlockLeft`), then only cut on by its own
 holes and regions before, on an allowance of its own and not the operation's budget; where it is too much
-even at cells of half the tool's radius it is not looked for, with a warning. The programs before count too: kept apart for this (`Ctx::left`), as what
-else the planner does with them (`Ctx::prior`) is only for the jobs that had them before. Where that stands above the top, the operation goes down through it first: a pocket's levels start
-from it at its step down (`pocket_levels`), a bore's helix starts over it at its pitch, each hole from its
-own. Where nothing does (faced or cleared before), it is planned from its top, byte for byte as before.
-This does not depend on `in_process`: the plan depends on the cuts before it (its cache key has them, and
-it carries `on_stock_from`). A pocket to the part's floor (`follow_floor`) starts at the block's top.
+even at cells of half the tool's radius it is not looked for, with a warning. The programs before
+count too: kept apart for this (`Ctx::left`), as what else the planner does with them (`Ctx::prior`) is
+only for the jobs that had them before. Where that stands above the top, the operation goes down through it first: a pocket's levels start from it at its step down
+(`pocket_levels`), a bore's helix starts over it at its pitch, each hole from its own. Where nothing does
+(faced or cleared before), it is planned from its top, byte for byte as before. This does not depend on
+`in_process`: the plan depends on the cuts before it (its cache key has them, and it carries
+`on_stock_from`). A pocket to the part's floor (`follow_floor`) starts at the block's top.
 On a bar (`bar_at`: the bar in 3D over the operation's box, looked at once an operation) a pocket, a bore
 and a drilling are measured inside their outlines (`bar_over`, `bar_over_holes`), a contour along its own
 cuts, planned from its top and taken back (`bar_over_along`). A bore's helix and a drill's pecks start from
-there, and a contour is planned as one that much taller with the same bottom (`raised`), so its levels,
-ramps, leads and tabs need nothing of their own. Less than `BAR_KNOWN` (0.06 mm) above the top does not
-count; on a bar carried in or not round, known on a map round the axis (`bar_blur`), `BAR_MAP_KNOWN` (0.1 mm). The other operations with a `top` start at it: on a vise
-`guard_descents` stops their rapid 0.5 mm over the stock and feeds down, with a warning.
+there, and a contour (on a vise too) is planned as one that much taller with the same bottom (`raised`), so
+its levels, ramps, leads and tabs need nothing of their own. An outline (a vise's) goes round each
+loop that comes down through that stock at every step from there (`down_through`; a loop where the level
+above it went round does not): the part's walls above its top are not traced. Less than `BAR_KNOWN` (0.06
+mm) above the top does not count; on a bar carried in or not round, known on a map round the axis
+(`bar_blur`), `BAR_MAP_KNOWN` (0.1 mm). The other operations with a `top` start at it: on a vise `guard_descents`
+stops their rapid 0.5 mm over the stock and feeds down, with a warning.
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, edge chains at any heights, bands) and fills an operation's fields

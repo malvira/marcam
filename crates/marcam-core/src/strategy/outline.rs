@@ -13,6 +13,7 @@ use super::three_axis::{
 use crate::det::Det;
 use crate::dropcutter::Cutter;
 use crate::job::{Outline, StockBox};
+use crate::sim3::Heightmap3;
 use crate::toolpath::Builder;
 
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
@@ -22,6 +23,9 @@ pub(super) const NO_PART: f64 = -1.0e9;
 
 /// The tool is in the part at a level where it would rest more than this above it (mm).
 const FLOOR_TOL: f64 = 1e-3;
+
+/// One time round some loops: the tip's height, the height before, and each pass's loops.
+type Round = (f64, f64, Vec<Vec<Vec<[f64; 2]>>>);
 
 /// At most this many grid points (as the waterline's).
 pub const OUTLINE_MAX_POINTS: usize = 4_000_000;
@@ -97,6 +101,37 @@ impl Cleared {
                 }
             }
         }
+    }
+
+    /// The highest the `block`, less what is cleared, stands within `reach` of the loop `lp`.
+    fn stands(&self, block: &Heightmap3, lp: &[[f64; 2]], reach: f64) -> f64 {
+        let mut best = f64::NEG_INFINITY;
+        for (i, &a) in lp.iter().enumerate() {
+            let c = lp[(i + 1) % lp.len()];
+            let k = ((c[0] - a[0]).dhypot(c[1] - a[1]) / block.cell.max(self.h))
+                .ceil()
+                .max(1.0) as usize;
+            for t in 0..k {
+                let f = t as f64 / k as f64;
+                let p = [a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f];
+                self.round(p, reach, |q, _| {
+                    if self.z[q] > best {
+                        let x = self.x0 + self.h * (q % self.nx) as f64;
+                        let y = self.y0 + self.h * (q / self.nx) as f64;
+                        let (i, j) = ((x - block.x0) / block.cell, (y - block.y0) / block.cell);
+                        if i >= 0.0
+                            && j >= 0.0
+                            && (i as usize) < block.nx
+                            && (j as usize) < block.ny
+                        {
+                            best = best
+                                .max(block.z[j as usize * block.nx + i as usize].min(self.z[q]));
+                        }
+                    }
+                });
+            }
+        }
+        best
     }
 
     /// The tool round the closed loop `lp` with its tip at `z`.
@@ -434,7 +469,10 @@ pub(crate) fn tab_spans(
 }
 
 /// Plan an outline. `dc`: the drop-cutter of the part with the operation's tool (grown by the
-/// walls' stock to leave); `r` the tool's radius; `part` the part's bounds.
+/// walls' stock to leave); `r` the tool's radius; `part` the part's bounds. `over`: how high the
+/// stock stands where it cuts, when that is above its top, and that stock: each loop that comes
+/// down through it goes round at every step from there first (the part's walls above its top, which
+/// a top set lower leaves out, are not traced).
 #[allow(clippy::too_many_arguments)]
 pub fn outline(
     b: &mut Builder,
@@ -445,6 +483,7 @@ pub fn outline(
     safe: f64,
     tool: &Cutter,
     op: &Outline,
+    over: Option<(f64, &Heightmap3)>,
 ) -> Result<(), String> {
     if op.step_down <= 0.0 {
         return Err("outline: the step down must be more than 0".into());
@@ -531,6 +570,10 @@ pub fn outline(
         zs.push(tab_top);
         zs.sort_by(|a, b| b.total_cmp(a));
     }
+    let (over, block) = match over {
+        Some((o, hm)) if o > top => (o, Some(hm)),
+        _ => (top, None),
+    };
     let exact = |p: [f64; 2]| rest(p[0], p[1]);
     // the wide cut-out's passes: the rest heights grown by each pass's distance out
     let grown: Vec<Vec<f64>> = (1..=op.wide)
@@ -557,7 +600,7 @@ pub fn outline(
     let mut last: Option<[f64; 2]> = None;
     let mut cut_any = false;
     let mut z_above = top;
-    let mut cleared = Cleared::new(&g, material_top(top), *tool);
+    let mut cleared = Cleared::new(&g, material_top(over), *tool);
     for &z in &zs {
         if crate::budget::over() {
             break;
@@ -579,62 +622,73 @@ pub fn outline(
                 .map(|l| l.pts)
                 .collect(),
         );
-        let tabbed = !centres.is_empty() && z < tab_top - 1e-9;
-        for mut runs in passes {
-            // nearest first
-            while !runs.is_empty() {
-                let from = last.unwrap_or(runs[0][0]);
-                let (k, s) = (0..runs.len())
-                    .map(|k| {
-                        let (s, dd) = runs[k]
-                            .iter()
-                            .enumerate()
-                            .map(|(s, p)| (s, (p[0] - from[0]).dhypot(p[1] - from[1])))
-                            .min_by(|a, c| a.1.total_cmp(&c.1))
-                            .unwrap();
-                        (k, s, dd)
-                    })
-                    .min_by(|a, c| a.2.total_cmp(&c.2))
-                    .map(|(k, s, _)| (k, s))
-                    .unwrap();
-                let mut lp = runs.swap_remove(k);
-                if !climb {
-                    lp.reverse();
-                }
-                let mut s = if climb { s } else { lp.len() - 1 - s };
-                if tabbed {
-                    // (down where no tab is: the point farthest from them)
-                    s = (0..lp.len())
-                        .max_by(|&a, &c| {
-                            let far = |p: [f64; 2]| {
-                                centres
-                                    .iter()
-                                    .map(|q| (q[0] - p[0]).dhypot(q[1] - p[1]))
-                                    .fold(f64::INFINITY, f64::min)
-                            };
-                            far(lp[a]).total_cmp(&far(lp[c]))
+        // (each round: its tip, what the one before left, its passes)
+        let mut rounds = Vec::new();
+        if let Some(hm) = block {
+            // (over the tabs a loop above left the stock as high as they are)
+            let tabbed = !centres.is_empty() && z_above < tab_top;
+            let left = if tabbed { top.max(tab_top) } else { top };
+            rounds = down_through(hm, &cleared, &passes, r, left, z_above, op.step_down);
+        }
+        rounds.push((z, z_above, passes));
+        for (z, from_z, passes) in rounds {
+            let tabbed = !centres.is_empty() && z < tab_top - 1e-9;
+            for mut runs in passes {
+                // nearest first
+                while !runs.is_empty() {
+                    let from = last.unwrap_or(runs[0][0]);
+                    let (k, s) = (0..runs.len())
+                        .map(|k| {
+                            let (s, dd) = runs[k]
+                                .iter()
+                                .enumerate()
+                                .map(|(s, p)| (s, (p[0] - from[0]).dhypot(p[1] - from[1])))
+                                .min_by(|a, c| a.1.total_cmp(&c.1))
+                                .unwrap();
+                            (k, s, dd)
                         })
-                        .unwrap_or(0);
+                        .min_by(|a, c| a.2.total_cmp(&c.2))
+                        .map(|(k, s, _)| (k, s))
+                        .unwrap();
+                    let mut lp = runs.swap_remove(k);
+                    if !climb {
+                        lp.reverse();
+                    }
+                    let mut s = if climb { s } else { lp.len() - 1 - s };
+                    if tabbed {
+                        // (down where no tab is: the point farthest from them)
+                        s = (0..lp.len())
+                            .max_by(|&a, &c| {
+                                let far = |p: [f64; 2]| {
+                                    centres
+                                        .iter()
+                                        .map(|q| (q[0] - p[0]).dhypot(q[1] - p[1]))
+                                        .fold(f64::INFINITY, f64::min)
+                                };
+                                far(lp[a]).total_cmp(&far(lp[c]))
+                            })
+                            .unwrap_or(0);
+                    }
+                    lp.rotate_left(s);
+                    let spans = if tabbed {
+                        tab_spans(&lp, &centres, op.tab_width + d, r + wide_out + d)
+                    } else {
+                        Vec::new()
+                    };
+                    cut_loop(
+                        b,
+                        safe,
+                        &mut cleared,
+                        &lp,
+                        z,
+                        from_z.max(z),
+                        tab_top,
+                        &spans,
+                        op,
+                    );
+                    cut_any = true;
+                    last = Some(lp[0]);
                 }
-                lp.rotate_left(s);
-                let spans = if tabbed {
-                    tab_spans(&lp, &centres, op.tab_width + d, r + wide_out + d)
-                } else {
-                    Vec::new()
-                };
-                cut_loop(
-                    b,
-                    safe,
-                    &mut cleared,
-                    &lp,
-                    z,
-                    z_above.max(z),
-                    tab_top,
-                    &spans,
-                    op,
-                );
-                cut_any = true;
-                last = Some(lp[0]);
             }
         }
         z_above = z;
@@ -646,6 +700,61 @@ pub fn outline(
         );
     }
     Ok(())
+}
+
+/// The loops of a level's `passes` that come down through stock standing above the operation's
+/// `top` (`block`, less what it has `cleared`), at each step from there down to `z_above`, the
+/// level before: each round's tip, what the one before left, and its loops in their passes. A
+/// loop where a level above went round is not one (a draft moves it out a little): the stock
+/// is under the middle of the tool.
+fn down_through(
+    block: &Heightmap3,
+    cleared: &Cleared,
+    passes: &[Vec<Vec<[f64; 2]>>],
+    r: f64,
+    top: f64,
+    z_above: f64,
+    step: f64,
+) -> Vec<Round> {
+    let first = cleared.paths.is_empty();
+    let above = top.max(z_above) + 0.01;
+    // (what a round tool leaves beside its path is not stock over it)
+    let cusp = cleared.tool.height(0.5 * r);
+    let stands: Vec<Vec<f64>> = (passes.iter())
+        .map(|ls| {
+            ls.iter()
+                .map(|lp| {
+                    let all = cleared.stands(block, lp, r - block.cell);
+                    let under =
+                        all > above && (first || cleared.stands(block, lp, 0.5 * r) > above + cusp);
+                    if under {
+                        all
+                    } else {
+                        f64::NEG_INFINITY
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let from = (stands.iter().flatten()).fold(f64::NEG_INFINITY, |a, &z| a.max(z));
+    if from <= above {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut last = from;
+    for z in levels(from, z_above, step) {
+        let at = (passes.iter().zip(&stands))
+            .map(|(ls, s)| {
+                (ls.iter().zip(s))
+                    .filter(|(_, &s)| s > z + 1e-9)
+                    .map(|(l, _)| l.clone())
+                    .collect()
+            })
+            .collect();
+        out.push((z, last, at));
+        last = z;
+    }
+    out
 }
 
 /// `n` points evenly round a closed loop (by length), each in the middle of its share.

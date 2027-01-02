@@ -292,8 +292,8 @@ fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
     }
 }
 
-/// Whether an operation on a vise's block `sb` is a pocket or a bore with its top below the
-/// block's: the stock above it, as the moves before left it, is cleared on the way down. (Not a
+/// Whether an operation on a vise's block `sb` is a pocket, a bore, a contour or an outline with
+/// its top below the block's: the stock above it, as the moves before left it, is cleared on the way down. (Not a
 /// pocket to the part's floor: that one starts at the block's top whatever was cut before.)
 fn under_block(op: &Operation, sb: &job::StockBox) -> bool {
     let below = |top: Option<f64>| top.is_some_and(|t| t < sb.max[2] - 1e-6);
@@ -304,6 +304,11 @@ fn under_block(op: &Operation, sb: &job::StockBox) -> bool {
             .any(|r| !r.follow_floor && below(r.top.or(o.top))),
         Operation::Pocket(o) => !o.follow_floor && below(o.top),
         Operation::Bore(o) => below(o.top),
+        Operation::Contour(o) if !o.regions.is_empty() => {
+            o.regions.iter().any(|r| below(r.top.or(o.top)))
+        }
+        Operation::Contour(o) => below(o.top),
+        Operation::Outline(o) => below(o.top),
         _ => false,
     }
 }
@@ -4081,6 +4086,7 @@ fn t3_outline(
     o: &job::Outline,
     sb: &job::StockBox,
     index: f64,
+    block: &mut BlockLeft,
 ) -> Result<(), Error> {
     let OpCx {
         job,
@@ -4165,8 +4171,21 @@ fn t3_outline(
         }
         None => o,
     };
-    strategy::outline::outline(b, &dc, r + o.leave_xy, part, sb, safe_r, &tool, o).map_err(err)?;
-    Ok(())
+    let wide = r + o.leave_xy;
+    let run = |b: &mut Builder, over: Option<(f64, &sim3::Heightmap3)>| {
+        strategy::outline::outline(b, &dc, wide, part, sb, safe_r, &tool, o, over)
+    };
+    // (its top down in the block: what stands above its cuts first)
+    let over = if cx.in_block {
+        let top = o.top.unwrap_or(sb.max[2]);
+        let prior = ctx.before();
+        stock_above(job, prior, block, b, sb, r, top, &|b| run(b, None))
+            .map_err(err)?
+            .and_then(|o| Some((o, block.now(job, prior, &b.moves, sb, r)?)))
+    } else {
+        None
+    };
+    run(b, over).map_err(err)
 }
 
 /// 3D raster, roughing and waterline, in the block `sb` (indexed to `index`): rest roughing, a
@@ -4493,6 +4512,7 @@ fn t3_raster(
             safe_r,
             &tool,
             &ol,
+            None,
         )
         .map_err(err)?
     }
@@ -4585,7 +4605,7 @@ fn plan_three_axis(
             over_bar(prior, o)
         }
     };
-    // (a contour whose top is down in a bar: from what stands along its cuts instead, the same
+    // (a contour whose top is down in the stock: from what stands along its cuts instead, the same
     // bottom. Everything measured from the bottom stays: its tabs, its finishing pass)
     let bar_seen = std::cell::RefCell::new(None);
     let raised = |prior: &[Vec<Move>],
@@ -4593,25 +4613,29 @@ fn plan_three_axis(
                   o: job::Contour,
                   clear: Option<&strategy::contour_clear::Clearing>| {
         let top = o.top.unwrap_or(sb.max[2]);
-        if three || top >= sb.max[2] - 1e-6 {
+        if top >= sb.max[2] - 1e-6 {
             return Ok::<_, String>(o);
         }
-        let tail = planned_aside(b, &|b| {
-            t3::contour(b, d, sb, safe_r, &o, clear.cloned().as_mut())
-        })?;
-        let over = bar_over_along(
-            job,
-            prior,
-            &before,
-            sb,
-            o.index_a,
-            top,
-            d / 2.0,
-            &tail,
-            (&b.moves[indexed_from..], &Cutter::Flat { radius: d / 2.0 }),
-            contour_box(op3, d),
-            &mut bar_seen.borrow_mut(),
-        )?;
+        let plan = |b: &mut Builder| t3::contour(b, d, sb, safe_r, &o, clear.cloned().as_mut());
+        let over = if three {
+            let block = &mut block.borrow_mut();
+            stock_above(job, prior, block, b, sb, d / 2.0, top, &plan)?
+        } else {
+            let tail = planned_aside(b, &plan)?;
+            bar_over_along(
+                job,
+                prior,
+                &before,
+                sb,
+                o.index_a,
+                top,
+                d / 2.0,
+                &tail,
+                (&b.moves[indexed_from..], &Cutter::Flat { radius: d / 2.0 }),
+                contour_box(op3, d),
+                &mut bar_seen.borrow_mut(),
+            )?
+        };
         Ok(match over {
             Some(over) => job::Contour {
                 top: Some(over),
@@ -4931,7 +4955,7 @@ fn plan_three_axis(
             }
             // (Kiri's Outline: the part's walls at every level, nothing picked)
             Operation::Outline(o) => {
-                t3_outline(cx, ctx, b, o, sb, index)?;
+                t3_outline(cx, ctx, b, o, sb, index, &mut block.borrow_mut())?;
             }
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => {
                 t3_raster(cx, ctx, b, o, sb, index)?;

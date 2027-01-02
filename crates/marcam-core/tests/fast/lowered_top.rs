@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 
 const R: f64 = 1.5875;
 
-/// A block 60 x 40, `zs` its bottom and top, and the operations, T1 a 3.175 flat and T2 a 6.
+/// A block 60 x 40, `zs` its bottom and top, and the operations, T1 a 3.175 flat, T2 a 6, T3
+/// a 6 ball.
 fn job(zs: [f64; 2], ops: Vec<Value>) -> Job {
     let text =
         std::fs::read_to_string(crate::common::root().join("examples/plate/plate.marcam.toml"))
@@ -19,7 +20,8 @@ fn job(zs: [f64; 2], ops: Vec<Value>) -> Job {
     v["models"] = json!([]);
     v["tools"] = json!([
         {"number": 1, "description": "flat 3.175", "kind": "flat", "diameter": 3.175, "flute_length": 12.0},
-        {"number": 2, "description": "flat 6", "kind": "flat", "diameter": 6.0, "flute_length": 20.0}
+        {"number": 2, "description": "flat 6", "kind": "flat", "diameter": 6.0, "flute_length": 20.0},
+        {"number": 3, "description": "ball 6", "kind": "ball", "diameter": 6.0, "flute_length": 20.0}
     ]);
     let ids: Vec<String> = (0..ops.len()).map(|k| format!("o{k}")).collect();
     let mut ops = ops;
@@ -419,4 +421,227 @@ fn on_a_bar_stock_cleared_in_an_output_before_counts() {
             .remove(0);
         assert_eq!(cuts(&two), cuts(&one) - cuts(&first), "{kind}");
     }
+}
+
+fn contour(top: f64, more: Value) -> Value {
+    with(
+        json!({"type": "contour", "side": "inside", "depth": 3.0, "step_down": 1.0, "top": top,
+               "path": [[20.0, 12.0], [40.0, 12.0], [40.0, 28.0], [20.0, 28.0], [20.0, 12.0]]}),
+        more,
+    )
+}
+
+/// Ways a contour is cut, and a point each cuts.
+fn contours() -> Vec<(&'static str, Value, [f64; 2])> {
+    let small = json!([
+        [5.0, 5.0],
+        [12.0, 5.0],
+        [12.0, 12.0],
+        [5.0, 12.0],
+        [5.0, 5.0]
+    ]);
+    let big = contour(-4.0, json!({}))["path"].clone();
+    let regions = json!([{"path": small, "side": "inside", "depth": 3.0, "top": -2.0},
+                         {"path": big, "side": "inside", "depth": 3.0, "top": -4.0}]);
+    let inside = [21.5, 20.0];
+    vec![
+        ("inside", contour(-4.0, json!({})), inside),
+        (
+            "outside",
+            contour(-4.0, json!({"side": "outside"})),
+            [18.5, 20.0],
+        ),
+        ("on it", contour(-4.0, json!({"side": "on"})), [20.0, 20.0]),
+        (
+            "led in",
+            contour(-4.0, json!({"lead_in": 1.5, "lead_out": 1.5})),
+            inside,
+        ),
+        ("spiral", contour(-4.0, json!({"spiral": true})), inside),
+        ("ramped", contour(-4.0, json!({"ramp": 5.0})), inside),
+        (
+            "passes",
+            contour(-4.0, json!({"xy_passes": 2, "spring_pass": true})),
+            inside,
+        ),
+        (
+            "tabs",
+            contour(-4.0, json!({"tabs": 2, "tab_height": 1.0})),
+            [21.5, 13.5],
+        ),
+        (
+            "clearing the rest",
+            contour(-4.0, json!({"clear_rest": true})),
+            [30.0, 20.0],
+        ),
+        ("picked", contour(-4.0, json!({"regions": regions})), inside),
+        (
+            "by level",
+            contour(-4.0, json!({"regions": regions, "order": "level"})),
+            inside,
+        ),
+    ]
+}
+
+#[test]
+fn a_contour_set_down_in_the_block_clears_it_in_steps() {
+    for (name, op, at) in contours() {
+        let tp = plan(&job([-10.0, 0.0], vec![op]));
+        let left = cut(&vise_moves(&tp), R, 1.02, &|_, _| 0.0);
+        let z = left(at[0], at[1]);
+        assert!((z + 7.0).abs() < 1e-6, "{name}: its floor {z}");
+    }
+    let tp = plan(&job([-10.0, 8.0], vec![contour(0.0, json!({}))]));
+    let _ = cut(&vise_moves(&tp), R, 1.02, &|_, _| 8.0);
+}
+
+#[test]
+fn a_contour_where_the_stock_was_faced_starts_at_its_top() {
+    for in_process in [true, false] {
+        let op = contour(-4.0, json!({"in_process": in_process}));
+        let zs = heights(&plan(&job([-10.0, 0.0], vec![face(4.0), op])));
+        assert_eq!(zs, [-5.0, -6.0, -7.0], "{in_process}");
+    }
+}
+
+/// A block 20 x 12 x 10 with a step round its upper half: 16 x 8 above Z-5.
+fn stepped() -> marcam::mesh::Mesh {
+    boxes(&[
+        ([20.0, 14.0, -10.0], [40.0, 26.0, -5.0]),
+        ([22.0, 16.0, -5.0], [38.0, 24.0, 0.0]),
+    ])
+}
+
+fn boxes(all: &[([f64; 3], [f64; 3])]) -> marcam::mesh::Mesh {
+    let mut tris = Vec::new();
+    for (lo, hi) in all {
+        let p = |k: usize| [0, 1, 2].map(|i| if (k >> i) & 1 == 0 { lo[i] } else { hi[i] });
+        for [a, b, c, d] in [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ] {
+            tris.push([p(a), p(b), p(c)]);
+            tris.push([p(a), p(c), p(d)]);
+        }
+    }
+    marcam::mesh::Mesh {
+        triangles: tris,
+        faces: Vec::new(),
+    }
+}
+
+#[test]
+fn an_outline_set_down_in_the_block_clears_it_in_steps() {
+    let op = |top: f64, more: Value| {
+        with(
+            json!({"type": "outline", "side": "outside", "step_down": 1.0, "top": top, "bottom": -9.0}),
+            more,
+        )
+    };
+    let planned = |ops: Vec<Value>| {
+        let job = job([-10.0, 0.0], ops);
+        let tp = marcam::plan_with_mesh(&job, Some(&stepped()))
+            .unwrap()
+            .remove(0);
+        assert!(
+            !tp.notes.join(" ").contains("rapid descent"),
+            "{:?}",
+            tp.notes
+        );
+        tp
+    };
+    for more in [
+        json!({}),
+        json!({"wide": 1}),
+        json!({"ramp": 5.0}),
+        json!({"tabs": 2}),
+    ] {
+        let tp = planned(vec![op(-6.0, more.clone())]);
+        let left = cut(&vise_moves(&tp), R, 1.02, &|_, _| 0.0);
+        // (round the lower half, from the top: the step above it is not its to cut)
+        assert!(
+            (left(18.5, 14.0) + 9.0).abs() < 1e-6,
+            "{more}: {}",
+            left(18.5, 14.0)
+        );
+        let step = left(21.0, 20.0);
+        assert!(
+            step.is_nan() || step == 0.0,
+            "{more}: the step's stock {step}"
+        );
+    }
+    let zs = heights(&planned(vec![face(6.0), op(-6.0, json!({}))]));
+    assert_eq!(zs, [-7.0, -8.0, -9.0]);
+}
+
+/// (review: round its first level's loops only, it plunged where a wall starts lower down)
+#[test]
+fn an_outline_steps_down_where_a_wall_starts_below_its_top() {
+    let boss = ([28.0, 18.0, -5.0], [32.0, 22.0, 0.0]);
+    let base = ([20.0, 12.0, -10.0], [40.0, 28.0, -5.0]);
+    for (name, mesh) in [
+        ("a low part", boxes(&[base])),
+        ("a boss on a wide flange", boxes(&[base, boss])),
+    ] {
+        for more in [
+            json!({}),
+            json!({"wide": 1}),
+            json!({"ramp": 5.0}),
+            json!({"tabs": 2}),
+        ] {
+            let op = with(
+                json!({"type": "outline", "side": "outside", "step_down": 1.0, "top": -3.0,
+                       "bottom": -9.0}),
+                more.clone(),
+            );
+            let of = |ops| {
+                marcam::plan_with_mesh(&job([-10.0, 0.0], ops), Some(&mesh))
+                    .unwrap()
+                    .remove(0)
+            };
+            let tp = of(vec![op.clone()]);
+            assert!(
+                !tp.notes.join(" ").contains("rapid descent"),
+                "{name} {more}"
+            );
+            let left = cut(&vise_moves(&tp), R, 1.02, &|_, _| 0.0);
+            let wall = left(18.5, 13.0);
+            assert!((wall + 9.0).abs() < 1e-6, "{name} {more}: {wall}");
+            // (faced to its top: nothing over it, a ramp's start half a step up aside)
+            let zs = heights(&of(vec![face(3.0), op]));
+            assert!(zs.iter().all(|&z| z < -2.4), "{name} {more}: {zs:?}");
+        }
+    }
+}
+
+/// (review: what a ball left beside its path, and the stock over high tabs, were gone down through
+/// again, in air)
+#[test]
+fn an_outline_does_not_go_round_twice() {
+    let mesh = boxes(&[([20.0, 12.0, -10.0], [40.0, 28.0, 0.0])]);
+    let op = |more| {
+        with(
+            json!({"type": "outline", "side": "outside", "step_down": 1.0, "top": -4.0,
+                   "bottom": -9.0}),
+            more,
+        )
+    };
+    let rounds = |more: Value| {
+        let job = job([-10.0, 0.0], vec![op(more)]);
+        let tp = marcam::plan_with_mesh(&job, Some(&mesh)).unwrap().remove(0);
+        // (each round ends with the tool going up)
+        let up = |w: &[([f64; 3], bool)]| w[1].1 && w[1].0[2] > w[0].0[2] + 0.5;
+        vise_moves(&tp).windows(2).filter(|w| up(w)).count()
+    };
+    assert_eq!(rounds(json!({})), 9);
+    assert_eq!(rounds(json!({"tool": 3, "step_down": 0.1})), 90);
+    let (low, high) = (
+        json!({"tabs": 2, "tab_height": 1.0}),
+        json!({"tabs": 2, "tab_height": 7.0}),
+    );
+    assert_eq!(rounds(high), rounds(low));
 }
