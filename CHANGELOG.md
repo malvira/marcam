@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fix: an operation on what the ones before left is planned again when they change (2027-01-02)
+
+- After an edit to an earlier operation, some operations could keep the toolpath planned on the old stock. On the test part a rotary pocket with Rest kept one that skipped two thirds of its G-code, as if the material the edit left standing were gone
+- It took another operation between the two, one that ends in the same place whatever the edit. Then the plan cache saw nothing that had changed
+- Four kinds: a rotary pocket with **Rest**, 3D roughing on a block carried over from the setup before, a thread milled round a boss, and a rotary deburr. They are now planned again whenever a cut before them changes
+- A project saved with its toolpaths (**File > Include toolpaths**) could carry such a toolpath with it. Opened in this version these four are planned again
+- Files: `crates/marcam-core/src/lib.rs` (`uses_prior`). Tests: `fast::plan_cache_prior`, the usereye section "a rest pocket after an edited one" (`tests/fixtures/rest_after_edit.marcam.toml`)
+
 ### Fix: the view's grid rests when the view does (2027-01-02)
 
 - After a project is framed, the controls round the camera's place by about a hundred-trillionth of a millimetre on each of the next 110 frames or so, and the grid was drawn again on every one. Without a graphics card those frames took about twice as long. It is now drawn again only when what it shows can have changed

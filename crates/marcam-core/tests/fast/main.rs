@@ -25,6 +25,7 @@ mod in_process;
 mod left_walls;
 mod lowered_top;
 mod nc_sanity;
+mod plan_cache_prior;
 mod plan_pins;
 mod pocket_corner_clear;
 mod post_full_position;
