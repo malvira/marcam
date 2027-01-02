@@ -147,6 +147,10 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 /* NC exports: one line each under the files, its state at a glance */
 .tree-exports { margin: calc(6 * var(--u)) 0; border-left: 2px dashed var(--line); padding-left: calc(6 * var(--u)); }
 .tree-exphead { display: flex; align-items: center; justify-content: space-between; gap: calc(4 * var(--u)); }
+.tree-exphead > .muted { margin-right: auto; }
+.pack-row { display: flex; flex-wrap: nowrap; align-items: center; gap: calc(4 * var(--u)); margin: calc(2 * var(--u)) 0; }
+.pack-row select, .pack-row input { flex: 1 1 auto; min-width: 0; }
+.pack-row button { padding: 0 calc(5 * var(--u)); font-size: calc(11 * var(--u)); }
 .tree-exphead button { padding: 0 calc(6 * var(--u)); font-size: calc(11 * var(--u)); }
 .tree-exp { display: flex; align-items: center; gap: calc(4 * var(--u)); padding: calc(2 * var(--u)) calc(4 * var(--u)); border-radius: 4px; }
 .tree-exp .tree-label { flex: 1; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

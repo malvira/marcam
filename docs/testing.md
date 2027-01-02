@@ -491,8 +491,8 @@ cutting everything; a facing or a pocket alone byte for byte as with in-process 
 G-code under 30 mm over the cleared pocket, the program clean). An NC export of the facing without the
 pocket it skips (and none before it with the pocket): `in_process.rs` (`export::left_out` names the
 pocket; with it in the export or one before, nothing) and usereye's "an export without the cut it
-skips" (`tests/fixtures/rest_export`: the facing's export first not written, its row saying to tick
-pocket1; the pocket's export, then the facing's again, written).
+skips" (`tests/fixtures/rest_export`: the facing's export first, planned first and so whole; the pocket's
+export deleted: the facing's not written, their rows saying to tick pocket1).
 Each setup's own machine: usereye's "each setup's own machine" (`tests/fixtures/two_machines.marcam.toml`, a
 setup on the Makera Z1 and one on LinuxCNC: each one's file is byte for byte the engine's for its machine;
 custom JSON for one only; neither naming one).
@@ -1406,9 +1406,9 @@ drop"): the pure part (`web/exports.js`: `reorderExports`, `defaultNamed`, `expo
 in `web/tests/exports.test.mjs` (in the fast gate). usereye's "NC exports dragged into another order"
 drags a line with the real mouse (`Input.setInterceptDrags` + `dispatchDragEvent`) on the knob: the drop
 line, Escape, the order and the numbers in the names, the file written before untouched and said out of
-sync, nothing planned, Alt+Down, a plan landing while a line is held, a typed name kept, undo and redo,
-saved and opened again; then on `tests/fixtures/rest_export` the facing not written until the pocket's
-export is before it. The files chosen for the exports (Chrome's file chooser) are in `e2e.mjs`, 8st7.
+sync, the operations planned in the new order, Alt+Down, a plan landing while a line is held, a typed name kept, undo and redo,
+saved and opened again; then on `tests/fixtures/rest_export` the facing whole while its export is
+before the pocket's, and skipping what the pocket cleared after it. The files chosen for the exports (Chrome's file chooser) are in `e2e.mjs`, 8st7.
 
 Export all NC (Mar, 2027-01-01): where the files go, what is left out and why, and the zip (read back by
 Python's `zipfile`) are unit-tested in `web/tests/exportall.test.mjs` (in the fast gate). usereye's
@@ -1418,6 +1418,14 @@ against what its export's own ⤓ writes, every line in sync, only the setup nev
 setup's; a paused operation; right after an edit; cancelled. Then into a folder: the page's own private
 folder (`navigator.storage.getDirectory`) stands in for the one Chrome's chooser gives, with a file there
 that is not its own and a folder that cannot be made.
+
+Packs of NC exports (Mar, 2027-01-01): `web/tests/packs.test.mjs` (in the fast gate) has what each pack is
+planned as and its edits, then plans with the engine (`web/pkg`): exports in the operation list's order,
+byte for byte the G-code without packs; dragged into another, `tests/fixtures/export_packs.marcam.toml`'s
+short tool has its holder in the stock; two packs each with their own crashes; the next setup on the stock
+of the pack that carries on. usereye's "NC export packs" opens that fixture and clicks the real buttons: each
+pack shown with its own exports, crash and warnings, all of them exported and one of them, an export moved
+in one pack only, a pack copied, named, deleted, undone, saved and opened again.
 
 Rotary flowline's Y extents (Mar, 2026-12-17: "flowline should get definable Y extents using gizmo
 handles"): the finned hub on the 4th axis, a rotary flowline on both blade sides selected, its Y

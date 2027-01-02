@@ -488,6 +488,17 @@ pub struct Export {
     pub given_name: Option<String>,
 }
 
+/// Another pack of a setup's NC exports: an alternate set of files, in an order of its own. The
+/// host plans a setup as one of its packs (the web app: `web/packs.js`); the engine plans the
+/// outputs it is given, and keeps these.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Pack {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub exports: Vec<Export>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Setup {
     pub id: String,
@@ -525,6 +536,15 @@ pub struct Setup {
     /// a G-code file of its own, besides the outputs (see [`crate::export`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exports: Vec<Export>,
+    /// Its other packs of NC exports, beside `exports` (its first pack).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub packs: Vec<Pack>,
+    /// The first pack's name, once there are others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_name: Option<String>,
+    /// The pack (by id) whose cut stock a setup after this one starts with. Absent: the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carry_pack: Option<String>,
     /// Its G-code options: work offset, header and footer lines, line numbers, comments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post: Option<job::PostOptions>,
@@ -631,6 +651,9 @@ impl Project {
                 operations,
                 outputs,
                 exports: Vec::new(),
+                packs: Vec::new(),
+                pack_name: None,
+                carry_pack: None,
                 post: None,
                 tools: Vec::new(),
             }],

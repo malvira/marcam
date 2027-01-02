@@ -1,0 +1,150 @@
+# Two packs of NC exports in one setup (web/tests/packs.test.mjs; web/tests/usereye/sharp.mjs, "NC
+# export packs"). T2 sticks out 6 mm and the pocket is 8 mm deep: in "Faced first" the facing has taken the
+# top 4 mm away and its holder is clear; "Pocket first" has the same operations the other way round,
+# and the holder goes into the stock. Ledge is in the second pack only. "Second side" starts with what
+# a pack of "First side" leaves.
+schema_version = "0.2"
+name = "export packs"
+models = []
+
+[[tools]]
+number = 1
+description = "6 mm flat"
+kind = "flat"
+diameter = 6.0
+flute_length = 20.0
+stickout = 30.0
+
+[[tools]]
+number = 2
+description = "4 mm flat, held short"
+kind = "flat"
+diameter = 4.0
+flute_length = 6.0
+stickout = 6.0
+
+[[setups]]
+id = "vise1"
+name = "First side"
+kind = "vise"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+pack_name = "Faced first"
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -20.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "face1"
+name = "Facing"
+type = "face"
+tool = 1
+index_a = 0.0
+depth = 4.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "pocket1"
+name = "Pocket"
+type = "pocket"
+tool = 2
+index_a = 0.0
+rect = [20.0, 12.0, 40.0, 28.0]
+depth = 8.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "ledge1"
+name = "Ledge"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [2.0, 2.0, 14.0, 38.0]
+depth = 6.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "first"
+title = "First side"
+reset_a = false
+operations = ["face1", "pocket1", "ledge1"]
+
+[[setups.exports]]
+name = "1-T1-Facing"
+operations = ["face1"]
+
+[[setups.exports]]
+name = "2-T2-Pocket"
+operations = ["pocket1"]
+
+[[setups.packs]]
+id = "pack2"
+name = "Pocket first"
+
+[[setups.packs.exports]]
+name = "1-T2-Pocket"
+operations = ["pocket1"]
+
+[[setups.packs.exports]]
+name = "2-T1-Facing"
+operations = ["face1"]
+
+[[setups.packs.exports]]
+name = "3-T1-Ledge"
+operations = ["ledge1"]
+
+[[setups]]
+id = "vise2"
+name = "Second side"
+kind = "vise"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = []
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "from_previous"
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "ledge2"
+name = "Ledge"
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [2.0, 2.0, 14.0, 38.0]
+depth = 10.0
+step_down = 1.0
+stepover = 0.5
+feed = 300.0
+plunge_feed = 60.0
+
+[[setups.outputs]]
+name = "second"
+title = "Second side"
+reset_a = false
+operations = ["ledge2"]
+
+[[setups.exports]]
+name = "1-T1-Ledge"
+operations = ["ledge2"]

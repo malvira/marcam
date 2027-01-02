@@ -675,6 +675,8 @@ it only over HTTPS: `scripts/serve.py --cert FILE --key FILE` serves over TLS
     **Export all NC**, under the setups, writes them all, or those of the setup chosen beside it (also
     ⤓ on a setup's line): into a folder you choose (Chrome, Edge) or as one zip, a folder in it for
     each setup when there are several. What cannot be written is listed with why.
+    **+ Pack** makes another pack of exports for the setup, with its own files in its own order: each
+    pack is planned, simulated and checked for crashes by itself, as if the others were not there.
   - **+ Add setup** adds one that continues from the piece the setup before left, or starts
     from its own stock.
 - **Live updating** (on by default; Tools > Update automatically): there is no Generate
