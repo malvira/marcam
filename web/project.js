@@ -2431,7 +2431,8 @@ export function setupProject(ctx) {
       return false;
     }
     await commitSetupChange(doc, report, { label: `Setup "${s.name || s.id}" changed to ${KINDS[cfg.kind]}.`, job: before });
-    if (cfg.machine) ctx.selectMachine(cfg.machine);
+    // (not changed in the form: an imported one chosen for the setup, which the form does not list, stays)
+    if (cfg.machine && cfg.machine !== machine0) ctx.selectMachine(cfg.machine, s.id);
     const bad = (found || []).filter((o) => !o.ok);
     if (bad.length) showError(`The new part: ${bad.length} operation(s) not planned until picked again: ${bad.map((o) => `${o.op} (${o.error})`).join("; ")}`);
     return report;
@@ -2511,10 +2512,12 @@ export function setupProject(ctx) {
     // to the front: turned so (Stock > More shows it; the handles turn it any other way)
     turnOntoAxis(doc, cfg, doc.setups[doc.setups.length - 2]);
     const report = await applySetup(doc, s, cfg, tris);
+    // (on the machine of the setup it was added from, where that is an imported one: the form names none)
+    if (!s.machine) ctx.chooseMachine(ctx.machineValue(), s.id);
     // (the new setup's Stock shown, its handles in the view)
     if (state.tree) Object.assign(state.tree, { setup: s.id, focus: "stock", selected: null });
     await commitSetupChange(doc, report, { label: `Setup "${s.name}" added.`, job: before });
-    if (cfg.machine) ctx.selectMachine(cfg.machine);
+    if (cfg.machine) ctx.selectMachine(cfg.machine, s.id);
     return report;
   }
 
