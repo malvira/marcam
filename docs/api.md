@@ -214,7 +214,8 @@ posted_at = "2026-11-28T05:10:00Z"
 `plan_and_post` (WebAssembly) returns `exports: [{name, operations, missing, refused, lines,
 fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint,
 left_out}`. `refused` (else null): why the export is not written, no G-code: it holds an operation
-planned on the stock earlier ones left (`Move::Operation`'s `on_stock_from`) without one of them,
+planned on the stock earlier ones left (`Move::Operation`'s `on_stock_from`: a facing or a pocket that
+skips what they cleared, a rest roughing) without one of them,
 and no export before it (exports run in their order) holds it (`left_out`).
 Rest material (`rest_check.rs`, a check of its own beside the gouge and collision checks, never run by
 planning): `rest_check::check(job, tps, mesh)` (Rust) lists the rotary finishing operations (finish,

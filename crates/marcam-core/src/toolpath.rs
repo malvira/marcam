@@ -68,7 +68,7 @@ pub enum Move {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         verbatim_at: Option<Box<Vec<u32>>>,
         /// Planned on the stock the operations before it left (a 3-axis facing or pocket that
-        /// skips what they cleared): the first of them (by number). Posted without any of the
+        /// skips what they cleared, a rest roughing): the first of them (by number). Posted without any of the
         /// operations from that one up to it, it would cut stock it took for air.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_stock_from: Option<u32>,

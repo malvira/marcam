@@ -259,6 +259,19 @@ fn uses_prior(op: &Operation) -> bool {
     }
 }
 
+/// Whether roughing operation `op` cuts only what the operations before it left (3D roughing always
+/// does in a vise setup, `three`, whose stock the one before left, `carried`; the rotary ones never do
+/// on a carried bar, which they take as it came): posted without them, it would go through the stock
+/// they were to take.
+fn cuts_rest(op: &Operation, three: bool, carried: bool) -> bool {
+    match op {
+        Operation::Rough3d(o) => three && (o.rest || carried),
+        Operation::RotaryRough(o) => o.rest && !carried,
+        Operation::RotaryPocket(o) => o.rest && !carried,
+        _ => false,
+    }
+}
+
 /// Whether an operation in the bar's box `sb` is a pocket with its rim below the bar's
 /// radius: what stands above the rim is the bar as the moves before left it.
 fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
@@ -2968,7 +2981,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             && (job.carried.is_some() || has_cuts(&ctx.prior, &b.moves));
         // (an NC export of some of the operations: it needs the ones whose cuts this one
         // planned around, see export::left_out)
-        let on_stock_from = aware.then_some(if ctx.prior.is_empty() { prog_first } else { 0 });
+        // (and rest roughing, which cuts only what they left)
+        let on_rest = cuts_rest(op, three, job.carried.is_some()) && has_cuts(&ctx.prior, &b.moves);
+        let on_stock_from =
+            (aware || on_rest).then_some(if ctx.prior.is_empty() { prog_first } else { 0 });
         // planned before with everything the same: replay it (renumbered)
         if !ctx.tools_so_far.contains(&number) {
             ctx.tools_so_far.push(number);
