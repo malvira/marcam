@@ -15,6 +15,7 @@ import { CHUCK_D, stockHandleMode } from "./stockpane.js";
 import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
 import { exportsKey } from "./exports.js";
+import { FIRST, hasPack, inPackOrder, packsOf } from "./packs.js";
 import { setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
 import { rangeHandles } from "./rangegizmo.js";
@@ -624,7 +625,7 @@ function writeJob(job, opts = {}) {
   // (a change that plans nothing, as an NC export's, is planned after all when what is planned
   // differs from the results anyway, as a 0.1 project's first edit writing it as 0.2 does: an
   // operation is never left marked "changed" with nothing planned)
-  else window.__marcam.project?.changed({ stale: !opts.display || differsFromPlanned(effective(job)), typing: !!opts.typing });
+  else window.__marcam.project?.changed({ stale: !opts.display || differsFromPlanned(effective(job), packed(job) !== job), typing: !!opts.typing });
 }
 /** (Mar: "Center on axis: operation "op4": model "part" has no faces to select") `doc` with its
  *  operations' picks found again where the part is, when an edit moved or turned it (a face's id
@@ -734,15 +735,16 @@ async function fileStockBoxes(doc, mesh = null) {
 window.__marcam.picksFollow = async (doc, mesh, renamed, imported) => fileStockBoxes(await picksFollow(doc, mesh, renamed, imported), mesh);
 
 /** Whether the current setup of `doc`, as planned, differs from the results' (its settings or
- *  any of its operations): what opState calls "pending". */
-function differsFromPlanned(doc) {
+ *  any of its operations): what opState calls "pending". `named`: its files' names too (an
+ *  export's, where a pack is planned in its exports' order). */
+function differsFromPlanned(doc, named = false) {
   if (!state.result || !state.job || doc?.schema_version !== "0.2") return false;
   const id = state.tree?.setup ?? state.result.setupId;
   const s = doc.setups?.find((x) => x.id === id);
   const ps = state.job.setups?.find((x) => x.id === id);
   if (!s || !ps) return !!s !== !!ps;
   if (setupKey(doc, s) !== setupKey(state.job, ps)) return true;
-  const order = (x) => JSON.stringify(x.outputs?.map((o) => o.operations));
+  const order = (x) => JSON.stringify(x.outputs?.map((o) => (named ? [o.name, o.operations] : o.operations)));
   if (order(s) !== order(ps)) return true;
   return s.operations.length !== ps.operations.length || s.operations.some((o) => opKey(o) !== opKey(ps.operations.find((x) => x.id === o.id)));
 }
@@ -846,8 +848,70 @@ function heldOps(doc) {
 }
 /** The operations `effective` disabled (left out of `planInputs`: one added paused plans nothing). */
 const pausedCopies = new WeakSet();
-/** `doc` as planned: its paused and held operations disabled (`doc` itself when none are). */
-function effective(doc) {
+// ---- packs of NC exports (packs.js): the one shown of each setup, the page's (a reload shows the first)
+const packsShown = new Map();
+/** The pack shown of setup `setupId` (`doc`: the project it is asked of). */
+function packShown(setupId, doc) {
+  const id = packsShown.get(setupId) ?? FIRST;
+  return !doc || hasPack(doc.setups?.find((s) => s.id === setupId), id) ? id : FIRST;
+}
+/** `doc` with its setups as the packs shown (and those whose stock is carried on) run. */
+const packed = (doc, setupId = state.tree?.setup, pack = packShown(setupId, doc)) => inPackOrder(doc, setupId, pack);
+/** What is kept by setup, kept by its pack. */
+const slotOf = (setupId, pack) => (pack ? `${setupId}|${pack}` : setupId ?? "");
+/** Another pack of setup `setupId` shown: planned, unless it runs the same as the one the results are of. */
+function showPack(setupId, pack) {
+  const of = state.result?.setupId === setupId ? state.result.pack ?? FIRST : pack;
+  // (the one shown already, and the results of it: an Undo can have taken it away and a new one have its id)
+  if (packShown(setupId) === pack && of === pack) return;
+  keepExports();
+  packsShown.set(setupId, pack);
+  planPack(setupId);
+}
+/** The pack shown planned, unless the results are of one that runs the same. */
+function planPack(setupId) {
+  const now = state.result?.setupId === setupId && !state.stale && !state.planError && planIdle();
+  if (!(now && state.planned === planInputs(effective(readJob()), setupId))) return markStale();
+  packLanded();
+}
+/** The results are the pack's shown too (it runs the same operations in the same order): its own
+ *  exports are posted from them. */
+function packLanded() {
+  const r = state.result, pack = packShown(r.setupId, readJob());
+  // (the same one: its exports posted again if they are others by now, as after an Undo)
+  if (r.pack === pack) return void window.__marcam.tree?.exportsLanded?.();
+  r.exportsOf ??= exportsKey(state.job?.setups?.find((x) => x.id === r.setupId));
+  r.pack = pack;
+  window.__marcam.tree?.exportsLanded?.();
+  selectTab(state.tab);
+}
+/** The name of the pack the results are of ("" for a setup with one pack). */
+function packOfResults() {
+  const r = state.result, s = window.__marcam.tree?.state?.doc?.setups?.find((x) => x.id === r?.setupId);
+  return s?.packs?.length ? packsOf(s).find((p) => p.id === (r.pack ?? FIRST))?.name ?? "" : "";
+}
+/** Whether the operations of setup `setupId` to be planned in pack `pack` now run in another order
+ *  than in the results shown. */
+function orderChanged(setupId, pack) {
+  const run = (doc) => {
+    const s = doc?.setups?.find((x) => x.id === setupId);
+    return (s?.outputs || []).flatMap((o) => o.operations).filter((id) => s.operations.some((o) => o.id === id && o.enabled !== false)).join();
+  };
+  return state.job?.schema_version === "0.2" && run(state.job) !== run(effective(readJob(), setupId, pack));
+}
+/** The results' pack is gone, another in its place: planned again unless it runs the same. */
+function packChanged() {
+  if (!state.result) return;
+  state.result.pack = null;
+  exportsKept.clear();
+  planPack(state.result.setupId);
+}
+Object.assign(window.__marcam, { packShown, showPack, packed, orderChanged, packChanged });
+
+/** `doc` as planned (see [`packed`]): its paused and held operations disabled (`doc` itself when
+ *  none are, and its packs change nothing). */
+function effective(doc, setupId, pack) {
+  doc = packed(doc, setupId, pack);
   if (!pausedOps.size || doc?.schema_version !== "0.2") return doc;
   const held = heldOps(doc);
   let any = false;
@@ -889,6 +953,7 @@ function pausedNote() {
   } catch {
     return "";
   }
+  doc = packed(doc);
   const s = doc.setups?.find((x) => x.id === state.tree?.setup);
   if (!s || !pausedOps.size) return "";
   const held = heldOps(doc);
@@ -898,10 +963,10 @@ function pausedNote() {
   return p ? ` (without ${p} paused operation${p === 1 ? "" : "s"}${h ? ` and ${h} waiting on ${p === 1 ? "it" : "them"}` : ""})` : "";
 }
 /** A setup's paused (or held) operations among `ids` (an NC export's). */
-function pausedAmong(setupId, ids) {
+function pausedAmong(setupId, ids, pack) {
   let doc;
   try {
-    doc = readJob();
+    doc = packed(readJob(), setupId, pack);
   } catch {
     return [];
   }
@@ -955,6 +1020,7 @@ async function whenCurrent() {
 function currentNow() {
   const job = readJob(), doc = effective(job);
   if (!hasEnabledOps(job)) return state.result ? { why: "no operation can be planned: each is turned off, in error or without its tool" } : { now: true };
+  if (!hasEnabledOps(doc) && !pausedOps.size) return { why: EMPTY_PACK };
   if (!hasEnabledOps(doc)) return { why: "every operation is paused. Click a pause mark in the tree to resume" };
   const inputs = planInputs(doc, job.schema_version === "0.2" ? state.tree?.setup : undefined);
   if (state.planError?.inputs === inputs) return { why: `the toolpaths could not be planned: ${state.planError.message} (Tools > Replan all tries again)` };
@@ -971,7 +1037,7 @@ function outdated(setupId, ids) {
   const at = (doc) => effective(doc)?.setups?.find((x) => x.id === setupId)?.operations || [];
   const was = new Map((state.job?.setups?.find((x) => x.id === setupId)?.operations || []).map((o) => [o.id, o.enabled !== false]));
   // (turned on or off since, or changed)
-  const changed = at(readJob()).some((o) => ids.includes(o.id) && !cleared(o) && (was.get(o.id) !== (o.enabled !== false) || (o.enabled !== false && opState(setupId, o.id) === "none")));
+  const changed = orderChanged(setupId, state.result.pack) || at(readJob()).some((o) => ids.includes(o.id) && !cleared(o) && (was.get(o.id) !== (o.enabled !== false) || (o.enabled !== false && opState(setupId, o.id) === "none")));
   return changed ? "the project changed since its toolpaths were planned" : null;
 }
 window.__marcam.outdated = outdated;
@@ -1087,6 +1153,9 @@ function opState(setupId, opId) {
   if (cleared(op)) return "none";
   // (Mar) paused by a click on its badge, or held behind one paused before it
   if (isPaused(setupId, opId)) return "paused";
+  // (in no export of the pack shown, but in another pack's: not planned in this one)
+  doc = packed(doc);
+  if (!doc.setups.find((x) => x.id === setupId).operations.some((o) => o.id === opId)) return "unpacked";
   if (heldOps(doc).has(pauseKey(setupId, opId))) return "held";
   // (compared as planned: the paused and held operations left out)
   doc = effective(doc);
@@ -1232,6 +1301,7 @@ function hiddenMask(p) {
   });
   return mask;
 }
+const EMPTY_PACK = "No operation in this export pack: tick some in one of its NC exports, or show another pack.";
 const NO_OPS = "No operations yet: add one in the project tree (or use a detected feature in the setup); it is planned as soon as it is added.";
 
 /**
@@ -1259,6 +1329,7 @@ async function resetProject(msg, actions) {
   dropRest("superseded");
   // (and its setups' NC exports, kept or being planned)
   exportsKept.clear();
+  packsShown.clear();
   dropExports("superseded");
   // (a plan still finding indexed roughing's angles holds no planAndPost yet: dropPlan left it
   // marked planning, and the run, superseded, never cleared it. The next project then never
@@ -1777,7 +1848,7 @@ async function generate(opts = {}) {
   }
   // (Mar) every operation to plan paused or held: nothing planned, the last results kept,
   // shown as not current
-  if (opts.auto && hasEnabledOps(job) && !hasEnabledOps(effective(job))) {
+  if (opts.auto && hasEnabledOps(packed(job)) && !hasEnabledOps(effective(job))) {
     // (a plan under way, of operations now paused: stopped, its toolpaths never shown)
     stopPlan();
     if (state.result) {
@@ -1790,12 +1861,15 @@ async function generate(opts = {}) {
     checkSettled();
     return;
   }
+  // (asked of the project itself: as planned, it has only the pack's exports)
+  const pack = packShown(state.tree?.setup, job);
   job = effective(job);
   // (an edit that changes nothing planned, as one to a paused operation, or a pause of an
   // operation not planned: no plan)
   if (opts.auto && !opts.force && state.result && !state.planError && !state.planning && state.planned === planInputs(job, job.schema_version === "0.2" ? state.tree?.setup : undefined)) {
     state.stale = false;
     document.body.classList.remove("stale");
+    if (state.result.setupId != null) packLanded();
     if (pausedOps.size) planStatus(`Nothing to plan: the change is to paused operations${pausedNote()}. Click a pause mark in the tree to plan it`, "ready");
     window.__marcam.tree?.renderStates?.();
     checkSettled();
@@ -1806,7 +1880,7 @@ async function generate(opts = {}) {
     if (opts.auto) {
       // (a plan under way, of operations now disabled: stopped, its toolpaths never shown)
       stopPlan();
-      if (state.result || !$("emptyState") || staleNoSetups(job)) clearResults(hasPart(job) ? NO_OPS : "", []);
+      if (state.result || !$("emptyState") || staleNoSetups(job)) clearResults(job.setups?.length && hasEnabledOps(readJob()) ? EMPTY_PACK : hasPart(job) ? NO_OPS : "", []);
       return;
     }
     showError(
@@ -1868,7 +1942,8 @@ async function generate(opts = {}) {
     // all again, the impeller's 12 s)
     // (rest material on picked faces: this result's own warnings, or those of the plan before for
     // the same setup until the answer comes, so the warnings do not flicker; whether to ask)
-    const needRest = applyRest(result, setupArg ?? "");
+    result.pack = pack;
+    const needRest = applyRest(result, slotOf(setupArg, pack));
     let restSeed = null;
     if (result.toolpaths_json) {
       const key = planKey(withKnownAngles(planned), setupArg, libs);
@@ -1884,7 +1959,7 @@ async function generate(opts = {}) {
     if (needRest) restCheckFor(result, run, planned, setupArg, libs, restSeed);
     // (the operations kept for a planning worker started anew: this plan's; its worker keeps
     // the others itself)
-    if (result.plan_cache_keys) planKeptOnly(result.plan_cache_keys, setupArg ?? "");
+    if (result.plan_cache_keys) planKeptOnly(result.plan_cache_keys, slotOf(setupArg, pack));
     delete result.plan_cache_keys;
     // (the setup the results are for: its NC exports' states are read from them)
     result.setupId = setupArg ?? null;
@@ -1998,25 +2073,25 @@ function exportsShown() {
 /** Another setup is shown from now on: the one before's exports kept. */
 function keepExports() {
   const now = exportsShown();
-  if (now) exportsKept.set(state.result.setupId, now);
+  if (now) exportsKept.set(slotOf(state.result.setupId, state.result.pack), now);
 }
 /** Setup `setupId`'s NC exports posted from toolpaths that are current ({ exports, issues, rapids }),
  *  why it could not be planned ({ error }), or null: to be planned. */
-function exportsNow(setupId) {
-  const job = effective(readJob());
+function exportsNow(setupId, pack = FIRST) {
+  const job = effective(readJob(), setupId, pack);
   const inputs = setupInputs(job, setupId);
   const of = exportsKey(job.setups?.find((x) => x.id === setupId));
   const good = (x) => x && x.inputs === inputs && (x.error != null || x.of === of);
-  const shown = state.result?.setupId === setupId ? exportsShown() : null;
+  const shown = state.result?.setupId === setupId && state.result.pack === pack ? exportsShown() : null;
   if (good(shown)) return shown;
-  const kept = exportsKept.get(setupId);
+  const kept = exportsKept.get(slotOf(setupId, pack));
   return good(kept) ? kept : null;
 }
 /** Setup `setupId` planned for its NC exports, as `generate` plans the one shown, which goes on
  *  undisturbed: the operations planned before are given to the worker (see needWorker), and those
  *  it plans to the planner, which then has them when the setup is shown. */
-async function planExports(setupId) {
-  const job = effective(readJob());
+async function planExports(setupId, pack = FIRST) {
+  const job = effective(readJob(), setupId, pack);
   const inputs = setupInputs(job, setupId);
   const of = exportsKey(job.setups.find((x) => x.id === setupId));
   const epoch = state.projectNo;
@@ -2034,14 +2109,14 @@ async function planExports(setupId) {
     const known = new Set(planKept.keys());
     const { result } = await engineOn("exports", "planAndPost", planned, machineArg(setupId, planned), state.mesh, { max_points: 1000, libraries: libraries(), setup: setupId, stream: false, cache_out: true, cache_known: [...known] });
     if (gone()) return;
-    exportsKept.set(setupId, { inputs, of, exports: result.exports, issues: issuesIn(result), rapids: [], simulated: false });
+    exportsKept.set(slotOf(setupId, pack), { inputs, of, exports: result.exports, issues: issuesIn(result), rapids: [], simulated: false });
     const keys = result.plan_cache_keys || [];
-    planKeptBy.set(setupId, new Set(keys));
+    planKeptBy.set(slotOf(setupId, pack), new Set(keys));
     const made = keys.filter((k) => !known.has(k) && planKept.has(k));
     if (made.length) engineOn("main", "seedPlanCache", `[${made.map((k) => `[${JSON.stringify(k)},${planKept.get(k)}]`).join(",")}]`).catch(() => {});
   } catch (e) {
     // (stopped: whoever stopped it says so)
-    if (!gone()) exportsKept.set(setupId, { inputs, error: e.message });
+    if (!gone()) exportsKept.set(slotOf(setupId, pack), { inputs, error: e.message });
   } finally {
     if (exportsDrop === drop) planKeptBy.delete(EXPORTING);
   }
@@ -2095,11 +2170,11 @@ function dropRest(why) {
  *  the results still shown, and the results drawn again, if they are for this key. */
 function restShown(setup, key) {
   const now = state.result;
-  return !!now && (now.setupId ?? "") === setup && now.rest_key === key;
+  return !!now && slotOf(now.setupId, now.pack) === setup && now.rest_key === key;
 }
 function restSettle(setup, key, byProgram) {
   const now = state.result;
-  if (!now || (now.setupId ?? "") !== setup || now.rest_key !== key) return;
+  if (!now || slotOf(now.setupId, now.pack) !== setup || now.rest_key !== key) return;
   now.programs.forEach((p, i) => (p.warnings = (p.warnings || []).filter((w) => !REST_RE.test(w)).concat(byProgram?.[i] || [])));
   now.rest_pending = false;
   selectTab(state.tab);
@@ -2117,7 +2192,7 @@ function restFailed(setup, key) {
  *  shown where `state.result` is still for the same toolpaths; with no answer (skipped, failed,
  *  no key) the warnings carried over from the plan before are taken off. */
 async function restCheckFor(result, run, planned, setupArg, libs, seed) {
-  const setup = setupArg ?? "";
+  const setup = slotOf(setupArg, result.pack);
   const key = result.rest_key;
   restFlight.set(setup, key);
   try {
@@ -2710,7 +2785,9 @@ function selectTab(i) {
   const hold = p.collisions;
   const nErr = p.issues.length + lim0.errors + gougeWs.length + (hold?.error || hold?.count ? 1 : 0) + (sim && sim.rapid_hits && sim.rapid_moves?.length ? 1 : 0);
   const nWarn = lim0.warnings + toolWs.length + (hold && !hold.error && !hold.count && hold.near ? 1 : 0) + (sim && sim.heavy?.length ? sim.heavy.length : 0) + (sim && sim.rapid_grazes ? 1 : 0);
-  const issuesHtml = `
+  // (of a setup with several packs: which one they are of)
+  const ofPack = packOfResults();
+  const issuesHtml = `${ofPack && nErr + nWarn ? `<div class="small muted" id="issuesPack">In the export pack <b>${esc(ofPack)}</b>:</div>` : ""}
     ${
       p.issues.length
         ? foldHtml(`${p.name}|verifier`, "issues bad", "verifierIssues", `${p.issues.length} verifier issue(s)`, p.issues.slice(0, 200).map((s) => jumpLi(i, moveOfLine(p, +(/line (\d+)/.exec(s)?.[1] || 0)), esc(s))))
@@ -2732,7 +2809,7 @@ function selectTab(i) {
   const badgesHtml = `${nErr ? `<span class="badge bad" id="issuesErrors">${nErr} error${nErr > 1 ? "s" : ""}</span>` : ""}${nWarn ? `<span class="badge warn" id="issuesWarnings">${nWarn} warning${nWarn > 1 ? "s" : ""}</span>` : ""}${nErr || nWarn ? "" : '<span class="badge ok" id="issuesNone">0 issues</span>'}`;
   const summaryHtml = `
     ${state.stale && document.body.classList.contains("stale") ? '<div class="stale-banner" id="staleBanner">Out of date: the project changed since these results were made. <button type="button" id="staleRegen">Generate again</button></div>' : ""}
-    <div><strong>${esc(p.title)}</strong> &middot; <span id="lineCount">${p.lines.toLocaleString("en")}</span> lines
+    <div><strong>${esc(p.title)}</strong>${ofPack ? ` &middot; <span id="sumPack">${esc(ofPack)}</span>` : ""} &middot; <span id="lineCount">${p.lines.toLocaleString("en")}</span> lines
       &middot; ${esc(String(state.result.machine ?? ""))}${p.tool ? ` &middot; T${p.tool[0]} ${esc(p.tool[1])}` : ""}</div>
     ${lim0.ok}
     ${p.time ? `<div class="small" id="timeEst">Estimated time: <strong>${fmtTime(p.time.total_s)}</strong> (cutting ${fmtTime(p.time.feed_s)}, rapids ${fmtTime(p.time.rapid_s)}, tool changes/dwells ${fmtTime(p.time.other_s)})${state.result.programs.length > 1 ? ` &middot; all files ${fmtTime(state.result.time_total_s)}` : ""}</div>` : ""}
@@ -3226,7 +3303,7 @@ function previewDraft(doc, setupId, opId) {
   }
   // (Mar: "new ops should start paused") a paused one, or one held behind a paused one, is
   // not planned, not even for its preview
-  if (isPaused(setupId, opId) || heldOps(doc).has(pauseKey(setupId, opId))) {
+  if (isPaused(setupId, opId) || heldOps(packed(doc)).has(pauseKey(setupId, opId))) {
     drawDraft(null);
     return;
   }
@@ -3434,7 +3511,9 @@ async function drawModel(opts) {
   // (a setup whose stock the one before left: that one's stock and part too)
   // (Mar: a stock from a file: drawn as the engine places the file, as a carried piece is)
   const carried = v2 && (setup?.stock?.shape === "from_previous" || setup?.stock?.shape === "file");
-  const key = JSON.stringify([setup?.id, setup?.stock, setup?.kind, setup?.holding, models, v2 ? null : [doc.stock, doc.part], carried ? [doc.setups.map((s) => [s.id, s.stock, s.part, s.kind, s === setup ? null : s.operations]), doc.models, doc.tools] : null, state.mesh?.length || 0, state.meshesGen, state.partLook ? state.partLook.bytes.length : 0, colorsGen]);
+  // (the setups before, as the packs that carry their stock on run)
+  const run = carried ? packed(doc) : doc;
+  const key = JSON.stringify([setup?.id, setup?.stock, setup?.kind, setup?.holding, models, v2 ? null : [doc.stock, doc.part], carried ? [doc.setups.map((s, i) => [s.id, s.stock, s.part, s.kind, s === setup ? null : s.operations, ...(s === setup ? [] : [run.setups[i].outputs?.map((o) => o.operations)])]), doc.models, doc.tools] : null, state.mesh?.length || 0, state.meshesGen, state.partLook ? state.partLook.bytes.length : 0, colorsGen]);
   // the work zero's triad: where X0 Y0 Z0 of the programs is
   if (!preview) {
     state.tree?.wcs?.refresh();
@@ -3562,7 +3641,7 @@ async function drawModel(opts) {
         v.drawing = (v.drawing || 0) + 1;
         let r;
         try {
-          ({ result: r } = await engine("carriedMesh", doc, { setup: setup.id }, setup.stock?.shape === "file" ? meshBundle() : state.mesh));
+          ({ result: r } = await engine("carriedMesh", run, { setup: setup.id }, setup.stock?.shape === "file" ? meshBundle() : state.mesh));
         } finally {
           v.drawing--;
         }
@@ -4777,6 +4856,7 @@ window.addEventListener("click", (e) => {
 }, true);
 window.__marcam.liveLoaded = liveLoaded;
 window.__marcam.whenSettled = whenSettled;
+window.__marcam.selectTab = selectTab;
 window.__marcam.planIdle = planIdle;
 window.__marcam.rapidsOf = rapidsOf;
 window.__marcam.confirmRapids = confirmRapids;

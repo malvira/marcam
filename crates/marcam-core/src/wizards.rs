@@ -619,7 +619,9 @@ impl FlipWizard {
             check_id = Some(c);
         }
         if let Some(o) = s2.as_object_mut() {
-            o.remove("exports");
+            for k in ["exports", "packs", "pack_name", "carry_pack"] {
+                o.remove(k);
+            }
         }
         setups.insert(k + 1, s2);
         notes.push(format!(
