@@ -1311,9 +1311,9 @@ export default async function (shared) {
   }
   // ---------------------------------------------------------------- an export without the cut it skips
   // (machine safety) tests/fixtures/rest_export: the facing after the pocket skips what the pocket
-  // cleared. Its NC exports in order: the facing alone (no export before it has the pocket: not
-  // written, and the row and the export's details say which operation to tick), the pocket, then
-  // the facing again (the pocket in the export before it: written)
+  // cleared. Its NC exports in order: the facing alone, the pocket, then the facing again. Planned in
+  // that order the facing skips nothing: all written. The pocket's export deleted (the pocket is in none):
+  // neither facing is written, and its row says which operation to tick
   if (want("an export without the cut it skips")) {
     const file = join(testsDir, "..", "..", "tests", "fixtures", "rest_export", "rest_export.marcam.toml");
     await S("Page.navigate", { url });
@@ -1327,16 +1327,23 @@ export default async function (shared) {
     await settled();
     await waitFor(() => read("window.__marcam.planIdle() && (window.__marcam.state.result?.exports || []).length === 3"), "its exports made", 240000 * SLACK).catch(() => {});
     await settled();
-    const ex = await read("(window.__marcam.state.result?.exports || []).map((e) => ({ name: e.name, refused: e.refused || null, fp: !!e.fingerprint, lines: e.lines }))");
+    const made = () => read("(window.__marcam.state.result?.exports || []).map((e) => ({ name: e.name, refused: e.refused || null, fp: !!e.fingerprint, lines: e.lines }))");
+    const ex0 = await made();
+    check("an export without the cut it skips: the facing before the pocket, as its exports are: nothing skipped, all written",
+      ex0.length === 3 && ex0.every((e) => e.fp && !e.refused && e.lines > 100), JSON.stringify(ex0));
+    await click("#treeExports .tree-exp[data-export='2-pocket'] .tree-label");
+    await sleep(300);
+    await click("#expDelete");
+    await sleep(500);
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && (window.__marcam.state.result?.exports || []).length === 2"), "its exports made", 60000 * SLACK).catch(() => {});
+    const ex = await made();
     const rows = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#treeExports .tree-exp')].map((r) => { r.scrollIntoView({ block: 'nearest' }); return { text: vis(r) ? r.textContent.replace(/\\s+/g, ' ').trim() : '', title: [...r.querySelectorAll('[title]')].map((e) => e.title).join(' | ') }; }); })()`);
     await shot("export_refused");
-    const [alone, pocket, after] = ex;
-    check("an export without the cut it skips: the facing alone first is not written, and it says to tick the pocket",
-      !!alone && !alone.fp && /face1/.test(alone.refused || "") && /pocket1/.test(alone.refused || "") && /Tick pocket1/.test(alone.refused || ""), JSON.stringify(alone));
-    check("an export without the cut it skips: the pocket, then the facing after it: both written",
-      !!pocket && pocket.fp && !pocket.refused && !!after && after.fp && !after.refused && after.lines > 100, JSON.stringify({ pocket, after }));
-    check("an export without the cut it skips: its row in the tree says not written (⚠), with why; the facing after the pocket's does not",
-      rows.length === 3 && /⚠ not written/.test(rows[0].text) && /Tick pocket1/.test(rows[0].title) && !/⚠/.test(rows[2].text), JSON.stringify(rows));
+    check("an export without the cut it skips: the pocket in no export: neither facing is written, and each says to tick the pocket",
+      ex.length === 2 && ex.every((e) => !e.fp && /face1/.test(e.refused || "") && /Tick pocket1/.test(e.refused || "")), JSON.stringify(ex));
+    check("an export without the cut it skips: its rows in the tree say not written (⚠), with why",
+      rows.length === 2 && rows.every((r) => /⚠ not written/.test(r.text) && /Tick pocket1/.test(r.title)), JSON.stringify(rows));
     await clean("an export without the cut it skips");
   }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the

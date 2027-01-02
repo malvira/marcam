@@ -193,7 +193,11 @@ its default name takes the number of its new place, the rest of the name as it w
 person's, never changed (one with no `given_name`, from an older project, counts as default when it
 is `<n>-T<tools>-<name>` with the name of one of its operations). `posted_as` is the name it was last
 written under, there only when its number changed since: that file is left as it is, and the export is
-out of sync until written under its new name. All of these are optional, for the web app only: the
+out of sync until written under its new name. A setup can have more packs of exports beside `exports`, its
+first pack: `packs`, each `{ id, name, exports }`; `pack_name` is the first one's name, `carry_pack` the id
+of the pack whose cut stock the next setup starts with (the first without it). The web app gives the engine
+a setup as one of its packs runs (`web/packs.js`: the pack's exports as the setup's outputs, in their order);
+the engine itself plans the `outputs` it is given and only keeps the packs. All of these are optional, for the web app only: the
 command line and MCP do not write a project's exports.
 A new program (an output: the file Save G-code writes, and the CLI's `<name>.nc`) is named the same
 way when the web app, `add_custom_toolpath` or MCP `plan` (a new `operation` and no `name`) makes
