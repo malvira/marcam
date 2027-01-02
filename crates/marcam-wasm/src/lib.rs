@@ -346,8 +346,10 @@ pub mod api {
 
     /// The setup's named exports posted from toolpaths: each its operations' moves spliced
     /// into one program, its G-code, lines and fingerprint (see marcam::export).
+    ///
+    /// `failed`: the setup's operations in error, and why (see [`setup_exports`]).
     fn exports_json(
-        exports: &[marcam::project::Export],
+        (exports, failed): &(Vec<marcam::project::Export>, Vec<(String, String)>),
         tps: &[Toolpath],
         op_ids: &Option<Vec<String>>,
         machine: &marcam::machine::Machine,
@@ -368,8 +370,19 @@ pub mod api {
                 // (machine safety) an operation planned on the stock earlier ones left, posted
                 // without them: not written, and why
                 let left = marcam::export::left_out(tps, &|k| nums.contains(&k), &|k| before.contains(&k));
-                before.extend(&nums);
-                let refused = left.first().map(|(op, need)| {
+                // (an operation in error makes no toolpath: a file without it would say nothing of
+                // the cut it lacks)
+                let in_error: Vec<&(String, String)> =
+                    failed.iter().filter(|(id, _)| missing.contains(id)).collect();
+                let in_error = (!in_error.is_empty()).then(|| {
+                    let why: Vec<String> = in_error
+                        .iter()
+                        .map(|(id, why)| format!("{id} is not planned ({why})"))
+                        .collect();
+                    let it = if why.len() > 1 { "them" } else { "it" };
+                    format!("Not written: {}. Put {it} right, or untick {it} in this export.", why.join("; "))
+                });
+                let refused = in_error.or_else(|| left.first().map(|(op, need)| {
                     let need: Vec<String> = need.iter().map(|&n| name(n)).collect();
                     let need = need.join(", ");
                     format!(
@@ -377,7 +390,11 @@ pub mod api {
                         name(*op),
                         if need.contains(", ") { "them" } else { "it" },
                     )
-                });
+                }));
+                // (a refused one makes no file: it has cut nothing for those after it)
+                if refused.is_none() {
+                    before.extend(&nums);
+                }
                 let tp = if refused.is_some() {
                     None
                 } else {
@@ -514,15 +531,29 @@ pub mod api {
         Some((ids, colors))
     }
 
-    /// The named exports of the setup planned (0.2 documents).
-    fn setup_exports(doc: &str) -> Option<Vec<marcam::project::Export>> {
+    /// The named exports of the setup planned (0.2 documents), and its operations in error (a
+    /// disabled one is left out on purpose) with why.
+    #[allow(clippy::type_complexity)]
+    fn setup_exports(doc: &str) -> Option<(Vec<marcam::project::Export>, Vec<(String, String)>)> {
         let (p, _) = marcam::project::Project::from_json_any(doc).ok()?;
         let want = SETUP.with(|s| s.borrow().clone());
         let setup = match want {
             Some(id) => p.setup(&id)?,
             None => p.setups.first()?,
         };
-        Some(setup.exports.clone())
+        let failed = setup
+            .operations
+            .iter()
+            .filter(|o| o.enabled && !p.op_plans(o));
+        let failed = failed.map(|o| {
+            let why = match &o.error {
+                Some(e) => e.clone(),
+                None if o.cleared() => "nothing is picked for it".into(),
+                None => format!("its tool T{} is not in the project", o.op.tool()),
+            };
+            (o.id.clone(), why)
+        });
+        Some((setup.exports.clone(), failed.collect()))
     }
 
     /// Built-in libraries plus `opts.libraries` (marcam tool library objects).

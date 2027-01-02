@@ -140,7 +140,7 @@ function when(iso) {
 export function exportStatus(ex, res) {
   const file = `${ex.name}.nc`;
   const at = when(ex.posted_at);
-  const missing = res?.missing?.length ? ` ${res.missing.length} of its operations ${res.missing.length === 1 ? "is" : "are"} not planned (disabled, in error or deleted) and left out.` : "";
+  const missing = res?.missing?.length ? ` ${res.missing.length} of its operations ${res.missing.length === 1 ? "is" : "are"} not planned (turned off or deleted) and left out.` : "";
   // (renumbered since it was written: the file there has the old number, in its name and its title)
   const old = ex.posted && ex.posted_as && ex.posted_as !== ex.name ? { kind: "stale", text: "⚠ out of sync", long: `Out of sync: written ${at} under its old number, as ${ex.posted_as}. Write it again as ${ex.name}.${missing}` } : null;
   if (!res && old) return old;
