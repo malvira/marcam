@@ -3409,9 +3409,12 @@ try {
       document.getElementById('tree').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }));
       await wait(() => rows() === '1-T1-Clean_pass,2-T1-Groove');
       // (Update automatically is off here: not written until it is planned in the new order)
-      window.__pick = [];
+      const cancels = window.showSaveFilePicker;
+      let wrote = false;
+      window.showSaveFilePicker = async () => ({ name: 'chosen.nc', createWritable: async () => { wrote = true; return { write: async () => {}, close: async () => {} }; } });
       document.querySelector('#treeExports .tree-exp[data-export="1-T1-Clean_pass"] [data-act="writeexp"]').click();
-      const refused = !!(await wait(() => /Replan all, then write it/.test(document.body.innerText))) && !window.__pick.length;
+      const refused = !!(await wait(() => /Replan all, then write it/.test(document.body.innerText))) && !wrote;
+      window.showSaveFilePicker = cancels;
       document.getElementById('generate').click();
       await wait(() => rows() === '1-T1-Clean_pass,2-T1-Groove' && window.__marcam.state.result.exports?.[0]?.gcode.startsWith('(1-T1-Clean_pass)') && window.__marcam.planIdle() && window.__marcam.state.result !== was);
       await new Promise((r) => setTimeout(r, 500));
