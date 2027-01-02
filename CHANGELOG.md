@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fix: the view's grid rests when the view does (2027-01-02)
+
+- After a project is framed, the controls round the camera's place by about a hundred-trillionth of a millimetre on each of the next 110 frames or so, and the grid was drawn again on every one. Without a graphics card those frames took about twice as long. It is now drawn again only when what it shows can have changed
+- Files: `web/viewgrid.js`. Tests: a check in the usereye section "the view's grid"
+
 ### The 3D view's grid is a real, dimensioned one (2027-01-01)
 
 (Mar: "the marcam grid is nonsense / decoration right now. it needs to be a real dimensioned grid that subdivides properly at the current zoom level")
