@@ -226,7 +226,7 @@ planned around (the program's first, or the setup's first when it saw the progra
 rest roughing (`cuts_rest`), which cuts only what they left. A named
 NC export posts the operations as planned for the setup (`export::splice`), so one that holds it
 without one of those (and with no export before it holding it, the exports run in their order) would
-cut stock it took for air: `export::left_out` names them, and the app does not write that export but
+cut stock it took for air: `export::left_out_of` names them (on a block in the vise only those whose cuts it comes near), and the app does not write that export but
 says which operation to tick (`exports_json`'s `refused`).
 
 **A top set down in the block (`lib.rs`, `stock_above`).** A bore, a pocket, a contour or an outline on a

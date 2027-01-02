@@ -514,6 +514,8 @@ feed typed, an export's ⤓ and Download .nc each plan it first; a plan that fai
 An NC export with an operation in error: `web/tests/exportrefused.test.mjs` (fast gate, the engine in
 `web/pkg`): no G-code, and which and why; the other exports byte for byte as before; an operation turned
 off still left out and the export written.
+An earlier cut the export never comes near does not refuse it: `fast::export_apart` (60 pairs of cuts about a
+block: each let through by `export::left_out_of` takes the same material with the earlier one not made).
 An NC export of a rest roughing without the roughing before it: `rough_rapids.rs` and
 `rotary_pocket_rest.rs` (`export::left_out` names the roughing), and usereye's "a rest roughing's export"
 (`tests/fixtures/rough_flats` with a finer Rest roughing: not written, then written with the roughing's
