@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: a rest roughing is not exported without its roughing (2027-01-02)
+
+- A rest roughing (3D roughing and rotary roughing with Rest, a rotary pocket that starts from what is left) cuts only what the operations before it left. An NC export of it was written even when no export up to it holds those operations, and run that way it goes through the whole stock. It is now refused, as a facing or a pocket that skips what was cleared already is, and the message names the operations to tick
+- An export before it (exports run in their order) or the same one holding them: written as before, the same G-code
+- So is 3D roughing in a vise setup that starts from the setup before's stock, as it always cuts only what is left
+- Files: `crates/marcam-core/src/lib.rs` (`cuts_rest`). Tests: `crates/marcam-core/tests/fast/rough_rapids.rs`, `crates/marcam-core/tests/rotary/rotary_pocket_rest.rs`, the usereye section "a rest roughing's export"
+
 ### Fix: an NC export with an operation in error is not written (2027-01-02)
 
 - An export holding an operation in error (a picked face the model no longer has) was written without it, and only its tooltip said so. It now says "not written", and the message names the operation and why. Put it right, or untick it in the export

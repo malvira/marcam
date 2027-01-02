@@ -305,7 +305,7 @@ pub fn fingerprint(gcode: &str) -> String {
 }
 
 /// (Machine safety) The operations `picked` that were planned on the stock earlier operations
-/// left (a 3-axis facing or pocket that skips what they cleared, `Move::Operation`'s
+/// left (a 3-axis facing or pocket that skips what they cleared, a rest roughing: `Move::Operation`'s
 /// `on_stock_from`), each with the earlier operations it needs that the export leaves out and
 /// that no export before it (`before`) holds. Posted without them, the operation would rapid
 /// or feed through stock it took for air: such an export is not written. Empty: safe.
