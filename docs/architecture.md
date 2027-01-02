@@ -236,7 +236,7 @@ that is the first step of `effective`, so the plan, the simulation, the checks a
 the same pack; `result.pack` says which one the results are of, and what the page keeps by setup it keeps
 by pack (`slotOf`). The plan cache is by operation, so what does not change between packs is not planned
 again. The first pack does the same once its exports are not in the operation list's order
-(`FIRST_IN_EXPORT_ORDER`); while they are, the project goes to the engine untouched.
+(Mar, 2027-01-02: "Yes, in every pack"); while they are, the project goes to the engine untouched.
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, edge chains at any heights, bands) and fills an operation's fields

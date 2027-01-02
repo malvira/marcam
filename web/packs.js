@@ -11,9 +11,6 @@
 
 /** The first pack's id (it has none in the project). */
 export const FIRST = "";
-/** Whether the first pack too is planned in its exports' order, once that is not the operation
- *  list's. false: always in the operation list's order, as before there were packs. */
-export const FIRST_IN_EXPORT_ORDER = true;
 
 /** Setup `s`'s packs, the first one first: [{ id, name, exports }]. */
 export const packsOf = (s) => [{ id: FIRST, name: s?.pack_name || "Pack 1", exports: s?.exports || [] }, ...(s?.packs || [])];
@@ -96,7 +93,7 @@ export function setupOfPack(s, id, taken = new Set(), carried = false) {
   const place = new Map([...seen].map((op, i) => [op, i]));
   const rises = (ops, where) => ops.every((op, i) => !i || where.get(ops[i - 1]) < where.get(op));
   // (an operation in two exports that want it in different places: no order has both, so the list's)
-  const asListed = rises([...seen], at) || !pack.exports.every((e) => rises(inList(e), place)) || (pack.id === FIRST && !FIRST_IN_EXPORT_ORDER);
+  const asListed = rises([...seen], at) || !pack.exports.every((e) => rises(inList(e), place));
   if (asListed && !several) return s;
   const { packs, pack_name, carry_pack, ...rest } = s;
   const free = (name) => {

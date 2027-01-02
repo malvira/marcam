@@ -12,7 +12,7 @@
 - Operations in no export of any pack stay in the view. They run after the exports, so no file counts on a cut that no file makes; in a setup with one pack whose exports follow the operation list they stay where they are in the list, as before. With several packs they are not in the stock the next setup starts with. When an operation is in two exports and no order fits both, the operation list's order is used
 - When the next setup continues from this one, **continues from** chooses the pack whose cut stock it starts with (the first, until you choose)
 - Export all NC writes every pack, each in a folder of its own (`Top_side/Pack_1/...`); beside the button one pack can be chosen. A setup with one pack is written as before
-- Files: `web/packs.js` (new; `FIRST_IN_EXPORT_ORDER` turns the first pack's new order off), `web/app.js`, `web/tree.js`, `web/exportall.js`, `crates/marcam-core/src/project.rs` (`packs`, `pack_name`, `carry_pack`, all optional), `crates/marcam-core/src/wizards.rs`. Tests: `web/tests/packs.test.mjs` (fast gate), the usereye sections "NC export packs", "NC exports dragged into another order" and "an export without the cut it skips", a check in `e2e.mjs`
+- Files: `web/packs.js` (new), `web/app.js`, `web/tree.js`, `web/exportall.js`, `crates/marcam-core/src/project.rs` (`packs`, `pack_name`, `carry_pack`, all optional), `crates/marcam-core/src/wizards.rs`. Tests: `web/tests/packs.test.mjs` (fast gate), the usereye sections "NC export packs", "NC exports dragged into another order" and "an export without the cut it skips", a check in `e2e.mjs`
 
 ### Export all NC: every setup's, or one setup's (2027-01-01)
 
